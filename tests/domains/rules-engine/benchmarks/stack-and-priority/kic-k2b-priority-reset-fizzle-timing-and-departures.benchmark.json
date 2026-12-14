@@ -1,0 +1,1168 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k2b-priority-reset-fizzle-timing-and-departures",
+  "title": "Mana-ability priority reset on Approach, Cloudshift fizzling uncounterable Abrupt Decay, Teferi's Talent emblem loyalty timing, and Rhystic Study / Azor multiplayer departures",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "Can't-be-countered text prevents countering effects, not failure to resolve under CR 608.2b when all targets become illegal."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability (including a mana ability), or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "117.4",
+        "summary": "Only when all players pass in succession without taking any actions in between does the top object of the stack resolve."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another (such as via Cloudshift) becomes a new object with no relation to its previous existence, invalidating targeting spells."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate a mana ability whenever they have priority; although it does not use the stack, activating it still resets the consecutive pass sequence."
+      },
+      {
+        "rule": "606.3",
+        "summary": "Loyalty abilities normally have sorcery timing on their controller's turn and are limited to once per turn per permanent; Teferi's Talent's emblem overrides timing while preserving the once-per-turn limit."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or ability are illegal as it tries to resolve, the spell or ability does not resolve and is put into its owner's graveyard without being countered."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves a multiplayer game, all objects they own and spells/abilities they control on the stack leave the game, while resolved continuous effects on remaining players persist."
+      },
+      {
+        "rule": "800.4i",
+        "summary": "If an effect asks a player who has left the game to pay a cost or make a choice (such as Rhystic Study's {1}), that player cannot pay and the unpaid branch applies."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (pcUhATm970g-01, FE2VApkxIf0-01, cy6DPQG6v4A-02, LZqehUjKWCI-02, LZqehUjKWCI-04) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering mana-ability activation resetting the multiplayer priority pass sequence (Approach of the Second Sun), Cloudshift fizzling uncounterable Abrupt Decay via CR 608.2b and CR 800.4a removing a departing player's spell from the stack, Teferi's Talent emblem instant-speed loyalty timing vs once-per-turn cap, Rhystic Study resolving when the casting opponent departs, and Azor, the Lawbringer's restriction persisting after its controller leaves."
+  },
+  "required_capabilities": [
+    "priority.mana-ability-resets-pass-sequence-117-4",
+    "stack.cloudshift-fizzles-uncounterable-spell-608-2b",
+    "planeswalkers.emblem-instant-loyalty-on-opponents-turn-606-3",
+    "multiplayer.departed-player-cannot-pay-rhystic-study-800-4i",
+    "multiplayer.azor-restriction-persists-after-controller-leaves-800-4a"
+  ],
+  "cards": {
+    "approach": {
+      "name": "Approach of the Second Sun",
+      "oracle_id": "e4125377-34c0-4b54-bdf8-4e88f5d24565",
+      "mana_cost": "{6}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "If this spell was cast from your hand and you've cast another spell named Approach of the Second Sun this game, you win the game. Otherwise, put Approach of the Second Sun into its owner's library seventh from the top and you gain 7 life."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "abrupt_decay": {
+      "name": "Abrupt Decay",
+      "oracle_id": "1c747fe2-289e-492a-a846-aa77707e2dc3",
+      "mana_cost": "{B}{G}",
+      "type_line": "Instant",
+      "oracle_text": "This spell can't be countered.\nDestroy target nonland permanent with mana value 3 or less."
+    },
+    "cloudshift": {
+      "name": "Cloudshift",
+      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "jace_beleren": {
+      "name": "Jace Beleren",
+      "oracle_id": "cc2b6e58-2d6f-495e-95f3-9496105c4cba",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards.",
+      "loyalty": "3"
+    },
+    "jace_wielder": {
+      "name": "Jace, Wielder of Mysteries",
+      "oracle_id": "5277a68e-1ceb-4b40-8e10-3d0564f5d7be",
+      "mana_cost": "{1}{U}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "If you would draw a card while your library has no cards in it, you win the game instead.\n+1: Target player mills two cards. Draw a card.\n−8: Draw seven cards. Then if your library has no cards in it, you win the game.",
+      "loyalty": "4"
+    },
+    "teferis_talent": {
+      "name": "Teferi's Talent",
+      "oracle_id": "efc23669-1bbb-487f-94b3-cc07f3cd35f6",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant planeswalker\nEnchanted planeswalker has \"[−12]: You get an emblem with 'You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant.'\"\nWhenever you draw a card, put a loyalty counter on enchanted planeswalker."
+    },
+    "rhystic_study": {
+      "name": "Rhystic Study",
+      "oracle_id": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "azor": {
+      "name": "Azor, the Lawbringer",
+      "oracle_id": "89812139-9fc1-4fc9-b1d0-d07067d62083",
+      "mana_cost": "{2}{W}{W}{U}{U}",
+      "type_line": "Legendary Creature — Sphinx",
+      "oracle_text": "Flying\nWhen Azor enters, each opponent can't cast instant or sorcery spells during that player's next turn.\nWhenever Azor attacks, you may pay {X}{W}{U}{U}. If you do, you gain X life and draw X cards.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "mana-ability-activation-restarts-priority-pass-sequence-on-approach",
+      "name": "Activating a mana ability after a previous player passed resets the priority pass sequence on Approach of the Second Sun",
+      "summary": "In a three-player game, Player A casts Approach of the Second Sun and passes priority, Player B passes priority, and Player C activates a Forest's mana ability (CR 605.3a). Although mana abilities do not use the stack, taking an action resets the consecutive pass sequence (CR 117.3c, 117.4), so after C and A pass, Player B receives priority again and counters Approach of the Second Sun with Counterspell.",
+      "rules": [
+        "117.3c",
+        "117.4",
+        "605.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "approach",
+            "card": "approach",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "c_forest",
+            "card": "forest",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "approach",
+            "description": "Player A casts Approach of the Second Sun."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B passes priority to Player C."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "C",
+            "source": "c_forest",
+            "description": "Player C taps Forest for {G} (CR 605.3a), resetting the consecutive pass sequence under CR 117.3c and 117.4."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "C",
+            "description": "Player C passes priority to Player A."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B, who receives a fresh priority window before Approach of the Second Sun resolves."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "approach",
+            "description": "Player B casts Counterspell targeting Approach of the Second Sun."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters Approach of the Second Sun."
+          },
+          "checkpoint": {
+            "id": "approach-countered-after-mana-ability-reset",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "approach",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "mana-pool",
+                "player": "C",
+                "mana_pool": {
+                  "G": 1
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mana-ability-restarts-priority-round",
+          "rules": [
+            "117.3c",
+            "117.4",
+            "605.3a"
+          ],
+          "description": "Activating a mana ability restarts the consecutive pass sequence even though it does not use the stack."
+        }
+      ]
+    },
+    {
+      "id": "cloudshift-fizzles-uncounterable-abrupt-decay-and-departure-removes-spell",
+      "name": "Cloudshift fizzles uncounterable Abrupt Decay via CR 608.2b, and a departing player's Abrupt Decay leaves the stack via CR 800.4a",
+      "summary": "Uncounterable Abrupt Decay can still be stopped without countering it: blinking its sole target Grizzly Bears with Cloudshift makes the target illegal (CR 400.7) so Abrupt Decay fails to resolve under CR 608.2b, and if a second opponent casts Abrupt Decay and leaves the multiplayer game before resolution, CR 800.4a removes their spell from the stack immediately.",
+      "rules": [
+        "101.2",
+        "400.7",
+        "608.2b",
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cloudshift",
+            "card": "cloudshift",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "decay_1",
+            "card": "abrupt_decay",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "decay_2",
+            "card": "abrupt_decay",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "decay_1",
+            "target": "bears",
+            "description": "Player B casts uncounterable Abrupt Decay targeting Player A's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cloudshift",
+            "target": "bears",
+            "description": "Player A responds with Cloudshift targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cloudshift blinks Grizzly Bears into a new object (CR 400.7), causing Abrupt Decay to fail to resolve via CR 608.2b despite being uncounterable."
+          },
+          "checkpoint": {
+            "id": "cloudshift-fizzles-uncounterable-abrupt-decay",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "decay_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cloudshift",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "decay_2",
+            "target": "bears",
+            "description": "Player C casts a second Abrupt Decay targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "C",
+            "description": "Player C leaves the game before Abrupt Decay resolves; CR 800.4a removes Player C's spell from the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stack is empty and Grizzly Bears remains unharmed on the battlefield."
+          },
+          "checkpoint": {
+            "id": "departed-players-spell-removed-from-stack",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "uncounterable-spells-still-fizzle-or-leave-with-owner",
+          "rules": [
+            "400.7",
+            "608.2b",
+            "800.4a"
+          ],
+          "description": "Uncounterable spells still fail to resolve when all targets become illegal and still leave the stack when their owner/controller leaves the game."
+        }
+      ]
+    },
+    {
+      "id": "teferis-talent-emblem-enables-instant-speed-loyalty-on-opponents-turn",
+      "name": "Teferi's Talent emblem allows activating a planeswalker's loyalty ability at instant speed on an opponent's turn while enforcing once-per-turn",
+      "summary": "Activating the [-12] ability granted by Teferi's Talent creates an emblem allowing Player A to activate planeswalker loyalty abilities on any player's turn at instant speed. On Player B's turn with Lightning Bolt on the stack, Player A legally activates Jace, Wielder of Mysteries's +1 loyalty ability, while a second activation on the same turn is still rejected under CR 606.3.",
+      "rules": [
+        "606.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jace_beleren",
+            "card": "jace_beleren",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 12
+            }
+          },
+          {
+            "alias": "teferis_talent",
+            "card": "teferis_talent",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "jace_beleren"
+          },
+          {
+            "alias": "jace_wielder",
+            "card": "jace_wielder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "b_mountain",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jace_beleren",
+            "ability": "teferis-talent-emblem",
+            "loyalty": "-12",
+            "description": "Player A activates the [-12] loyalty ability granted to Jace Beleren by Teferi's Talent."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The [-12] ability resolves granting Player A the Teferi's Talent emblem; Jace Beleren goes to the graveyard at 0 loyalty."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Turn advances to Player B's precombat main phase."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain",
+            "description": "Player B taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "A",
+            "description": "Player B casts Lightning Bolt targeting Player A."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jace_wielder",
+            "target": "B",
+            "loyalty": "+1",
+            "description": "With Lightning Bolt on the stack on Player B's turn, Player A legally activates Jace, Wielder of Mysteries's +1 loyalty ability using Teferi's Talent's emblem."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jace's +1 mills Player B for 2 and draws Player A a card, then Lightning Bolt deals 3 damage to Player A."
+          },
+          "checkpoint": {
+            "id": "instant-speed-loyalty-resolved-on-opponents-turn",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace_wielder",
+                "counters": {
+                  "loyalty": 5
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "jace_wielder",
+            "target": "B",
+            "loyalty": "+1",
+            "description": "Player A attempts a second loyalty activation of Jace, Wielder of Mysteries on the same turn, which CR 606.3 still prohibits."
+          },
+          "checkpoint": {
+            "id": "second-loyalty-activation-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-counters",
+                "object": "jace_wielder",
+                "counters": {
+                  "loyalty": 5
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "teferis-talent-emblem-overrides-timing-not-once-per-turn",
+          "rules": [
+            "606.3"
+          ],
+          "description": "Teferi's Talent's emblem enables instant-speed loyalty activations on opponents' turns while preserving CR 606.3's once-per-turn per-permanent restriction."
+        }
+      ]
+    },
+    {
+      "id": "rhystic-study-trigger-draws-card-when-casting-opponent-leaves-game",
+      "name": "Rhystic Study trigger still resolves and draws a card when the spell's caster leaves the multiplayer game before payment",
+      "summary": "In a three-player game, Player B casts Opt and triggers Player A's Rhystic Study. When Player B leaves the game before the trigger resolves, CR 800.4a removes Player B's Opt while leaving Player A's Rhystic Study trigger on the stack. On resolution, departed Player B cannot pay {1} under CR 800.4i, so Player A draws a card.",
+      "rules": [
+        "800.4a",
+        "800.4i"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rhystic_study",
+            "card": "rhystic_study",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "opt",
+            "description": "Player B casts Opt (leaving {U} floating), triggering Player A's Rhystic Study."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "B",
+            "description": "Player B leaves the game before Rhystic Study's trigger resolves; Opt leaves the stack while Rhystic Study's trigger remains."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rhystic Study's trigger resolves; because departed Player B cannot pay {1} (CR 800.4i), Player A draws a card."
+          },
+          "checkpoint": {
+            "id": "rhystic-study-draws-when-opponent-departed",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "departed-player-cannot-pay-unless-cost",
+          "rules": [
+            "800.4a",
+            "800.4i"
+          ],
+          "description": "A player who leaves the game cannot pay Rhystic Study's {1} cost, so the remaining trigger lets Rhystic Study's controller draw a card."
+        }
+      ]
+    },
+    {
+      "id": "azor-lawbringer-cast-restriction-persists-after-controller-leaves-game",
+      "name": "Azor, the Lawbringer's instant/sorcery restriction on each opponent persists during their next turn even after Azor's controller leaves the game",
+      "summary": "In a three-player game, Player A resolves Azor, the Lawbringer's ETB trigger and then leaves the game. Under CR 800.4a, Azor leaves with Player A, but the resolved continuous restriction ('each opponent can't cast instant or sorcery spells during that player's next turn') still blocks Player B on B's next turn and Player C on C's next turn, expiring for Player B once B's turn ends.",
+      "rules": [
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "azor",
+            "card": "azor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_mountain_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "c_mountain",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "c_bolt",
+            "card": "bolt",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "c_lib_1",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_lib_2",
+            "card": "mountain",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "azor",
+            "description": "Player A casts Azor, the Lawbringer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Azor enters and its ETB trigger resolves, barring Player B and Player C from casting instants or sorceries during their respective next turns."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "A",
+            "description": "Player A leaves the game; Azor leaves with Player A, while its resolved cast restriction remains in effect."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Turn advances to Player B's precombat main phase."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain_1",
+            "description": "Player B taps first Mountain for {R}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "b_bolt",
+            "target": "C",
+            "description": "Player B attempts to cast Lightning Bolt during B's restricted next turn; Azor's restriction still blocks it."
+          },
+          "checkpoint": {
+            "id": "player-b-still-restricted-after-controller-departed",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bolt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Turn advances to Player C's precombat main phase; Player B's restriction has now expired while Player C's restriction is active."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "C",
+            "source": "c_mountain",
+            "description": "Player C taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "C",
+            "source": "c_bolt",
+            "target": "B",
+            "description": "Player C attempts to cast Lightning Bolt during C's restricted next turn; Azor's restriction blocks it."
+          },
+          "checkpoint": {
+            "id": "player-c-restricted-on-own-next-turn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "c_bolt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain_2",
+            "description": "Player B taps second Mountain for {R} during Player C's turn."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_bolt",
+            "target": "C",
+            "description": "Player B casts Lightning Bolt targeting Player C now that B's restricted turn has ended."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt resolves dealing 3 damage to Player C."
+          },
+          "checkpoint": {
+            "id": "player-b-can-cast-after-own-next-turn-ends",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "azor-restriction-survives-controller-departure",
+          "rules": [
+            "800.4a"
+          ],
+          "description": "A resolved continuous restriction created by Azor, the Lawbringer persists through each opponent's next turn even after Azor's controller leaves the game."
+        }
+      ]
+    }
+  ]
+}

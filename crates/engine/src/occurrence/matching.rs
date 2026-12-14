@@ -3828,9 +3828,14 @@ fn match_single_trigger_event(
                             && after_status == BlockStatus::Unblocked
                             && subject_matches(attacker_id)?
                         {
+                            let defender = after
+                                .combat
+                                .and_then(|combat| combat.attacker(attacker_id))
+                                .map(|attacker| attacker.defender())
+                                .unwrap_or(controller);
                             members.push(TriggerCauseMember {
                                 occurrence: occurrence.id,
-                                related_player: Some(controller),
+                                related_player: Some(defender),
                                 related: TriggerRelated::Combatant(attacker_id),
                             });
                         }
@@ -5086,7 +5091,12 @@ fn match_single_trigger_event(
             }
             if change.before.object.zone() == ObjectZone::Battlefield
                 && matches!(change.after.object.zone(), ObjectZone::Graveyard(_))
-                && dies_trigger_suppressed(before, change.before.object.id(), source.object.id())
+                && dies_trigger_suppressed(
+                    before,
+                    before,
+                    change.before.object.id(),
+                    source.object.id(),
+                )
             {
                 return Ok(());
             }
@@ -5252,11 +5262,17 @@ fn match_single_trigger_event(
             {
                 return Ok(());
             }
-            // CR 603.6c / 113.6k: Dies-trigger suppression (e.g. Hushbringer) only suppresses
-            // leaves-the-battlefield triggers on permanents, not graveyard triggers ("from anywhere").
+            // CR 603.6c / 603.10: A "put into a graveyard from anywhere" trigger is not a
+            // leaves-the-battlefield trigger, so dies-trigger suppression (e.g. Hushbringer) is
+            // checked in the post-event game state (`after`), not via CR 603.10a look-back.
             if change.before.object.zone() == ObjectZone::Battlefield
                 && source.object.zone() == ObjectZone::Battlefield
-                && dies_trigger_suppressed(before, change.before.object.id(), source.object.id())
+                && dies_trigger_suppressed(
+                    after,
+                    before,
+                    change.before.object.id(),
+                    source.object.id(),
+                )
             {
                 return Ok(());
             }
@@ -9858,14 +9874,16 @@ fn enters_trigger_suppressed(
     false
 }
 
-/// Returns `true` when an active battlefield `SuppressDiesTriggers` rule (evaluated immediately
-/// before the event per CR 603.10a) suppresses a dies trigger on `trigger_source` caused by `dying_id`.
+/// Returns `true` when an active battlefield `SuppressDiesTriggers` rule in `suppressor_view`
+/// (`before` for LTB `Dies` per CR 603.10a; `after` for `PutIntoGraveyard` per CR 603.6c/603.10)
+/// suppresses a trigger on `trigger_source` caused by `dying_id` (evaluated in `dying_view`).
 fn dies_trigger_suppressed(
-    before: &RulesView<'_>,
+    suppressor_view: &RulesView<'_>,
+    dying_view: &RulesView<'_>,
     dying_id: ObjectId,
     trigger_source: ObjectId,
 ) -> bool {
-    for (&suppressor_id, permanent) in &before.evaluated.objects {
+    for (&suppressor_id, permanent) in &suppressor_view.evaluated.objects {
         if permanent.zone != ObjectZone::Battlefield {
             continue;
         }
@@ -9886,25 +9904,25 @@ fn dies_trigger_suppressed(
                     return false;
                 };
                 if !crate::characteristics::selector_matches_permanent(
-                    before.cards,
-                    &before.evaluated,
+                    dying_view.cards,
+                    &dying_view.evaluated,
                     suppressor_id,
                     suppressor_ctrl,
                     dying.as_ref(),
                     dying_id,
-                    before.name_rules,
+                    dying_view.name_rules,
                 ) {
                     return false;
                 }
                 if let Some(source_sel) = source
                     && !crate::characteristics::selector_matches_permanent(
-                        before.cards,
-                        &before.evaluated,
+                        suppressor_view.cards,
+                        &suppressor_view.evaluated,
                         suppressor_id,
                         suppressor_ctrl,
                         source_sel.as_ref(),
                         trigger_source,
-                        before.name_rules,
+                        suppressor_view.name_rules,
                     )
                 {
                     return false;

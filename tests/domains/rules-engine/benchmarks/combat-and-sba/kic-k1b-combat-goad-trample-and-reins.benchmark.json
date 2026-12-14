@@ -1,0 +1,1038 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/kic-k1b-combat-goad-trample-and-reins",
+  "title": "Multiplayer combat: Goad + Propaganda + free fourth opponent, Reins of Power third-party board swap for blocking, Wizards of Thay flash-sorcery + Octavia 8/8, and Alexios optional trample over-assignment vs chump-blocked Slicer",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness restricts only attacking and activating {T}/{Q} abilities; newly controlled creatures may block immediately."
+      },
+      {
+        "rule": "508.1d",
+        "summary": "When declaring attackers, a player must satisfy as many attack requirements as possible without violating restrictions and is never forced to pay an optional attack tax."
+      },
+      {
+        "rule": "509.1a",
+        "summary": "The defending player may declare untapped creatures they control as blockers for creatures attacking them."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "Once a creature is blocked, it remains a blocked creature for the rest of combat even if its blocker leaves the battlefield."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature without trample assigns no combat damage to the defending player even if all its blockers are removed before regular combat damage."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Multiple static cost-reduction abilities stack cumulatively when determining a spell's total cost."
+      },
+      {
+        "rule": "601.3b",
+        "summary": "Static abilities permitting sorcery spells to be cast as though they had flash allow casting sorceries during combat steps."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "A resolving sorcery remains on the stack while its instructions execute and only moves to its owner's graveyard afterward."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Control-changing effects such as Reins of Power apply in Layer 2 and expire during the cleanup step."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Effects that set base power and toughness apply in Layer 7b."
+      },
+      {
+        "rule": "701.15b",
+        "summary": "A goaded creature imposes two attack requirements: it must attack if able, and it must attack a player other than the goading player if able."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "A creature with double strike deals combat damage in both the first-strike and regular combat damage steps."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Assigning excess trample damage to the defending player is optional; the attacking player may legally assign all damage to the blocker."
+      },
+      {
+        "rule": "702.116a",
+        "summary": "Myriad creates tapped attacking token copies for each opponent other than the defending player."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (X5E9x89zUFA, Y6poLG10JIM, on1cjC5ArNc) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering four-player Goad + Propaganda + untaxed opponent attack requirements, multiplayer Reins of Power swapping a third player's tapped creature to block, Wizards of Thay Myriad cost-reduction + flash sorcery + Octavia pre-damage 8/8, and Alexios optional full-blocker trample assignment vs double-strike Slicer."
+  },
+  "required_capabilities": [],
+  "cards": {
+    "disrupt_decorum": {
+      "name": "Disrupt Decorum",
+      "oracle_id": "9b084cd4-cc21-4f3a-9ac5-1e1160a31aa6",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Goad all creatures you don't control. (Until your next turn, those creatures attack each combat if able and attack a player other than you if able.)"
+    },
+    "propaganda": {
+      "name": "Propaganda",
+      "oracle_id": "ea9709b6-4c37-4d5a-b04d-cd4c42e4f9dd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "reins_of_power": {
+      "name": "Reins of Power",
+      "oracle_id": "96381388-1e82-411c-8290-1f3e909d3b5f",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Untap all creatures you control and all creatures target opponent controls. You and that opponent each gain control of all creatures the other controls until end of turn. Those creatures gain haste until end of turn."
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "serra_angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "octavia": {
+      "name": "Octavia, Living Thesis",
+      "oracle_id": "65681a2a-8395-4390-845f-9be974994dcb",
+      "mana_cost": "{8}{U}{U}",
+      "type_line": "Legendary Creature — Elemental Octopus",
+      "oracle_text": "This spell costs {8} less to cast if you have eight or more instant and/or sorcery cards in your graveyard.\nWard {8}\nMagecraft — Whenever you cast or copy an instant or sorcery spell, target creature has base power and toughness 8/8 until end of turn.",
+      "power": "8",
+      "toughness": "8"
+    },
+    "wizards_of_thay": {
+      "name": "Wizards of Thay",
+      "oracle_id": "cda1e3b5-ea80-4e83-b305-88993d307170",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Myriad (Whenever this creature attacks, for each opponent other than defending player, you may create a token copy that's tapped and attacking that player or a planeswalker they control. Exile the tokens at end of combat.)\nInstant and sorcery spells you cast cost {1} less to cast.\nYou may cast sorcery spells as though they had flash.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "frantic_search": {
+      "name": "Frantic Search",
+      "oracle_id": "16e015b2-f8a3-4b1a-80be-58a8f5fb5e8c",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw two cards, then discard two cards. Untap up to three lands."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "rise_from_the_tides": {
+      "name": "Rise from the Tides",
+      "oracle_id": "390b862a-2a85-44bd-832c-f5bbd3eb4ea0",
+      "mana_cost": "{5}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a tapped 2/2 black Zombie creature token for each instant and sorcery card in your graveyard."
+    },
+    "rumbling_baloth": {
+      "name": "Rumbling Baloth",
+      "oracle_id": "3191c6ca-4d25-4ba3-bfe1-4aeab1295573",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "",
+      "power": "4",
+      "toughness": "4"
+    },
+    "alexios": {
+      "name": "Alexios, Deimos of Kosmos",
+      "oracle_id": "81c6c4f0-81ad-463c-a42b-60a73e6d70f3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Creature — Human Berserker",
+      "oracle_text": "Trample\nAlexios attacks each combat if able, can't be sacrificed, and can't attack its owner.\nAt the beginning of each player's upkeep, that player gains control of Alexios, untaps it, and puts a +1/+1 counter on it. It gains haste until end of turn.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "slicer": {
+      "name": "Slicer, Hired Muscle // Slicer, High-Speed Antagonist",
+      "oracle_id": "fa716557-8e75-4617-8310-ab23a9ca1af1",
+      "mana_cost": "{4}{R}",
+      "type_line": "Legendary Artifact Creature — Robot // Legendary Artifact — Vehicle",
+      "oracle_text": "More Than Meets the Eye {2}{R} (You may cast this card converted for {2}{R}.)\nDouble strike, haste\nAt the beginning of each opponent's upkeep, you may have that player gain control of Slicer until end of turn. If you do, untap Slicer, goad it, and it can't be sacrificed this turn. If you don't, convert it.\n//\nLiving metal (During your turn, this Vehicle is also a creature.)\nFirst strike, haste\nWhenever Slicer deals combat damage to a player, convert it at end of combat.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "eager_cadet": {
+      "name": "Eager Cadet",
+      "oracle_id": "39780477-01ba-40c6-8fe6-2178efb10b92",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "disrupt-decorum-goad-propaganda-and-free-fourth-opponent",
+      "name": "Goaded creature in a four-player game must attack the untaxed non-goading opponent rather than holding back or attacking the goader",
+      "summary": "In a four-player game (A, B, C, D), Player A resolves Disrupt Decorum goading Player B's Grizzly Bears, Player C controls Propaganda, and Player D has no attack tax. Under CR 508.1d and 701.15b, holding back (0 requirements) and attacking Player A (1 requirement) are both illegal because attacking untaxed Player D satisfies both goad requirements at zero cost without forcing Player B to pay Propaganda.",
+      "rules": [
+        "508.1d",
+        "701.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "R": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 40
+          },
+          {
+            "id": "D",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "disrupt_decorum",
+            "card": "disrupt_decorum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "propaganda",
+            "card": "propaganda",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_island_1",
+            "card": "island",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "d_island_1",
+            "card": "island",
+            "owner": "D",
+            "controller": "D",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "disrupt_decorum",
+            "description": "Player A casts Disrupt Decorum to goad all opponents' creatures."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Disrupt Decorum resolves, goading Player B's Grizzly Bears until Player A's next turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Game advances to Player B's Declare Attackers step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [],
+            "description": "Player B attempts to declare 0 attackers despite untaxed Player D being available."
+          },
+          "checkpoint": {
+            "id": "zero-attackers-rejected-when-untaxed-opponent-exists",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Goaded creature must attack untaxed Player D rather than declaring 0 attackers"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              "bear->A"
+            ],
+            "description": "Player B attempts to attack the goading Player A with Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "attacking-goader-rejected-when-untaxed-other-opponent-exists",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Attacking Player A satisfies only 1 requirement whereas attacking Player D satisfies 2"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              "bear->D"
+            ],
+            "description": "Player B legally declares Grizzly Bears attacking untaxed Player D without paying Player C's Propaganda tax."
+          },
+          "checkpoint": {
+            "id": "attacking-untaxed-fourth-opponent-accepted",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "B"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bear",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "goad-requires-attacking-untaxed-non-goader",
+          "rules": [
+            "508.1d",
+            "701.15b"
+          ],
+          "description": "Propaganda on one opponent does not excuse a goaded creature from attacking a separate untaxed non-goading opponent."
+        }
+      ]
+    },
+    {
+      "id": "reins-of-power-swaps-third-players-board-for-multiplayer-blocking",
+      "name": "Defending player casts Reins of Power on a third player to untap and borrow their creature as a blocker",
+      "summary": "In a three-player game, Player A attacks Player B with Hill Giant (3/3) while Player C controls a tapped Serra Angel (4/4). Before blockers, Player B casts Reins of Power targeting Player C, untapping Serra Angel and gaining control of it until end of turn (CR 613.1b). Player B legally blocks and kills Hill Giant with Serra Angel (CR 302.6, 509.1a), takes 0 damage, and returns Serra Angel to Player C during the cleanup step.",
+      "rules": [
+        "302.6",
+        "509.1a",
+        "514.2",
+        "613.1b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "giant",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reins",
+            "card": "reins_of_power",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "angel",
+            "card": "serra_angel",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_island_1",
+            "card": "island",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "giant->B"
+            ],
+            "description": "Player A attacks Player B with Hill Giant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reins",
+            "target": "C",
+            "description": "Before Declare Blockers, Player B casts Reins of Power targeting third player Player C."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reins of Power resolves, untapping Player C's Serra Angel and transferring control of it to Player B until end of turn."
+          },
+          "checkpoint": {
+            "id": "third-player-angel-untapped-and-borrowed",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "angel",
+                "controller": "B"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "angel",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "angel",
+                "attacker": "giant"
+              }
+            ],
+            "description": "Player B blocks Player A's Hill Giant with the borrowed Serra Angel."
+          },
+          "checkpoint": {
+            "id": "borrowed-angel-legally-blocks",
+            "assertions": [
+              {
+                "kind": "combat-blocked-status",
+                "attacker": "giant",
+                "blocked": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage resolves: Serra Angel kills Hill Giant and Player B takes 0 damage."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Finish combat damage and SBAs."
+          },
+          "checkpoint": {
+            "id": "attacker-killed-and-defender-unharmed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "giant",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "angel",
+                "damage": 3
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "After cleanup ends the until-end-of-turn control effect, Serra Angel returns to Player C."
+          },
+          "checkpoint": {
+            "id": "angel-returned-to-player-c",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "angel",
+                "controller": "C"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reins-of-power-third-party-untap-and-block",
+          "rules": [
+            "302.6",
+            "509.1a",
+            "613.1b"
+          ],
+          "description": "Reins of Power targeting a non-attacking opponent untaps and grants temporary control of their creatures in time to block an incoming attack."
+        }
+      ]
+    },
+    {
+      "id": "wizards-of-thay-flash-sorcery-and-octavia-pre-damage-8-8",
+      "name": "Wizards of Thay and its Myriad copy discount and flash-cast Rise from the Tides before combat damage to trigger Octavia's 8/8",
+      "summary": "In a three-player game, Player A attacks Player B with Wizards of Thay (3/3, Myriad), creating a token copy attacking Player C so both Wizards cumulatively reduce instant and sorcery costs by {2} (CR 601.2f, 702.116a). After Player B blocks original Wizards of Thay with a 4/4 Rumbling Baloth, Player A casts Rise from the Tides (a sorcery) during Declare Blockers via Wizards of Thay's flash permission (CR 601.3b) for {3}{U}. Octavia, Living Thesis's Magecraft turns Wizards of Thay into an 8/8 (CR 613.4b) before damage, Rise creates two 2/2 Zombies counting the two graveyard spells (CR 608.2n), and Wizards kills Baloth while the Myriad token hits Player C for 3.",
+      "rules": [
+        "601.2f",
+        "601.3b",
+        "608.2n",
+        "613.4b",
+        "702.116a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "octavia",
+            "card": "octavia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wizards",
+            "card": "wizards_of_thay",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "frantic_search",
+            "card": "frantic_search",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "rise",
+            "card": "rise_from_the_tides",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "baloth",
+            "card": "rumbling_baloth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "wizards->B"
+            ],
+            "description": "Player A attacks Player B with Wizards of Thay, triggering Myriad for Player C."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Myriad resolves, creating a tapped attacking Wizards of Thay token targeting Player C."
+          },
+          "checkpoint": {
+            "id": "myriad-copy-entered-battlefield",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Wizards of Thay",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "baloth",
+                "attacker": "wizards"
+              }
+            ],
+            "description": "Player B blocks original Wizards of Thay with 4/4 Rumbling Baloth."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rise",
+            "description": "Before combat damage, Player A casts sorcery Rise from the Tides at instant speed via Wizards of Thay for discounted {3}{U}, triggering Octavia targeting Wizards of Thay."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "wizards",
+            "description": "Octavia's Magecraft makes Wizards of Thay base 8/8 and Rise from the Tides creates two tapped 2/2 Zombies."
+          },
+          "checkpoint": {
+            "id": "flash-sorcery-and-octavia-resolved-before-damage",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "wizards",
+                "power": 8,
+                "toughness": 8
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "rise",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage step: 8/8 Wizards kills 4/4 Baloth while Myriad 3/3 hits Player C."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage and SBAs resolve."
+          },
+          "checkpoint": {
+            "id": "wizards-survives-baloth-and-myriad-hits-player-c",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "baloth",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wizards",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "wizards",
+                "damage": 4
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flash-sorcery-stacks-reduction-and-triggers-octavia-mid-combat",
+          "rules": [
+            "601.2f",
+            "601.3b",
+            "608.2n",
+            "613.4b"
+          ],
+          "description": "Wizards of Thay and its Myriad copy cumulatively discount and enable casting a sorcery in Declare Blockers to buff combat stats via Octavia before damage."
+        }
+      ]
+    },
+    {
+      "id": "alexios-optional-full-blocker-trample-vs-slicer-chump-blocked-double-strike",
+      "name": "Trampling Alexios may assign all 4 damage to a 1/1 blocker for 0 excess, while chump-blocked double-strike Slicer deals 0 to the defender",
+      "summary": "Player A attacks Player B with Alexios, Deimos of Kosmos (4/4 Trample) and Slicer, Hired Muscle (3/4 Double strike, no trample), each blocked by a 1/1 Eager Cadet. Slicer kills its blocker in first-strike damage (CR 702.4b) yet remains a blocked creature without trample and deals 0 regular damage to Player B (CR 509.1h, 510.1c). In regular combat damage, Player A exercises CR 702.19b's optional trample clause to assign all 4 of Alexios's damage to its 1/1 blocker and 0 to Player B.",
+      "rules": [
+        "509.1h",
+        "510.1c",
+        "702.4b",
+        "702.19b",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "alexios",
+            "card": "alexios",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slicer",
+            "card": "slicer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cadet_1",
+            "card": "eager_cadet",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cadet_2",
+            "card": "eager_cadet",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "alexios->B",
+              "slicer->B"
+            ],
+            "description": "Player A attacks Player B with Alexios (4/4 Trample) and Slicer (3/4 Double strike)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "cadet_1",
+                "attacker": "alexios"
+              },
+              {
+                "blocker": "cadet_2",
+                "attacker": "slicer"
+              }
+            ],
+            "description": "Player B chump-blocks Alexios with cadet_1 and Slicer with cadet_2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Enter Combat Damage: Slicer kills cadet_2 in first-strike combat damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "alexios",
+                "target": "cadet_1",
+                "amount": 4
+              }
+            ],
+            "description": "In regular combat damage, Player A optionally assigns all 4 of Alexios's trample damage to 1/1 cadet_1 (0 to Player B); blocked non-trampling Slicer deals 0 to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage and SBAs resolve."
+          },
+          "checkpoint": {
+            "id": "both-chump-blockers-die-and-defender-takes-zero",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cadet_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cadet_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "alexios",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "slicer",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trample-excess-is-optional-and-blocked-double-strike-deals-zero",
+          "rules": [
+            "509.1h",
+            "510.1c",
+            "702.4b",
+            "702.19b"
+          ],
+          "description": "A trampling attacker may assign all damage to its blocker rather than trampling over, and a blocked double-strike creature without trample deals 0 damage to the defending player even after killing its blocker in first-strike damage."
+        }
+      ]
+    }
+  ]
+}

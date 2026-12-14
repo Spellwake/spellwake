@@ -1,0 +1,1352 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k2a-priority-apnap-split-second-and-approach",
+  "title": "Stack & Priority: Single-Item LIFO Active-Player Windows, Smite After Adamant Will Over Murder, 3-Player APNAP Caustic Hound Exile, Upkeep Split Second vs Brewmaster Food, and Countered Second Approach",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.2b",
+        "summary": "An effect may state that a player wins the game; that effect only happens if the spell or ability containing it resolves."
+      },
+      {
+        "rule": "117.3a",
+        "summary": "The active player receives priority at the beginning of most steps and phases, including the upkeep step."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability (other than a mana ability) resolves."
+      },
+      {
+        "rule": "117.4",
+        "summary": "If all players pass in succession, the top spell or ability on the stack resolves; adding a new object to the stack resets the sequence of passes."
+      },
+      {
+        "rule": "405.5",
+        "summary": "When all players pass in succession, only the top (last-in) spell or ability on the stack resolves."
+      },
+      {
+        "rule": "503.1a",
+        "summary": "During the upkeep step, the active player receives priority after upkeep triggers are placed on the stack."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "A spell becomes cast once the steps of casting are complete, before it resolves."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Multiple simultaneous triggers are placed on the stack in APNAP (Active Player, Nonactive Player) order."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Dies triggers look back in time to the game state immediately before the creatures left the battlefield."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability that doesn't require a target, could add mana to a player's mana pool when it resolves, and isn't a loyalty ability is a mana ability."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "Linked abilities share information between an ability that exiles cards and a static ability referring to cards exiled with that object."
+      },
+      {
+        "rule": "608.2",
+        "summary": "A spell's instructions are carried out only when that spell resolves."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or ability are illegal on resolution, it fails to resolve."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Ability-adding and ability-removing effects are applied in Layer 6."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Within Layer 6, independent ability-adding and ability-removing effects apply in timestamp order."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' replace an event with a modified event as it occurs."
+      },
+      {
+        "rule": "701.5a",
+        "summary": "To counter a spell or ability means to cancel it, removing it from the stack so it doesn't resolve and none of its effects occur."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "While a spell with split second is on the stack, players can't cast other spells or activate abilities that aren't mana abilities."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "If a player has 0 or less life, that player loses the game as a state-based action."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves the game, all objects (including spells and abilities on the stack) owned or controlled by that player leave the game or are exiled."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (z-L6eaupcZE-01, XRgfdHHuy2I-02, TOZWDyafpqk-01, kXWGUvpe5Qw-02, snDPrUZahA8-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering single-item LIFO priority resets (CR 117.3b/117.4/405.5), stripping indestructible with Smite the Deathless after Adamant Will resolves over Murder (CR 613.7/614.1a), 3-player APNAP elimination exiling Caustic Hound triggers (CR 603.3b/800.4a), upkeep priority with Split Second Siege Smash stopping Hazel's Brewmaster + Devoted Druid Food combo (CR 117.3a/702.61a), and countering the second Approach of the Second Sun to prevent winning (CR 608.2/701.5a)."
+  },
+  "required_capabilities": [
+    "stack.single-item-lifo-and-active-player-priority-117-3b",
+    "layers.layer6-timestamp-remove-indestructible-and-exile-replacement",
+    "multiplayer.three-player-apnap-elimination-exiles-stack-triggers-800-4a",
+    "stack.split-second-allows-mana-ability-blocks-untap-702-61a",
+    "stack.countered-second-approach-does-not-win-608-2"
+  ],
+  "cards": {
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "baloth": {
+      "name": "Ravenous Baloth",
+      "oracle_id": "ee771e66-72f8-480f-9920-92c68ab93c3b",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Sacrifice a Beast: You gain 4 life.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "adamant_will": {
+      "name": "Adamant Will",
+      "oracle_id": "467e22c3-6107-40ff-afc7-5960710c970b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +2/+2 and gains indestructible until end of turn. (Damage and effects that say \"destroy\" don't destroy it.)"
+    },
+    "smite": {
+      "name": "Smite the Deathless",
+      "oracle_id": "37994591-3494-4314-a7da-49c112b0866f",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Smite the Deathless deals 3 damage to target creature. That creature loses indestructible until end of turn. If that creature would die this turn, exile it instead."
+    },
+    "day_of_judgment": {
+      "name": "Day of Judgment",
+      "oracle_id": "d057289d-5e28-43d5-8ff3-4a1bc723477d",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures."
+    },
+    "caustic_hound": {
+      "name": "Caustic Hound",
+      "oracle_id": "032cc574-f7e7-4753-9a30-76cbd45d9563",
+      "mana_cost": "{5}{B}",
+      "type_line": "Creature — Phyrexian Dog",
+      "oracle_text": "When this creature dies, each player loses 4 life.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "sultai_flayer": {
+      "name": "Sultai Flayer",
+      "oracle_id": "df621822-c811-40fa-99c1-ea9920bcd2e2",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Snake Shaman",
+      "oracle_text": "Whenever a creature you control with toughness 4 or greater dies, you gain 4 life.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "servo": {
+      "name": "Servo",
+      "oracle_id": "b6ca7bd1-d72e-4260-8b52-997ee1377279",
+      "mana_cost": "",
+      "type_line": "Token Artifact Creature — Servo",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "brewmaster": {
+      "name": "Hazel's Brewmaster",
+      "oracle_id": "e8180024-1979-4677-9a0d-e08d4b7c825a",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Squirrel Warlock",
+      "oracle_text": "Menace\nWhenever this creature enters or attacks, exile up to one target card from a graveyard and create a Food token.\nFoods you control have all activated abilities of all creature cards exiled with this creature.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "devoted_druid": {
+      "name": "Devoted Druid",
+      "oracle_id": "cb814e16-acf7-41d5-a357-1323dcc369f3",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "food": {
+      "name": "Food",
+      "oracle_id": "a468338f-635e-4206-89d6-72d723071d45",
+      "mana_cost": "",
+      "type_line": "Token Artifact — Food",
+      "oracle_text": "{2}, {T}, Sacrifice this token: You gain 3 life."
+    },
+    "siege_smash": {
+      "name": "Siege Smash",
+      "oracle_id": "4e07d30a-d29a-49bc-ab49-41ea4116a18c",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nChoose one —\n• Destroy target artifact.\n• Target creature gets +3/+2 and gains trample until end of turn."
+    },
+    "approach": {
+      "name": "Approach of the Second Sun",
+      "oracle_id": "e4125377-34c0-4b54-bdf8-4e88f5d24565",
+      "mana_cost": "{6}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "If this spell was cast from your hand and you've cast another spell named Approach of the Second Sun this game, you win the game. Otherwise, put Approach of the Second Sun into its owner's library seventh from the top and you gain 7 life."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "priority-reset-single-lifo-resolution-and-active-player-window",
+      "name": "A response resets priority passes, only the top spell resolves LIFO, and the active player receives priority next before lower spells resolve",
+      "summary": "Active Player A holds priority to stack Lightning Bolt and Shock targeting Player B, then passes. Player B responds with Counterspell targeting Shock, restarting priority passes (CR 117.4). Once both pass, only Counterspell resolves (CR 405.5), leaving Lightning Bolt on the stack; Active Player A (not responder B) receives priority next (CR 117.3b) and casts a second Shock before Lightning Bolt resolves.",
+      "rules": [
+        "117.3b",
+        "117.4",
+        "405.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock_1",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock_2",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Active Player A casts Lightning Bolt targeting Player B and holds priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock_1",
+            "target": "B",
+            "description": "Holding priority, Player A stacks Shock #1 targeting Player B above Lightning Bolt."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "shock_1",
+            "description": "Player B responds with Counterspell targeting Shock #1, resetting priority passes."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Both players pass; only the top spell (Counterspell) resolves, countering Shock #1 while Lightning Bolt remains on the stack."
+          },
+          "checkpoint": {
+            "id": "only-counterspell-resolved-bolt-remains",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shock_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "bolt"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock_2",
+            "target": "B",
+            "description": "Active Player A receives priority next (CR 117.3b) and casts Shock #2 targeting Player B while Lightning Bolt is still on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Shock #2 resolves LIFO before Lightning Bolt, dropping Player B to 18 life."
+          },
+          "checkpoint": {
+            "id": "shock-2-resolves-before-bolt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "stack-contains",
+                "source": "bolt"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lightning Bolt resolves last, dropping Player B to 15 life."
+          },
+          "checkpoint": {
+            "id": "bolt-resolves-last-stack-empty",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "single-item-lifo-and-active-player-priority-after-resolution",
+          "rules": [
+            "117.3b",
+            "117.4",
+            "405.5"
+          ],
+          "description": "Adding a response resets priority passes, resolving the stack resolves only the top item, and the active player receives priority again before lower items resolve."
+        }
+      ]
+    },
+    {
+      "id": "adamant-will-resolves-then-smite-the-deathless-strips-indestructible-before-murder",
+      "name": "After Adamant Will resolves over Murder, priority returns so Smite the Deathless strips indestructible before Murder resolves and exiles the creature",
+      "summary": "Active Player A casts Murder targeting Player B's 4/4 Ravenous Baloth. Player B responds with Adamant Will (+2/+2 and indestructible). Once Adamant Will resolves, Ravenous Baloth is a 6/6 with indestructible while Murder stays on the stack (CR 405.5). Active Player A receives priority again (CR 117.3b) and casts Smite the Deathless, which deals 3 nonlethal damage, removes indestructible via later Layer 6 timestamp (CR 613.1f, 613.7), and sets an exile replacement (CR 614.1a); Murder then resolves and exiles Ravenous Baloth.",
+      "rules": [
+        "117.3b",
+        "405.5",
+        "613.1f",
+        "613.7",
+        "614.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "baloth",
+            "card": "baloth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "smite",
+            "card": "smite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "adamant_will",
+            "card": "adamant_will",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "baloth",
+            "description": "Player A casts Murder targeting Player B's 4/4 Ravenous Baloth."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "adamant_will",
+            "target": "baloth",
+            "description": "Player B responds with Adamant Will targeting Ravenous Baloth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Adamant Will resolves, making Ravenous Baloth 6/6 with indestructible while Murder stays on the stack."
+          },
+          "checkpoint": {
+            "id": "baloth-is-6-6-indestructible-under-murder",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "baloth",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "baloth",
+                "abilities": [
+                  "Indestructible"
+                ]
+              },
+              {
+                "kind": "stack-contains",
+                "source": "murder"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "smite",
+            "target": "baloth",
+            "description": "Active Player A receives priority before Murder resolves (CR 117.3b) and casts Smite the Deathless targeting Ravenous Baloth."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Smite the Deathless resolves: deals 3 nonlethal damage, removes indestructible via later Layer 6 timestamp, and creates an exile replacement."
+          },
+          "checkpoint": {
+            "id": "smite-strips-indestructible-before-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "baloth",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "baloth",
+                "damage": 3
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "baloth",
+                "abilities": [
+                  "Indestructible"
+                ]
+              },
+              {
+                "kind": "stack-contains",
+                "source": "murder"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder now resolves and destroys Ravenous Baloth; Smite the Deathless's replacement effect exiles it instead of putting it into the graveyard."
+          },
+          "checkpoint": {
+            "id": "murder-exiles-baloth-via-smite-replacement",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "baloth",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "murder",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "priority-after-adamant-will-enables-smite-then-murder-exile",
+          "rules": [
+            "117.3b",
+            "405.5",
+            "613.1f",
+            "613.7",
+            "614.1a"
+          ],
+          "description": "Players receive priority after Adamant Will resolves before Murder resolves, allowing Smite the Deathless to overwrite indestructible in Layer 6 and replace Murder's destruction with exile."
+        }
+      ]
+    },
+    {
+      "id": "three-player-apnap-day-of-judgment-blood-artist-eliminates-caustic-hound-triggers",
+      "name": "In a 3-player game on Player C's turn, APNAP puts Player B's Blood Artist triggers above Player A's Caustic Hound and Sultai Flayer triggers, eliminating Player A and exiling their queued triggers",
+      "summary": "On Active Player C's turn in turn order C -> A -> B, Player C resolves Day of Judgment, destroying Player A's Caustic Hound (4/4) and Sultai Flayer (3/4) along with Player B's Blood Artist and three 1/1 Servos (6 total creatures). Under CR 603.3b and 603.10a, Player A's Caustic Hound and two Sultai Flayer triggers go on the stack below Player B's six Blood Artist triggers targeting Player A. Four Blood Artist triggers resolve first (CR 405.5), dropping Player A from 4 to 0 life and raising Player B from 4 to 8; SBA CR 704.5a eliminates Player A, and CR 800.4a exiles Player A's queued Caustic Hound and Sultai Flayer triggers so Players B and C take 0 damage from Caustic Hound.",
+      "rules": [
+        "405.5",
+        "603.3b",
+        "603.10a",
+        "608.2b",
+        "704.5a",
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "A",
+            "life": 4
+          },
+          {
+            "id": "B",
+            "life": 4
+          }
+        ],
+        "active_player": "C",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "day_of_judgment",
+            "card": "day_of_judgment",
+            "owner": "C",
+            "controller": "C",
+            "zone": "HAND"
+          },
+          {
+            "alias": "caustic_hound",
+            "card": "caustic_hound",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sultai_flayer",
+            "card": "sultai_flayer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blood_artist",
+            "card": "blood_artist",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "servo_1",
+            "card": "servo",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "servo_2",
+            "card": "servo",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "servo_3",
+            "card": "servo",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "C",
+            "source": "day_of_judgment",
+            "description": "Active Player C casts Day of Judgment."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "A",
+            "description": "Day of Judgment destroys all six creatures; APNAP (C -> A -> B) stacks Player A's Caustic Hound (1) and Sultai Flayer (2) triggers below Player B's six Blood Artist triggers targeting Player A."
+          },
+          "checkpoint": {
+            "id": "apnap-stacks-blood-artist-above-hound-and-flayer",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "caustic_hound",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sultai_flayer",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blood_artist",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "blood_artist",
+                "count": 6
+              },
+              {
+                "kind": "trigger-count",
+                "source": "caustic_hound",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "sultai_flayer",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Four Blood Artist triggers resolve first, reducing Player A to 0 life (raising Player B to 8); SBA CR 704.5a eliminates Player A, CR 800.4a exiles Player A's queued Caustic Hound and Sultai Flayer triggers, and the remaining two Blood Artist triggers targeting A fail to resolve."
+          },
+          "checkpoint": {
+            "id": "player-a-eliminated-and-caustic-hound-never-resolves",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 8
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "apnap-elimination-exiles-departed-players-stack-triggers",
+          "rules": [
+            "405.5",
+            "603.3b",
+            "603.10a",
+            "704.5a",
+            "800.4a"
+          ],
+          "description": "In 3-player APNAP order C -> A -> B, Player B's Blood Artist triggers resolve first and eliminate Player A, causing CR 800.4a to exile Player A's Caustic Hound and Sultai Flayer triggers before they can resolve."
+        }
+      ]
+    },
+    {
+      "id": "siege-smash-split-second-upkeep-stops-brewmaster-devoted-druid-food",
+      "name": "Active Player A casts Split Second Siege Smash at the start of upkeep to stop Player B's Hazel's Brewmaster + Devoted Druid Food combo",
+      "summary": "On Turn 4, Player B casts Hazel's Brewmaster and exiles Devoted Druid from their graveyard, granting all Foods Player B controls Devoted Druid's activated abilities (CR 607.2a). When Turn 5 begins, Active Player A receives priority first in the upkeep step (CR 117.3a, 503.1a) and immediately casts Siege Smash (Split second, mode 0: Destroy target artifact) targeting Player B's Food. While Siege Smash is on the stack, Split second (CR 702.61a) still permits activating the Food's {T}: Add {G} mana ability (CR 605.1a) but forbids activating the non-mana untap ability, allowing Siege Smash to destroy the Food.",
+      "rules": [
+        "117.3a",
+        "503.1a",
+        "605.1a",
+        "607.2a",
+        "702.61a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "brewmaster",
+            "card": "brewmaster",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "devoted_druid",
+            "card": "devoted_druid",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "food_token",
+            "card": "food",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "siege_smash",
+            "card": "siege_smash",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "brewmaster",
+            "description": "Player B casts Hazel's Brewmaster on Turn 4."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "devoted_druid",
+            "description": "Hazel's Brewmaster resolves and its ETB exiles Devoted Druid from Player B's graveyard, granting Devoted Druid's activated abilities to Foods Player B controls."
+          },
+          "checkpoint": {
+            "id": "brewmaster-exiles-druid",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "brewmaster",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "devoted_druid",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Turn 5 Upkeep where Active Player A receives priority first (CR 117.3a, 503.1a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m1",
+            "ability": "tap-for-R",
+            "description": "Player A taps Mountain #1 for {R}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "m2",
+            "ability": "tap-for-R",
+            "description": "Player A taps Mountain #2 for {R}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "siege_smash",
+            "mode": 0,
+            "target": "food_token",
+            "description": "Active Player A casts Siege Smash (Split second, mode 0: Destroy target artifact) targeting Player B's Food token."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "food_token",
+            "ability": "tap-for-G",
+            "description": "Under Split second, Player B legally activates the Food's granted {T}: Add {G} mana ability (CR 605.1a, 702.61a)."
+          },
+          "checkpoint": {
+            "id": "mana-ability-allowed-under-split-second",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "food_token",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "food_token",
+            "ability": "put-minus-counter-untap",
+            "description": "Player B attempts to activate the Food's granted non-mana untap ability ('Put a -1/-1 counter on this permanent: Untap this permanent') while Siege Smash is on the stack."
+          },
+          "checkpoint": {
+            "id": "nonmana-untap-rejected-by-split-second",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "food_token",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "food_token",
+                "counters": {
+                  "-1/-1": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Siege Smash resolves and destroys the Food token."
+          },
+          "checkpoint": {
+            "id": "siege-smash-destroys-food",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "siege_smash",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "split-second-permits-mana-ability-blocks-untap-ability",
+          "rules": [
+            "117.3a",
+            "503.1a",
+            "605.1a",
+            "607.2a",
+            "702.61a"
+          ],
+          "description": "Casting Siege Smash with upkeep priority prevents activating Devoted Druid's non-mana untap ability on a Brewmaster Food while still permitting its {T}: Add {G} mana ability."
+        }
+      ]
+    },
+    {
+      "id": "countering-second-approach-of-the-second-sun-prevents-win",
+      "name": "Countering the second Approach of the Second Sun prevents the win because winning occurs only upon resolution",
+      "summary": "Player A casts and resolves a first Approach of the Second Sun from hand (gaining 7 life and tucking it seventh from the top). Later, Player A casts a second Approach of the Second Sun from hand, and Player B counters it with Counterspell. Under CR 608.2 and 701.5a, Approach's win condition is a spell-resolution effect rather than a cast trigger, so countering the second copy puts it into the graveyard and neither wins the game nor eliminates Player B.",
+      "rules": [
+        "104.2b",
+        "601.2i",
+        "608.2",
+        "701.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "approach_1",
+            "card": "approach",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "approach_2",
+            "card": "approach",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_lib_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_lib_7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "approach_1",
+            "description": "Player A casts the first Approach of the Second Sun from hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First Approach of the Second Sun resolves: Player A gains 7 life (20 -> 27) and tucks Approach seventh from the top."
+          },
+          "checkpoint": {
+            "id": "first-approach-resolved-and-tucked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 27
+              },
+              {
+                "kind": "object-zone",
+                "object": "approach_1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "approach_2",
+            "description": "Player A casts the second Approach of the Second Sun from hand."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "approach_2",
+            "description": "Player B responds with Counterspell targeting the second Approach of the Second Sun."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters the second Approach of the Second Sun; because it does not resolve, Player A does not win the game."
+          },
+          "checkpoint": {
+            "id": "countered-second-approach-does-not-win",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "approach_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 27
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "second-approach-must-resolve-to-win",
+          "rules": [
+            "104.2b",
+            "601.2i",
+            "608.2",
+            "701.5a"
+          ],
+          "description": "Approach of the Second Sun's win instruction executes only during resolution; countering the second cast prevents winning."
+        }
+      ]
+    }
+  ]
+}

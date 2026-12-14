@@ -1571,28 +1571,6 @@ impl EffectWindow {
             let Instruction::MutateObject(mut spec) = instruction else {
                 unreachable!();
             };
-            if let crate::toolbox::ObjectMutation::TokenAttach(
-                crate::toolbox::TokenAttachOp::CreateCopy(ref mut copy),
-            ) = spec.op
-                && let Some(attach_query) = copy.attach_to.take()
-            {
-                let attach_spec = crate::toolbox::MutateObjectSpec::all(
-                    crate::toolbox::ObjectQuery::CreatedTokens,
-                    crate::toolbox::ObjectMutation::Attach(crate::toolbox::AttachOp::ToObject {
-                        host: attach_query,
-                        ability: None,
-                    }),
-                );
-                self.splice_replacing_current_op(
-                    entry.id(),
-                    index,
-                    &[
-                        Instruction::MutateObject(spec),
-                        Instruction::MutateObject(Box::new(attach_spec)),
-                    ],
-                )?;
-                return Ok(StepOutcome::Continue);
-            }
             let mut donors = self.eval_object_query_at(
                 entry.controller(),
                 Some(entry),
@@ -1629,6 +1607,62 @@ impl EffectWindow {
                     ops.push(Instruction::MutateObject(Box::new(single)));
                 }
                 self.splice_replacing_current_op(entry.id(), index, &ops)?;
+                return Ok(StepOutcome::Continue);
+            }
+            if let crate::toolbox::ObjectMutation::TokenAttach(
+                crate::toolbox::TokenAttachOp::CreateCopy(ref mut copy),
+            ) = spec.op
+                && let Some(attach_query) = copy.attach_to.take()
+            {
+                // CR 303.4g: If an effect creates an Aura token attached to a specified object
+                // and the Aura token's Layer 1 copiable enchant restriction cannot legally
+                // enchant that object (e.g. Arna Kennerüd copying Animate Dead onto a
+                // battlefield creature), the Aura token isn't created at all.
+                let aura_blocked = if let Some(&donor) = donors.first()
+                    && let Some((program, _)) = self.token_copy_donor(donor)
+                    && let Some(crate::attachment::AttachmentKind::Aura(enchant)) =
+                        program.permanent().and_then(|p| p.attachment)
+                    && !(copy.replace_types
+                        && !copy.extra_types.is_empty()
+                        && !copy.extra_types.contains(&CardType::Enchantment))
+                {
+                    let hosts = self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        &attach_query,
+                        self.resolution_cursor(),
+                    )?;
+                    let evaluated = self.evaluated_characteristics()?;
+                    !hosts.iter().any(|&host| {
+                        self.enchant_permits(
+                            enchant,
+                            TargetRef::Object(host),
+                            entry.controller(),
+                            &evaluated,
+                        )
+                    })
+                } else {
+                    false
+                };
+                if aura_blocked {
+                    self.advance_instruction()?;
+                    return Ok(StepOutcome::Continue);
+                }
+                let attach_spec = crate::toolbox::MutateObjectSpec::all(
+                    crate::toolbox::ObjectQuery::CreatedTokens,
+                    crate::toolbox::ObjectMutation::Attach(crate::toolbox::AttachOp::ToObject {
+                        host: attach_query,
+                        ability: None,
+                    }),
+                );
+                self.splice_replacing_current_op(
+                    entry.id(),
+                    index,
+                    &[
+                        Instruction::MutateObject(spec),
+                        Instruction::MutateObject(Box::new(attach_spec)),
+                    ],
+                )?;
                 return Ok(StepOutcome::Continue);
             }
             let crate::toolbox::ObjectMutation::TokenAttach(
@@ -2713,6 +2747,15 @@ impl EffectWindow {
                 && !moved.is_empty()
             {
                 materialize_last_moved_in_body(&mut materialized_body, &moved);
+            }
+            // CR 608.2h: Delayed triggered abilities whose body does not declare its own target
+            // cannot resolve parent-resolution values (`TargetObject` stats, `ResolutionX`, etc.)
+            // once the creating spell/ability leaves the stack. Snapshot those values at creation.
+            if matches!(materialized_body.target, crate::program::BodyTarget::None) {
+                self.materialize_resolving_values_in_body(
+                    entry.controller(),
+                    &mut materialized_body,
+                );
             }
             if let crate::turn::StepTarget::NextGameFirstStep(inner_step) = step {
                 self.pending_next_game_triggers
@@ -6018,6 +6061,7 @@ impl EffectWindow {
             self.apply_mana_production_replacements(
                 &before_snapshot.view().evaluated,
                 source_id,
+                None,
                 entry.controller(),
                 false,
                 produced,
@@ -6788,7 +6832,10 @@ fn materialize_last_moved_in_query(query: &mut crate::toolbox::ObjectQuery, move
     }
 }
 
-fn materialize_last_moved_in_body(body: &mut crate::program::ExecutableBody, moved: &[ObjectId]) {
+pub(super) fn materialize_last_moved_in_body(
+    body: &mut crate::program::ExecutableBody,
+    moved: &[ObjectId],
+) {
     for op in &mut body.instructions {
         match op {
             Instruction::ZoneOp(spec) => {
@@ -6813,6 +6860,55 @@ fn materialize_last_moved_in_body(body: &mut crate::program::ExecutableBody, mov
                 materialize_last_moved_in_body(body, moved);
             }
             _ => {}
+        }
+    }
+}
+
+impl EffectWindow {
+    fn snapshot_value_expr_if_needed(
+        &self,
+        controller: SeatId,
+        expr: &mut crate::program::ValueExpr,
+    ) {
+        if expr.uses_target()
+            && let Ok(val) = self.resolve_value_expr(controller, expr)
+        {
+            *expr = crate::program::ValueExpr::Literal(val);
+        }
+    }
+
+    fn materialize_resolving_values_in_body(
+        &self,
+        controller: SeatId,
+        body: &mut crate::program::ExecutableBody,
+    ) {
+        for op in &mut body.instructions {
+            match op {
+                Instruction::MutatePlayer(spec) => {
+                    if let crate::toolbox::PlayerMutation::AddMana(
+                        crate::program::EffectManaYield::Counted { amount, .. },
+                    ) = &mut spec.op
+                    {
+                        self.snapshot_value_expr_if_needed(controller, amount);
+                    }
+                }
+                Instruction::AdjustLife(spec) => match &mut spec.op {
+                    crate::toolbox::LifeOp::Gain(v)
+                    | crate::toolbox::LifeOp::Lose(v)
+                    | crate::toolbox::LifeOp::Set(v) => {
+                        self.snapshot_value_expr_if_needed(controller, v);
+                    }
+                    _ => {}
+                },
+                Instruction::DrawCards(spec) => {
+                    self.snapshot_value_expr_if_needed(controller, &mut spec.amount);
+                }
+                Instruction::ForEach { body, .. }
+                | Instruction::ForEachPlayerQuery { body, .. } => {
+                    self.materialize_resolving_values_in_body(controller, body);
+                }
+                _ => {}
+            }
         }
     }
 }

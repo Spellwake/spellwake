@@ -1,0 +1,1375 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/kic-k4a-suspend-exile-durations-aura-hexproof-layers-and-disguise",
+  "title": "Alaundo creating suspended cards (CR 702.62b), Banishing Light duration vs Oblivion Ring trigger mid-Austere Command, Hourglass + Shielding Plax bypassing Hexproof and locking out Feather's controller, Titania's Song 0/0 artifact counter survival, and Disguise Gatekeeper winning over Split Second Angel's Grace",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "109.5",
+        "summary": "The words 'you' and 'your' on an object refer to that object's controller; an Aura controlled by Player A on Player B's creature treats Player B as 'your opponent'."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a face-down creature face up by paying its morph or disguise cost is a special action that does not use the stack and is legal under Split Second."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "An Aura entering the battlefield without being cast does not target; its controller chooses a legal object for it to enchant, bypassing Hexproof."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Until-end-of-turn continuous effects end simultaneously during the cleanup step."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities that trigger during the resolution of a spell or ability wait until the spell finishes resolving before being placed on the stack."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "A resolving spell or ability follows its instructions in the order written on the card."
+      },
+      {
+        "rule": "610.3",
+        "summary": "One-shot exile effects with a stated duration ('until this leaves the battlefield') return the exiled card immediately when the duration ends, even mid-resolution."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects such as Titania's Song making noncreature artifacts into artifact creatures."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects such as Titania's Song stripping Indestructible."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b sets base power and toughness to specific values such as 0/0 for mana value 0 artifacts under Titania's Song."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies modifications from +1/+1 counters after Layer 7b base power and toughness setting."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "Hexproof prevents an object from being the target of spells or abilities opponents control, not from being chosen by an untargeted Aura entering via CR 303.4f."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "Split second prevents players from casting spells or activating non-mana abilities while the spell is on the stack."
+      },
+      {
+        "rule": "702.61b",
+        "summary": "Players may still take special actions (such as turning a Disguise creature face up) and triggered abilities still trigger and resolve normally while a Split Second spell is on the stack."
+      },
+      {
+        "rule": "702.62a",
+        "summary": "At the beginning of a player's upkeep, a suspended card triggers to remove a time counter from itself."
+      },
+      {
+        "rule": "702.62b",
+        "summary": "A card is 'suspended' if it is in the exile zone, has suspend, and has a time counter on it, regardless of what effect exiled it."
+      },
+      {
+        "rule": "702.168b",
+        "summary": "Turning a face-down creature with Disguise face up for its disguise cost is a CR 116.2b special action that triggers turn-face-up abilities."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (HJOyVDvi_9U-03, cGqe53Kz4Co-01, zRrmSpLDX7g-01, PuHrxTuku4w-02, EcJ0mHUbYfs-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Alaundo the Seer exiling Greater Gargadon so it counts as suspended under CR 702.62b, Austere Command destroying Banishing Light's immediately returned Bear while sparing Oblivion Ring's delayed-trigger Bear, Hourglass of the Lost returning Shielding Plax onto hexproof Feather and locking out Feather's own controller via CR 109.5, Titania's Song animating MV-0 artifacts where Layer 7c +1/+1 counters save against CR 704.5f while lingering until cleanup, and turning Disguise Unyielding Gatekeeper face up under Split Second Angel's Grace to flicker Thassa's Oracle for the win above Angel's Grace."
+  },
+  "required_capabilities": [
+    "zones.alaundo-exiled-suspend-card-counts-as-suspended-702-62b",
+    "zones.banishing-light-mid-resolution-return-vs-oblivion-ring-610-3",
+    "zones.noncast-aura-bypasses-hexproof-and-controller-opponents-lock-303-4f",
+    "layers.titanias-song-zero-mv-layer7b-vs-counters-layer7c-and-linger",
+    "special-actions.disguise-flicker-thassas-oracle-over-split-second-116-2b"
+  ],
+  "cards": {
+    "alaundo": {
+      "name": "Alaundo the Seer",
+      "oracle_id": "1e048c15-50d6-4313-880a-e04348952a51",
+      "mana_cost": "{2}{G}{U}",
+      "type_line": "Legendary Creature — Human Shaman",
+      "oracle_text": "{T}: Draw a card, then exile a card from your hand and put a number of time counters on it equal to its mana value. It gains \"When the last time counter is removed from this card, if it's exiled, you may cast it without paying its mana cost. If you cast a creature spell this way, it gains haste until end of turn.\" Then remove a time counter from each other card you own in exile.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "greater_gargadon": {
+      "name": "Greater Gargadon",
+      "oracle_id": "406b4b1d-756b-4062-897d-3693832086a0",
+      "mana_cost": "{9}{R}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Suspend 10—{R}\nSacrifice an artifact, creature, or land: Remove a time counter from this card. Activate only if this card is suspended.",
+      "power": "9",
+      "toughness": "7"
+    },
+    "banishing_light": {
+      "name": "Banishing Light",
+      "oracle_id": "f28b21a6-f7ce-437a-8c5b-0423cb55cefb",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile target nonland permanent an opponent controls until this enchantment leaves the battlefield."
+    },
+    "oblivion_ring": {
+      "name": "Oblivion Ring",
+      "oracle_id": "bd9b9772-f5f9-4c6b-913e-7193bea5d0a7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile another target nonland permanent.\nWhen this enchantment leaves the battlefield, return the exiled card to the battlefield under its owner's control."
+    },
+    "austere_command": {
+      "name": "Austere Command",
+      "oracle_id": "09cc8709-fe10-472a-b05c-e89f3523018d",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose two —\n• Destroy all artifacts.\n• Destroy all enchantments.\n• Destroy all creatures with mana value 3 or less.\n• Destroy all creatures with mana value 4 or greater."
+    },
+    "hourglass_of_the_lost": {
+      "name": "Hourglass of the Lost",
+      "oracle_id": "bf89bd6d-aa6c-4fd8-9278-151529ab0e62",
+      "mana_cost": "{2}{W}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {W}. Put a time counter on this artifact.\n{T}, Remove X time counters from this artifact and exile it: Return each nonland permanent card with mana value X from your graveyard to the battlefield. Activate only as a sorcery."
+    },
+    "shielding_plax": {
+      "name": "Shielding Plax",
+      "oracle_id": "e9bdb194-745d-4abb-9312-a65a68c40a18",
+      "mana_cost": "{2}{G/U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "({G/U} can be paid with either {G} or {U}.)\nEnchant creature\nWhen this Aura enters, draw a card.\nEnchanted creature can't be the target of spells or abilities your opponents control."
+    },
+    "lorans_escape": {
+      "name": "Loran's Escape",
+      "oracle_id": "1a9048d6-f3fa-4f3b-9baa-35318177bc6e",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature gains hexproof and indestructible until end of turn. Scry 1."
+    },
+    "feather": {
+      "name": "Feather, the Redeemed",
+      "oracle_id": "aa219936-661b-4ccb-8741-78b70cff2b1a",
+      "mana_cost": "{R}{W}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying\nWhenever you cast an instant or sorcery spell that targets a creature you control, exile that card instead of putting it into your graveyard as it resolves. If you do, return it to your hand at the beginning of the next end step.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "titanias_song": {
+      "name": "Titania's Song",
+      "oracle_id": "30ac0f06-3dd3-4827-8136-4cf8adbf9b12",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn."
+    },
+    "darksteel_relic": {
+      "name": "Darksteel Relic",
+      "oracle_id": "2bda1fb1-528c-4e66-89f1-bb1a85e9181e",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "Indestructible (Effects that say \"destroy\" don't destroy this artifact.)"
+    },
+    "mox_amber": {
+      "name": "Mox Amber",
+      "oracle_id": "7a43bd27-fdd8-41f0-9bc4-92568f3408f1",
+      "mana_cost": "{0}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "{T}: Add one mana of any color among legendary creatures and planeswalkers you control."
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "thassas_oracle": {
+      "name": "Thassa's Oracle",
+      "oracle_id": "1de1b591-a73f-4974-b507-8c63e07a0868",
+      "mana_cost": "{U}{U}",
+      "type_line": "Creature — Merfolk Wizard",
+      "oracle_text": "When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game. (Each {U} in the mana costs of permanents you control counts toward your devotion to blue.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "angels_grace": {
+      "name": "Angel's Grace",
+      "oracle_id": "66ca8a60-e028-4a5f-8177-860b888cb9d1",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nYou can't lose the game this turn and your opponents can't win the game this turn. Until end of turn, damage that would reduce your life total to less than 1 reduces it to 1 instead."
+    },
+    "unyielding_gatekeeper": {
+      "name": "Unyielding Gatekeeper",
+      "oracle_id": "3c8fa799-7f30-4532-8317-f37a7ab787de",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Elephant Cleric",
+      "oracle_text": "Disguise {1}{W} (You may cast this card face down for {3} as a 2/2 creature with ward {2}. Turn it face up any time for its disguise cost.)\nWhen this creature is turned face up, exile another target nonland permanent. If you controlled it, return it to the battlefield tapped. Otherwise, its controller creates a 2/2 white and blue Detective creature token.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "alaundo-exiled-suspend-card-counts-as-suspended-702-62b",
+      "name": "Greater Gargadon exiled with time counters by Alaundo the Seer counts as suspended under CR 702.62b for both its sacrifice ability and upkeep Suspend ticks",
+      "summary": "On Player B's end step, Player A activates Alaundo the Seer, drawing a card, exiling Greater Gargadon (MV 10, Suspend 10—{R}) from hand with 10 time counters, and removing 1 time counter from a non-Suspend Grizzly Bears already exiled with 2 time counters. Under CR 702.62b, Greater Gargadon is in exile, has suspend, and has time counters, so it counts as suspended: Player A legally activates its 'Activate only if this card is suspended' ability sacrificing Mountain (10 -> 9), and on Player A's upkeep Suspend removes another time counter (9 -> 8) while non-Suspend Grizzly Bears stays at 1 time counter.",
+      "rules": [
+        "702.62a",
+        "702.62b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "alaundo",
+            "card": "alaundo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gargadon",
+            "card": "greater_gargadon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "exiled_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 2
+            }
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "alaundo",
+            "ability": "exile-with-time-counters",
+            "description": "During Player B's end step, Player A taps Alaundo the Seer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "gargadon",
+            "description": "Alaundo draws a card, exiles Greater Gargadon (MV 10) with 10 time counters, and removes 1 time counter from exiled Grizzly Bears (2 -> 1)."
+          },
+          "checkpoint": {
+            "id": "alaundo-exiled-gargadon-with-ten-time-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gargadon",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "gargadon",
+                "counters": {
+                  "time": 10
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "exiled_bears",
+                "counters": {
+                  "time": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "gargadon",
+            "from_zone": "EXILE",
+            "sacrifice": "a_mountain",
+            "ability": "remove-time-counter",
+            "description": "Because Greater Gargadon counts as suspended under CR 702.62b, Player A legally activates its sacrifice ability from exile, sacrificing Mountain to remove a time counter (10 -> 9)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Greater Gargadon's activated ability removes 1 time counter."
+          },
+          "checkpoint": {
+            "id": "gargadon-activated-as-suspended-nine-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_mountain",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "gargadon",
+                "counters": {
+                  "time": 9
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 6 upkeep; Suspend's upkeep trigger fires for suspended Greater Gargadon (9 -> 8) while non-Suspend Grizzly Bears stays at 1 time counter."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Suspend's upkeep trigger removes 1 time counter from Greater Gargadon."
+          },
+          "checkpoint": {
+            "id": "upkeep-suspend-ticked-gargadon-not-bears",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "gargadon",
+                "counters": {
+                  "time": 8
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "exiled_bears",
+                "counters": {
+                  "time": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exiled-suspend-card-with-time-counter-is-suspended",
+          "rules": [
+            "702.62a",
+            "702.62b"
+          ],
+          "description": "Any card in exile that has Suspend and at least one time counter counts as suspended under CR 702.62b even when exiled by Alaundo the Seer."
+        }
+      ]
+    },
+    {
+      "id": "austere-command-kills-banishing-light-bear-but-spares-oblivion-ring-bear",
+      "name": "Austere Command destroys Banishing Light's immediately returned Bear (CR 610.3) while Oblivion Ring's Bear returns after resolution (CR 603.3) and survives",
+      "summary": "Player A exiles Player B's bear_bl with Banishing Light (single duration-based exile ability) and Player B's bear_or with Oblivion Ring (separate LTB return trigger). Player A then casts Austere Command choosing Mode 2 (Destroy all enchantments) and Mode 3 (Destroy all creatures with MV 3 or less). During Mode 2 (CR 608.2c), both enchantments are destroyed; Banishing Light returns bear_bl immediately mid-resolution (CR 610.3), so Mode 3 destroys bear_bl. Oblivion Ring's LTB trigger cannot stack until Austere Command finishes resolving (CR 603.3), so bear_or returns safely afterward.",
+      "rules": [
+        "603.3",
+        "608.2c",
+        "610.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "banishing_light",
+            "card": "banishing_light",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "oblivion_ring",
+            "card": "oblivion_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "austere_command",
+            "card": "austere_command",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_bl",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_or",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "banishing_light",
+            "description": "Player A casts Banishing Light for {2}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bear_bl",
+            "description": "Banishing Light enters and exiles bear_bl until Banishing Light leaves the battlefield."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oblivion_ring",
+            "description": "Player A casts Oblivion Ring for {2}{W}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bear_or",
+            "description": "Oblivion Ring enters and its ETB exiles bear_or."
+          },
+          "checkpoint": {
+            "id": "both-bears-exiled-by-different-exilers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_bl",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_or",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "austere_command",
+            "modes": [
+              1,
+              2
+            ],
+            "description": "Player A casts Austere Command ({4}{W}{W}) choosing Mode 2 (Destroy all enchantments) and Mode 3 (Destroy all creatures with mana value 3 or less)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Austere Command resolves sequentially (CR 608.2c): Mode 2 destroys Banishing Light and Oblivion Ring; Banishing Light immediately returns bear_bl (CR 610.3) so Mode 3 destroys bear_bl, while Oblivion Ring's LTB trigger waits for the stack (CR 603.3) leaving bear_or safely in exile during Mode 3."
+          },
+          "checkpoint": {
+            "id": "bear-bl-destroyed-while-bear-or-awaits-ltb-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "banishing_light",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "oblivion_ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_bl",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_or",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Oblivion Ring's LTB trigger resolves and returns bear_or to Player B's battlefield."
+          },
+          "checkpoint": {
+            "id": "oblivion-ring-bear-survived-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_bl",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bear_or",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "duration-exile-returns-mid-resolution-unlike-ltb-trigger",
+          "rules": [
+            "603.3",
+            "608.2c",
+            "610.3"
+          ],
+          "description": "Banishing Light returns its exiled permanent immediately mid-resolution of Austere Command so the later creature-destruction mode destroys it, whereas Oblivion Ring's separate LTB trigger waits until after resolution."
+        }
+      ]
+    },
+    {
+      "id": "hourglass-of-the-lost-attaches-shielding-plax-to-hexproof-feather-locking-out-owner",
+      "name": "Hourglass of the Lost returns Shielding Plax onto hexproof Feather without targeting (CR 303.4f), and Player A's control of Plax bars Player B from targeting their own Feather (CR 109.5)",
+      "summary": "Player B casts Loran's Escape giving Feather, the Redeemed Hexproof and Indestructible until end of turn. Player A activates Hourglass of the Lost removing 3 time counters to return Shielding Plax (MV 3) from Player A's graveyard to the battlefield. Because a non-cast Aura does not target (CR 303.4f), Shielding Plax attaches directly to Feather despite Hexproof (CR 702.11b) and draws Player A a card. Because Player A controls Shielding Plax ('can't be the target of spells or abilities your opponents control', CR 109.5), Player B's subsequent attempt to target their own Feather with Giant Growth is rejected.",
+      "rules": [
+        "109.5",
+        "303.4f",
+        "702.11b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "G": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hourglass",
+            "card": "hourglass_of_the_lost",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "time": 3
+            }
+          },
+          {
+            "alias": "shielding_plax",
+            "card": "shielding_plax",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "feather",
+            "card": "feather",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lorans_escape",
+            "card": "lorans_escape",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giant_growth",
+            "card": "giant_growth",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "lorans_escape",
+            "target": "feather",
+            "description": "Player B casts Loran's Escape targeting Feather, the Redeemed."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Loran's Escape resolves giving Feather Hexproof and Indestructible until end of turn (and Feather's trigger exiles Loran's Escape)."
+          },
+          "checkpoint": {
+            "id": "feather-has-hexproof-and-indestructible",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "feather",
+                "abilities": [
+                  "Hexproof",
+                  "Indestructible"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "hourglass",
+            "x_value": 3,
+            "ability": "return-mv-x-permanents",
+            "description": "Player A activates Hourglass of the Lost removing 3 time counters and exiling it to return MV-3 nonland permanents from Player A's graveyard."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "feather",
+            "description": "Shielding Plax returns to the battlefield without being cast and attaches to hexproof Feather without targeting (CR 303.4f), then its ETB draws Player A a card."
+          },
+          "checkpoint": {
+            "id": "plax-attached-through-hexproof-under-a-control",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hourglass",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "shielding_plax",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "shielding_plax",
+                "controller": "A"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "shielding_plax",
+                "target": "feather"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "giant_growth",
+            "target": "feather",
+            "description": "Player B attempts to cast Giant Growth targeting their own Feather, which is forbidden because Player A controls Shielding Plax (CR 109.5)."
+          },
+          "checkpoint": {
+            "id": "player-b-locked-out-of-targeting-own-feather",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "giant_growth",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "noncast-plax-bypasses-hexproof-and-shuts-down-voltron-controller",
+          "rules": [
+            "109.5",
+            "303.4f",
+            "702.11b"
+          ],
+          "description": "Shielding Plax returned by Hourglass of the Lost attaches to hexproof Feather without targeting and prevents Feather's own controller (Player A's opponent) from targeting it."
+        }
+      ]
+    },
+    {
+      "id": "titanias-song-animates-zero-mv-artifacts-counters-save-from-sba",
+      "name": "Titania's Song animates MV-0 artifacts to base 0/0 (killing uncountered ones via SBA) while existing +1/+1 counters save an animated artifact in Layer 7c and the effect lingers until cleanup",
+      "summary": "Player A controls three MV-0 noncreature artifacts: relic_with_counters (Darksteel Relic with two +1/+1 counters), relic_no_counters (Darksteel Relic with no counters), and mox_no_counters (Mox Amber with no counters). When Titania's Song resolves, Layer 4 makes them Artifact Creatures, Layer 6 strips all abilities (including Indestructible), Layer 7b sets base P/T to 0/0, and Layer 7c applies +1/+1 counters. Under CR 704.5f, both 0/0 artifacts die while relic_with_counters survives as a 2/2 Artifact Creature without Indestructible. Destroying Titania's Song with Naturalize leaves relic_with_counters animated as a 2/2 until cleanup (CR 514.2), after which it reverts to an indestructible noncreature Artifact.",
+      "rules": [
+        "514.2",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "relic_with_counters",
+            "card": "darksteel_relic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 2
+            }
+          },
+          {
+            "alias": "relic_no_counters",
+            "card": "darksteel_relic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mox_no_counters",
+            "card": "mox_amber",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "titanias_song",
+            "card": "titanias_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "naturalize",
+            "card": "naturalize",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "titanias_song",
+            "description": "Player A casts Titania's Song for {3}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Titania's Song resolves: MV-0 artifacts become 0/0 creatures with no abilities; relic_no_counters and mox_no_counters die to CR 704.5f while relic_with_counters survives as a 2/2 via Layer 7c +1/+1 counters."
+          },
+          "checkpoint": {
+            "id": "zero-mv-without-counters-die-while-countered-relic-is-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "relic_no_counters",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mox_no_counters",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "relic_with_counters",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "relic_with_counters",
+                "contains": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "relic_with_counters",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "relic_with_counters",
+                "abilities": [
+                  "Indestructible"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "naturalize",
+            "target": "titanias_song",
+            "description": "Player B casts Naturalize destroying Titania's Song."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Titania's Song goes to graveyard, yet its animation effect continues until end of turn."
+          },
+          "checkpoint": {
+            "id": "titanias-song-effect-lingers-after-destruction",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "titanias_song",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-types",
+                "object": "relic_with_counters",
+                "contains": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "relic_with_counters",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance past cleanup to Player B's Turn 6 precombat main phase; Titania's Song's lingering effect ends (CR 514.2)."
+          },
+          "checkpoint": {
+            "id": "relic-reverts-to-noncreature-indestructible-next-turn",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "relic_with_counters",
+                "contains": [
+                  "Artifact"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "relic_with_counters",
+                "abilities": [
+                  "Indestructible"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "relic_with_counters",
+                "counters": {
+                  "+1/+1": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer-7c-counters-save-zero-mv-animated-artifact-and-linger-ends-at-cleanup",
+          "rules": [
+            "514.2",
+            "613.1d",
+            "613.1f",
+            "613.4b",
+            "613.4c",
+            "704.5f"
+          ],
+          "description": "Under Titania's Song, Layer 7c +1/+1 counters save an animated 0-MV artifact from CR 704.5f while uncountered 0-MV artifacts die, and the animation lingers until cleanup."
+        }
+      ]
+    },
+    {
+      "id": "disguise-unyielding-gatekeeper-flickers-thassas-oracle-over-angels-grace",
+      "name": "Turning face-down Unyielding Gatekeeper face up via Disguise under Split Second Angel's Grace flickers Thassa's Oracle to win above Angel's Grace",
+      "summary": "Player A has an empty library, a face-down Unyielding Gatekeeper (Disguise {1}{W}), and casts Thassa's Oracle putting its ETB win trigger on the stack. Player B responds with Angel's Grace (Split Second). Attempting to cast Opt is rejected under CR 702.61a, but turning Unyielding Gatekeeper face up for {1}{W} is a CR 116.2b / 702.168b special action permitted under Split Second (CR 702.61b). Gatekeeper's turn-face-up trigger resolves above Angel's Grace, exiling and returning Thassa's Oracle tapped to put a fresh Thassa's Oracle ETB trigger above Angel's Grace, winning the game for Player A before Angel's Grace resolves.",
+      "rules": [
+        "116.2b",
+        "603.3",
+        "702.61a",
+        "702.61b",
+        "702.168b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thassas_oracle",
+            "card": "thassas_oracle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gatekeeper",
+            "card": "unyielding_gatekeeper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "angels_grace",
+            "card": "angels_grace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "thassas_oracle",
+            "description": "With 0 cards in library, Player A casts Thassa's Oracle for {U}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Thassa's Oracle enters the battlefield and puts its ETB win trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "angels_grace",
+            "description": "In response to Thassa's Oracle's ETB trigger, Player B casts Angel's Grace ({W}, Split Second)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "opt",
+            "description": "While Angel's Grace (Split Second) is on the stack, Player A attempts to cast Opt ({U}), which is barred by CR 702.61a."
+          },
+          "checkpoint": {
+            "id": "split-second-blocks-opt",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "gatekeeper",
+            "target": "thassas_oracle",
+            "ability": "turn-face-up-disguise",
+            "description": "Player A pays {1}{W} to turn face-down Unyielding Gatekeeper face up via Disguise (CR 116.2b, 702.168b, 702.61b), putting Gatekeeper's turn-face-up trigger targeting Thassa's Oracle above Angel's Grace."
+          },
+          "checkpoint": {
+            "id": "gatekeeper-turned-face-up-above-angels-grace",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "gatekeeper",
+                "face_down": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "gatekeeper",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "gatekeeper",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Unyielding Gatekeeper's trigger resolves above Angel's Grace: exiles Thassa's Oracle and immediately returns it to the battlefield tapped, stacking a new Thassa's Oracle ETB trigger above Angel's Grace."
+          },
+          "checkpoint": {
+            "id": "oracle-flickered-tapped-with-fresh-trigger-above-grace",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "thassas_oracle",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "thassas_oracle",
+                "tapped": true
+              },
+              {
+                "kind": "stack-contains",
+                "source": "angels_grace"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The new Thassa's Oracle ETB trigger resolves before Angel's Grace: devotion to blue (2) >= 0 cards in library, so Player A wins the game immediately."
+          },
+          "checkpoint": {
+            "id": "player-a-wins-over-angels-grace",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "A-wins",
+                "reason": "The fresh Thassa's Oracle ETB trigger stacked via Disguise Unyielding Gatekeeper resolved above Angel's Grace before Split Second Angel's Grace could prevent winning"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "disguise-special-action-and-flicker-win-above-split-second",
+          "rules": [
+            "116.2b",
+            "603.3",
+            "702.61a",
+            "702.61b",
+            "702.168b"
+          ],
+          "description": "Turning a Disguise creature face up is a CR 116.2b special action legal under Split Second, allowing Unyielding Gatekeeper to flicker Thassa's Oracle and win above Angel's Grace."
+        }
+      ]
+    }
+  ]
+}

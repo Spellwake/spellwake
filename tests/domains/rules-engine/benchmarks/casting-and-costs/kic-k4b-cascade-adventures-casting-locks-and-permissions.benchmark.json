@@ -1,0 +1,1422 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k4b-cascade-adventures-casting-locks-and-permissions",
+  "title": "Cascade Two-Gate MV Thresholds (MDFCs & Adventures), Adventure Noncreature Characteristics on Stack, Spider-Man 2099 Turn-Count Lock, Gwen Stacy Control-Duration Expiry, and Kopala Activation Tax Rollback",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect prohibits an action (such as casting Spider-Man 2099 during your first three turns), that prohibition applies only when its stated condition is met."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost (including Kopala's {2} targeting tax on activated abilities via CR 602.2b) is determined after targets are chosen."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "Activating mana abilities during casting or ability activation is optional; a player is never forced to tap lands to pay a cost."
+      },
+      {
+        "rule": "602.2b",
+        "summary": "Activating an ability follows the spell-casting steps of CR 601.2b-i, including choosing targets, locking in cost increases, optional mana abilities, and paying costs."
+      },
+      {
+        "rule": "611.2b",
+        "summary": "A continuous effect with a 'for as long as' duration ends permanently as soon as its condition ceases to be true and does not restart if the condition later becomes true again."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade checks mana value twice: first on the exiled card's normal/front-face characteristics, and again on the resulting spell being cast."
+      },
+      {
+        "rule": "712.8a",
+        "summary": "In any zone other than the battlefield or stack, a modal double-faced card has only the characteristics of its front face."
+      },
+      {
+        "rule": "715.3b",
+        "summary": "While on the stack as an Adventure, the spell has only its alternative Adventure characteristics (Instant or Sorcery, not Creature)."
+      },
+      {
+        "rule": "715.3d",
+        "summary": "An Adventure spell exiles itself on an Adventure only as it resolves; if it is countered, it goes to its owner's graveyard."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack, an adventurer card has only its normal characteristics."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player starts to cast a spell or activate an ability and cannot legally complete or pay for it, the entire action is reversed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Pt1VmsFM63k-01, KepRGIemWBw-01, XdIYPhFBlh0-01, u2bGV4ZVcUY-01, NKSkEIbNt2o-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Cascade's two-gate mana value checks for Valki/Tibalt, Fae of Wishes/Granted, and Bituminous Blast into Murderous Rider/Swift End; Adventure noncreature spell status on the stack vs Negate and Essence Scatter; Spider-Man 2099 cast on an opponent's Turn 1 while blocked on your own Turn 1; permanent expiry of Gwen Stacy's 'for as long as you control' exile permission; and Kopala's targeting tax triggering CR 733.1 rollback when optional mana abilities are declined for Goblin Test Pilot."
+  },
+  "required_capabilities": [
+    "casting.cascade-two-gate-mv-mdfc-and-adventure-702-85a",
+    "casting.adventure-noncreature-on-stack-715-3b",
+    "casting.personal-turn-count-restriction-101-2",
+    "casting.for-as-long-as-permission-expiry-611-2b",
+    "abilities.targeting-tax-optional-mana-rollback-733-1"
+  ],
+  "cards": {
+    "violent_outburst": {
+      "name": "Violent Outburst",
+      "oracle_id": "c0f69063-9079-4e7a-98dc-c29da8171d33",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nCreatures you control get +1/+0 until end of turn."
+    },
+    "bituminous_blast": {
+      "name": "Bituminous Blast",
+      "oracle_id": "d291d8f7-bb67-470c-8794-cd553c91e5cc",
+      "mana_cost": "{3}{B}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nBituminous Blast deals 4 damage to target creature."
+    },
+    "valki": {
+      "name": "Valki, God of Lies // Tibalt, Cosmic Impostor",
+      "oracle_id": "907ae517-22d5-4ac7-bc3a-3f4d5eaeeb57",
+      "mana_cost": "{1}{B}",
+      "type_line": "Legendary Creature — God // Legendary Planeswalker — Tibalt",
+      "oracle_text": "When Valki enters, each opponent reveals their hand. For each opponent, exile a creature card they revealed this way until Valki leaves the battlefield.\n{X}: Choose a creature card exiled with Valki with mana value X. Valki becomes a copy of that card.\n//\nAs Tibalt enters, you get an emblem with \"You may play cards exiled with Tibalt, Cosmic Impostor, and you may spend mana as though it were mana of any color to cast those spells.\"\n+2: Exile the top card of each player's library.\n−3: Exile target artifact or creature.\n−8: Exile all graveyards. Add {R}{R}{R}.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "fae_of_wishes": {
+      "name": "Fae of Wishes // Granted",
+      "oracle_id": "c0abbed2-d213-47ef-8d6c-4a21efb9a55f",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Faerie Wizard // Sorcery — Adventure",
+      "oracle_text": "Flying\n{1}{U}, Discard two cards: Return this creature to its owner's hand.\n//\nYou may reveal a noncreature card you own from outside the game and put it into your hand.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "murderous_rider": {
+      "name": "Murderous Rider // Swift End",
+      "oracle_id": "1080c5b5-6651-4c6a-93e6-099fbe389e26",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Creature — Zombie Knight // Instant — Adventure",
+      "oracle_text": "Lifelink\nWhen this creature dies, put it on the bottom of its owner's library.\n//\nDestroy target creature or planeswalker. You lose 2 life. (Then exile this card. You may cast the creature later from exile.)",
+      "power": "2",
+      "toughness": "3"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bonecrusher_giant": {
+      "name": "Bonecrusher Giant // Stomp",
+      "oracle_id": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Giant // Instant — Adventure",
+      "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.\n//\nDamage can't be prevented this turn. Stomp deals 2 damage to any target.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "essence_scatter": {
+      "name": "Essence Scatter",
+      "oracle_id": "46665089-aa3d-44c3-964d-6638dfbb5782",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target creature spell."
+    },
+    "negate": {
+      "name": "Negate",
+      "oracle_id": "3407fe41-fdd3-4119-8f70-4bc4590a379f",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target noncreature spell."
+    },
+    "spider_man_2099": {
+      "name": "Spider-Man 2099",
+      "oracle_id": "19845456-3d96-48a4-89fa-9b8e583774c9",
+      "mana_cost": "{U}{R}",
+      "type_line": "Legendary Creature — Spider Human Hero",
+      "oracle_text": "From the Future — You can't cast Spider-Man 2099 during your first, second, or third turns of the game.\nDouble strike, vigilance\nAt the beginning of your end step, if you've played a land or cast a spell this turn from anywhere other than your hand, Spider-Man 2099 deals damage equal to his power to any target.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "leyline_of_anticipation": {
+      "name": "Leyline of Anticipation",
+      "oracle_id": "9dc65ffe-17fc-4280-b4bd-78073ac7e12b",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nYou may cast spells as though they had flash."
+    },
+    "gemstone_caverns": {
+      "name": "Gemstone Caverns",
+      "oracle_id": "c0adbddc-b070-4c5f-afe0-0474c72a9251",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "If this card is in your opening hand and you're not the starting player, you may begin the game with Gemstone Caverns on the battlefield with a luck counter on it. If you do, exile a card from your hand.\n{T}: Add {C}. If Gemstone Caverns has a luck counter on it, instead add one mana of any color."
+    },
+    "simian_spirit_guide": {
+      "name": "Simian Spirit Guide",
+      "oracle_id": "44e0ffa3-8915-4c1f-8f1a-4aeea1365f07",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Ape Spirit",
+      "oracle_text": "Exile this card from your hand: Add {R}.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "gwen_stacy": {
+      "name": "Gwen Stacy // Ghost-Spider",
+      "oracle_id": "5f143d87-35fb-40e3-94ae-f85cfff9adb5",
+      "mana_cost": "{1}{R}",
+      "type_line": "Legendary Creature — Human Performer Hero // Legendary Creature — Spider Human Hero",
+      "oracle_text": "When Gwen Stacy enters, exile the top card of your library. You may play that card for as long as you control this creature.\n{2}{U}{R}{W}: Transform Gwen Stacy. Activate only as a sorcery.\n//\nFlying, vigilance, haste\nWhenever you play a land from exile or cast a spell from exile, put a +1/+1 counter on Ghost-Spider.\nRemove two counters from Ghost-Spider: Exile the top card of your library. You may play that card this turn.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "act_of_treason": {
+      "name": "Act of Treason",
+      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "goblin_test_pilot": {
+      "name": "Goblin Test Pilot",
+      "oracle_id": "4760bb87-56e9-47eb-b5ec-6fa4dd19156e",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Creature — Goblin Pilot Wizard",
+      "oracle_text": "Flying\n{T}: This creature deals 2 damage to any target chosen at random.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "kopala": {
+      "name": "Kopala, Warden of Waves",
+      "oracle_id": "0237cccc-3161-4d91-8e69-e3d315dcb246",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Creature — Merfolk Wizard",
+      "oracle_text": "Spells your opponents cast that target a Merfolk you control cost {2} more to cast.\nAbilities your opponents activate that target a Merfolk you control cost {2} more to activate.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "cascade-two-gate-mv-check-valki-fae-and-murderous-rider",
+      "name": "Cascade enforces mana value < source twice: Violent Outburst casts Valki/Fae but rejects Tibalt/Granted, while Bituminous Blast casts Swift End",
+      "summary": "Under CR 702.85a, Cascade checks mana value first on the exiled card's normal/front-face characteristics (CR 712.8a, 715.4) and second on the spell being cast. Violent Outburst (MV 3) hits Valki (front MV 2) and Fae of Wishes (creature MV 2), allowing Valki and Fae to be cast while rejecting back-face Tibalt (MV 7) and Adventure Granted (MV 4). Bituminous Blast (MV 5) hits Murderous Rider (MV 3) and legally casts its Adventure Swift End (MV 3 < 5).",
+      "rules": [
+        "702.85a",
+        "712.8a",
+        "715.3d",
+        "715.4",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "R": 3,
+              "B": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "outburst_1",
+            "card": "violent_outburst",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "outburst_2",
+            "card": "violent_outburst",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bit_blast",
+            "card": "bituminous_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "valki",
+            "card": "valki",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "fae_of_wishes",
+            "card": "fae_of_wishes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "murderous_rider",
+            "card": "murderous_rider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "opp_bears_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "outburst_1",
+            "description": "Player A casts first Violent Outburst (MV 3), putting its Cascade trigger on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "valki",
+            "from_zone": "EXILE",
+            "choice": "Tibalt, Cosmic Impostor",
+            "description": "Violent Outburst's Cascade exiles Valki (front MV 2 < 3); Player A attempts to cast back face Tibalt, Cosmic Impostor (MV 7 >= 3)."
+          },
+          "checkpoint": {
+            "id": "tibalt-rejected-by-outburst-cascade",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "resulting-spell-mv-not-less-than-cascade-mv"
+              },
+              {
+                "kind": "object-zone",
+                "object": "valki",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "valki",
+            "from_zone": "EXILE",
+            "choice": "Valki, God of Lies",
+            "description": "Player A legally casts front face Valki, God of Lies (MV 2 < 3) without paying its mana cost."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Valki enters the battlefield and Violent Outburst resolves."
+          },
+          "checkpoint": {
+            "id": "valki-front-face-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "valki",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "valki",
+                "name": "Valki, God of Lies"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "outburst_2",
+            "description": "Player A casts second Violent Outburst (MV 3), stacking Cascade."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fae_of_wishes",
+            "from_zone": "EXILE",
+            "choice": "Granted",
+            "description": "Cascade stops on Fae of Wishes (normal MV 2 < 3); Player A attempts to cast its Adventure Granted (MV 4 >= 3)."
+          },
+          "checkpoint": {
+            "id": "granted-adventure-rejected-by-outburst-cascade",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "resulting-adventure-mv-not-less-than-cascade-mv"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fae_of_wishes",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fae_of_wishes",
+            "from_zone": "EXILE",
+            "choice": "Fae of Wishes",
+            "description": "Player A instead casts creature face Fae of Wishes (MV 2 < 3) for {0}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fae of Wishes enters the battlefield and second Violent Outburst resolves."
+          },
+          "checkpoint": {
+            "id": "fae-creature-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fae_of_wishes",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "fae_of_wishes",
+                "name": "Fae of Wishes"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bit_blast",
+            "target": "opp_bears_1",
+            "description": "Player A casts Bituminous Blast (MV 5) targeting opp_bears_1, putting Cascade (MV < 5) on top of the stack."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murderous_rider",
+            "from_zone": "EXILE",
+            "choice": "Swift End",
+            "target": "opp_bears_2",
+            "description": "Bituminous Blast's Cascade exiles Murderous Rider (MV 3 < 5); Player A legally casts Adventure Swift End (MV 3 < 5) targeting opp_bears_2."
+          },
+          "checkpoint": {
+            "id": "swift-end-legally-cast-off-bituminous-blast",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "murderous_rider"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "murderous_rider",
+                "mana_value": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Swift End destroys opp_bears_2 (Player A loses 2 life) and exiles Murderous Rider on an Adventure; Bituminous Blast destroys opp_bears_1."
+          },
+          "checkpoint": {
+            "id": "swift-end-and-bit-blast-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bears_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bears_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "murderous_rider",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cascade-applies-mv-threshold-to-both-card-and-cast-spell",
+          "rules": [
+            "702.85a",
+            "712.8a",
+            "715.4"
+          ],
+          "description": "Cascade verifies lesser mana value both when exiling the card and again on the chosen MDFC face or Adventure spell being cast."
+        }
+      ]
+    },
+    {
+      "id": "adventure-on-stack-noncreature-negate-vs-essence-scatter",
+      "name": "An Adventure spell on the stack has only noncreature Instant/Sorcery characteristics: Essence Scatter is rejected while Negate counters it to the graveyard",
+      "summary": "When Player A casts Bonecrusher Giant's Adventure half Stomp ({1}{R}), CR 715.3b gives the spell on the stack only its Instant — Adventure characteristics (not Creature). Player B attempting to cast Essence Scatter targeting Stomp is rejected, whereas Negate legally targets and counters Stomp; because Stomp is countered rather than resolving, CR 715.3d does not exile it and Bonecrusher Giant goes to Player A's graveyard.",
+      "rules": [
+        "715.3b",
+        "715.3d",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bonecrusher",
+            "card": "bonecrusher_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "essence_scatter",
+            "card": "essence_scatter",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "negate",
+            "card": "negate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bonecrusher",
+            "choice": "Stomp",
+            "target": "B",
+            "description": "Player A casts Stomp (the Instant — Adventure half of Bonecrusher Giant) targeting Player B."
+          },
+          "checkpoint": {
+            "id": "stomp-is-noncreature-instant-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "bonecrusher"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "bonecrusher",
+                "contains": [
+                  "Instant"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "bonecrusher",
+                "mana_value": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "essence_scatter",
+            "target": "bonecrusher",
+            "description": "Player B attempts to counter Stomp with Essence Scatter ('Counter target creature spell')."
+          },
+          "checkpoint": {
+            "id": "essence-scatter-rejected-on-adventure",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "adventure-spell-on-stack-is-not-a-creature-spell"
+              },
+              {
+                "kind": "object-zone",
+                "object": "essence_scatter",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "negate",
+            "target": "bonecrusher",
+            "description": "Player B casts Negate ('Counter target noncreature spell') targeting Stomp."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Negate counters Stomp, putting Bonecrusher Giant into Player A's graveyard rather than exile."
+          },
+          "checkpoint": {
+            "id": "countered-adventure-goes-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bonecrusher",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "adventure-spell-uses-only-adventure-characteristics-on-stack",
+          "rules": [
+            "715.3b",
+            "715.3d"
+          ],
+          "description": "An Adventure spell on the stack is solely an Instant or Sorcery (legal for Negate, illegal for Essence Scatter), and if countered goes to the graveyard instead of exile."
+        }
+      ]
+    },
+    {
+      "id": "spider-man-2099-cast-on-opponents-turn-one-blocked-on-own-turn-one",
+      "name": "On the draw, Spider-Man 2099 can be cast during opponent's Turn 1 with Leyline/Caverns/Simian Spirit Guide, but is blocked during your own Turn 1",
+      "summary": "Spider-Man 2099 states 'You can't cast Spider-Man 2099 during your first, second, or third turns of the game.' On Turn 1 with Player A active, Player B (on the draw) has not begun their first turn yet; using Leyline of Anticipation, Gemstone Caverns (with a luck counter for {U}), and Simian Spirit Guide (for {R}), Player B legally casts Spider-Man 2099 on Player A's Turn 1. Advancing to Turn 2 (Player B's first turn of the game), attempting to cast a second Spider-Man 2099 is rejected.",
+      "rules": [
+        "101.2",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 1,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leyline",
+            "card": "leyline_of_anticipation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "caverns",
+            "card": "gemstone_caverns",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "counters": {
+              "luck": 1
+            }
+          },
+          {
+            "alias": "simian_1",
+            "card": "simian_spirit_guide",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "simian_2",
+            "card": "simian_spirit_guide",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "spidey_1",
+            "card": "spider_man_2099",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "spidey_2",
+            "card": "spider_man_2099",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Active Player A passes priority during Turn 1 Precombat Main."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "caverns",
+            "ability": "Add {U}",
+            "description": "Player B taps Gemstone Caverns (with a luck counter) to add {U}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "simian_1",
+            "from_zone": "HAND",
+            "ability": "Add {R}",
+            "description": "Player B exiles Simian Spirit Guide from hand to add {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "spidey_1",
+            "description": "Player B casts Spider-Man 2099 ({U}{R}) with flash via Leyline of Anticipation during Player A's Turn 1."
+          },
+          "checkpoint": {
+            "id": "spidey-legal-before-own-turn-one",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "spidey_1"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "simian_1",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spider-Man 2099 resolves onto the battlefield under Player B's control."
+          },
+          "checkpoint": {
+            "id": "spidey-on-battlefield-turn-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "spidey_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "spidey_1",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Turn 2, which is Player B's first turn of the game; Gemstone Caverns untaps."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "caverns",
+            "ability": "Add {U}",
+            "description": "Player B taps Gemstone Caverns for {U}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "simian_2",
+            "from_zone": "HAND",
+            "ability": "Add {R}",
+            "description": "Player B exiles second Simian Spirit Guide for {R}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "spidey_2",
+            "description": "Player B attempts to cast a second Spider-Man 2099 during Player B's own first turn of the game."
+          },
+          "checkpoint": {
+            "id": "spidey-blocked-on-own-first-turn",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "cannot-cast-during-own-first-three-turns"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spidey_2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "personal-turn-restriction-does-not-block-prior-opponent-turn",
+          "rules": [
+            "101.2"
+          ],
+          "description": "Spider-Man 2099's restriction applies only during the caster's own first three turns, permitting casting on a starting opponent's Turn 1 while blocking casting on the caster's own Turn 1."
+        }
+      ]
+    },
+    {
+      "id": "gwen-stacy-exile-permission-expires-permanently-on-control-loss",
+      "name": "Gwen Stacy's 'for as long as you control this creature' exile-play permission ends permanently when control is lost and does not restart upon regaining control",
+      "summary": "Player A resolves Gwen Stacy, exiling Lightning Bolt from the top of Player A's library with permission to play it 'for as long as you control this creature.' On Player B's turn, Act of Treason temporarily steals Gwen Stacy. Under CR 611.2b, the 'for as long as' duration terminates immediately and permanently when control is lost; even after Act of Treason expires and Player A regains control of Gwen Stacy on the following turn, casting Lightning Bolt from exile is rejected.",
+      "rules": [
+        "611.2b",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gwen",
+            "card": "gwen_stacy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_sol_ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "b_mountain",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "act_of_treason",
+            "card": "act_of_treason",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gwen",
+            "description": "Player A casts Gwen Stacy ({1}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Gwen Stacy enters and her ETB exiles Lightning Bolt from Player A's library with a 'for as long as you control this creature' play permission."
+          },
+          "checkpoint": {
+            "id": "gwen-exiled-bolt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gwen",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "gwen",
+                "controller": "A"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bolt",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Player B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_sol_ring",
+            "ability": "Add {C}{C}",
+            "description": "Player B taps Sol Ring for {C}{C}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain",
+            "ability": "Add {R}",
+            "description": "Player B taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "act_of_treason",
+            "target": "gwen",
+            "description": "Player B casts Act of Treason targeting Gwen Stacy."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Act of Treason resolves, giving Player B control of Gwen Stacy until end of turn and permanently ending Player A's 'for as long as' exile permission."
+          },
+          "checkpoint": {
+            "id": "b-controls-gwen-expiring-duration",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "gwen",
+                "controller": "B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Player A's next turn; Act of Treason has worn off and Player A regains control of Gwen Stacy."
+          },
+          "checkpoint": {
+            "id": "a-regained-control-of-gwen",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "gwen",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain",
+            "ability": "Add {R}",
+            "description": "Player A taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "a_bolt",
+            "from_zone": "EXILE",
+            "target": "B",
+            "description": "Player A attempts to cast the exiled Lightning Bolt after regaining control of Gwen Stacy."
+          },
+          "checkpoint": {
+            "id": "exile-permission-remains-expired",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "for-as-long-as-casting-permission-permanently-expired"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "for-as-long-as-control-duration-does-not-restart",
+          "rules": [
+            "611.2b"
+          ],
+          "description": "Once control of Gwen Stacy is lost, her 'for as long as you control this creature' play permission ends permanently and does not resume upon regaining control."
+        }
+      ]
+    },
+    {
+      "id": "goblin-test-pilot-kopala-tax-optional-mana-rollback",
+      "name": "Goblin Test Pilot randomly targeting Kopala incurs {2} tax; declining optional mana abilities reverses activation, while paying {2} kills Kopala",
+      "summary": "When Player A activates Goblin Test Pilot and its random target selects Player B's Kopala, Warden of Waves (a Merfolk), Kopala's static ability increases the activation cost by {2} during CR 602.2b / 601.2f. Because activating mana abilities in CR 601.2g is optional, declining to tap two untapped Islands leaves {2} unpaid and reverses the entire activation under CR 733.1 (Goblin Test Pilot remains untapped). Floating {U}{U} pays the {2} tax and resolves 2 lethal damage to Kopala.",
+      "rules": [
+        "601.2f",
+        "601.2g",
+        "602.2b",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "test_pilot",
+            "card": "goblin_test_pilot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "kopala",
+            "card": "kopala",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "test_pilot",
+            "ability": "deal-2-random",
+            "target": "kopala",
+            "description": "Player A activates Goblin Test Pilot; the random target selects Kopala (+{2} tax). Player A declines optional CR 601.2g mana abilities with 0 floating mana, reversing the activation under CR 733.1."
+          },
+          "checkpoint": {
+            "id": "unpaid-kopala-tax-reverses-activation",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "unpaid-kopala-activation-tax-reversed"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "test_pilot",
+                "tapped": false
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_island_1",
+            "ability": "Add {U}",
+            "description": "Player A taps first Island for {U}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_island_2",
+            "ability": "Add {U}",
+            "description": "Player A taps second Island for {U}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "test_pilot",
+            "ability": "deal-2-random",
+            "target": "kopala",
+            "description": "Player A activates Goblin Test Pilot targeting Kopala and pays {2} from the mana pool plus {T}."
+          },
+          "checkpoint": {
+            "id": "kopala-tax-paid-and-ability-stacked",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "test_pilot",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0
+                }
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "test_pilot"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Goblin Test Pilot's ability resolves, dealing 2 lethal damage to Kopala."
+          },
+          "checkpoint": {
+            "id": "kopala-destroyed-by-two-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kopala",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "declining-optional-mana-for-activation-tax-reverses-activation",
+          "rules": [
+            "601.2f",
+            "601.2g",
+            "602.2b",
+            "733.1"
+          ],
+          "description": "When an activated ability targeting a Merfolk incurs Kopala's {2} tax and the player declines optional mana abilities, CR 733.1 reverses the activation and leaves the source untapped."
+        }
+      ]
+    }
+  ]
+}

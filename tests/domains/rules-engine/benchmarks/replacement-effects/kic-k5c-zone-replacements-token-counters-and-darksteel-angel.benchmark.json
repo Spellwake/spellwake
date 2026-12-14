@@ -1,0 +1,1008 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k5c-zone-replacements-token-counters-and-darksteel-angel",
+  "title": "Progenitus Shuffle vs Moldervine Reclamation, Earthbend under Rest in Peace, Peregrin Took + Slime Against Humanity + Titania's Song, Nine-Lives Familiar + The Ozolith, and Darksteel Angel Prohibitions",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "104.3h",
+        "summary": "An effect may state that a player can't lose the game or that opponents can't win the game, overriding win/loss events while the effect persists."
+      },
+      {
+        "rule": "122.8",
+        "summary": "When a leaves-the-battlefield trigger such as The Ozolith instructs putting an object's counters onto another object, it creates duplicate counters on the destination without interfering with the leaving object's own counter-tracking triggers."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence, except as specified by rules or effects."
+      },
+      {
+        "rule": "603.7",
+        "summary": "Delayed triggered abilities watch for a specified future event or phase and trigger when it occurs."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggered abilities look back in time to the game state immediately before the event to determine whether they trigger and what characteristics the object had."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing continuous effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies continuous effects that set a creature's base power and toughness to specific values."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects and +1/+1 or -1/-1 counters that modify power and toughness."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the original event never happens and the modified event occurs instead, with subsequent instructions referring to created tokens applying to all tokens created by the modified event."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term 'dies' means 'is put into a graveyard from the battlefield'; if a replacement effect prevents graveyard entry, the creature does not die."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner's graveyard; indestructible does not prevent sacrifice."
+      },
+      {
+        "rule": "701.66a",
+        "summary": "To earthbend N, target land you control becomes a 0/0 creature with haste that's still a land, gets N +1/+1 counters, and gains a delayed trigger returning it to the battlefield tapped when it dies or is exiled."
+      },
+      {
+        "rule": "702.16b",
+        "summary": "Protection only prevents damage, enchanting/equipping/fortifying, blocking, and targeting (DEBT); untargeted board wipes like Day of Judgment still destroy a creature with protection from everything."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked whenever a player would receive priority, never in the middle of resolving a spell or ability."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (448ZG4682i0-01, kjdzbmTY9mA-01, 3v3KW2PSHgM-01, kxXCzOkWdL4-01, dy0Vm_W22zY-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Progenitus's graveyard-shuffle replacement preventing Moldervine Reclamation triggers after Day of Judgment, Earthbend's delayed trigger tracking a destroyed Forest exiled by Rest in Peace, Peregrin Took's Food token receiving Slime Against Humanity's +1/+1 counters and surviving Titania's Song, Nine-Lives Familiar returning with 7 revival counters while The Ozolith duplicates 8, and Darksteel Angel preventing 0-life loss and -1/-1 counters until sacrificed."
+  },
+  "required_capabilities": [
+    "replacement.progenitus-shuffle-blocks-dies-trigger-700-4",
+    "replacement.earthbend-returns-from-rip-exile-701-66a",
+    "replacement.peregrin-took-food-inherits-slime-counters-614-6",
+    "counters.ozolith-duplicates-revival-counters-on-nine-lives-122-8",
+    "sba.darksteel-angel-blocks-zero-life-and-minus-counters-104-3h"
+  ],
+  "cards": {
+    "progenitus": {
+      "name": "Progenitus",
+      "oracle_id": "2d7e00b6-12f0-4b03-82a6-50e3d1b5395e",
+      "mana_cost": "{W}{W}{U}{U}{B}{B}{R}{R}{G}{G}",
+      "type_line": "Legendary Creature — Hydra Avatar",
+      "oracle_text": "Protection from everything\nIf Progenitus would be put into a graveyard from anywhere, reveal Progenitus and shuffle it into its owner's library instead.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "day_of_judgment": {
+      "name": "Day of Judgment",
+      "oracle_id": "d057289d-5e28-43d5-8ff3-4a1bc723477d",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures."
+    },
+    "moldervine_reclamation": {
+      "name": "Moldervine Reclamation",
+      "oracle_id": "68639a3d-2192-4921-8298-c76bb0cd6b02",
+      "mana_cost": "{3}{B}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control dies, you gain 1 life and draw a card."
+    },
+    "earthbending_lesson": {
+      "name": "Earthbending Lesson",
+      "oracle_id": "5e113f0f-4469-4276-82e1-0a804f3de444",
+      "mana_cost": "{3}{G}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Earthbend 4. (Target land you control becomes a 0/0 creature with haste that's still a land. Put four +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "peregrin_took": {
+      "name": "Peregrin Took",
+      "oracle_id": "188da0ad-8524-4fb2-915e-1876dc9df89f",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Halfling Citizen",
+      "oracle_text": "If one or more tokens would be created under your control, those tokens plus an additional Food token are created instead. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nSacrifice three Foods: Draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "slime_against_humanity": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "titanias_song": {
+      "name": "Titania's Song",
+      "oracle_id": "30ac0f06-3dd3-4827-8136-4cf8adbf9b12",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn."
+    },
+    "nine_lives_familiar": {
+      "name": "Nine-Lives Familiar",
+      "oracle_id": "5049da27-f38b-4fe6-a387-51510bd1f44e",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "This creature enters with eight revival counters on it if you cast it.\nWhen this creature dies, if it had a revival counter on it, return it to the battlefield with one fewer revival counter on it at the beginning of the next end step.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "the_ozolith": {
+      "name": "The Ozolith",
+      "oracle_id": "1946ded1-5f53-409f-b0a6-5433bb0357d2",
+      "mana_cost": "{1}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Whenever a creature you control leaves the battlefield, if it had counters on it, put those counters on The Ozolith.\nAt the beginning of combat on your turn, if The Ozolith has counters on it, you may move all counters from The Ozolith onto target creature."
+    },
+    "darksteel_angel": {
+      "name": "Darksteel Angel",
+      "oracle_id": "d0259f7d-9bd7-4722-8fb9-439768308516",
+      "mana_cost": "{9}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Flying, indestructible\nYou can't lose the game and your opponents can't win the game.\nCreatures you control can't have -1/-1 counters put on them.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "black_suns_zenith": {
+      "name": "Black Sun's Zenith",
+      "oracle_id": "038c0165-32b6-4e81-8180-604b49905207",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put X -1/-1 counters on each creature. Shuffle Black Sun's Zenith into its owner's library."
+    },
+    "diabolic_edict": {
+      "name": "Diabolic Edict",
+      "oracle_id": "058917c1-21ab-488a-9f9c-591c55f3c596",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target player sacrifices a creature of their choice."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "progenitus-day-of-judgment-shuffles-blocking-moldervine-reclamation",
+      "name": "Day of Judgment destroys Progenitus through Protection, and its shuffle replacement prevents Moldervine Reclamation from triggering",
+      "summary": "Protection from everything only stops DEBT (CR 702.16b), so untargeted Day of Judgment destroys Progenitus. Progenitus's replacement effect (CR 614.1a, 614.6) reveals and shuffles it into Player A's library instead of putting it into the graveyard. Because Progenitus never entered the graveyard from the battlefield (CR 700.4), it did not die and Moldervine Reclamation grants 0 life and 0 card draws.",
+      "rules": [
+        "614.1a",
+        "614.6",
+        "700.4",
+        "702.16b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 4
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "progenitus",
+            "card": "progenitus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moldervine",
+            "card": "moldervine_reclamation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "day_of_judgment",
+            "card": "day_of_judgment",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "day_of_judgment",
+            "description": "Player B casts Day of Judgment paying {2}{W}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Day of Judgment destroys Progenitus; Progenitus's replacement effect shuffles it into Player A's library instead of the graveyard, so Moldervine Reclamation does not trigger."
+          },
+          "checkpoint": {
+            "id": "progenitus-shuffled-zero-moldervine-triggers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "progenitus",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "moldervine"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "graveyard-replacement-suppresses-dies-triggers",
+          "rules": [
+            "614.6",
+            "700.4",
+            "702.16b"
+          ],
+          "description": "Untargeted destruction kills Progenitus, but replacing graveyard entry with shuffling into library means Progenitus never dies."
+        }
+      ]
+    },
+    {
+      "id": "earthbent-forest-destroyed-under-rest-in-peace-returns-tapped",
+      "name": "Earthbent Forest destroyed under Rest in Peace is exiled instead of dying and still returns tapped via Earthbend's delayed trigger",
+      "summary": "Player A casts Earthbending Lesson on a Forest (CR 701.66a), making it a 4/4 Land Creature with haste and creating a delayed trigger for 'When it dies or is exiled, return it to the battlefield tapped.' When Player B casts Murder with Rest in Peace out, Rest in Peace replaces graveyard entry with exile (CR 614.6). Because the delayed trigger covers exile as well as dying (CR 603.7), it fires and returns the Forest tapped as a fresh noncreature land with 0 counters (CR 400.7).",
+      "rules": [
+        "400.7",
+        "603.7",
+        "614.1a",
+        "614.6",
+        "701.66a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "forest_a",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "earthbending_lesson",
+            "card": "earthbending_lesson",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rip",
+            "card": "rest_in_peace",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "earthbending_lesson",
+            "target": "forest_a",
+            "description": "Player A casts Earthbending Lesson targeting forest_a paying {3}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Earthbending Lesson resolves (exiled by Rest in Peace): forest_a becomes a 0/0 Land Creature with haste and four +1/+1 counters (4/4), plus Earthbend's delayed return trigger."
+          },
+          "checkpoint": {
+            "id": "forest-earthbent-to-4-4-creature-land",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "forest_a",
+                "contains": [
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "forest_a",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "forest_a",
+                "counters": {
+                  "+1/+1": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "forest_a",
+            "description": "Player B casts Murder targeting the animated forest_a paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder destroys forest_a; Rest in Peace replaces graveyard entry with exile (CR 614.6), which triggers Earthbend's 'When it dies or is exiled' delayed trigger."
+          },
+          "checkpoint": {
+            "id": "forest-exiled-by-rip-triggering-earthbend-return",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_a",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "earthbending_lesson",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Earthbend's delayed trigger resolves, returning forest_a from exile to the battlefield tapped as a fresh noncreature Forest with 0 counters (CR 400.7)."
+          },
+          "checkpoint": {
+            "id": "forest-returned-tapped-as-fresh-noncreature-land",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest_a",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "forest_a",
+                "contains": [
+                  "Land"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "forest_a",
+                "counters": {
+                  "+1/+1": 0
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "earthbend-delayed-trigger-tracks-rip-exile-replacement",
+          "rules": [
+            "400.7",
+            "603.7",
+            "614.6",
+            "701.66a"
+          ],
+          "description": "Replacing an earthbent land's death with exile via Rest in Peace still fires Earthbend's 'dies or is exiled' delayed trigger and returns the land tapped."
+        }
+      ]
+    },
+    {
+      "id": "peregrin-took-slime-against-humanity-counters-food-under-titanias-song",
+      "name": "Peregrin Took adds a Food token to Slime Against Humanity that also receives two +1/+1 counters and survives Titania's Song as a 2/2",
+      "summary": "Under CR 614.6, Peregrin Took modifies Slime Against Humanity's token-creation event so both a 0/0 Ooze token and an additional Food token are created, and Slime Against Humanity's subsequent counter-placement instruction puts two +1/+1 counters onto both tokens. Even with Titania's Song already on the battlefield turning the 0-MV Food into a base 0/0 artifact creature (Layers 6 and 7b), SBAs are not checked mid-resolution (CR 704.3), so the Food receives its two +1/+1 counters (Layer 7c) and survives as a 2/2 creature.",
+      "rules": [
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "614.1a",
+        "614.6",
+        "704.3",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "peregrin_took",
+            "card": "peregrin_took",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "titanias_song",
+            "card": "titanias_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slime",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime",
+            "description": "Player A casts Slime Against Humanity paying {2}{G} with 0 Oozes or Slime Against Humanity cards in graveyard or exile."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Peregrin Took modifies token creation to create both an Ooze token and a Food token; Slime Against Humanity places two +1/+1 counters on both tokens before SBAs are checked (CR 614.6, 704.3), so the Food animated as 0/0 by Titania's Song survives as a 2/2 artifact creature."
+          },
+          "checkpoint": {
+            "id": "both-ooze-and-animated-food-survive-as-2-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "slime",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ooze",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Ooze",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Food",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "modified-token-event-applies-subsequent-counters-to-added-food",
+          "rules": [
+            "613.4b",
+            "613.4c",
+            "614.6",
+            "704.3"
+          ],
+          "description": "When Peregrin Took adds a Food token to Slime Against Humanity's token-creation event, the subsequent +1/+1 counters apply to both tokens before SBAs check Titania's Song's 0/0 base P/T."
+        }
+      ]
+    },
+    {
+      "id": "nine-lives-familiar-and-the-ozolith-duplication-and-delayed-return",
+      "name": "Dying Nine-Lives Familiar puts 8 revival counters on The Ozolith and still returns at end step with 7 revival counters",
+      "summary": "When Nine-Lives Familiar dies with 8 revival counters on it while Player A controls The Ozolith, both triggered abilities fire. Under CR 122.8, The Ozolith puts 8 duplicate revival counters onto itself without removing or interfering with Nine-Lives Familiar's LKI (CR 603.10a). At the beginning of the next end step, Nine-Lives Familiar's delayed trigger (CR 603.7) returns it to the battlefield with 7 revival counters while The Ozolith keeps all 8.",
+      "rules": [
+        "122.8",
+        "603.7",
+        "603.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "familiar",
+            "card": "nine_lives_familiar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "revival": 8
+            }
+          },
+          {
+            "alias": "ozolith",
+            "card": "the_ozolith",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "familiar",
+            "description": "Player B casts Murder targeting Nine-Lives Familiar paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Nine-Lives Familiar; The Ozolith duplicates 8 revival counters onto itself (CR 122.8) and Nine-Lives Familiar's dies trigger schedules its return with 7 revival counters at the next end step."
+          },
+          "checkpoint": {
+            "id": "ozolith-gets-8-revival-counters-familiar-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "familiar",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "ozolith",
+                "counters": {
+                  "revival": 8
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to the beginning of the end step, triggering Nine-Lives Familiar's delayed return ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Nine-Lives Familiar's delayed trigger resolves, returning it to the battlefield with 7 revival counters while The Ozolith retains 8 revival counters."
+          },
+          "checkpoint": {
+            "id": "familiar-returns-with-7-revival-counters-ozolith-keeps-8",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "familiar",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "familiar",
+                "counters": {
+                  "revival": 7
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "ozolith",
+                "counters": {
+                  "revival": 8
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ozolith-duplicates-without-blocking-familiar-return",
+          "rules": [
+            "122.8",
+            "603.7",
+            "603.10a"
+          ],
+          "description": "The Ozolith copies revival counters off a dying Nine-Lives Familiar without stopping Nine-Lives Familiar from returning with one fewer revival counter."
+        }
+      ]
+    },
+    {
+      "id": "darksteel-angel-prevents-zero-life-loss-and-minus-counters-until-sacrificed",
+      "name": "Darksteel Angel keeps a 0-life player alive and blocks Black Sun's Zenith -1/-1 counters, but sacrificing it immediately causes a 0-life SBA loss",
+      "summary": "Under CR 101.2 and 104.3h, Darksteel Angel prevents Player A from losing at 0 life and stops Black Sun's Zenith (X=5) from putting -1/-1 counters on it. When Diabolic Edict forces Player A to sacrifice Darksteel Angel (CR 701.21a bypasses indestructible), its static protection ends immediately and Player A loses the game to SBA 704.5a.",
+      "rules": [
+        "101.2",
+        "104.3h",
+        "701.21a",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 0
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 9
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "darksteel_angel",
+            "card": "darksteel_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bsz",
+            "card": "black_suns_zenith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "edict",
+            "card": "diabolic_edict",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "State-based actions check Player A at 0 life; Darksteel Angel prevents Player A from losing the game (CR 101.2, 104.3h)."
+          },
+          "checkpoint": {
+            "id": "player-a-survives-zero-life-under-darksteel-angel",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "darksteel_angel",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bsz",
+            "description": "Player B casts Black Sun's Zenith with X=5 paying {5}{B}{B}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Black Sun's Zenith resolves and shuffles into Player B's library; Darksteel Angel's static prohibition prevents any -1/-1 counters from being placed on it (CR 101.2)."
+          },
+          "checkpoint": {
+            "id": "darksteel-angel-blocks-minus-one-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "darksteel_angel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "darksteel_angel",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "darksteel_angel",
+                "counters": {
+                  "-1/-1": 0
+                }
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "edict",
+            "target": "A",
+            "description": "Player B casts Diabolic Edict targeting Player A paying {1}{B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A sacrifices Darksteel Angel (CR 701.21a bypasses indestructible); on the immediate SBA check (CR 704.5a), Player A at 0 life loses the game and Player B wins."
+          },
+          "checkpoint": {
+            "id": "sacrificing-darksteel-angel-triggers-immediate-zero-life-loss",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "darksteel_angel",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "game-result",
+                "result": "B-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "darksteel-angel-static-protections-end-upon-leaving-battlefield",
+          "rules": [
+            "101.2",
+            "104.3h",
+            "701.21a",
+            "704.5a"
+          ],
+          "description": "Darksteel Angel blocks 0-life loss and -1/-1 counters only while on the battlefield; once sacrificed, SBA 704.5a immediately eliminates the 0-life controller."
+        }
+      ]
+    }
+  ]
+}

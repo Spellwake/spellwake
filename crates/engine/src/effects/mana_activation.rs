@@ -299,7 +299,10 @@ impl EffectWindow {
             crate::activated::ActivatedAbilityId(u64::MAX.saturating_sub(mana_ordinal));
         let mana_exhaust_key = (
             source,
-            None,
+            self.characteristics
+                .copied_definition(source)
+                .map(|(_, stamp)| stamp)
+                .max(evaluated.get(source).and_then(|v| v.text_box_timestamp)),
             mana_synth_id,
             crate::characteristics::ActivationOriginPath::direct(mana_synth_id, mana_origin),
         );

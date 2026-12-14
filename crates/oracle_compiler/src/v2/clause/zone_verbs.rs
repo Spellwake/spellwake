@@ -1328,10 +1328,23 @@ fn parse_zone_verb_frame_inner(
                 "graveyard",
             ],
         ]);
-        if ate_instead_gy {
-            let _ = ts.eat_phrase(&["as", "it", "resolves"]);
-        }
-        let eff = if let Some(alt) = alt_exile_subject {
+        let ate_as_it_resolves = if ate_instead_gy {
+            ts.eat_phrase(&["as", "it", "resolves"])
+        } else {
+            false
+        };
+        let eff = if ate_as_it_resolves && alt_exile_subject.is_none() {
+            Effect::ZoneOp {
+                actor,
+                op: ZoneOpKind::ExileOnResolve,
+                subject,
+                from,
+                to: None,
+                modifiers: crate::v2::ir::EntryModifiers::default(),
+                except: None,
+                count: None,
+            }
+        } else if let Some(alt) = alt_exile_subject {
             prompt_choice(
                 actor,
                 ChoiceKind::ChooseBranch(vec![
@@ -2024,7 +2037,18 @@ fn parse_zone_verb_frame_inner(
                             }
                         } else {
                             ts.restore(full_cp);
-                            parse_subject_ref(ts)?
+                            let starts_indefinite_singular = ts.peek_word().is_some_and(|w| {
+                                w.eq_ignore_ascii_case("a") || w.eq_ignore_ascii_case("an")
+                            });
+                            match parse_subject_ref(ts)? {
+                                SubjectRef::Group(f) if starts_indefinite_singular => {
+                                    SubjectRef::Counted {
+                                        filter: f,
+                                        count: exact_count(ValueExpr::Const(1)),
+                                    }
+                                }
+                                other => other,
+                            }
                         }
                     };
                     let fe = opt(ts, parse_for_each_expr);

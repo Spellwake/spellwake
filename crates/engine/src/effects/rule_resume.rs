@@ -1583,7 +1583,6 @@ impl EffectWindow {
                             crate::toolbox::StackOpKind::CopyOnCast(_)
                                 | crate::toolbox::StackOpKind::Copy {
                                     interactive_retarget: true,
-                                    ability_mode: false,
                                     ..
                                 }
                         )

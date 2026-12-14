@@ -1,0 +1,1616 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k5c-regeneration-prevention-and-replacement-interactions",
+  "title": "Stacked Regeneration Shields vs Sacrifice/Zero-Toughness, Trample vs Sanctum Custodian Prevention, Fog vs Craterhoof, Questing Beast vs Constant Mists Buyback & Nevermore, and Piru LKI Lifelink under Rain of Gore",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source; destruction or removal of the source does not prevent it from resolving."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature assigns combat damage to the creatures blocking it equal to its power."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All assigned combat damage is dealt simultaneously as a turn-based action without using the stack."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game about an object that is no longer in the expected zone, it uses that object's last known information."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the original event never happens and the modified event occurs instead."
+      },
+      {
+        "rule": "614.8",
+        "summary": "Regeneration is a destruction-replacement effect; each regeneration shield replaces one destruction event."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Effects that use the word 'prevent' are prevention effects that watch for a damage event and prevent part or all of it."
+      },
+      {
+        "rule": "615.6",
+        "summary": "If damage that would be dealt is prevented, it never happens."
+      },
+      {
+        "rule": "615.12",
+        "summary": "Some effects state that damage 'can't be prevented'; if such an effect applies, prevention effects cannot prevent that damage."
+      },
+      {
+        "rule": "701.19a",
+        "summary": "If the effect of a resolving spell or ability regenerates a permanent, it creates a replacement shield: the next time that permanent would be destroyed this turn, instead remove all damage marked on it, tap it, and remove it from combat."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "To sacrifice a permanent, its controller moves it from the battlefield directly to its owner's graveyard; sacrifice is not destruction and cannot be regenerated."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes that source's controller to gain that much life; combat damage is a turn-based action, whereas spell- or ability-caused damage attributes the resulting lifelink gain to that spell or ability."
+      },
+      {
+        "rule": "702.15c",
+        "summary": "If an object leaves the battlefield before an ability it is the source of resolves and deals damage, last known information determines whether the source had lifelink."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "An attacking creature with trample must assign at least lethal damage to each blocker ignoring prevention or replacement effects, and may assign more than lethal damage to a blocker before assigning excess to the defending player."
+      },
+      {
+        "rule": "702.27a",
+        "summary": "Buyback is an optional additional cost; if paid, the spell is put into its owner's hand instead of their graveyard as it resolves."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action; this is not destruction and cannot be regenerated."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with toughness greater than 0 and marked damage greater than or equal to its toughness is destroyed as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (tNW0AsYbvcw-01, yuIHInTaMqs-01, iUkmGUfe6pI-01, BgI4rN0Nv0c-01, SljhBdzPlcg-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering stacked regeneration shields versus sacrifice and 0-toughness SBAs (Drudge Skeletons), Trample lethal assignment ignoring or over-assigning through Sanctum Custodian's prevention shield, Fog preventing lethal Craterhoof Behemoth combat damage, Questing Beast overriding Constant Mists Buyback prevention plus Nevermore casting prohibition, and Piru, the Volatile combat lifelink versus LKI death-trigger lifelink under Rain of Gore."
+  },
+  "required_capabilities": [
+    "replacement.regeneration-shields-stack-and-bypass-701-19a",
+    "combat.trample-assignment-ignores-or-overassigns-prevention-702-19b",
+    "prevention.fog-prevents-lethal-combat-damage-615-1",
+    "prevention.unpreventable-combat-beats-buyback-fog-and-nevermore-locks-615-12",
+    "replacement.rain-of-gore-inverts-lki-triggered-lifelink-702-15c"
+  ],
+  "cards": {
+    "drudge_skeletons": {
+      "name": "Drudge Skeletons",
+      "oracle_id": "c180ed02-07f4-4538-9bea-8c249234a8e2",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Skeleton",
+      "oracle_text": "{B}: Regenerate this creature. (The next time this creature would be destroyed this turn, instead tap it, remove it from combat, and heal all damage on it.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "diabolic_edict": {
+      "name": "Diabolic Edict",
+      "oracle_id": "058917c1-21ab-488a-9f9c-591c55f3c596",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target player sacrifices a creature of their choice."
+    },
+    "disfigure": {
+      "name": "Disfigure",
+      "oracle_id": "77eafe49-b9c5-461d-89c5-cec217dd2974",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -2/-2 until end of turn."
+    },
+    "colossal_dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "sanctum_custodian": {
+      "name": "Sanctum Custodian",
+      "oracle_id": "4d979fbf-5009-47a1-8d77-b1ce80bbe90d",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "{T}: Prevent the next 2 damage that would be dealt to any target this turn.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "craterhoof_behemoth": {
+      "name": "Craterhoof Behemoth",
+      "oracle_id": "8c52bd39-0586-48ca-b263-17210cf9feb6",
+      "mana_cost": "{5}{G}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Haste\nWhen this creature enters, creatures you control gain trample and get +X/+X until end of turn, where X is the number of creatures you control.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "fog": {
+      "name": "Fog",
+      "oracle_id": "27e9db49-7af7-4bef-ad4c-bf5dfb92030d",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Prevent all combat damage that would be dealt this turn."
+    },
+    "questing_beast": {
+      "name": "Questing Beast",
+      "oracle_id": "b685757b-521e-4353-a233-97052359723d",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Legendary Creature — Beast",
+      "oracle_text": "Vigilance, deathtouch, haste\nQuesting Beast can't be blocked by creatures with power 2 or less.\nCombat damage that would be dealt by creatures you control can't be prevented.\nWhenever Questing Beast deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "constant_mists": {
+      "name": "Constant Mists",
+      "oracle_id": "c850a29e-dc40-4ab6-89f1-d501a1a350d1",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Buyback—Sacrifice a land. (You may sacrifice a land in addition to any other costs as you cast this spell. If you do, put this card into your hand as it resolves.)\nPrevent all combat damage that would be dealt this turn."
+    },
+    "nevermore": {
+      "name": "Nevermore",
+      "oracle_id": "0a1f4892-c9fa-4c60-a41e-7986cdd59096",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a nonland card name.\nSpells with the chosen name can't be cast."
+    },
+    "piru": {
+      "name": "Piru, the Volatile",
+      "oracle_id": "dcd13eab-7ed7-4e95-bdae-d140c1ff84df",
+      "mana_cost": "{2}{R}{R}{W}{W}{B}{B}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying, lifelink\nAt the beginning of your upkeep, sacrifice Piru unless you pay {R}{W}{B}.\nWhen Piru dies, it deals 7 damage to each nonlegendary creature.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "rain_of_gore": {
+      "name": "Rain of Gore",
+      "oracle_id": "d12b4b66-9453-4494-9547-c737f48277ed",
+      "mana_cost": "{B}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a spell or ability would cause its controller to gain life, that player loses that much life instead."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "drudge-skeletons-stacked-regeneration-shields-bypassed-by-sacrifice-and-zero-toughness",
+      "name": "Two stacked regeneration shields replace two Murders, while sacrifice and 0-toughness SBA bypass fresh shields",
+      "summary": "Under CR 614.8 and 701.19a, activating Drudge Skeletons's regeneration ability twice creates two independent replacement shields that survive two separate Murder spells while tapping the Skeletons. However, a fresh regeneration shield fails to save Drudge Skeletons from Disfigure's 0-toughness SBA (CR 704.5f) or Diabolic Edict's sacrifice (CR 701.21a), because neither is destruction.",
+      "rules": [
+        "614.8",
+        "701.19a",
+        "701.21a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 9
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "skeleton_1",
+            "card": "drudge_skeletons",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "skeleton_2",
+            "card": "drudge_skeletons",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "murder_1",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder_2",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disfigure",
+            "card": "disfigure",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "edict",
+            "card": "diabolic_edict",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "skeleton_1",
+            "ability": "regenerate",
+            "description": "Player A activates Drudge Skeletons 1's regeneration ability paying {B} (first shield)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "skeleton_1",
+            "ability": "regenerate",
+            "description": "Player A activates Drudge Skeletons 1's regeneration ability a second time paying {B} (second shield)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both regeneration abilities resolve, establishing two separate regeneration shields on skeleton_1 (CR 701.19a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder_1",
+            "target": "skeleton_1",
+            "description": "Player B casts the first Murder targeting skeleton_1 paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The first Murder resolves; shield #1 replaces destruction, tapping skeleton_1 and keeping it on the battlefield."
+          },
+          "checkpoint": {
+            "id": "first-shield-replaces-first-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "skeleton_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "skeleton_1",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder_2",
+            "target": "skeleton_1",
+            "description": "Player B casts the second Murder targeting skeleton_1 paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The second Murder resolves; shield #2 replaces this second destruction event, so skeleton_1 still survives on the battlefield."
+          },
+          "checkpoint": {
+            "id": "second-shield-replaces-second-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "skeleton_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "skeleton_1",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "skeleton_1",
+            "ability": "regenerate",
+            "description": "Player A establishes a fresh regeneration shield on skeleton_1 paying {B}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "skeleton_2",
+            "ability": "regenerate",
+            "description": "Player A establishes a regeneration shield on skeleton_2 paying {B}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both fresh regeneration shields resolve."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "disfigure",
+            "target": "skeleton_2",
+            "description": "Player B casts Disfigure targeting regenerated skeleton_2 paying {B}."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Disfigure gives skeleton_2 -2/-2 (to -1/-1); SBA 704.5f puts it into the graveyard bypassing its regeneration shield."
+          },
+          "checkpoint": {
+            "id": "zero-toughness-bypasses-regeneration-shield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "skeleton_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "skeleton_1",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "edict",
+            "target": "A",
+            "description": "Player B casts Diabolic Edict targeting Player A paying {1}{B}."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A sacrifices their only remaining creature skeleton_1; sacrifice (CR 701.21a) is not destruction and bypasses its regeneration shield."
+          },
+          "checkpoint": {
+            "id": "sacrifice-bypasses-regeneration-shield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "skeleton_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "regeneration-shields-stack-and-only-replace-destruction",
+          "rules": [
+            "614.8",
+            "701.19a",
+            "701.21a",
+            "704.5f"
+          ],
+          "description": "Multiple regeneration shields each replace a separate destruction event, but neither sacrifice nor 0-toughness state-based actions are destruction."
+        }
+      ]
+    },
+    {
+      "id": "trample-lethal-assignment-ignores-sanctum-custodian-prevention-or-overassigns",
+      "name": "Colossal Dreadmaw with Trample assigns 2 lethal ignoring Sanctum Custodian's prevention (trampling 4), or over-assigns 4 to kill it through prevention (trampling 2)",
+      "summary": "Under CR 702.19b, lethal combat damage assignment for Trample ignores damage prevention effects (CR 615.1). When 6/6 Trample Colossal Dreadmaw is blocked by 1/2 Sanctum Custodian with a 2-damage prevention shield on itself, Player A may assign 2 to Custodian and 4 to Player B (Custodian prevents 2 and survives; B takes 4), or on a subsequent combat may over-assign 4 to Custodian and 2 to Player B (Custodian prevents 2, takes 2 lethal, and dies; B takes 2).",
+      "rules": [
+        "510.1c",
+        "510.2",
+        "615.1",
+        "615.6",
+        "702.19b",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "colossal_dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "custodian",
+            "card": "sanctum_custodian",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "dreadmaw",
+            "targets": [
+              "B"
+            ],
+            "description": "Turn 5: Player A declares Colossal Dreadmaw (6/6 Trample) attacking Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "targets": [
+              "custodian"
+            ],
+            "description": "Player B blocks Colossal Dreadmaw with Sanctum Custodian (1/2)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority during Declare Blockers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "custodian",
+            "target": "custodian",
+            "ability": "prevent-2-damage",
+            "description": "Player B taps Sanctum Custodian to prevent the next 2 damage that would be dealt to Sanctum Custodian this turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sanctum Custodian's 2-damage prevention shield resolves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Under CR 702.19b ignoring prevention, Player A assigns 2 lethal damage to Sanctum Custodian and 4 trample damage to Player B; Sanctum Custodian prevents the 2 damage and deals 1 damage to Dreadmaw."
+          },
+          "checkpoint": {
+            "id": "two-assigned-tramples-four-while-custodian-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "custodian",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "custodian",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw",
+                "damage": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's Turn 6 (Custodian untaps; damage clears; B draws b_lib_1)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player A's Turn 7 Declare Attackers (Dreadmaw untaps; A draws a_lib_1)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "dreadmaw",
+            "targets": [
+              "B"
+            ],
+            "description": "Turn 7: Player A declares Colossal Dreadmaw attacking Player B again."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "targets": [
+              "custodian"
+            ],
+            "description": "Player B blocks Colossal Dreadmaw with Sanctum Custodian."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority during Declare Blockers."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "custodian",
+            "target": "custodian",
+            "ability": "prevent-2-damage",
+            "description": "Player B taps Sanctum Custodian to prevent the next 2 damage to itself this turn."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sanctum Custodian's prevention shield resolves."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "dreadmaw",
+            "description": "Player A elects under CR 702.19b to over-assign 4 damage to Sanctum Custodian and 2 trample damage to Player B; 2 damage to Custodian is prevented and 2 is dealt, destroying Custodian via SBA 704.5g while Player B takes 2."
+          },
+          "checkpoint": {
+            "id": "overassigning-four-kills-custodian-through-prevention",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "custodian",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trample-minimum-lethal-ignores-prevention-and-allows-overassignment",
+          "rules": [
+            "615.1",
+            "615.6",
+            "702.19b"
+          ],
+          "description": "Trample requires assigning only nominal lethal damage (2 to a 1/2) regardless of prevention shields, while still allowing over-assignment (4) to overcome prevention."
+        }
+      ]
+    },
+    {
+      "id": "fog-prevents-lethal-craterhoof-behemoth-combat-damage",
+      "name": "Fog prevents all projected lethal combat damage from Craterhoof Behemoth's pumped trample board",
+      "summary": "Player A casts Craterhoof Behemoth with three Grizzly Bears on the battlefield, giving all four creatures +4/+4 and trample (9/9 Craterhoof with haste plus three 6/6 Bears for 27 lethal combat damage). Before combat damage, Player B casts Fog; under CR 615.1 and 615.6, all combat damage that would be dealt this turn is prevented and Player B stays at 20 life.",
+      "rules": [
+        "510.2",
+        "615.1",
+        "615.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_3",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "craterhoof",
+            "card": "craterhoof_behemoth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_b",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "fog",
+            "card": "fog",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "craterhoof",
+            "description": "Player A casts Craterhoof Behemoth paying {5}{G}{G}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Craterhoof Behemoth enters and its ETB trigger grants all 4 creatures Player A controls +4/+4 and trample until end of turn."
+          },
+          "checkpoint": {
+            "id": "craterhoof-pumps-board-to-lethal",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "craterhoof",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears_1",
+                "power": 6,
+                "toughness": 6
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears_1",
+                "abilities": [
+                  "Trample"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "targets": [
+              "craterhoof",
+              "bears_1",
+              "bears_2",
+              "bears_3"
+            ],
+            "description": "Player A attacks Player B with Craterhoof Behemoth (9/9 haste trample) and all three 6/6 Grizzly Bears for 27 projected lethal combat damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority before combat damage."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "forest_b",
+            "description": "Player B taps Forest to add {G}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "fog",
+            "description": "Player B casts Fog paying {G}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fog resolves, creating a prevention effect for all combat damage this turn (CR 615.1)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "description": "Combat damage step: all 27 assigned combat damage is prevented by Fog (CR 615.6)."
+          },
+          "checkpoint": {
+            "id": "fog-prevents-all-27-combat-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "fog",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "fog-prevents-all-combat-damage-including-trample",
+          "rules": [
+            "615.1",
+            "615.6"
+          ],
+          "description": "Fog prevents all combat damage that would be dealt that turn regardless of lethal power or trample."
+        }
+      ]
+    },
+    {
+      "id": "questing-beast-foils-constant-mists-buyback-and-nevermore-locks-recast",
+      "name": "Questing Beast deals combat damage through Constant Mists (which still buys back to hand), and Nevermore stops recasting Constant Mists",
+      "summary": "Player B casts Constant Mists paying its Buyback cost (sacrificing a Forest) against attacking Questing Beast. Constant Mists resolves and returns to Player B's hand via Buyback (CR 702.27a), but under CR 615.12 Questing Beast prevents its combat damage from being prevented, dealing 4 damage to Player B. Postcombat, Player A resolves Nevermore naming Constant Mists, and CR 101.2 rejects Player B's attempt to recast Constant Mists.",
+      "rules": [
+        "101.2",
+        "510.2",
+        "615.1",
+        "615.12",
+        "702.27a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "questing_beast",
+            "card": "questing_beast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_a1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "plains_a2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "plains_a3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "nevermore",
+            "card": "nevermore",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "forest_b2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "forest_b3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "forest_b4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "forest_b5",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "constant_mists",
+            "card": "constant_mists",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "questing_beast",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with Questing Beast (4/4)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority before combat damage."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "forest_b1",
+            "description": "Player B taps forest_b1 for {G}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "forest_b2",
+            "description": "Player B taps forest_b2 for {G} ({G}{G} floating)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "constant_mists",
+            "sacrifice": "forest_b3",
+            "description": "Player B casts Constant Mists paying {1}{G} plus Buyback by sacrificing forest_b3."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Constant Mists resolves and returns to Player B's hand via Buyback (CR 702.27a)."
+          },
+          "checkpoint": {
+            "id": "constant-mists-bought-back-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "constant_mists",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_b3",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "questing_beast",
+            "target": "B",
+            "description": "Combat damage step: Questing Beast overrides Constant Mists's prevention effect under CR 615.12 and deals 4 combat damage to Player B."
+          },
+          "checkpoint": {
+            "id": "questing-beast-deals-4-through-constant-mists",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Player A's postcombat main phase."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "plains_a1",
+            "description": "Player A taps plains_a1 for {W}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "plains_a2",
+            "description": "Player A taps plains_a2 for {W}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "plains_a3",
+            "description": "Player A taps plains_a3 for {W} ({W}{W}{W} floating)."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "nevermore",
+            "search_choice": "Constant Mists",
+            "description": "Player A casts Nevermore paying {1}{W}{W} intending to name Constant Mists as it enters."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "Constant Mists",
+            "description": "Nevermore enters the battlefield naming Constant Mists."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "forest_b4",
+            "description": "Player B taps forest_b4 for {G}."
+          }
+        },
+        {
+          "step": 17,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "forest_b5",
+            "description": "Player B taps forest_b5 for {G} ({G}{G} floating)."
+          }
+        },
+        {
+          "step": 18,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "constant_mists",
+            "description": "Player B attempts to cast Constant Mists while Nevermore naming Constant Mists is on the battlefield."
+          },
+          "checkpoint": {
+            "id": "nevermore-blocks-casting-constant-mists",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "nevermore-prohibits-casting-named-card-101-2"
+              },
+              {
+                "kind": "object-zone",
+                "object": "constant_mists",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unpreventable-combat-overrides-fog-and-nevermore-bars-cast",
+          "rules": [
+            "101.2",
+            "615.12",
+            "702.27a"
+          ],
+          "description": "Questing Beast bypasses Constant Mists's prevention without stopping its Buyback return to hand, and Nevermore prohibits casting the named spell."
+        }
+      ]
+    },
+    {
+      "id": "piru-combat-lifelink-works-while-death-trigger-lifelink-inverts-under-rain-of-gore",
+      "name": "Piru, the Volatile gains 7 from combat lifelink under Rain of Gore, but loses 14 when its LKI death trigger deals lifelink damage",
+      "summary": "Under CR 702.15b, combat damage dealt by Piru, the Volatile (7/7 lifelink) is a turn-based action, so Rain of Gore does not apply and Player A gains 7 life (20 -> 27). When Murder destroys Piru postcombat, Piru's death trigger controlled by Player A deals 7 damage to each of two nonlegendary Grizzly Bears using Piru's LKI lifelink (CR 608.2h, 702.15c). Because an ability controlled by Player A causes its controller to gain 14 life, Rain of Gore replaces that gain with 14 life loss (27 -> 13).",
+      "rules": [
+        "113.7a",
+        "608.2h",
+        "614.1a",
+        "614.6",
+        "702.15b",
+        "702.15c",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "piru",
+            "card": "piru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rain_of_gore",
+            "card": "rain_of_gore",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_b1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "swamp_b2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "swamp_b3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "piru",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with Piru, the Volatile (7/7 flying, lifelink)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "piru",
+            "target": "B",
+            "description": "Piru deals 7 unblocked combat damage to Player B; combat lifelink is unaffected by Rain of Gore (CR 702.15b), so Player A gains 7 life."
+          },
+          "checkpoint": {
+            "id": "combat-lifelink-gains-7-under-rain-of-gore",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 27
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Player A's postcombat main phase."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_b1",
+            "description": "Player B taps swamp_b1 for {B}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_b2",
+            "description": "Player B taps swamp_b2 for {B}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_b3",
+            "description": "Player B taps swamp_b3 for {B} ({B}{B}{B} floating)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "piru",
+            "description": "Player B casts Murder targeting Piru, the Volatile paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Piru; Piru's death trigger controlled by Player A deals 7 damage to each of bears_1 and bears_2 (14 total) using Piru's LKI lifelink (CR 608.2h, 702.15c), and Rain of Gore replaces that 14 ability-caused life gain with 14 life loss (27 -> 13)."
+          },
+          "checkpoint": {
+            "id": "piru-death-trigger-lifelink-inverted-into-14-life-loss",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "piru",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 13
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rain-of-gore-spares-combat-lifelink-but-inverts-triggered-lki-lifelink",
+          "rules": [
+            "608.2h",
+            "614.6",
+            "702.15b",
+            "702.15c"
+          ],
+          "description": "Rain of Gore ignores lifelink from combat damage (turn-based action) while inverting lifelink life gain caused by a resolving triggered ability, even when lifelink comes from LKI."
+        }
+      ]
+    }
+  ]
+}

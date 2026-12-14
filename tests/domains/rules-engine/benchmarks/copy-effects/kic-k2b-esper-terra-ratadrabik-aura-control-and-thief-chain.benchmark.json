@@ -1,0 +1,798 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k2b-esper-terra-ratadrabik-aura-control-and-thief-chain",
+  "title": "Spark Double copying Esper Terra Saga face, Ratadrabik + Gollum Ring-bearer ordering, Aura controller retention on opposing creatures, and multi-player Notion Thief replacement chain",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.2",
+        "summary": "A permanent's controller is the player under whose control it entered the battlefield, regardless of which player controls the permanent it is attached to."
+      },
+      {
+        "rule": "303.4d",
+        "summary": "An Aura attached to an opponent's creature remains controlled by the player who put it onto the battlefield and does not count toward the enchanted creature's controller's enchantments."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "An Aura put onto the battlefield without being cast attaches to a legal permanent chosen by its controller without targeting."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "When a single player controls multiple simultaneous triggers, that player chooses the order in which they are put on the stack."
+      },
+      {
+        "rule": "614.5",
+        "summary": "A replacement effect doesn't invoke itself repeatedly and may only be applied once to a given event."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects would modify the same event, the affected player chooses which applies first, then checks remaining unused effects."
+      },
+      {
+        "rule": "701.54a",
+        "summary": "When the Ring tempts you, you choose a creature you control to become your Ring-bearer."
+      },
+      {
+        "rule": "701.54c",
+        "summary": "The Ring's first ability makes your Ring-bearer legendary, allowing a nonlegendary Ratadrabik copy token to re-trigger Ratadrabik when sacrificed."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a transformed double-faced permanent copies the copiable values of the face currently up (Esper Terra), without copying non-copiable counters."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Spark Double's nonlegendary exception modifies the copiable values of the copy so it can legally target itself with Esper Terra's Chapter I."
+      },
+      {
+        "rule": "712.8e",
+        "summary": "A copy of a transformed double-faced permanent enters with the characteristics of the back face currently showing."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "As a Saga enters the battlefield, its controller puts a lore counter on it, triggering Chapter I."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (cyrOhe2AOqs-01, fvsbwNspJE4-01, KPS7v32egAM-02, fo44zyt3MBY-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Spark Double copying transformed Esper Terra's back Saga face as a nonlegendary self-copying Saga, Ratadrabik of Urborg + Gollum, Patient Plotter trigger ordering with Ring-bearer making the token legendary, Sun Titan returning Darksteel Mutation onto an opponent's creature while retaining Aura control, and multi-player Notion Thief chains under CR 614.5 and 616.1."
+  },
+  "required_capabilities": [
+    "copy.spark-double-copies-tdfc-back-saga-face-nonlegendary-707-9b",
+    "triggers.ratadrabik-before-ring-tempts-makes-token-legendary-701-54c",
+    "auras.controller-retained-on-opponents-creature-303-4d",
+    "replacement.notion-thief-chain-applies-each-once-614-5"
+  ],
+  "cards": {
+    "terra": {
+      "name": "Terra, Magical Adept // Esper Terra",
+      "oracle_id": "54ca5904-9099-497a-9684-101656025487",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Legendary Creature — Human Wizard Warrior // Legendary Enchantment Creature — Saga Wizard",
+      "oracle_text": "When Terra enters, mill five cards. Put up to one enchantment card milled this way into your hand.\nTrance — {4}{R}{G}, {T}: Exile Terra, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.\n//\n(As this Saga enters and after your draw step, add a lore counter.)\nI, II, III — Create a token that's a copy of target nonlegendary enchantment you control. It gains haste. If it's a Saga, put up to three lore counters on it. Sacrifice it at the beginning of your next end step.\nIV — Add {W}{W}, {U}{U}, {B}{B}, {R}{R}, and {G}{G}. Exile Esper Terra, then return it to the battlefield (front face up).\nFlying",
+      "power": "4",
+      "toughness": "2"
+    },
+    "spark_double": {
+      "name": "Spark Double",
+      "oracle_id": "8dcb35e5-ae44-455f-86e3-4a77d496ff34",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "You may have this creature enter as a copy of a creature or planeswalker you control, except it enters with an additional +1/+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "ratadrabik": {
+      "name": "Ratadrabik of Urborg",
+      "oracle_id": "b3ab43f2-4f2b-4439-9254-0110ce443fdb",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Creature — Zombie Wizard",
+      "oracle_text": "Vigilance, ward {2}\nOther Zombies you control have vigilance.\nWhenever another legendary creature you control dies, create a token that's a copy of that creature, except it's not legendary and it's a 2/2 black Zombie in addition to its other colors and types.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "gollum": {
+      "name": "Gollum, Patient Plotter",
+      "oracle_id": "c4545884-35b7-47cf-939e-3d5d3fe555a4",
+      "mana_cost": "{1}{B}",
+      "type_line": "Legendary Creature — Halfling Horror",
+      "oracle_text": "When Gollum leaves the battlefield, the Ring tempts you.\n{B}, Sacrifice a creature: Return this card from your graveyard to your hand. Activate only as a sorcery.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "viscera_seer": {
+      "name": "Viscera Seer",
+      "oracle_id": "f82a4e85-526d-4456-b700-7760043a31be",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Vampire Wizard",
+      "oracle_text": "Sacrifice a creature: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sun_titan": {
+      "name": "Sun Titan",
+      "oracle_id": "b2e950fb-cb7e-40a0-a311-5bbdd0477b29",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "darksteel_mutation": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "ethereal_armor": {
+      "name": "Ethereal Armor",
+      "oracle_id": "dbba75f5-2404-4bd5-982b-f6c4effa5316",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +1/+1 for each enchantment you control and has first strike."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "notion_thief": {
+      "name": "Notion Thief",
+      "oracle_id": "f8dab16e-1d50-443e-9431-8b6f1cf61c9c",
+      "mana_cost": "{2}{U}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Flash\nIf an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "spark-double-copies-esper-terra-back-face-as-nonlegendary-saga",
+      "name": "Spark Double copying transformed Esper Terra enters as a nonlegendary Saga whose Chapter I legally targets itself to create an Esper Terra token",
+      "summary": "After Terra, Magical Adept transforms via Trance into Esper Terra (a 6/6 Legendary Enchantment Creature — Saga Wizard), Spark Double copies Esper Terra's currently showing back face (CR 707.2, 712.8e) with the nonlegendary exception (CR 707.9b) and a +1/+1 counter. Entering with a lore counter (CR 714.3a), Spark Double's Chapter I legally targets itself as a nonlegendary enchantment you control and creates a hasty 6/6 nonlegendary Esper Terra token copy.",
+      "rules": [
+        "707.2",
+        "707.9b",
+        "712.8e",
+        "714.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "U": 1,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "terra",
+            "card": "terra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spark_double",
+            "card": "spark_double",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "terra",
+            "ability": "trance",
+            "description": "Player A activates Terra, Magical Adept's Trance ability ({4}{R}{G}, {T}) to exile and return it transformed as Esper Terra."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Terra returns transformed as Esper Terra with 1 lore counter; with no nonlegendary enchantment yet, its Chapter I has no legal target."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "spark_double",
+            "description": "Player A casts Spark Double for {3}{U}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "terra",
+            "description": "Spark Double enters as a nonlegendary copy of Esper Terra with a +1/+1 counter and 1 lore counter, triggering Chapter I targeting spark_double itself."
+          },
+          "checkpoint": {
+            "id": "spark-double-is-nonlegendary-7-7-esper-terra-saga",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "terra",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spark_double",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "spark_double",
+                "name": "Esper Terra"
+              },
+              {
+                "kind": "object-types",
+                "object": "spark_double",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ],
+                "supertypes": []
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "spark_double",
+                "subtypes": [
+                  "Saga",
+                  "Wizard"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "spark_double",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "object-counters",
+                "object": "spark_double",
+                "counters": {
+                  "+1/+1": 1,
+                  "lore": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "spark_double",
+            "description": "Spark Double's Chapter I resolves targeting spark_double, creating a hasty 6/6 nonlegendary Esper Terra token copy (choosing 0 additional lore counters)."
+          },
+          "checkpoint": {
+            "id": "esper-terra-token-created-from-nonlegendary-spark-double",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Esper Terra",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Esper Terra",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "nonlegendary-esper-terra-copy-can-recursively-copy-itself",
+          "rules": [
+            "707.2",
+            "707.9b",
+            "712.8e",
+            "714.3a"
+          ],
+          "description": "Spark Double copying Esper Terra's back face enters as a nonlegendary Enchantment Creature Saga that legally targets itself with Chapter I."
+        }
+      ]
+    },
+    {
+      "id": "ratadrabik-gollum-ring-tempts-ordering-makes-token-legendary-for-repeat",
+      "name": "Ordering Ratadrabik before Gollum's Ring-tempts trigger makes the Zombie Gollum token legendary so sacrificing it retriggers Ratadrabik",
+      "summary": "Sacrificing Gollum, Patient Plotter to Viscera Seer triggers both Ratadrabik of Urborg and Gollum's leaves-the-battlefield Ring-tempts ability. Ordering Ratadrabik to resolve first (CR 603.3b) creates a nonlegendary 2/2 black Zombie copy of Gollum, which the Ring-tempts trigger then designates as Ring-bearer—making it legendary under CR 701.54c so sacrificing the token triggers Ratadrabik a second time.",
+      "rules": [
+        "603.3b",
+        "701.54a",
+        "701.54c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ratadrabik",
+            "card": "ratadrabik",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gollum",
+            "card": "gollum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "viscera_seer",
+            "card": "viscera_seer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "viscera_seer",
+            "sacrifice": "gollum",
+            "description": "Player A sacrifices Gollum, Patient Plotter to Viscera Seer, triggering both Ratadrabik of Urborg and Gollum's Ring-tempts ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A stacks Ratadrabik above Gollum's Ring-tempts trigger (CR 603.3b): Ratadrabik creates a nonlegendary 2/2 Zombie Gollum token, then the Ring tempts Player A choosing that token as Ring-bearer (making it legendary under CR 701.54c)."
+          },
+          "checkpoint": {
+            "id": "zombie-gollum-token-created-and-made-legendary-ring-bearer",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gollum",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Gollum, Patient Plotter",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Gollum, Patient Plotter",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ratadrabik",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "viscera_seer",
+            "sacrifice": "Gollum, Patient Plotter",
+            "description": "Player A sacrifices the now-legendary Ring-bearer Gollum token to Viscera Seer, re-triggering Ratadrabik of Urborg and Ring-tempts."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ratadrabik resolves before the token's Ring-tempts trigger, creating a fresh 2/2 Zombie Gollum token and making it the new Ring-bearer."
+          },
+          "checkpoint": {
+            "id": "ratadrabik-retriggered-by-legendary-ring-bearer-token",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Gollum, Patient Plotter",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Gollum, Patient Plotter",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ratadrabik",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ring-bearer-restores-legendary-supertype-for-ratadrabik-loop",
+          "rules": [
+            "603.3b",
+            "701.54a",
+            "701.54c"
+          ],
+          "description": "Resolving Ratadrabik before Gollum's Ring-tempts trigger lets the new nonlegendary copy become the legendary Ring-bearer, re-enabling Ratadrabik on the next sacrifice."
+        }
+      ]
+    },
+    {
+      "id": "sun-titan-returned-aura-on-opponents-creature-stays-under-returners-control",
+      "name": "Darksteel Mutation returned by Sun Titan onto an opponent's creature remains controlled by Sun Titan's controller and does not buff opponent's Ethereal Armor",
+      "summary": "When Player A's Sun Titan returns Darksteel Mutation from Player A's graveyard attached to Player B's Grizzly Bears (CR 303.4f), Player A remains the controller of Darksteel Mutation under CR 110.2 and 303.4d. Player B's Ethereal Armor on another creature counts only enchantments Player B controls (+1/+1 -> 3/3), not Player A's Darksteel Mutation.",
+      "rules": [
+        "110.2",
+        "303.4d",
+        "303.4f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "sun_titan",
+            "card": "sun_titan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mutation",
+            "card": "darksteel_mutation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "b_bears_1",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears_2",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ethereal_armor",
+            "card": "ethereal_armor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "b_bears_2"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "sun_titan",
+            "target": "B",
+            "description": "Player A attacks Player B with Sun Titan, targeting Darksteel Mutation in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "b_bears_1",
+            "description": "Sun Titan returns Darksteel Mutation under Player A's control attached to Player B's b_bears_1."
+          },
+          "checkpoint": {
+            "id": "aura-controlled-by-player-a-not-counted-by-player-b",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "mutation",
+                "attached_to": "b_bears_1"
+              },
+              {
+                "kind": "object-controller",
+                "object": "mutation",
+                "controller": "A"
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_bears_1",
+                "power": 0,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "b_bears_2",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "attaching-aura-to-opposing-creature-preserves-aura-controller",
+          "rules": [
+            "110.2",
+            "303.4d",
+            "303.4f"
+          ],
+          "description": "An Aura attached to an opponent's permanent remains controlled by the player who returned it and does not increase the opponent's enchantment count."
+        }
+      ]
+    },
+    {
+      "id": "notion-thief-chain-applies-each-replacement-at-most-once",
+      "name": "Two opposing Notion Thieves chain on Opt so each replacement applies at most once (CR 614.5, 616.1)",
+      "summary": "In a three-player game where Players B and C each control Notion Thief, Player A casts Opt in the main phase. Affected Player A chooses Player B's Notion Thief first (CR 616.1), changing the draw to Player B; Player C's Notion Thief then replaces Player B's draw with Player C drawing; under CR 614.5, Player B's Notion Thief cannot re-apply to the same event, so Player C draws 1 card while A and B draw 0.",
+      "rules": [
+        "614.5",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "thief_b",
+            "card": "notion_thief",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "thief_c",
+            "card": "notion_thief",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_lib_1",
+            "card": "island",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt during the main phase while Players B and C each control Notion Thief."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "thief_b",
+              "thief_c"
+            ],
+            "description": "Player A chooses Player B's Notion Thief to apply first under CR 616.1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves: thief_b replaces A's draw with B drawing, thief_c replaces B's draw with C drawing, and CR 614.5 prevents thief_b from applying a second time."
+          },
+          "checkpoint": {
+            "id": "player-c-draws-after-each-notion-thief-applies-once",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "C",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "opt",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "each-notion-thief-replaces-draw-event-at-most-once",
+          "rules": [
+            "614.5",
+            "616.1"
+          ],
+          "description": "Multiple Notion Thieves chain by modifying the draw recipient, and each Thief's replacement effect can apply at most once to a single draw event."
+        }
+      ]
+    }
+  ]
+}

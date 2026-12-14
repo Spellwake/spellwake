@@ -252,7 +252,22 @@ pub(crate) fn evaluate(
             program = copied_program;
             copy_timestamp = Some(ts);
         }
+        // CR 710.1a / 710.2 / 710.4: When a flipped permanent is copying a flip card, its
+        // evaluated characteristics are the alternative (flipped) characteristics of the copied
+        // flip card, while keeping the unflipped half's mana value.
+        let mut flipped_copy_mana_value: Option<spellwake_contracts::RulesInteger> = None;
+        if physical.transformed()
+            && physical.face_down().is_none()
+            && copy_timestamp.is_some()
+            && let Some(flip_back) = program.flip_back.as_deref()
+        {
+            flipped_copy_mana_value = Some(program.mana_value());
+            program = flip_back;
+        }
         let mut defined = defined(program);
+        if let Some(mv) = flipped_copy_mana_value {
+            defined.mana_value = mv;
+        }
         if physical.transformed()
             && physical.face_down().is_none()
             && copy_timestamp.is_none()
@@ -377,6 +392,7 @@ pub(crate) fn evaluate(
             },
             is_token: physical.is_token(),
             has_all_card_names: false,
+            text_box_timestamp: None,
             attacking: world
                 .combat
                 .is_some_and(|c| c.attacker(physical.id()).is_some()),
@@ -1424,190 +1440,6 @@ pub(crate) fn evaluate(
                 }
             }
         }
-        if bucket == CharacteristicBucket::Text {
-            // CR 612.6 / 613.1c: Full-text text-changing static abilities (e.g. Volrath's
-            // Shapeshifter) apply in Layer 3, strictly after Layer 2 control-changing effects.
-            // Any Layer 2 control ability on the copied donor card cannot retroactively apply.
-            let mut full_text_updates: Vec<(
-                ObjectId,
-                &Program,
-                Vec<crate::activated::ActivatedAbility>,
-            )> = Vec::new();
-            for &id in &battlefield {
-                let Some(physical) = world.cards.get(id) else {
-                    continue;
-                };
-                if physical.face_down().is_some() {
-                    continue;
-                }
-                let Some(obj) = objects.get(&id) else {
-                    continue;
-                };
-                let Some(ctrl) = obj.controller else {
-                    continue;
-                };
-                for ability in obj
-                    .printed_text
-                    .continuous
-                    .iter()
-                    .chain(&obj.printed_text.additional_battlefield_abilities)
-                {
-                    let active = obj.abilities.continuous == Some(ability.id())
-                        || obj
-                            .abilities
-                            .additional_battlefield_abilities
-                            .contains(&ability.id());
-                    if active
-                        && let StaticContinuousAbility::DynamicCardCopy {
-                            source:
-                                crate::characteristics::DynamicCardCopySource::TopOfControllerGraveyardCreature,
-                            mode:
-                                crate::characteristics::DynamicCardCopyMode::FullText {
-                                    extra_activated,
-                                },
-                            ..
-                        } = ability
-                    {
-                        if let Some(top_id) = world.cards.graveyard(ctrl).first().copied()
-                            && let Some(top_card) = world.cards.get(top_id)
-                            && let Some(donor_program) = top_card.base_program(world.programs)
-                            && donor_program.card_types.contains(&CardType::Creature)
-                        {
-                            full_text_updates.push((id, donor_program, extra_activated.clone()));
-                        }
-                        break;
-                    }
-                }
-            }
-            if !full_text_updates.is_empty() {
-                let updated_ids: BTreeSet<ObjectId> =
-                    full_text_updates.iter().map(|(id, _, _)| *id).collect();
-                instances.retain(|key, _| {
-                    !matches!(
-                        key,
-                        EffectInstanceKey::Static { source, .. }
-                            if updated_ids.contains(source)
-                    )
-                });
-                for (id, donor_program, extra_activated) in full_text_updates {
-                    let host_ts = world
-                        .state
-                        .object_timestamp(id)
-                        .unwrap_or(CharacteristicTimestamp(0));
-                    let donor_defined = defined(donor_program);
-                    let donor_pt = donor_defined
-                        .types
-                        .contains(&CardType::Creature)
-                        .then(|| initial_pt(id, &donor_defined));
-                    if let Some(obj) = objects.get_mut(&id) {
-                        let source = obj.abilities.source;
-                        let card = obj.abilities.card;
-                        obj.current_names = donor_defined.names.clone();
-                        obj.current_types = donor_defined.types.clone();
-                        obj.current_supertypes = donor_defined.supertypes.clone();
-                        obj.current_creature_subtypes = donor_defined.creature_subtypes.clone();
-                        obj.current_land_subtypes = donor_defined.land_subtypes.clone();
-                        obj.current_planeswalker_subtypes =
-                            donor_defined.planeswalker_subtypes.clone();
-                        obj.current_planar_subtypes = donor_defined.planar_subtypes.clone();
-                        obj.current_spell_subtypes = donor_defined.spell_subtypes.clone();
-                        obj.current_artifact_subtypes = donor_defined.artifact_subtypes.clone();
-                        obj.current_enchantment_subtypes =
-                            donor_defined.enchantment_subtypes.clone();
-                        if world.state.bestowed_auras.contains_key(&id) {
-                            obj.current_enchantment_subtypes
-                                .insert(crate::program::EnchantmentSubtype::Aura);
-                        }
-                        obj.current_colors = donor_defined.colors.clone();
-                        obj.current_extra_colors = donor_defined.extra_colors.clone();
-                        obj.defined = donor_defined;
-                        obj.power_toughness = donor_pt;
-                        if !world.state.bestowed_auras.contains_key(&id) {
-                            obj.attachment_kind = donor_program
-                                .permanent()
-                                .and_then(|permanent| permanent.attachment);
-                        }
-                        obj.keywords = donor_program.printed_keywords.clone();
-                        obj.toxic_value = donor_program.printed_toxic.clone();
-                        obj.printed_text = PrintedText::from_program(donor_program);
-                        obj.abilities = PrintedAbilityRoster {
-                            entry_tap: donor_program
-                                .permanent()
-                                .and_then(|permanent| permanent.entry_tap),
-                            attack_requirement: donor_program.attack_requirement,
-                            additional_attack_requirements: donor_program
-                                .additional_attack_requirements
-                                .clone(),
-                            combat_limits: donor_program.combat_limits,
-                            entry_counter_abilities: !donor_program
-                                .entry_counter_abilities
-                                .is_empty(),
-                            face_up: (0..donor_program.face_up_abilities.len()).collect(),
-                            zone_replacements: donor_program
-                                .zone_replacements
-                                .iter()
-                                .map(|ability| ability.id)
-                                .collect(),
-                            cast_abilities_removed: false,
-                            layer6_all_removed: false,
-                            source,
-                            card,
-                            mana: donor_program
-                                .mana
-                                .iter()
-                                .map(|ability| ability.id)
-                                .collect(),
-                            activated: donor_program
-                                .activated
-                                .iter()
-                                .map(|ability| ability.id)
-                                .collect(),
-                            triggered: donor_program
-                                .triggered
-                                .iter()
-                                .map(|ability| ability.id)
-                                .collect(),
-                            continuous: donor_program
-                                .continuous
-                                .as_ref()
-                                .map(StaticContinuousAbility::id),
-                            additional_battlefield_abilities: donor_program
-                                .additional_battlefield_abilities
-                                .iter()
-                                .map(StaticContinuousAbility::id)
-                                .collect(),
-                        };
-                        for mut act in extra_activated {
-                            while obj.abilities.activated.contains(&act.id) {
-                                act.id =
-                                    crate::activated::ActivatedAbilityId(act.id.0.wrapping_add(1));
-                            }
-                            obj.abilities.activated.push(act.id);
-                            obj.printed_text.activated.push(act);
-                        }
-                        obj.derive_intrinsic_mana();
-                        for ability in obj
-                            .printed_text
-                            .continuous
-                            .iter()
-                            .chain(&obj.printed_text.additional_battlefield_abilities)
-                        {
-                            if matches!(ability, StaticContinuousAbility::Battlefield { .. }) {
-                                let key = EffectInstanceKey::Static {
-                                    source: id,
-                                    ability: ability.id(),
-                                };
-                                trace
-                                    .bindings
-                                    .entry(key)
-                                    .or_insert(PassBinding::NotProcessed);
-                                granted_static_storage.push((id, host_ts, ability.clone()));
-                            }
-                        }
-                    }
-                }
-            }
-        }
         // CR 702.151b / CR 613.7d: Schedule attached Reconfigure Equipment not tracked in
         // `reconfigure_effects` (e.g. attached via Ardenn or initial board state) inside the
         // Layer 4 timestamp/dependency loop at the Equipment's timestamp so earlier Layer 4
@@ -1984,6 +1816,12 @@ pub(crate) fn evaluate(
                     )
                 });
                 for (&id, &effect_ts) in &text_box_replaced {
+                    if let Some(obj) = objects.get_mut(&id) {
+                        obj.text_box_timestamp = Some(
+                            obj.text_box_timestamp
+                                .map_or(effect_ts, |prev| prev.max(effect_ts)),
+                        );
+                    }
                     if !battlefield.contains(&id) {
                         continue;
                     }
@@ -2017,6 +1855,194 @@ pub(crate) fn evaluate(
                                 .entry(key)
                                 .or_insert(PassBinding::NotProcessed);
                             granted_static_storage.push((id, effective_ts, ability.clone()));
+                        }
+                    }
+                }
+            }
+            // CR 612.6 / 613.1c / 613.8a-b: Full-text text-changing static abilities
+            // (e.g. Volrath's Shapeshifter) apply in Layer 3 strictly after Layer 2
+            // control-changing effects and after Layer 3 CR 612.5 text-box replacement
+            // effects (`ReplaceTextBox`, e.g. Deadpool exchanging text boxes), because
+            // replacing a permanent's text box can remove or grant the CR 612.6 ability.
+            let mut full_text_updates: Vec<(
+                ObjectId,
+                &Program,
+                Vec<crate::activated::ActivatedAbility>,
+            )> = Vec::new();
+            for &id in &battlefield {
+                let Some(physical) = world.cards.get(id) else {
+                    continue;
+                };
+                if physical.face_down().is_some() {
+                    continue;
+                }
+                let Some(obj) = objects.get(&id) else {
+                    continue;
+                };
+                let Some(ctrl) = obj.controller else {
+                    continue;
+                };
+                for ability in obj
+                    .printed_text
+                    .continuous
+                    .iter()
+                    .chain(&obj.printed_text.additional_battlefield_abilities)
+                {
+                    let active = obj.abilities.continuous == Some(ability.id())
+                        || obj
+                            .abilities
+                            .additional_battlefield_abilities
+                            .contains(&ability.id());
+                    if active
+                        && let StaticContinuousAbility::DynamicCardCopy {
+                            source:
+                                crate::characteristics::DynamicCardCopySource::TopOfControllerGraveyardCreature,
+                            mode:
+                                crate::characteristics::DynamicCardCopyMode::FullText {
+                                    extra_activated,
+                                },
+                            ..
+                        } = ability
+                    {
+                        if let Some(top_id) = world.cards.graveyard(ctrl).first().copied()
+                            && let Some(top_card) = world.cards.get(top_id)
+                            && let Some(donor_program) = top_card.base_program(world.programs)
+                            && donor_program.card_types.contains(&CardType::Creature)
+                        {
+                            full_text_updates.push((id, donor_program, extra_activated.clone()));
+                        }
+                        break;
+                    }
+                }
+            }
+            if !full_text_updates.is_empty() {
+                let updated_ids: BTreeSet<ObjectId> =
+                    full_text_updates.iter().map(|(id, _, _)| *id).collect();
+                instances.retain(|key, _| {
+                    !matches!(
+                        key,
+                        EffectInstanceKey::Static { source, .. }
+                            if updated_ids.contains(source)
+                    )
+                });
+                for (id, donor_program, extra_activated) in full_text_updates {
+                    let host_ts = world
+                        .state
+                        .object_timestamp(id)
+                        .unwrap_or(CharacteristicTimestamp(0));
+                    let effective_ts = text_box_replaced
+                        .get(&id)
+                        .copied()
+                        .map_or(host_ts, |ts| host_ts.max(ts));
+                    let donor_defined = defined(donor_program);
+                    let donor_pt = donor_defined
+                        .types
+                        .contains(&CardType::Creature)
+                        .then(|| initial_pt(id, &donor_defined));
+                    if let Some(obj) = objects.get_mut(&id) {
+                        let source = obj.abilities.source;
+                        let card = obj.abilities.card;
+                        obj.current_names = donor_defined.names.clone();
+                        obj.current_types = donor_defined.types.clone();
+                        obj.current_supertypes = donor_defined.supertypes.clone();
+                        obj.current_creature_subtypes = donor_defined.creature_subtypes.clone();
+                        obj.current_land_subtypes = donor_defined.land_subtypes.clone();
+                        obj.current_planeswalker_subtypes =
+                            donor_defined.planeswalker_subtypes.clone();
+                        obj.current_planar_subtypes = donor_defined.planar_subtypes.clone();
+                        obj.current_spell_subtypes = donor_defined.spell_subtypes.clone();
+                        obj.current_artifact_subtypes = donor_defined.artifact_subtypes.clone();
+                        obj.current_enchantment_subtypes =
+                            donor_defined.enchantment_subtypes.clone();
+                        if world.state.bestowed_auras.contains_key(&id) {
+                            obj.current_enchantment_subtypes
+                                .insert(crate::program::EnchantmentSubtype::Aura);
+                        }
+                        obj.current_colors = donor_defined.colors.clone();
+                        obj.current_extra_colors = donor_defined.extra_colors.clone();
+                        obj.defined = donor_defined;
+                        obj.power_toughness = donor_pt;
+                        if !world.state.bestowed_auras.contains_key(&id) {
+                            obj.attachment_kind = donor_program
+                                .permanent()
+                                .and_then(|permanent| permanent.attachment);
+                        }
+                        obj.keywords = donor_program.printed_keywords.clone();
+                        obj.toxic_value = donor_program.printed_toxic.clone();
+                        obj.printed_text = PrintedText::from_program(donor_program);
+                        obj.abilities = PrintedAbilityRoster {
+                            entry_tap: donor_program
+                                .permanent()
+                                .and_then(|permanent| permanent.entry_tap),
+                            attack_requirement: donor_program.attack_requirement,
+                            additional_attack_requirements: donor_program
+                                .additional_attack_requirements
+                                .clone(),
+                            combat_limits: donor_program.combat_limits,
+                            entry_counter_abilities: !donor_program
+                                .entry_counter_abilities
+                                .is_empty(),
+                            face_up: (0..donor_program.face_up_abilities.len()).collect(),
+                            zone_replacements: donor_program
+                                .zone_replacements
+                                .iter()
+                                .map(|ability| ability.id)
+                                .collect(),
+                            cast_abilities_removed: false,
+                            layer6_all_removed: false,
+                            source,
+                            card,
+                            mana: donor_program
+                                .mana
+                                .iter()
+                                .map(|ability| ability.id)
+                                .collect(),
+                            activated: donor_program
+                                .activated
+                                .iter()
+                                .map(|ability| ability.id)
+                                .collect(),
+                            triggered: donor_program
+                                .triggered
+                                .iter()
+                                .map(|ability| ability.id)
+                                .collect(),
+                            continuous: donor_program
+                                .continuous
+                                .as_ref()
+                                .map(StaticContinuousAbility::id),
+                            additional_battlefield_abilities: donor_program
+                                .additional_battlefield_abilities
+                                .iter()
+                                .map(StaticContinuousAbility::id)
+                                .collect(),
+                        };
+                        for mut act in extra_activated {
+                            while obj.abilities.activated.contains(&act.id) {
+                                act.id =
+                                    crate::activated::ActivatedAbilityId(act.id.0.wrapping_add(1));
+                            }
+                            obj.abilities.activated.push(act.id);
+                            obj.printed_text.activated.push(act);
+                        }
+                        obj.derive_intrinsic_mana();
+                        for ability in obj
+                            .printed_text
+                            .continuous
+                            .iter()
+                            .chain(&obj.printed_text.additional_battlefield_abilities)
+                        {
+                            if matches!(ability, StaticContinuousAbility::Battlefield { .. }) {
+                                let key = EffectInstanceKey::Static {
+                                    source: id,
+                                    ability: ability.id(),
+                                };
+                                trace
+                                    .bindings
+                                    .entry(key)
+                                    .or_insert(PassBinding::NotProcessed);
+                                granted_static_storage.push((id, effective_ts, ability.clone()));
+                            }
                         }
                     }
                 }
@@ -4842,6 +4868,44 @@ pub(crate) fn selector_matches_permanent(
     )
 }
 
+/// Whether a battlefield `selector` hosted by `source` (`controller`) matches a permanent
+/// that has already left the battlefield (e.g. sacrificed as part of a mana ability's cost,
+/// CR 106.12 / 608.2h), using its last-known battlefield `ObjectCharacteristics`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn selector_matches_permanent_lki(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    lki: &ObjectCharacteristics,
+    name_rules: &NameRules,
+) -> bool {
+    let mut objects = evaluated.objects.clone();
+    let mut lki_entry = lki.clone();
+    lki_entry.zone = ObjectZone::Battlefield;
+    let candidate = lki_entry.object;
+    objects.insert(candidate, lki_entry);
+    let mut battlefield: BTreeSet<ObjectId> = cards
+        .iter()
+        .filter(|card| card.zone() == ObjectZone::Battlefield && objects.contains_key(&card.id()))
+        .map(|card| card.id())
+        .collect();
+    battlefield.insert(candidate);
+    select_affected(
+        selector,
+        source,
+        controller,
+        &objects,
+        &battlefield,
+        name_rules,
+        None,
+        None,
+        Some(cards),
+    )
+    .contains(&candidate)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn selector_matches_permanent_with_state(
     cards: &GameObjects,
@@ -7072,6 +7136,82 @@ fn generate(
             if !world.participants.is_empty() && !world.participants.contains(&controller) =>
         {
             BTreeMap::new()
+        }
+        // CR 613.1b / 101.2: Enforce `StaticContinuousAbility::ControlChangeProhibition`
+        // (e.g. Guardian Beast: "other players can't gain control of them").
+        Some(ResolvedPart::Control(new_controller)) => {
+            let mut map = BTreeMap::new();
+            for &obj_id in &affected {
+                let blocked =
+                    objects
+                        .get(&obj_id)
+                        .and_then(|o| o.controller)
+                        .is_some_and(|cur_ctrl| {
+                            cur_ctrl != new_controller
+                                && battlefield.iter().any(|&src_id| {
+                                    let Some(src) = objects.get(&src_id) else {
+                                        return false;
+                                    };
+                                    if src.controller != Some(cur_ctrl) {
+                                        return false;
+                                    }
+                                    src.printed_text
+                                    .continuous
+                                    .iter()
+                                    .chain(&src.printed_text.additional_battlefield_abilities)
+                                    .any(|ab| {
+                                        matches!(
+                                            ab,
+                                            StaticContinuousAbility::ControlChangeProhibition {
+                                                selector,
+                                                ..
+                                            } if !src
+                                                .printed_text
+                                                .static_conditions
+                                                .get(&ab.id())
+                                                .is_some_and(|cond| {
+                                                    !static_source_condition_met(
+                                                        cond,
+                                                        world,
+                                                        src_id,
+                                                        cur_ctrl,
+                                                        objects,
+                                                        battlefield,
+                                                    )
+                                                })
+                                                && !selector.source_condition.as_ref().is_some_and(
+                                                    |cond| {
+                                                        !static_source_condition_met(
+                                                            cond,
+                                                            world,
+                                                            src_id,
+                                                            cur_ctrl,
+                                                            objects,
+                                                            battlefield,
+                                                        )
+                                                    },
+                                                )
+                                                && select_affected(
+                                                    selector,
+                                                    src_id,
+                                                    cur_ctrl,
+                                                    objects,
+                                                    battlefield,
+                                                    name_rules,
+                                                    world.combat,
+                                                    Some(world.state),
+                                                    Some(world.cards),
+                                                )
+                                                .contains(&obj_id)
+                                        )
+                                    })
+                                })
+                        });
+                if !blocked {
+                    map.insert(obj_id, ResolvedPart::Control(new_controller));
+                }
+            }
+            map
         }
         Some(operation) => affected
             .iter()

@@ -1280,14 +1280,27 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                         parse_extended_copy_exceptions(ts, &mut exceptions);
                         let mut rider = Vec::new();
                         let rcp = ts.checkpoint();
-                        if ts.eat_period()
-                            && (ts.eat_phrase(&["if", "you", "do"])
-                                || ts.eat_phrase(&["when", "you", "do"]))
+                        let (matched_rider, is_reflexive) = if ts.eat_period() {
+                            if ts.eat_phrase(&["when", "you", "do"]) {
+                                (true, true)
+                            } else if ts.eat_phrase(&["if", "you", "do"]) {
+                                (true, false)
+                            } else {
+                                (false, false)
+                            }
+                        } else {
+                            (false, false)
+                        };
+                        if matched_rider
                             && ts.eat_comma()
                             && let Some(effs) = parse_effect_sentences_commit(ts)
                             && !effs.is_empty()
                         {
-                            rider.extend(effs);
+                            if is_reflexive {
+                                rider.push(crate::v2::ir::Effect::ReflexiveTrigger(effs));
+                            } else {
+                                rider.extend(effs);
+                            }
                         } else {
                             ts.restore(rcp);
                         }
@@ -1760,11 +1773,18 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                         });
                     }
                     let rcp = ts.checkpoint();
-                    if ts.eat_period()
-                        && (ts.eat_phrase(&["if", "you", "do"])
-                            || ts.eat_phrase(&["when", "you", "do"]))
-                        && ts.eat_comma()
-                    {
+                    let (matched_rider, is_reflexive) = if ts.eat_period() {
+                        if ts.eat_phrase(&["when", "you", "do"]) {
+                            (true, true)
+                        } else if ts.eat_phrase(&["if", "you", "do"]) {
+                            (true, false)
+                        } else {
+                            (false, false)
+                        }
+                    } else {
+                        (false, false)
+                    };
+                    if matched_rider && ts.eat_comma() {
                         let copy_counters_cp = ts.checkpoint();
                         let copied_counters_clause = if (ts.eat_word("it") || ts.eat_tilde())
                             && ts.eat_phrase(&["enters", "with", "additional", "counters"])
@@ -1802,7 +1822,11 @@ pub fn parse_replacement(ts: &mut TokenStream<'_>) -> PResult<Replacement> {
                             if let Some(effs) = parse_effect_sentences_commit(ts)
                                 && !effs.is_empty()
                             {
-                                rider.extend(effs);
+                                if is_reflexive {
+                                    rider.push(crate::v2::ir::Effect::ReflexiveTrigger(effs));
+                                } else {
+                                    rider.extend(effs);
+                                }
                             } else {
                                 ts.restore(rcp);
                             }

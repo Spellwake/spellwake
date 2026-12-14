@@ -1713,6 +1713,7 @@ impl EffectWindow {
                                     choosers: choosers.into(),
                                     object_candidates,
                                     recorded_indices: Vec::new(),
+                                    recorded_numbers: Vec::new(),
                                     recorded_objects: Vec::new(),
                                 });
                             }
@@ -1725,13 +1726,49 @@ impl EffectWindow {
                             .as_ref()
                             .and_then(|s| s.choosers.front().copied());
                         if let Some(chooser) = next_chooser {
+                            // CR 107.1c: "Secretly choose a number 0 or greater" (e.g., Wheel of
+                            // Misfortune) accepts arbitrary non-negative integers via PromptChoice
+                            // rather than a bounded OptionIndex label table.
+                            if let crate::toolbox::SecretChoiceDomain::Number { min } = domain {
+                                let reply = self
+                                    .resolution_cursor_mut()
+                                    .and_then(|c| c.pending_prompt_reply.take());
+                                let Some(crate::toolbox::PromptChoiceReply::Number(chosen_num)) =
+                                    reply
+                                else {
+                                    let frame = crate::toolbox::PromptChoiceFrame {
+                                        revision: self.revision,
+                                        entry: entry.id(),
+                                        instruction: index,
+                                        chooser,
+                                        category: crate::toolbox::ChoiceCategory::Generic,
+                                        domain: crate::toolbox::ResolvedPromptDomain::Number {
+                                            min: RulesInteger::from(i64::from(*min)),
+                                            max: RulesInteger::from(1_000_000_000i64),
+                                        },
+                                    };
+                                    if let Some(cur) = self.resolution_cursor_mut() {
+                                        cur.pending_prompt_frame = Some(frame.clone());
+                                    }
+                                    return Ok(StepOutcome::Pending(EffectDecision::PromptChoice(
+                                        frame,
+                                    )));
+                                };
+                                if let Some(cur) = self.resolution_cursor_mut()
+                                    && let Some(st) = cur.results.secret_choice_state.as_mut()
+                                {
+                                    st.choosers.pop_front();
+                                    st.recorded_numbers.push((chooser, chosen_num));
+                                }
+                                return Ok(StepOutcome::Continue);
+                            }
                             let labels: Vec<String> = match domain {
                                 crate::toolbox::SecretChoiceDomain::NamedOptions(opts) => {
                                     opts.clone()
                                 }
-                                crate::toolbox::SecretChoiceDomain::Number { min } => (0u16..=40)
-                                    .map(|off| format!("{}", min.saturating_add(off)))
-                                    .collect(),
+                                crate::toolbox::SecretChoiceDomain::Number { .. } => {
+                                    unreachable!("handled above")
+                                }
                                 crate::toolbox::SecretChoiceDomain::Object { .. } => {
                                     let cands = self
                                         .resolution_cursor()
@@ -1847,30 +1884,32 @@ impl EffectWindow {
                                     }
                                 }
                             }
-                            crate::toolbox::SecretChoiceDomain::Number { min } => {
-                                let nums: Vec<(SeatId, u32)> = st
-                                    .recorded_indices
+                            crate::toolbox::SecretChoiceDomain::Number { .. } => {
+                                let nums = st.recorded_numbers;
+                                let max_val = nums
                                     .iter()
-                                    .map(|&(s, idx)| (s, u32::from(*min) + u32::from(idx)))
-                                    .collect();
-                                let max_val = nums.iter().map(|&(_, n)| n).max().unwrap_or(0);
-                                let min_val = nums.iter().map(|&(_, n)| n).min().unwrap_or(0);
-                                let min_count = nums.iter().filter(|&&(_, n)| n == min_val).count();
+                                    .map(|(_, n)| n)
+                                    .max()
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0));
+                                let min_val = nums
+                                    .iter()
+                                    .map(|(_, n)| n)
+                                    .min()
+                                    .cloned()
+                                    .unwrap_or_else(|| RulesInteger::from(0));
+                                let min_count = nums.iter().filter(|(_, n)| n == &min_val).count();
                                 self.state_tracks.set(
                                     crate::toolbox::StateTrackKey::Global(
                                         "secret_number_max".to_owned(),
                                     ),
-                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
-                                        i64::from(max_val),
-                                    )),
+                                    crate::toolbox::StateTrackValue::Int(max_val.clone()),
                                 );
                                 self.state_tracks.set(
                                     crate::toolbox::StateTrackKey::Global(
                                         "secret_number_min".to_owned(),
                                     ),
-                                    crate::toolbox::StateTrackValue::Int(RulesInteger::from(
-                                        i64::from(min_val),
-                                    )),
+                                    crate::toolbox::StateTrackValue::Int(min_val.clone()),
                                 );
                                 self.state_tracks.set(
                                     crate::toolbox::StateTrackKey::Global(
@@ -1904,9 +1943,7 @@ impl EffectWindow {
                                             seat,
                                             "secret_number".to_owned(),
                                         ),
-                                        crate::toolbox::StateTrackValue::Int(RulesInteger::from(
-                                            i64::from(num),
-                                        )),
+                                        crate::toolbox::StateTrackValue::Int(num.clone()),
                                     );
                                     self.state_tracks.set(
                                         crate::toolbox::StateTrackKey::Player(

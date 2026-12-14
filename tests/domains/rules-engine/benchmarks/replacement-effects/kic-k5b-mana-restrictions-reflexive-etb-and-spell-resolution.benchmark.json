@@ -1,0 +1,1348 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k5b-mana-restrictions-reflexive-etb-and-spell-resolution",
+  "title": "Mana restriction inheritance (Jeweled Lotus with Doubling Cube vs Mana Reflection), Superior Spider-Man ETB replacement + reflexive trigger, As Foretold + Thalia + Boromir, Dead Ringers color sets & unregenerable destruction, and Fiend Hunter vs Banisher Priest",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.6",
+        "summary": "Some abilities produce mana with spending restrictions; replacement effects modifying that mana production preserve those restrictions, whereas a separate mana-producing ability (like Doubling Cube) creates new unrestricted mana."
+      },
+      {
+        "rule": "106.12",
+        "summary": "Tapping a permanent for mana triggers or applies mana-production replacement effects like Mana Reflection to the mana produced by that permanent."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "When casting a spell using an alternative cost (such as As Foretold's {0}), cost increases such as Thalia's {1} tax still apply to determine total cost."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost equals mana cost or alternative cost, plus additional costs and cost increases, minus cost reductions, then Trinisphere."
+      },
+      {
+        "rule": "603.12a",
+        "summary": "A reflexive triggered ability ('When you do') created by an entry replacement effect (such as Superior Spider-Man's Mind Swap) uses the stack and gives players a response window after the permanent has already entered."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "If an object has separate linked ETB exile and LTB return triggered abilities (like Fiend Hunter), removing it before the ETB resolves causes the LTB trigger to resolve first doing nothing, leaving the target permanently exiled."
+      },
+      {
+        "rule": "610.3a",
+        "summary": "If a single one-shot exile effect specifies a duration ('until this creature leaves the battlefield', like Banisher Priest) that has already ended before the effect would occur, the exile event never happens."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects reading 'You may have [this] enter as a copy of...' are replacement effects applied as the permanent enters the battlefield with no response window prior to copying."
+      },
+      {
+        "rule": "614.6",
+        "summary": "A replacement effect modifies the original event directly, so Mana Reflection modifying Jeweled Lotus's mana production preserves Jeweled Lotus's commander-only restriction on all six mana."
+      },
+      {
+        "rule": "701.15b",
+        "summary": "If an effect states that a permanent can't be regenerated (such as Dead Ringers), regeneration shields cannot replace that destruction event."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (oH3AKrgqGIg-01, qnSetn8sfYc-01, 8NipSxXhMjE-01, FrkynNQAf0s-01, 3DRe2jwT5vo-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Jeweled Lotus mana restrictions under Doubling Cube (new unrestricted mana) vs Mana Reflection (all 6 restricted via CR 614.6), Superior Spider-Man's non-targeted CR 614.1c entry replacement plus stackable CR 603.12a reflexive exile trigger, As Foretold + Thalia tax avoiding Boromir's zero-mana counter while untaxed creatures are countered (CR 118.9d), Dead Ringers exact color-set resolution check and CR 701.15b unregenerable destruction, and Fiend Hunter permanent exile (CR 607.2a) vs Banisher Priest expired duration (CR 610.3a)."
+  },
+  "required_capabilities": [
+    "mana.doubling-cube-drops-lotus-restriction-vs-mana-reflection-preserves-106-6",
+    "replacement.superior-spider-man-entry-copy-plus-reflexive-exile-603-12a",
+    "casting.as-foretold-thalia-tax-avoids-boromir-118-9d",
+    "resolution.dead-ringers-exact-color-set-and-cant-regenerate-701-15b",
+    "exile.fiend-hunter-permanent-exile-vs-banisher-priest-610-3a"
+  ],
+  "cards": {
+    "jeweled_lotus": {
+      "name": "Jeweled Lotus",
+      "oracle_id": "23216e59-f147-4bb7-a698-12777c2f8584",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}, Sacrifice this artifact: Add three mana of any one color. Spend this mana only to cast your commander."
+    },
+    "doubling_cube": {
+      "name": "Doubling Cube",
+      "oracle_id": "9afd8f12-0796-4500-aaa3-10b4a46ef6ec",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{3}, {T}: Double the amount of each type of unspent mana you have."
+    },
+    "mana_reflection": {
+      "name": "Mana Reflection",
+      "oracle_id": "a3a8a044-283d-443e-bc40-c2f826d70c22",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If you tap a permanent for mana, it produces twice as much of that mana instead."
+    },
+    "krenko": {
+      "name": "Krenko, Mob Boss",
+      "oracle_id": "68418069-f615-40ef-ae0d-764192acae00",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Warrior",
+      "oracle_text": "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "searing_spear": {
+      "name": "Searing Spear",
+      "oracle_id": "aafd44c1-74a9-4aa7-a4a2-67eb39a07478",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Searing Spear deals 3 damage to any target."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "superior_spider_man": {
+      "name": "Superior Spider-Man",
+      "oracle_id": "636cc915-9d1b-4ffe-9e74-795b78663911",
+      "mana_cost": "{2}{U}{B}",
+      "type_line": "Legendary Creature — Spider Human Hero",
+      "oracle_text": "Mind Swap — You may have Superior Spider-Man enter as a copy of any creature card in a graveyard, except his name is Superior Spider-Man and he's a 4/4 Spider Human Hero in addition to his other types. When you do, exile that card.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "serra_angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "cremate": {
+      "name": "Cremate",
+      "oracle_id": "c6a2e410-b182-48d1-aeb2-bc8de27e9cd2",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target card from a graveyard.\nDraw a card."
+    },
+    "as_foretold": {
+      "name": "As Foretold",
+      "oracle_id": "e4b3e0af-5caa-47c1-b5be-c56a875cbb15",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, put a time counter on this enchantment.\nOnce each turn, you may pay {0} rather than pay the mana cost for a spell you cast with mana value X or less, where X is the number of time counters on this enchantment."
+    },
+    "thalia": {
+      "name": "Thalia, Guardian of Thraben",
+      "oracle_id": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "First strike\nNoncreature spells cost {1} more to cast.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "boromir": {
+      "name": "Boromir, Warden of the Tower",
+      "oracle_id": "d72b57e5-1c6e-4f02-968f-7e2dd24f0d3c",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Vigilance\nWhenever an opponent casts a spell, if no mana was spent to cast it, counter that spell.\nSacrifice Boromir: Creatures you control gain indestructible until end of turn. The Ring tempts you.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "dead_ringers": {
+      "name": "Dead Ringers",
+      "oracle_id": "fb34e487-f7a9-48ad-8f42-00295a80a160",
+      "mana_cost": "{4}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy two target nonblack creatures unless either one is a color the other isn't. They can't be regenerated."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "watchwolf": {
+      "name": "Watchwolf",
+      "oracle_id": "a35c2e20-eb90-4132-b65f-be1fcb569819",
+      "mana_cost": "{G}{W}",
+      "type_line": "Creature — Wolf",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "river_boa": {
+      "name": "River Boa",
+      "oracle_id": "86187aed-77ce-4b2d-aab0-0a8f807a9451",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Snake",
+      "oracle_text": "Islandwalk (This creature can't be blocked as long as defending player controls an Island.)\n{G}: Regenerate this creature.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "fiend_hunter": {
+      "name": "Fiend Hunter",
+      "oracle_id": "cb9d557a-fc06-428c-8be6-7d28add33028",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "When this creature enters, you may exile another target creature.\nWhen this creature leaves the battlefield, return the exiled card to the battlefield under its owner's control.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "banisher_priest": {
+      "name": "Banisher Priest",
+      "oracle_id": "9f560b83-32d4-4bb4-a956-8f5db18599db",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "When this creature enters, exile target creature an opponent controls until this creature leaves the battlefield.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "jeweled-lotus-doubling-cube-drops-commander-restriction",
+      "name": "Doubling Cube produces new unrestricted mana from Jeweled Lotus's pool without inheriting the commander-only restriction (CR 106.6)",
+      "summary": "Player A activates Jeweled Lotus for {R}{R}{R} (spend only to cast your commander), then pays {3} to activate Doubling Cube. Doubling Cube produces three NEW unrestricted {R} matching the types in the pool without inheriting Jeweled Lotus's spending restriction (CR 106.6). Player A legally casts non-commander Searing Spear #1 ({1}{R}) using two unrestricted {R}, then fails to cast Searing Spear #2 ({1}{R}) because only 1 unrestricted {R} remains alongside 3 commander-only {R}.",
+      "rules": [
+        "106.6",
+        "106.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_commander",
+            "card": "krenko",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "lotus_1",
+            "card": "jeweled_lotus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cube",
+            "card": "doubling_cube",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spear_1",
+            "card": "searing_spear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "spear_2",
+            "card": "searing_spear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lotus_1",
+            "ability": "add-RRR-commander-only",
+            "description": "Player A sacrifices Jeweled Lotus to add {R}{R}{R} restricted to casting their commander."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "cube",
+            "ability": "double-mana",
+            "description": "Player A pays {3} and taps Doubling Cube to add three NEW unrestricted {R} (total pool: 3 restricted {R} + 3 unrestricted {R})."
+          },
+          "checkpoint": {
+            "id": "cube-added-three-unrestricted-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 6
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "spear_1",
+            "target": "B",
+            "description": "Player A legally casts non-commander Searing Spear #1 ({1}{R}) using two unrestricted {R} produced by Doubling Cube."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Searing Spear #1 resolves dealing 3 damage to Player B (40 -> 37)."
+          },
+          "checkpoint": {
+            "id": "non-commander-spear-cast-with-cube-mana",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 37
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "spear_2",
+            "target": "B",
+            "description": "Player A attempts to cast non-commander Searing Spear #2 ({1}{R}), which is illegal because only 1 unrestricted {R} remains alongside 3 commander-only {R}."
+          },
+          "checkpoint": {
+            "id": "second-spear-rejected-lotus-mana-still-restricted",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spear_2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "doubling-cube-creates-unrestricted-mana-while-lotus-portion-stays-restricted",
+          "rules": [
+            "106.6",
+            "106.12"
+          ],
+          "description": "Doubling Cube is the source of the newly added mana and does not inherit Jeweled Lotus's commander-only restriction, whereas the original Lotus mana remains restricted."
+        }
+      ]
+    },
+    {
+      "id": "jeweled-lotus-mana-reflection-preserves-commander-restriction",
+      "name": "Mana Reflection replacing Jeweled Lotus's output produces 6 mana that ALL retain the commander-only restriction (CR 614.6, 106.6)",
+      "summary": "Player A controls Mana Reflection and Jeweled Lotus, with commander Krenko, Mob Boss in the command zone and Lightning Bolt in hand. Activating Jeweled Lotus produces six {R} via Mana Reflection's replacement effect (CR 106.12, 614.6). Because Jeweled Lotus itself produced all six {R}, ALL six retain 'Spend this mana only to cast your commander': attempting to cast non-commander Lightning Bolt is rejected, while casting commander Krenko, Mob Boss ({2}{R}{R}) from the command zone succeeds.",
+      "rules": [
+        "106.6",
+        "106.12",
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_commander",
+            "card": "krenko",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "lotus",
+            "card": "jeweled_lotus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reflection",
+            "card": "mana_reflection",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lotus",
+            "ability": "add-RRR-commander-only",
+            "description": "Player A sacrifices Jeweled Lotus while controlling Mana Reflection; Mana Reflection replaces the output with 6 {R}, ALL restricted to casting Player A's commander (CR 614.6, 106.6)."
+          },
+          "checkpoint": {
+            "id": "mana-reflection-doubled-lotus-to-six-restricted-red",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 6
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Player A attempts to cast non-commander Lightning Bolt ({R}), which is rejected because all 6 {R} retain Jeweled Lotus's commander-only restriction."
+          },
+          "checkpoint": {
+            "id": "bolt-rejected-all-six-mana-restricted",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_commander",
+            "from_zone": "COMMAND",
+            "description": "Player A legally casts commander Krenko, Mob Boss ({2}{R}{R}) from the command zone spending 4 of the 6 commander-restricted {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Krenko, Mob Boss resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "commander-cast-succeeded-with-mana-reflection-lotus-mana",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_commander",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mana-reflection-replacement-preserves-jeweled-lotus-restriction",
+          "rules": [
+            "106.6",
+            "106.12",
+            "614.6"
+          ],
+          "description": "Mana Reflection modifies Jeweled Lotus's own mana-producing event, so all six red mana produced retain the commander-only spending restriction."
+        }
+      ]
+    },
+    {
+      "id": "superior-spider-man-entry-replacement-and-stackable-reflexive-exile",
+      "name": "Superior Spider-Man's Mind Swap copies as a non-targeted CR 614.1c replacement with no prior response window, then stacks a CR 603.12a reflexive exile trigger that can be answered",
+      "summary": "Player A casts Superior Spider-Man while Serra Angel is in Player B's graveyard. On resolution, Superior Spider-Man enters immediately as a 4/4 Angel Spider Human Hero named Superior Spider-Man with Flying and Vigilance via CR 614.1c (no response window before the copy choice takes effect). Its CR 603.12a reflexive triggered ability ('When you do, exile that card') is placed on the stack while Serra Angel is still in Player B's graveyard. Player B legally responds by casting Cremate to exile Serra Angel and draw a card; the reflexive trigger resolves doing nothing and Superior Spider-Man remains a 4/4 Flying Vigilance copy.",
+      "rules": [
+        "603.12a",
+        "614.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spidey",
+            "card": "superior_spider_man",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "angel",
+            "card": "serra_angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "cremate",
+            "card": "cremate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "spidey",
+            "description": "Player A casts Superior Spider-Man ({2}{U}{B}); Mind Swap does not target on cast."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "angel",
+            "description": "Superior Spider-Man resolves: via CR 614.1c entry replacement, it immediately enters as a 4/4 Angel Spider Human Hero named Superior Spider-Man with Flying and Vigilance, and puts its CR 603.12a reflexive trigger ('When you do, exile that card') on the stack while Serra Angel is still in graveyard."
+          },
+          "checkpoint": {
+            "id": "spidey-entered-as-copy-and-reflexive-exile-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "spidey",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "spidey",
+                "name": "Superior Spider-Man"
+              },
+              {
+                "kind": "object-stats",
+                "object": "spidey",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "spidey",
+                "contains": [
+                  "Angel",
+                  "Spider",
+                  "Human",
+                  "Hero"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "spidey",
+                "abilities": [
+                  "Flying",
+                  "Vigilance"
+                ]
+              },
+              {
+                "kind": "object-zone",
+                "object": "angel",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "spidey"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "cremate",
+            "target": "angel",
+            "description": "Player B responds to the reflexive exile trigger by casting Cremate ({B}) targeting Serra Angel in their graveyard."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cremate exiles Serra Angel and draws Player B a card; Superior Spider-Man's reflexive trigger then resolves doing nothing while Superior Spider-Man remains a 4/4 Flying Vigilance copy."
+          },
+          "checkpoint": {
+            "id": "cremate-answered-reflexive-trigger-copy-unaffected",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "angel",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "spidey",
+                "abilities": [
+                  "Flying",
+                  "Vigilance"
+                ]
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "entry-replacement-has-no-response-window-but-reflexive-trigger-uses-stack",
+          "rules": [
+            "603.12a",
+            "614.1c"
+          ],
+          "description": "Superior Spider-Man's copy replacement completes immediately on entry without using the stack, while its 'When you do' reflexive trigger uses the stack and can be responded to."
+        }
+      ]
+    },
+    {
+      "id": "as-foretold-thalia-tax-avoids-boromir-counter-while-untaxed-creature-countered",
+      "name": "As Foretold ({0}) plus Thalia's {1} noncreature tax spends {1} mana and avoids Boromir's counter trigger, while an untaxed creature cast for {0} is countered",
+      "summary": "Player A controls As Foretold with 3 time counters; Player B controls Thalia, Guardian of Thraben ('Noncreature spells cost {1} more to cast') and Boromir, Warden of the Tower ('Whenever an opponent casts a spell, if no mana was spent to cast it, counter that spell'). Player A casts noncreature Divination (MV 3) via As Foretold's {0} alternative cost plus Thalia's {1} tax (total cost {1}, CR 118.9d, 601.2f): spending {1} mana prevents Boromir from triggering and Divination resolves drawing 2 cards. On Player A's next turn, Player A casts creature Grizzly Bears (MV 2) via As Foretold for {0} (untaxed by Thalia): 0 mana was spent, so Boromir triggers and counters Grizzly Bears.",
+      "rules": [
+        "118.9d",
+        "601.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "as_foretold",
+            "card": "as_foretold",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "time": 3
+            }
+          },
+          {
+            "alias": "thalia",
+            "card": "thalia",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "boromir",
+            "card": "boromir",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "divination",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "divination",
+            "ability": "as-foretold-zero-plus-thalia-tax",
+            "description": "Player A casts Divination via As Foretold's {0} alternative cost plus Thalia's {1} noncreature tax (total cost {1}, CR 118.9d); spending {1} prevents Boromir from triggering."
+          },
+          "checkpoint": {
+            "id": "divination-paid-one-boromir-did-not-trigger",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "divination",
+                "cost": "{1}"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "boromir"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Divination resolves uncountered, drawing 2 cards for Player A."
+          },
+          "checkpoint": {
+            "id": "divination-resolved-drew-two",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance through Player B's turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's next turn (As Foretold gains a 4th time counter and resets its once-per-turn permission)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "ability": "as-foretold-zero",
+            "description": "Player A casts creature Grizzly Bears via As Foretold for {0} (untaxed by Thalia); 0 mana is spent, triggering Boromir."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Boromir's trigger resolves and counters Grizzly Bears into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "untaxed-zero-mana-bears-countered-by-boromir",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "boromir",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "paying-tax-over-free-alternative-cost-prevents-zero-mana-counter",
+          "rules": [
+            "118.9d",
+            "601.2f"
+          ],
+          "description": "Paying Thalia's {1} tax on top of As Foretold's {0} alternative cost means mana was spent so Boromir does not trigger, whereas casting an untaxed creature for {0} triggers Boromir."
+        }
+      ]
+    },
+    {
+      "id": "dead-ringers-legal-unequal-colors-survive-while-matching-colors-die-unregenerable",
+      "name": "Dead Ringers legally targets green and green-white nonblack creatures without destroying either, then destroys two mono-green creatures ignoring regeneration",
+      "summary": "Part A: Player A casts Dead Ringers #1 targeting mono-green Grizzly Bears and green-white Watchwolf. Both are legal nonblack creature targets, so Dead Ringers resolves, yet because Watchwolf is white (a color Grizzly Bears is not), the 'unless either one is a color the other isn't' clause prevents destroying either creature. Part B: Player B activates River Boa's regeneration shield, then Player A casts Dead Ringers #2 targeting mono-green Grizzly Bears and mono-green River Boa. Their color sets match exactly ({G}), so both are destroyed and River Boa's regeneration shield fails under CR 701.15b.",
+      "rules": [
+        "701.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "watchwolf",
+            "card": "watchwolf",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "river_boa",
+            "card": "river_boa",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ringers_1",
+            "card": "dead_ringers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ringers_2",
+            "card": "dead_ringers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ringers_1",
+            "targets": [
+              "bears",
+              "watchwolf"
+            ],
+            "description": "Player A casts Dead Ringers #1 ({4}{B}) legally targeting mono-green Grizzly Bears and green-white Watchwolf."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dead Ringers #1 resolves: Watchwolf is white (a color Grizzly Bears isn't), so neither creature is destroyed."
+          },
+          "checkpoint": {
+            "id": "unequal-color-sets-both-survive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ringers_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "watchwolf",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "river_boa",
+            "ability": "regenerate",
+            "description": "Player B activates River Boa's '{G}: Regenerate this creature' shield."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "River Boa's regeneration shield resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ringers_2",
+            "targets": [
+              "bears",
+              "river_boa"
+            ],
+            "description": "Player A casts Dead Ringers #2 ({4}{B}) targeting mono-green Grizzly Bears and mono-green River Boa."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dead Ringers #2 resolves: both targets have the exact color set {G}, so both are destroyed and River Boa's regeneration shield cannot apply (CR 701.15b)."
+          },
+          "checkpoint": {
+            "id": "matching-mono-green-both-destroyed-ignoring-regeneration",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "river_boa",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "watchwolf",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dead-ringers-requires-identical-color-sets-and-forbids-regeneration",
+          "rules": [
+            "701.15b"
+          ],
+          "description": "Dead Ringers legally targets any two nonblack creatures, destroys neither when their color sets differ (G vs GW), and destroys both without regeneration when their color sets match (G vs G)."
+        }
+      ]
+    },
+    {
+      "id": "fiend-hunter-permanent-exile-vs-banisher-priest-expired-duration-610-3a",
+      "name": "Destroying Fiend Hunter before its ETB resolves permanently exiles Grizzly Bears (CR 607.2a), whereas destroying Banisher Priest before its ETB resolves never exiles Llanowar Elves (CR 610.3a)",
+      "summary": "Part A: Player A casts Fiend Hunter; with its ETB exile trigger (targeting Grizzly Bears) on the stack, Player B casts Murder destroying Fiend Hunter. Fiend Hunter's separate LTB return trigger stacks above the ETB trigger and resolves first doing nothing, so when the ETB resolves, Grizzly Bears is exiled permanently (CR 607.2a). Part B: Player A casts Banisher Priest; with its single ETB exile-until-LTB trigger (targeting Llanowar Elves) on the stack, Player B casts Murder destroying Banisher Priest. Because the specified duration has already ended before the one-shot effect would occur (CR 610.3a), Llanowar Elves is never exiled and stays on the battlefield.",
+      "rules": [
+        "607.2a",
+        "610.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "fiend_hunter",
+            "card": "fiend_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "banisher_priest",
+            "card": "banisher_priest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder_1",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder_2",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fiend_hunter",
+            "description": "Player A casts Fiend Hunter ({1}{W}{W})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "bears",
+            "description": "Fiend Hunter enters the battlefield, placing its ETB exile trigger targeting Player B's Grizzly Bears on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder_1",
+            "target": "fiend_hunter",
+            "description": "With Fiend Hunter's ETB trigger still on the stack, Player B casts Murder destroying Fiend Hunter."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Fiend Hunter; its separate LTB return trigger resolves above its ETB trigger doing nothing, then the ETB trigger resolves exiling Grizzly Bears permanently (CR 607.2a)."
+          },
+          "checkpoint": {
+            "id": "fiend-hunter-dead-bears-permanently-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fiend_hunter",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "banisher_priest",
+            "description": "Player A casts Banisher Priest ({1}{W}{W})."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "elves",
+            "description": "Banisher Priest enters the battlefield, placing its single ETB exile-until-LTB trigger targeting Player B's Llanowar Elves on the stack."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder_2",
+            "target": "banisher_priest",
+            "description": "With Banisher Priest's ETB trigger still on the stack, Player B casts Murder destroying Banisher Priest."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Banisher Priest before its ETB resolves; under CR 610.3a the exile duration already expired, so Llanowar Elves is never exiled and remains on the battlefield."
+          },
+          "checkpoint": {
+            "id": "banisher-priest-dead-elves-never-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "banisher_priest",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "separate-ltb-exiles-permanently-while-expired-610-3a-duration-prevents-exile",
+          "rules": [
+            "607.2a",
+            "610.3a"
+          ],
+          "description": "Removing Fiend Hunter before its ETB resolves lets its LTB resolve first and leaves Bears exiled permanently, whereas removing Banisher Priest expires its CR 610.3a duration so Elves never leaves the battlefield."
+        }
+      ]
+    }
+  ]
+}

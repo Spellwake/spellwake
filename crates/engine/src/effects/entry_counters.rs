@@ -2190,6 +2190,24 @@ impl EffectWindow {
                 chosen_damage_sources: None,
             });
         }
+        if let Some(entry) = spell
+            && let Some(granted_triggers) =
+                self.pending_permanent_granted_triggers.remove(&entry.id())
+            && !granted_triggers.is_empty()
+        {
+            let parts = crate::characteristics::ResolvedParts(
+                granted_triggers
+                    .into_iter()
+                    .map(|t| crate::characteristics::ResolvedPart::GrantTrigger(Box::new(t)))
+                    .collect(),
+            );
+            let _ = self.characteristics.add_effect(
+                entry.id(),
+                object,
+                parts,
+                crate::characteristics::ResolvedDuration::NoStatedDuration,
+            )?;
+        }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&object) {
             for (kind, amount) in staged {
                 if !amount.is_positive() {

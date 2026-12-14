@@ -1,0 +1,1195 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/kic-k6a-subtypes-worthy-exhaust-cleanup-and-paragon",
+  "title": "Arcane Adaptation cannot choose enchantment subtype Shrine (CR 205.3e/h/m), Mjölnir Equip worthy checks actual color not color identity (CR 202.2 vs 903.4), Exchange of Words flicker resets Exhaust instance (CR 612.5, 702.177a), Library of Leng vs Null Profusion cleanup discard (CR 402.2, 514.1), and Serra Paragon replaying Evolving Wilds",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.2c",
+        "summary": "Separate instances of an ability function independently; gaining a fresh text-box exchange creates a distinct instance of an Exhaust ability."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "An activated ability on the stack resolves independently even after its source land is sacrificed and exiled from the graveyard."
+      },
+      {
+        "rule": "202.2",
+        "summary": "An object's colors are defined by mana symbols in its mana cost, color indicators, and CDAs—not by mana symbols in its rules text (Commander color identity, CR 903.4)."
+      },
+      {
+        "rule": "205.3e",
+        "summary": "When an effect instructs a player to choose a subtype of a specific card type (a creature type), the player must choose from that card type's list (CR 205.3m), not an enchantment subtype like Shrine (CR 205.3h)."
+      },
+      {
+        "rule": "305.2",
+        "summary": "Playing a land from the graveyard via Serra Paragon uses a player's land play for the turn and consumes Serra Paragon's once-per-turn permission."
+      },
+      {
+        "rule": "400.7",
+        "summary": "Flickering Exchange of Words returns it as a new object whose ETB creates a brand-new continuous text-changing effect."
+      },
+      {
+        "rule": "402.2",
+        "summary": "Effects that modify maximum hand size apply in timestamp order (CR 613.11); a newer Null Profusion overrides an older Library of Leng's 'no maximum hand size'."
+      },
+      {
+        "rule": "514.1",
+        "summary": "Discarding down to maximum hand size in the cleanup step is a turn-based action (game rule), not an effect (CR 609.1), so Library of Leng's effect-discard replacement cannot apply."
+      },
+      {
+        "rule": "602.5b",
+        "summary": "Usage restrictions such as Exhaust ('Activate only once') apply to that specific instance of the activated ability."
+      },
+      {
+        "rule": "612.5",
+        "summary": "Exchange of Words creates a Layer 3 text-changing continuous effect that swaps the rules text boxes of two target creatures while Exchange of Words remains on the battlefield."
+      },
+      {
+        "rule": "702.177a",
+        "summary": "Exhaust abilities can be activated only once per ability instance."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (AWLgq6ND4mU, vKqh-9XOk6g, b-UX5T6_69Q, NRXqzlrDJEI, XW7E3EWhZe0) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Shrine being ineligible for Arcane Adaptation's creature type choice (CR 205.3e/h/m), Mjölnir, Hammer of Thor's Equip worthy rejecting mono-blue Shu Yun while accepting Adriana, Norin, and Elesh Norn (CR 202.2 vs 903.4), flickering Exchange of Words granting Ramosian Sergeant a fresh instance of Greasewrench Goblin's Exhaust ability (CR 612.5, 400.7, 113.2c, 602.5b, 702.177a), Null Profusion beating older Library of Leng in timestamp order while cleanup hand-size discard bypasses Library of Leng unlike Raven's Crime (CR 402.2, 514.1), and Serra Paragon replaying Evolving Wilds with its granted exile-and-gain-2-life trigger plus once-per-turn limit."
+  },
+  "required_capabilities": [],
+  "cards": {
+    "arcane_adaptation": {
+      "name": "Arcane Adaptation",
+      "oracle_id": "2188c03f-11b6-4651-914a-b4fdd59127e3",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a creature type.\nCreatures you control are the chosen type in addition to their other types. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mjolnir": {
+      "name": "Mjölnir, Hammer of Thor",
+      "oracle_id": "7f9a8845-d760-44a7-a4c9-8a20dba4e14a",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Artifact — Equipment",
+      "oracle_text": "When Mjölnir enters, it deals 4 damage to up to one target creature.\nDouble all damage equipped creature would deal.\nEquip worthy {1} (A creature is worthy if it's a legendary non-Villain that's red and/or white.)\n{2}{R}, Discard this card: It deals 2 damage to each creature."
+    },
+    "shu_yun": {
+      "name": "Shu Yun, the Silent Tempest",
+      "oracle_id": "7b22f31c-9caa-4afd-8c44-f88346bfa79c",
+      "mana_cost": "{2}{U}",
+      "type_line": "Legendary Creature — Human Monk",
+      "oracle_text": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhenever you cast a noncreature spell, you may pay {R/W}{R/W}. If you do, target creature gains double strike until end of turn.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "adriana": {
+      "name": "Adriana, Captain of the Guard",
+      "oracle_id": "de23275e-e9c1-4151-aed8-f79ead03d5d4",
+      "mana_cost": "{3}{R}{W}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Melee (Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)\nOther creatures you control have melee. (If a creature has multiple instances of melee, each triggers separately.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "norin": {
+      "name": "Norin, Swift Survivalist",
+      "oracle_id": "425d755b-7a15-423d-9640-494debc79dd9",
+      "mana_cost": "{R}",
+      "type_line": "Legendary Creature — Human Coward",
+      "oracle_text": "Norin can't block.\nWhenever a creature you control becomes blocked, you may exile it. You may play that card from exile this turn.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "elesh_norn": {
+      "name": "Elesh Norn, Grand Cenobite",
+      "oracle_id": "958d71ff-c9f7-46f0-96ca-79e7f4d65a16",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+      "power": "4",
+      "toughness": "7"
+    },
+    "exchange_of_words": {
+      "name": "Exchange of Words",
+      "oracle_id": "a55ef412-257b-4ecd-9440-4545521be938",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, choose two target creatures. For as long as this enchantment remains on the battlefield, exchange the text boxes of those creatures."
+    },
+    "ramosian_sergeant": {
+      "name": "Ramosian Sergeant",
+      "oracle_id": "9b0a14b9-977d-4e25-a519-eaddb0f94b6a",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Rebel",
+      "oracle_text": "{3}, {T}: Search your library for a Rebel permanent card with mana value 2 or less, put it onto the battlefield, then shuffle.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "greasewrench_goblin": {
+      "name": "Greasewrench Goblin",
+      "oracle_id": "952300de-766e-4ceb-bd36-e0b721bebc17",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goblin Artificer",
+      "oracle_text": "Exhaust — {2}{R}: Discard up to two cards, then draw that many cards. Put a +1/+1 counter on this creature. (Activate each exhaust ability only once.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "flicker_of_fate": {
+      "name": "Flicker of Fate",
+      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature or enchantment, then return it to the battlefield under its owner's control."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "library_of_leng": {
+      "name": "Library of Leng",
+      "oracle_id": "867def48-4be8-4056-bcf1-d6b00450b9a3",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard."
+    },
+    "null_profusion": {
+      "name": "Null Profusion",
+      "oracle_id": "7077ee9a-59c6-4b8e-bf33-9b094412ad38",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Skip your draw step.\nWhenever you play a card, draw a card.\nYour maximum hand size is two."
+    },
+    "ravens_crime": {
+      "name": "Raven's Crime",
+      "oracle_id": "a21c85f3-482b-47e5-9321-0ca21e110bd8",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player discards a card.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "serra_paragon": {
+      "name": "Serra Paragon",
+      "oracle_id": "ecd8d7f4-7b11-4097-afc0-ef3c81edd90c",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nOnce during each of your turns, you may play a land from your graveyard or cast a permanent spell with mana value 3 or less from your graveyard. If you do, it gains \"When this permanent is put into a graveyard from the battlefield, exile it and you gain 2 life.\"",
+      "power": "3",
+      "toughness": "4"
+    },
+    "evolving_wilds": {
+      "name": "Evolving Wilds",
+      "oracle_id": "a75445d3-1303-4bb5-89ad-26ea93fecd48",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Sacrifice this land: Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "arcane-adaptation-cannot-choose-enchantment-subtype-shrine",
+      "name": "Arcane Adaptation rejects choosing Shrine (an enchantment subtype under CR 205.3h), allowing only valid CR 205.3m creature types such as Spirit",
+      "summary": "When Arcane Adaptation enters the battlefield, Player A must choose a creature type from the CR 205.3m list (CR 205.3e). Shrine is an enchantment subtype (CR 205.3h), not a creature type, so attempting to choose Shrine is rejected. Choosing Spirit succeeds, making Grizzly Bears a Bear Spirit without gaining Shrine.",
+      "rules": [
+        "205.3e",
+        "205.3h",
+        "205.3m",
+        "613.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "adaptation",
+            "card": "arcane_adaptation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "adaptation",
+            "description": "Player A casts Arcane Adaptation ({2}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_type": "Shrine",
+            "description": "As Arcane Adaptation would enter, Player A attempts to choose 'Shrine'; rejected under CR 205.3e / 205.3h / 205.3m because Shrine is an enchantment subtype, not a creature type."
+          },
+          "checkpoint": {
+            "id": "shrine-choice-rejected-for-arcane-adaptation",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_type": "Spirit",
+            "description": "Player A chooses 'Spirit', a valid CR 205.3m creature type, so Arcane Adaptation enters and adds Spirit to creatures Player A controls."
+          },
+          "checkpoint": {
+            "id": "spirit-choice-accepted-granting-spirit-not-shrine",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "adaptation",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bears",
+                "contains": [
+                  "Bear",
+                  "Spirit"
+                ],
+                "excludes": [
+                  "Shrine"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "creature-type-choice-excludes-enchantment-subtype-shrine",
+          "rules": [
+            "205.3e",
+            "205.3h",
+            "205.3m"
+          ],
+          "description": "Effects instructing a player to choose a creature type cannot choose non-creature subtypes such as Shrine."
+        }
+      ]
+    },
+    {
+      "id": "mjolnir-equip-worthy-checks-actual-color-not-color-identity",
+      "name": "Mjölnir, Hammer of Thor's 'Equip worthy {1}' rejects mono-blue Shu Yun despite Jeskai color identity, while legally equipping Adriana, Norin, and Elesh Norn (CR 202.2 vs 903.4)",
+      "summary": "Mjölnir, Hammer of Thor's 'Equip worthy {1}' targets a legendary non-Villain creature you control that is red and/or white. Under CR 202.2, Shu Yun, the Silent Tempest ({2}{U}) is mono-blue—its {R/W}{R/W} rules-text symbols affect Commander color identity (CR 903.4) but not object color—so Equip worthy targeting Shu Yun is rejected. Adriana, Captain of the Guard (red and white), Norin, Swift Survivalist (red), and Elesh Norn, Grand Cenobite (white) are all worthy and can legally be equipped.",
+      "rules": [
+        "202.2",
+        "702.6a",
+        "903.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mjolnir",
+            "card": "mjolnir",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shu_yun",
+            "card": "shu_yun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "adriana",
+            "card": "adriana",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "norin",
+            "card": "norin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elesh_norn",
+            "card": "elesh_norn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "mjolnir",
+            "ability": "equip-worthy",
+            "target": "shu_yun",
+            "description": "Player A attempts to activate Mjölnir's Equip worthy {1} targeting mono-blue Shu Yun, the Silent Tempest; rejected because Shu Yun is neither red nor white under CR 202.2."
+          },
+          "checkpoint": {
+            "id": "shu-yun-rejected-as-unworthy",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-colors",
+                "object": "shu_yun",
+                "colors": [
+                  "U"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mjolnir",
+            "ability": "equip-worthy",
+            "target": "adriana",
+            "description": "Player A activates Equip worthy {1} targeting red-white legendary non-Villain Adriana, Captain of the Guard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mjölnir legally attaches to Adriana."
+          },
+          "checkpoint": {
+            "id": "mjolnir-attached-to-adriana",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "mjolnir",
+                "target": "adriana"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mjolnir",
+            "ability": "equip-worthy",
+            "target": "norin",
+            "description": "Player A activates Equip worthy {1} targeting mono-red legendary non-Villain Norin, Swift Survivalist."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mjölnir legally attaches to Norin."
+          },
+          "checkpoint": {
+            "id": "mjolnir-attached-to-norin",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "mjolnir",
+                "target": "norin"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mjolnir",
+            "ability": "equip-worthy",
+            "target": "elesh_norn",
+            "description": "Player A activates Equip worthy {1} targeting mono-white legendary non-Villain Elesh Norn, Grand Cenobite."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mjölnir legally attaches to Elesh Norn."
+          },
+          "checkpoint": {
+            "id": "mjolnir-attached-to-elesh-norn",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "mjolnir",
+                "target": "elesh_norn"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equip-worthy-uses-object-color-not-commander-color-identity",
+          "rules": [
+            "202.2",
+            "702.6a",
+            "903.4"
+          ],
+          "description": "Equip worthy checks actual object color (red and/or white), rejecting mono-blue Shu Yun despite its red/white activated-ability mana symbols."
+        }
+      ]
+    },
+    {
+      "id": "exchange-of-words-flicker-grants-fresh-exhaust-instance",
+      "name": "Flickering Exchange of Words ends the old Layer 3 text exchange and grants Ramosian Sergeant a fresh Exhaust ability instance that can be activated again (CR 612.5, 400.7, 113.2c, 702.177a)",
+      "summary": "Exchange of Words swaps the text boxes of Ramosian Sergeant and Greasewrench Goblin in Layer 3 (CR 612.5). Ramosian Sergeant activates Greasewrench Goblin's Exhaust ability for a +1/+1 counter; attempting to activate it again under the same Exchange of Words is rejected (CR 702.177a). Flickering Exchange of Words with Flicker of Fate ends the first continuous text-changing effect and returns Exchange of Words as a new object (CR 400.7), creating a brand-new text exchange with a fresh instance of the Exhaust ability (CR 113.2c, 602.5b) that Ramosian Sergeant can activate for a second +1/+1 counter.",
+      "rules": [
+        "113.2c",
+        "400.7",
+        "602.5b",
+        "612.5",
+        "702.177a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "W": 1,
+              "R": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rebel",
+            "card": "ramosian_sergeant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "goblin",
+            "card": "greasewrench_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "exchange",
+            "card": "exchange_of_words",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "flicker",
+            "card": "flicker_of_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disc1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disc2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "exchange",
+            "description": "Player A casts Exchange of Words ({1}{U}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "rebel",
+              "goblin"
+            ],
+            "description": "Exchange of Words enters and swaps the text boxes of Ramosian Sergeant and Greasewrench Goblin in Layer 3 (CR 612.5)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rebel",
+            "ability": "exhaust-loot-counter",
+            "description": "Player A activates Ramosian Sergeant's exchanged Exhaust ability ({2}{R})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "disc1",
+            "description": "First Exhaust resolves: Player A discards disc1, draws a_lib_1, and puts a +1/+1 counter on Ramosian Sergeant (now 2/2)."
+          },
+          "checkpoint": {
+            "id": "first-exchanged-exhaust-adds-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "rebel",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "rebel",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "rebel",
+            "ability": "exhaust-loot-counter",
+            "description": "Player A attempts to activate Exhaust on Ramosian Sergeant a second time under the same Exchange of Words; rejected under CR 702.177a."
+          },
+          "checkpoint": {
+            "id": "second-exhaust-under-same-exchange-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flicker",
+            "target": "exchange",
+            "description": "Player A casts Flicker of Fate ({1}{W}) targeting Exchange of Words."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "rebel",
+              "goblin"
+            ],
+            "description": "Flicker of Fate exiles and returns Exchange of Words as a new object (CR 400.7), ending the first text exchange and establishing a brand-new Layer 3 text exchange granting Ramosian Sergeant a fresh Exhaust ability instance (CR 113.2c, 602.5b)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rebel",
+            "ability": "exhaust-loot-counter",
+            "description": "Player A activates the fresh Exhaust ability instance on Ramosian Sergeant ({2}{R})."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "disc2",
+            "description": "Second Exhaust resolves: Player A discards disc2, draws a_lib_2, and puts a second +1/+1 counter on Ramosian Sergeant (now 3/3)."
+          },
+          "checkpoint": {
+            "id": "flickered-exchange-grants-usable-second-exhaust",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "rebel",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "rebel",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "new-exchange-of-words-effect-creates-fresh-exhaust-instance",
+          "rules": [
+            "113.2c",
+            "400.7",
+            "602.5b",
+            "612.5",
+            "702.177a"
+          ],
+          "description": "Flickering Exchange of Words ends the old Layer 3 text exchange and creates a new one, supplying a new instance of Greasewrench Goblin's Exhaust ability that has not been activated."
+        }
+      ]
+    },
+    {
+      "id": "library-of-leng-cannot-replace-cleanup-hand-size-discard-under-null-profusion",
+      "name": "Null Profusion overrides older Library of Leng's hand size (CR 402.2), and cleanup discard is a turn-based action (CR 514.1) that Library of Leng cannot move to library unlike Raven's Crime",
+      "summary": "Library of Leng enters before Null Profusion, so Null Profusion's newer timestamp sets Player A's maximum hand size to two (CR 402.2, 613.11). During Player A's cleanup step, discarding down from four cards to two is a turn-based action (CR 514.1), not an effect (CR 609.1), so Library of Leng's 'If an effect causes you to discard a card' cannot replace it and both discarded cards go to the graveyard. On Turn 6, Player B casts Raven's Crime targeting Player A; because that discard IS caused by an effect, Library of Leng legally places the discarded card on top of Player A's library.",
+      "rules": [
+        "402.2",
+        "514.1",
+        "609.1",
+        "613.11",
+        "614.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "POSTCOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leng",
+            "card": "library_of_leng",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "profusion",
+            "card": "null_profusion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "h1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h4",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_swamp",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "ravens_crime",
+            "card": "ravens_crime",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "CLEANUP",
+            "description": "Advance to Player A's cleanup step: newer Null Profusion sets max hand size to 2 (CR 402.2 / 613.11), forcing Player A to discard h1 and h2 as a CR 514.1 turn-based action (not an effect), so Library of Leng cannot move them to top of library."
+          },
+          "checkpoint": {
+            "id": "cleanup-discards-go-to-graveyard-not-library",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "h1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h3",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h4",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 6 (Player B's Precombat Main Phase)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_swamp",
+            "ability": "add-b",
+            "description": "Player B taps Swamp for {B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "ravens_crime",
+            "target": "A",
+            "description": "Player B casts Raven's Crime ({B}) targeting Player A."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "h3:top-of-library",
+            "description": "Raven's Crime IS an effect causing discard, so Library of Leng legally replaces moving h3 to graveyard by placing h3 on top of Player A's library."
+          },
+          "checkpoint": {
+            "id": "effect-discard-placed-on-top-of-library-by-leng",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "h3",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h4",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "library-of-leng-only-replaces-effect-discards-not-cleanup-rule-discards",
+          "rules": [
+            "402.2",
+            "514.1",
+            "609.1",
+            "613.11"
+          ],
+          "description": "Newer Null Profusion overrides Library of Leng's hand size, and discarding down in cleanup is a CR 514.1 turn-based action ineligible for Library of Leng's effect-discard replacement."
+        }
+      ]
+    },
+    {
+      "id": "serra-paragon-replays-evolving-wilds-exiling-on-sacrifice-for-life",
+      "name": "Serra Paragon replays Evolving Wilds from the graveyard; sacrificing it triggers exile + 2 life while the search still resolves, and blocks a second graveyard play that turn",
+      "summary": "Player A uses Serra Paragon's once-per-turn graveyard permission to play Evolving Wilds from the graveyard, consuming their land play (CR 305.2) and granting Evolving Wilds 'When this permanent is put into a graveyard from the battlefield, exile it and you gain 2 life.' Activating Evolving Wilds sacrifices it as a cost (CR 602.2h), triggering the granted ability above the search ability: Evolving Wilds is exiled and Player A gains 2 life (20 -> 22), and the independent search ability (CR 113.7a) still puts a basic Plains onto the battlefield tapped. Attempting to cast Memnite from the graveyard via Serra Paragon in the same turn is rejected.",
+      "rules": [
+        "113.7a",
+        "305.2",
+        "601.3",
+        "602.2h",
+        "603.6c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "paragon",
+            "card": "serra_paragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wilds",
+            "card": "evolving_wilds",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "memnite_gy",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "plains_lib",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "wilds",
+            "description": "Player A plays Evolving Wilds from the graveyard via Serra Paragon, granting it the leaves-to-graveyard exile and gain-2-life trigger."
+          },
+          "checkpoint": {
+            "id": "evolving-wilds-played-from-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wilds",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "wilds",
+            "ability": "fetch-basic-land",
+            "description": "Player A taps and sacrifices Evolving Wilds; putting it into the graveyard from the battlefield triggers Serra Paragon's granted ability above the fetch ability."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "plains_lib",
+            "description": "Serra Paragon's granted trigger exiles Evolving Wilds from the graveyard and gains Player A 2 life (20 -> 22); Evolving Wilds's search ability then resolves independently (CR 113.7a), putting Plains onto the battlefield tapped."
+          },
+          "checkpoint": {
+            "id": "wilds-exiled-life-gained-and-basic-land-fetched-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wilds",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "object-zone",
+                "object": "plains_lib",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "plains_lib",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "memnite_gy",
+            "from_zone": "GRAVEYARD",
+            "description": "Player A attempts to cast Memnite ({0}, MV 0) from the graveyard in the same turn; rejected because Serra Paragon's permission was already used once this turn."
+          },
+          "checkpoint": {
+            "id": "second-paragon-graveyard-play-same-turn-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "memnite_gy",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "serra-paragon-replayed-fetchland-exiles-for-life-and-uses-once-per-turn-limit",
+          "rules": [
+            "113.7a",
+            "305.2",
+            "602.2h",
+            "603.6c"
+          ],
+          "description": "Replaying Evolving Wilds via Serra Paragon consumes the once-per-turn graveyard permission and grants a leaves-battlefield trigger that exiles it for 2 life without stopping its fetch ability."
+        }
+      ]
+    }
+  ]
+}

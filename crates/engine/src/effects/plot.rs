@@ -782,10 +782,11 @@ impl EffectWindow {
         // CR 903.11a & CR 108.2: In Commander, a companion cannot be brought into the game if
         // its owner currently owns any object in the game with the same current evaluated name
         // (respecting Layer 1a copy renames under CR 707.2).
-        let is_commander_game = evaluated
-            .objects
-            .values()
-            .any(|v| v.commander_owner.is_some());
+        let is_commander_game = self.commander_format
+            || evaluated
+                .objects
+                .values()
+                .any(|v| v.commander_owner.is_some());
         if is_commander_game {
             let companion_names = &comp.current_names;
             let has_name_collision = evaluated.objects.values().any(|other| {

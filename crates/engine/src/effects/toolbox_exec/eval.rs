@@ -2514,6 +2514,28 @@ impl EffectWindow {
                                     creatures,
                                     ..
                                 } => creatures.clone(),
+                                // CR 730.3c: When a merged permanent changes zones, a trigger
+                                // referencing it finds all component objects in the new zone.
+                                crate::occurrence::TriggerRelated::ZoneChange { after, .. }
+                                    if !after.object.other_arrival_ids().is_empty() =>
+                                {
+                                    let zone = after.object.zone();
+                                    let mut ids = Vec::with_capacity(
+                                        1 + after.object.other_arrival_ids().len(),
+                                    );
+                                    ids.push(after.object.id());
+                                    for &other in after.object.other_arrival_ids() {
+                                        if self
+                                            .window
+                                            .cards()
+                                            .get(other)
+                                            .is_some_and(|o| o.zone() == zone)
+                                        {
+                                            ids.push(other);
+                                        }
+                                    }
+                                    ids
+                                }
                                 _ => cause.subject_object_id().into_iter().collect(),
                             })
                             .collect()

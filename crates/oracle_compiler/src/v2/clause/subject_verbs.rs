@@ -1227,7 +1227,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
         if ts.eat_word("or")
             && let Some((p2, t2)) = ts.next_pt_mod()
         {
-            let duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+            let duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
             return Ok(vec![prompt_choice(
                 PlayerRef::You,
                 ChoiceKind::ChooseBranch(vec![
@@ -1295,7 +1295,7 @@ fn parse_subject_predicate(ts: &mut TokenStream<'_>, subject: SubjectRef) -> PRe
             }
         }
         let mut cant_mut = try_parse_and_cant_rider(ts, false);
-        let mut duration = parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn);
+        let mut duration = parse_trailing_duration(ts).unwrap_or(Duration::Permanent);
         if cant_mut.is_none() {
             cant_mut = try_parse_and_cant_rider(ts, true);
         }

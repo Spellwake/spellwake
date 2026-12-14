@@ -272,10 +272,11 @@ impl SupportedAppearance {
         }
     }
     /// CR 702.30a checks acquisition since the start of the controller's previous upkeep.
+    /// If the controller has never had an upkeep yet, the intervening-if condition is false.
     pub(crate) fn echo_condition(&self) -> bool {
         self.object
             .control_epoch()
-            .is_some_and(|epoch| self.previous_upkeep.is_none_or(|cut| epoch > cut))
+            .is_some_and(|epoch| self.previous_upkeep.is_some_and(|cut| epoch > cut))
     }
     pub fn is_creature(&self) -> bool {
         self.types.contains(&CardType::Creature)

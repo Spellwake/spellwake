@@ -1,0 +1,1455 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k5a-exile-replacements-tokens-and-protection",
+  "title": "Unearth vs Smashing Success & Airbend, Slime Against Humanity Counter Inheritance via Peregrin Took & Academy Manufactor, Darkness Crystal vs Shelob & Dauthi Voidwalker, Unpreventable Damage vs Protection, and Rain of Gore vs Ability Lifelink",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "122.1a",
+        "summary": "A +1/+1 counter modifies a creature's power and toughness; noncreature permanents can have +1/+1 counters placed on them without becoming creatures."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "An ability referring to cards exiled with a permanent is linked only to that permanent's exiling ability and cannot target cards exiled by another permanent."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "A resolving instant or sorcery spell is put into its owner's graveyard as the final step of its resolution, after its instructions finish."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects that modify an event as it occurs rather than using the stack."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, it never happens and a modified event occurs instead; subsequent instructions referencing created tokens apply to all tokens created by the modified event."
+      },
+      {
+        "rule": "615.12",
+        "summary": "If damage can't be prevented, prevention effects (including protection's damage prevention) fail to prevent any damage."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When two or more replacement effects would apply to the same event, the affected object's controller chooses which to apply first."
+      },
+      {
+        "rule": "616.1f",
+        "summary": "After applying the chosen replacement effect, the modified event is re-evaluated; effects that no longer apply to the modified event do not apply."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term 'dies' means 'is put into a graveyard from the battlefield'; if a replacement effect exiles a creature instead, it never dies."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "Destroying a permanent moves it from the battlefield to its owner's graveyard; replacing that zone change with exile still counts as destroying the permanent."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes its controller to gain that much life; combat lifelink is caused by combat damage rather than a spell or ability, whereas noncombat lifelink dealt by an activated ability is caused by that ability."
+      },
+      {
+        "rule": "702.16b",
+        "summary": "A permanent with protection from a quality cannot be targeted by spells or abilities with that quality, even when damage cannot be prevented."
+      },
+      {
+        "rule": "702.16e",
+        "summary": "Any damage that would be dealt by sources with the stated quality to a permanent with protection from that quality is prevented unless damage can't be prevented."
+      },
+      {
+        "rule": "702.84a",
+        "summary": "Unearth returns a card from the graveyard to the battlefield with haste, exiles it at the next end step, and replaces leaving the battlefield for anywhere other than exile with exile."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (1V6JtOdWlE4-02, PuHrxTuku4w-01, w-XeHAdPRWc-01, w-XeHAdPRWc-02, yuwqLCEroto-02, NRXqzlrDJEI-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Unearth exile replacement with Smashing Success destruction and Airbend exile casting permission, Slime Against Humanity counter inheritance onto Peregrin Took and Academy Manufactor tokens, The Darkness Crystal preempting Shelob's death trigger and competing against Dauthi Voidwalker under CR 616.1 / 607.2a, Skullcrack enabling Pyroclasm through Silver Knight's protection while preserving targeting protection against Lightning Bolt, and Rain of Gore inverting activated-ability lifelink while ignoring combat lifelink."
+  },
+  "required_capabilities": [
+    "replacement.unearth-destroy-still-destroyed-701-8a",
+    "replacement.unearth-airbend-casts-from-exile-702-84a",
+    "replacement.token-creation-inherits-followup-counters-614-6",
+    "replacement.death-replacement-preempts-death-trigger-700-4",
+    "replacement.competing-exile-linked-tracking-616-1-607-2a",
+    "replacement.unpreventable-bypasses-protection-damage-not-targeting-615-12",
+    "replacement.rain-of-gore-ability-lifelink-vs-combat-lifelink-702-15b"
+  ],
+  "cards": {
+    "cityscape_leveler": {
+      "name": "Cityscape Leveler",
+      "oracle_id": "d4d65797-2b92-4265-9169-133120c86c7f",
+      "mana_cost": "{8}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Trample\nWhen you cast this spell and whenever this creature attacks, destroy up to one target nonland permanent. Its controller creates a tapped Powerstone token.\nUnearth {8}",
+      "power": "8",
+      "toughness": "8"
+    },
+    "smashing_success": {
+      "name": "Smashing Success",
+      "oracle_id": "cb19d2f7-0511-4c66-ba4c-f38516920c20",
+      "mana_cost": "{3}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or land. If an artifact is destroyed this way, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+    },
+    "airbending_lesson": {
+      "name": "Airbending Lesson",
+      "oracle_id": "e101b744-9175-4aa5-bf80-d6944359e538",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant — Lesson",
+      "oracle_text": "Airbend target nonland permanent. (Exile it. While it's exiled, its owner may cast it for {2} rather than its mana cost.)\nDraw a card."
+    },
+    "peregrin_took": {
+      "name": "Peregrin Took",
+      "oracle_id": "188da0ad-8524-4fb2-915e-1876dc9df89f",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Halfling Citizen",
+      "oracle_text": "If one or more tokens would be created under your control, those tokens plus an additional Food token are created instead. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nSacrifice three Foods: Draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "academy_manufactor": {
+      "name": "Academy Manufactor",
+      "oracle_id": "f36d1d8b-8303-44a9-ab56-531931641ea2",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Assembly-Worker",
+      "oracle_text": "If you would create a Clue, Food, or Treasure token, instead create one of each.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "slime_against_humanity": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "the_darkness_crystal": {
+      "name": "The Darkness Crystal",
+      "oracle_id": "660f370a-b25b-4ea5-b765-7abf96899c1c",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "Black spells you cast cost {1} less to cast.\nIf a nontoken creature an opponent controls would die, instead exile it and you gain 2 life.\n{4}{B}{B}, {T}: Put target creature card exiled with The Darkness Crystal onto the battlefield tapped under your control with two additional +1/+1 counters on it."
+    },
+    "shelob_dread_weaver": {
+      "name": "Shelob, Dread Weaver",
+      "oracle_id": "7eade76f-92e4-4d26-9eb8-d3d954845c04",
+      "mana_cost": "{3}{B}",
+      "type_line": "Legendary Creature — Spider Demon",
+      "oracle_text": "Whenever a nontoken creature an opponent controls dies, exile it.\n{2}{B}, Put a creature card exiled with Shelob into its owner's graveyard: Put two +1/+1 counters on Shelob. Draw a card.\n{X}{1}{B}: Put target creature card with mana value X exiled with Shelob onto the battlefield tapped under your control.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "dauthi_voidwalker": {
+      "name": "Dauthi Voidwalker",
+      "oracle_id": "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Dauthi Rogue",
+      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "silver_knight": {
+      "name": "Silver Knight",
+      "oracle_id": "aa7cd6e6-35a6-4c18-9d66-dc2a95206401",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike, protection from red",
+      "power": "2",
+      "toughness": "2"
+    },
+    "skullcrack": {
+      "name": "Skullcrack",
+      "oracle_id": "a6fc0b0c-9ba2-47f2-ab92-26fd20d0f86d",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Players can't gain life this turn. Damage can't be prevented this turn. Skullcrack deals 3 damage to target player or planeswalker."
+    },
+    "pyroclasm": {
+      "name": "Pyroclasm",
+      "oracle_id": "e4bcd4ea-e7cd-4471-8f3b-18bb51d3d70c",
+      "mana_cost": "{1}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Pyroclasm deals 2 damage to each creature."
+    },
+    "rain_of_gore": {
+      "name": "Rain of Gore",
+      "oracle_id": "d12b4b66-9453-4494-9547-c737f48277ed",
+      "mana_cost": "{B}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a spell or ability would cause its controller to gain life, that player loses that much life instead."
+    },
+    "prodigal_pyromancer": {
+      "name": "Prodigal Pyromancer",
+      "oracle_id": "29b3cb3e-aeb1-43eb-8095-9f7881aa34bd",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "basilisk_collar": {
+      "name": "Basilisk Collar",
+      "oracle_id": "f5f4dd28-f4ae-4d39-b9b8-6ebfd63c93fe",
+      "mana_cost": "{1}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature has deathtouch and lifelink. (Any amount of damage it deals to a creature is enough to destroy it. Damage dealt by this creature also causes you to gain that much life.)\nEquip {2} ({2}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "unearth-cityscape-leveler-smashing-success-exiles-and-creates-treasure",
+      "name": "Destroying an unearthed Cityscape Leveler with Smashing Success exiles it via Unearth yet still counts as destroyed to create a Treasure token",
+      "summary": "Player A unearths Cityscape Leveler from the graveyard (CR 702.84a), giving it Unearth's replacement effect ('If it would leave the battlefield, exile it instead of putting it anywhere else'). Player B casts Smashing Success targeting Cityscape Leveler. Under CR 701.8a and 614.6, replacing the graveyard zone change with exile does not prevent the artifact from being destroyed, so Cityscape Leveler is exiled and Player B still creates a Treasure token.",
+      "rules": [
+        "614.1a",
+        "614.6",
+        "701.8a",
+        "702.84a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leveler",
+            "card": "cityscape_leveler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "smashing_success",
+            "card": "smashing_success",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "leveler",
+            "ability": "unearth",
+            "description": "Player A activates Cityscape Leveler's Unearth {8} ability from the graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Unearth resolves, returning Cityscape Leveler to the battlefield with haste and Unearth's exile replacement effect."
+          },
+          "checkpoint": {
+            "id": "leveler-unearthed-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "leveler",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "leveler",
+                "abilities": [
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "smashing_success",
+            "target": "leveler",
+            "description": "Player B casts Smashing Success ({3}{R}) targeting unearthed Cityscape Leveler."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Smashing Success destroys Cityscape Leveler; Unearth replaces putting it into the graveyard with exile (CR 702.84a), yet the artifact was still destroyed (CR 701.8a, 614.6), so Player B creates a Treasure token."
+          },
+          "checkpoint": {
+            "id": "leveler-exiled-and-treasure-created",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "leveler",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "smashing_success",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-replacement-still-satisfies-destroyed-this-way",
+          "rules": [
+            "614.6",
+            "701.8a",
+            "702.84a"
+          ],
+          "description": "Unearth replacing a destroyed artifact's graveyard move with exile does not stop the destruction from occurring, so Smashing Success still creates a Treasure token."
+        }
+      ]
+    },
+    {
+      "id": "unearth-cityscape-leveler-airbend-casts-from-exile-for-two",
+      "name": "Airbending an unearthed Cityscape Leveler exiles it directly and grants permission to cast it from exile for {2} as a fresh permanent",
+      "summary": "Player A unearths Cityscape Leveler (CR 702.84a) and then casts Airbending Lesson targeting it. Because Airbend already exiles the permanent rather than moving it anywhere else, Unearth's replacement effect does not apply and Airbend's continuous permission allows owner Player A to cast Cityscape Leveler from exile for {2}. Once cast and resolved, it enters as a new permanent under CR 400.7 and is no longer exiled at the beginning of the end step.",
+      "rules": [
+        "400.7",
+        "614.6",
+        "702.84a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 12
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leveler",
+            "card": "cityscape_leveler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "airbend_lesson",
+            "card": "airbending_lesson",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "leveler",
+            "ability": "unearth",
+            "description": "Player A activates Cityscape Leveler's Unearth {8} ability from the graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Cityscape Leveler enters the battlefield via Unearth."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "airbend_lesson",
+            "target": "leveler",
+            "description": "Player A casts Airbending Lesson ({2}{W}) targeting unearthed Cityscape Leveler."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Airbending Lesson airbends Cityscape Leveler into exile (granting owner Player A permission to cast it for {2}) and draws a card."
+          },
+          "checkpoint": {
+            "id": "leveler-exiled-by-airbend",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "leveler",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "leveler",
+            "alternative_cost": "airbend",
+            "targets": [],
+            "description": "Player A casts Cityscape Leveler from exile for Airbend's {2} alternative cost (choosing 0 targets for its 'up to one' cast trigger)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cityscape Leveler resolves onto the battlefield as a new permanent under CR 400.7."
+          },
+          "checkpoint": {
+            "id": "leveler-recast-from-exile-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "leveler",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "leveler",
+                "power": 8,
+                "toughness": 8
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to End Step; Unearth's delayed trigger cannot track the new object (CR 400.7), so Cityscape Leveler remains on the battlefield."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "End step resolves cleanly with Cityscape Leveler remaining on the battlefield."
+          },
+          "checkpoint": {
+            "id": "new-leveler-survives-end-step",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "leveler",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "airbend-exile-permission-works-on-unearthed-permanent",
+          "rules": [
+            "400.7",
+            "702.84a"
+          ],
+          "description": "Exiling an unearthed permanent with Airbend does not invoke Unearth's 'anywhere else' replacement, allowing the owner to cast it from exile for {2} as a fresh permanent."
+        }
+      ]
+    },
+    {
+      "id": "peregrin-took-and-academy-manufactor-inherit-slime-against-humanity-counters",
+      "name": "Slime Against Humanity with Peregrin Took and Academy Manufactor creates Ooze, Clue, Food, and Treasure tokens and applies +1/+1 counters to all tokens created in the modified event",
+      "summary": "Player A controls Peregrin Took and Academy Manufactor with one Slime Against Humanity already in the graveyard, and casts a second Slime Against Humanity. Under CR 614.6 and 616.1, Peregrin Took adds a Food token and Academy Manufactor replaces that Food with a Clue, Food, and Treasure. Because the resolving Slime Against Humanity is still on the stack until CR 608.2n, X equals 2 + 1 = 3; the following instruction places three +1/+1 counters on the 0/0 Ooze (making it 3/3) and on the Clue, Food, and Treasure artifact tokens without making them creatures (CR 122.1a).",
+      "rules": [
+        "122.1a",
+        "608.2n",
+        "614.1a",
+        "614.6",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "peregrin",
+            "card": "peregrin_took",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "manufactor",
+            "card": "academy_manufactor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slime_gy",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "slime_cast",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime_cast",
+            "description": "Player A casts Slime Against Humanity ({2}{G}) with one Slime Against Humanity already in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slime Against Humanity resolves: Peregrin Took adds a Food and Academy Manufactor replaces it with Clue, Food, and Treasure (CR 614.6); X = 2 + 1 = 3 (slime_cast is still on the stack until CR 608.2n), so all four created tokens receive three +1/+1 counters (Ooze becomes 3/3; Clue, Food, and Treasure remain noncreature artifacts under CR 122.1a)."
+          },
+          "checkpoint": {
+            "id": "all-four-tokens-created-and-ooze-is-3-3",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "slime_cast",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ooze",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Ooze",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "replacement-tokens-inherit-slime-counter-placement",
+          "rules": [
+            "122.1a",
+            "608.2n",
+            "614.6",
+            "616.1"
+          ],
+          "description": "Additional tokens created by Peregrin Took and Academy Manufactor are part of the replaced token-creation event and receive Slime Against Humanity's +1/+1 counters without becoming creatures."
+        }
+      ]
+    },
+    {
+      "id": "darkness-crystal-death-replacement-preempts-shelob-death-trigger",
+      "name": "The Darkness Crystal's death replacement exiles an opposing creature before it dies, so Shelob, Dread Weaver's death trigger never fires",
+      "summary": "Player A controls both The Darkness Crystal (replacement effect, CR 614.1a) and Shelob, Dread Weaver (triggered ability on opponent's nontoken creature dying). When Player A destroys Player B's Grizzly Bears with Lightning Bolt, The Darkness Crystal replaces the move to the graveyard with exile plus 2 life gain under CR 614.6. Because Grizzly Bears never dies (CR 700.4), Shelob's triggered ability never triggers.",
+      "rules": [
+        "614.1a",
+        "614.6",
+        "700.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "darkness_crystal",
+            "card": "the_darkness_crystal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shelob",
+            "card": "shelob_dread_weaver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "bears",
+            "description": "Player A casts Lightning Bolt targeting Player B's 2/2 Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt deals 3 lethal damage to Grizzly Bears. The Darkness Crystal replaces dying with exile and 2 life gain for Player A (20 -> 22); because Grizzly Bears never dies (CR 700.4), Shelob, Dread Weaver does not trigger."
+          },
+          "checkpoint": {
+            "id": "crystal-exiles-bears-shelob-does-not-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "shelob"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "replacement-effect-prevents-death-trigger-from-firing",
+          "rules": [
+            "614.1a",
+            "614.6",
+            "700.4"
+          ],
+          "description": "The Darkness Crystal replaces dying with exile before death triggers can see the event, so Shelob, Dread Weaver never triggers."
+        }
+      ]
+    },
+    {
+      "id": "competing-exile-replacements-dauthi-voidwalker-vs-darkness-crystal-616-1",
+      "name": "In a 3-player game, affected controller Player A chooses between Dauthi Voidwalker and The Darkness Crystal, determining void counters, 2 life gain, and CR 607.2a linked-ability targeting",
+      "summary": "Player A controls two Grizzly Bears while Opponent B controls Dauthi Voidwalker and Opponent C controls The Darkness Crystal. When Opponent B kills bears_1, Player A chooses Dauthi Voidwalker first under CR 616.1: bears_1 is exiled with a void counter, The Darkness Crystal no longer applies (CR 616.1f, Opponent C stays at 20 life), and Opponent C cannot target bears_1 with The Darkness Crystal's linked ability (CR 607.2a). When Opponent B kills bears_2, Player A chooses The Darkness Crystal first: bears_2 is exiled with 0 void counters, Opponent C gains 2 life (20 -> 22), and Opponent C legally activates The Darkness Crystal to return bears_2 tapped under C's control with two +1/+1 counters (4/4).",
+      "rules": [
+        "607.2a",
+        "614.1a",
+        "614.6",
+        "616.1",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "C",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 4
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "voidwalker",
+            "card": "dauthi_voidwalker",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "darkness_crystal",
+            "card": "the_darkness_crystal",
+            "owner": "C",
+            "controller": "C",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_1",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_2",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_1",
+            "target": "bears_1",
+            "description": "Active Player B casts Lightning Bolt #1 targeting Player A's bears_1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "voidwalker",
+              "darkness_crystal"
+            ],
+            "description": "Affected object's controller Player A chooses Dauthi Voidwalker before The Darkness Crystal under CR 616.1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt #1 kills bears_1; Dauthi Voidwalker exiles bears_1 with a void counter, and The Darkness Crystal no longer applies (CR 616.1f), so Player C gains 0 life."
+          },
+          "checkpoint": {
+            "id": "bears-1-exiled-by-voidwalker-only",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_1",
+                "counters": {
+                  "void": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_2",
+            "target": "bears_2",
+            "description": "Active Player B casts Lightning Bolt #2 targeting Player A's bears_2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "darkness_crystal",
+              "voidwalker"
+            ],
+            "description": "Affected object's controller Player A chooses The Darkness Crystal before Dauthi Voidwalker under CR 616.1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt #2 kills bears_2; The Darkness Crystal exiles bears_2 with 0 void counters and Player C gains 2 life (20 -> 22)."
+          },
+          "checkpoint": {
+            "id": "bears-2-exiled-by-crystal-only",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_2",
+                "counters": {
+                  "void": 0
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 22
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Active Player B passes priority to next player in turn order, Player C."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "C",
+            "source": "darkness_crystal",
+            "target": "bears_1",
+            "description": "Player C attempts to activate The Darkness Crystal targeting bears_1, which was exiled by Dauthi Voidwalker rather than The Darkness Crystal (CR 607.2a)."
+          },
+          "checkpoint": {
+            "id": "crystal-cannot-target-voidwalker-exiled-card",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "C",
+            "source": "darkness_crystal",
+            "target": "bears_2",
+            "description": "Player C activates The Darkness Crystal ({4}{B}{B}, {T}) targeting bears_2, which was exiled with The Darkness Crystal."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The Darkness Crystal's ability resolves, returning bears_2 to the battlefield tapped under Player C's control with two +1/+1 counters (4/4)."
+          },
+          "checkpoint": {
+            "id": "crystal-returns-bears-2-as-4-4-under-c",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears_2",
+                "controller": "C"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears_2",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_2",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears_2",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chosen-exile-replacement-solely-tracks-linked-exile",
+          "rules": [
+            "607.2a",
+            "616.1",
+            "616.1f"
+          ],
+          "description": "Only the chosen exile replacement applies under CR 616.1 and 616.1f, exclusively granting its side effects and CR 607.2a linked-ability exile tracking."
+        }
+      ]
+    },
+    {
+      "id": "unpreventable-damage-bypasses-protection-prevention-not-targeting-615-12",
+      "name": "Skullcrack lets untargeted Pyroclasm kill Silver Knight through protection from red (CR 615.12 / 702.16e) while Lightning Bolt targeting remains illegal (CR 702.16b)",
+      "summary": "Player B controls Silver Knight (2/2, protection from red). Player A resolves Skullcrack targeting Player B so damage cannot be prevented this turn. Under CR 702.16b, protection still forbids targeting Silver Knight with red Lightning Bolt. However, because protection's damage immunity is a prevention effect (CR 702.16e), CR 615.12 allows untargeted Pyroclasm to deal 2 lethal red damage to Silver Knight and destroy it.",
+      "rules": [
+        "615.12",
+        "702.16b",
+        "702.16e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "silver_knight",
+            "card": "silver_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "skullcrack",
+            "card": "skullcrack",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pyroclasm",
+            "card": "pyroclasm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "skullcrack",
+            "target": "B",
+            "description": "Player A casts Skullcrack ({1}{R}) targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Skullcrack resolves: Player B drops to 17 life and damage cannot be prevented this turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bolt",
+            "target": "silver_knight",
+            "description": "Player A attempts to cast Lightning Bolt targeting Silver Knight; CR 702.16b targeting protection still applies even though damage cannot be prevented."
+          },
+          "checkpoint": {
+            "id": "protection-still-blocks-red-targeting",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "silver_knight",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pyroclasm",
+            "description": "Player A casts untargeted Pyroclasm ({1}{R}) dealing 2 red damage to each creature."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pyroclasm resolves: CR 615.12 disables Silver Knight's CR 702.16e damage prevention, so Silver Knight takes 2 lethal damage and dies."
+          },
+          "checkpoint": {
+            "id": "unpreventable-pyroclasm-kills-silver-knight",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "silver_knight",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unpreventable-overrides-protection-damage-only",
+          "rules": [
+            "615.12",
+            "702.16b",
+            "702.16e"
+          ],
+          "description": "Disabling damage prevention under CR 615.12 overrides protection's damage prevention (CR 702.16e) while leaving protection's targeting restriction (CR 702.16b) intact."
+        }
+      ]
+    },
+    {
+      "id": "rain-of-gore-inverts-activated-ability-lifelink-vs-combat-lifelink",
+      "name": "Rain of Gore replaces lifelink life gain from Prodigal Pyromancer's activated ability with life loss, while leaving combat-damage lifelink from the same creature untouched",
+      "summary": "Player A controls Prodigal Pyromancer (1/1) equipped with Basilisk Collar (lifelink, deathtouch) while Player B controls Rain of Gore. Activating Prodigal Pyromancer's '{T}: This creature deals 1 damage to any target' causes lifelink life gain through an ability, so Rain of Gore replaces it with Player A losing 1 life (20 -> 19). On Player A's next turn, attacking unblocked with the same creature deals 1 combat damage; under CR 702.15b, combat lifelink is not caused by a spell or ability, so Rain of Gore does not apply and Player A gains 1 life (19 -> 20).",
+      "rules": [
+        "614.1a",
+        "702.15b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "pyromancer",
+            "card": "prodigal_pyromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "collar",
+            "card": "basilisk_collar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "pyromancer"
+          },
+          {
+            "alias": "rain_of_gore",
+            "card": "rain_of_gore",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "pyromancer",
+            "target": "B",
+            "description": "Player A activates Prodigal Pyromancer's '{T}: deal 1 damage' ability targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Prodigal Pyromancer's ability deals 1 lifelink damage to Player B (20 -> 19); because an ability caused the life gain, Rain of Gore replaces it so Player A loses 1 life (20 -> 19)."
+          },
+          "checkpoint": {
+            "id": "ability-lifelink-inverted-by-rain-of-gore",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-tapped",
+                "object": "pyromancer",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance through Player B's turn (Turn 6)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player A's Turn 7 Declare Attackers step (Prodigal Pyromancer untaps)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "pyromancer"
+            ],
+            "description": "Player A attacks Player B with Prodigal Pyromancer (equipped with Basilisk Collar)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "pyromancer",
+                "target": "B",
+                "amount": 1
+              }
+            ],
+            "description": "Unblocked Prodigal Pyromancer deals 1 combat damage to Player B (19 -> 18); combat lifelink is not caused by a spell or ability (CR 702.15b), so Rain of Gore does not apply and Player A gains 1 life (19 -> 20)."
+          },
+          "checkpoint": {
+            "id": "combat-lifelink-not-inverted-by-rain-of-gore",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rain-of-gore-distinguishes-ability-lifelink-from-combat-lifelink",
+          "rules": [
+            "614.1a",
+            "702.15b"
+          ],
+          "description": "Rain of Gore replaces lifelink life gain caused by an activated ability's damage with life loss, but ignores combat-damage lifelink from the same creature."
+        }
+      ]
+    }
+  ]
+}

@@ -881,6 +881,27 @@ impl EffectWindow {
                     .or_default();
                 linked.extend(exiled_ids);
             }
+            if let Some(exiled_ids) = self
+                .characteristics
+                .linked_exiles
+                .remove(&movement.before.id())
+            {
+                let linked = self
+                    .characteristics
+                    .linked_exiles
+                    .entry(movement.after.id())
+                    .or_default();
+                for exiled_id in exiled_ids {
+                    if !linked.contains(&exiled_id) {
+                        linked.push(exiled_id);
+                    }
+                    self.object_tags.set(
+                        exiled_id,
+                        crate::toolbox::TagKey::LinkedSource(movement.after.id()),
+                        crate::toolbox::TagValue::Object(movement.after.id()),
+                    );
+                }
+            }
             if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
                 && let Some((exiled_id, _)) = payload.exiled_cost_creature
             {
@@ -913,17 +934,86 @@ impl EffectWindow {
             ZoneReason::AllTargetsIllegalExit
         } else if matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload)) if payload.exile_on_resolve || payload.exile_if_graveyard)
         {
-            if let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry.id())
-                && let Some(link_source) = payload.exile_on_resolve_link
+            let exile_riders = if let Some(StackPayload::Instructions(payload)) =
+                self.payloads.get(&entry.id())
                 && let Some(crate::stack_window::StackExit::Object(moved)) = &exit
+                && moved.after.zone() == ObjectZone::Exile
             {
-                let linked = self
-                    .characteristics
-                    .linked_exiles
-                    .entry(link_source)
-                    .or_default();
-                if !linked.contains(&moved.after.id()) {
-                    linked.push(moved.after.id());
+                if let Some(link_source) = payload.exile_on_resolve_link {
+                    let linked = self
+                        .characteristics
+                        .linked_exiles
+                        .entry(link_source)
+                        .or_default();
+                    if !linked.contains(&moved.after.id()) {
+                        linked.push(moved.after.id());
+                    }
+                }
+                if payload.exile_on_resolve && !payload.exile_on_resolve_riders.is_empty() {
+                    Some((moved.after.id(), payload.exile_on_resolve_riders.clone()))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some((exiled_id, riders)) = exile_riders {
+                for (appearance, rider_ctrl, rider_body) in riders {
+                    for ins in rider_body.instructions {
+                        if let Instruction::ScheduleDelayedStepTrigger {
+                            step,
+                            own_step_only,
+                            step_owner,
+                            skip_current_turn,
+                            expires_end_of_turn,
+                            mut body,
+                        } = ins
+                        {
+                            let resolved_step_owner = match step_owner {
+                                Some(crate::program::ResolvingPlayer::Controller) => {
+                                    Some(rider_ctrl)
+                                }
+                                Some(other) => self
+                                    .eval_player_selector_at(
+                                        rider_ctrl,
+                                        Some(entry),
+                                        &crate::toolbox::PlayerSelector::Resolving(other),
+                                        None,
+                                    )
+                                    .ok()
+                                    .and_then(|v| v.into_iter().next()),
+                                None => None,
+                            };
+                            let min_turn = skip_current_turn
+                                .then(|| self.current_turn_number.saturating_add(1));
+                            let max_turn = expires_end_of_turn.then_some(self.current_turn_number);
+                            super::progress_rules::materialize_last_moved_in_body(
+                                &mut body,
+                                &[exiled_id],
+                            );
+                            for b_ins in &mut body.instructions {
+                                if let Instruction::ZoneOp(zspec) = b_ins
+                                    && matches!(
+                                        zspec.source,
+                                        crate::toolbox::ObjectQuery::TriggerSubject
+                                    )
+                                {
+                                    zspec.source =
+                                        crate::toolbox::ObjectQuery::Fixed(vec![exiled_id]);
+                                }
+                            }
+                            self.triggers.delay_step_body_with_owner(
+                                appearance.clone(),
+                                rider_ctrl,
+                                step,
+                                own_step_only,
+                                resolved_step_owner,
+                                min_turn,
+                                max_turn,
+                                body,
+                            );
+                        }
+                    }
                 }
             }
             ZoneReason::ExiledByEffect
@@ -1138,6 +1228,7 @@ impl EffectWindow {
             self.apply_mana_production_replacements(
                 &before.evaluated,
                 source,
+                sacrificed_source.as_ref().and_then(|s| s.lki.as_deref()),
                 controller,
                 tap_mana,
                 produced,
@@ -2147,25 +2238,47 @@ impl EffectWindow {
             if !body_replacements.is_empty() {
                 let draws = amount.to_usize().unwrap_or(1);
                 let cause = EventCause::Draw { player, origin };
+                let prior_inline_draws = std::mem::take(&mut self.inline_replacement_draw_events);
+                let mut combined = DrawJournal::default();
                 if let Some((rep, one_shot_idx)) = body_replacements.into_iter().next() {
                     if let Some(idx) = one_shot_idx {
                         if let Some(rule) = self.temporary_rules.get_mut(idx) {
                             rule.consumed = true;
                         }
                         if draws > 0 {
-                            self.execute_inline_replacement_body(&rep, cause, append)?;
+                            let res = self.execute_inline_replacement_body(&rep, cause, append);
+                            combined
+                                .events
+                                .append(&mut self.inline_replacement_draw_events);
+                            if let Err(err) = res {
+                                self.inline_replacement_draw_events = prior_inline_draws;
+                                return Err(err);
+                            }
                         }
                         if draws > 1 {
                             let remaining = RulesInteger::from_usize(draws - 1);
-                            return self.draw_at_cuts(player, remaining, origin, append);
+                            let res = self.draw_at_cuts(player, remaining, origin, append);
+                            self.inline_replacement_draw_events = prior_inline_draws;
+                            let mut rest = res?;
+                            combined.events.append(&mut rest.events);
+                            return Ok(combined);
                         }
                     } else {
                         for _ in 0..draws {
-                            self.execute_inline_replacement_body(&rep, cause.clone(), append)?;
+                            let res =
+                                self.execute_inline_replacement_body(&rep, cause.clone(), append);
+                            combined
+                                .events
+                                .append(&mut self.inline_replacement_draw_events);
+                            if let Err(err) = res {
+                                self.inline_replacement_draw_events = prior_inline_draws;
+                                return Err(err);
+                            }
                         }
                     }
                 }
-                return Ok(DrawJournal::default());
+                self.inline_replacement_draw_events = prior_inline_draws;
+                return Ok(combined);
             }
             if skip_draw {
                 amount = 0.into();
@@ -3434,6 +3547,26 @@ impl EffectWindow {
         }
         let world_changes = self.characteristics.reconcile_world_tenures(&evaluated)?;
         let controllers = self.synchronize_controllers(&evaluated)?;
+        // CR 611.2b: Permanently expire `WhileSourceControlled` / `WhileSourceOnBattlefield`
+        // exile play permissions as soon as the source leaves the battlefield or changes control.
+        self.card_play_permissions
+            .retain(|grant| match grant.duration {
+                CardPlayDuration::WhileSourceControlled {
+                    source,
+                    controller,
+                    epoch,
+                } => self.window.cards().get(source).is_some_and(|card| {
+                    card.zone() == ObjectZone::Battlefield
+                        && card.controller() == Some(controller)
+                        && epoch.is_none_or(|e| card.control_epoch() == Some(e))
+                }),
+                CardPlayDuration::WhileSourceOnBattlefield(source) => self
+                    .window
+                    .cards()
+                    .get(source)
+                    .is_some_and(|card| card.zone() == ObjectZone::Battlefield),
+                _ => true,
+            });
         self.untap_locks.retain(|&(target, source, epoch)| {
             (self
                 .window
@@ -4138,15 +4271,55 @@ impl EffectWindow {
                 });
             }
         }
-        // A source might regain its cast trigger during payment. Inspect the completed
-        // spell's sole target before freezing a copy for that trigger's later resolution.
+        // CR 608.2h / 707.10b: Capture LKI `copy_source` for cast spells that may be copied by a
+        // cast-triggered ability (either targeting-only-source like Zada/Ink-Treader, or any
+        // untargeted triggering-spell copy trigger like Tomb of Horrors Adventurer / Thousand-Year
+        // Storm) so the copy still succeeds if the original spell leaves the stack first.
+        let body_copies_triggering_spell = |body: &ExecutableBody| -> bool {
+            fn walk(ins: &[Instruction]) -> bool {
+                ins.iter().any(|op| match op {
+                    Instruction::StackOp(spec) => matches!(
+                        (&spec.target, &spec.op),
+                        (
+                            crate::toolbox::StackTargetSelector::CopyTarget(
+                                crate::program::StackCopyTarget::TriggeringSpell
+                            ),
+                            crate::toolbox::StackOpKind::Copy { .. }
+                        )
+                    ),
+                    Instruction::EmitReflexiveTrigger { body }
+                    | Instruction::ForEachPlayerQuery { body, .. } => walk(&body.instructions),
+                    _ => false,
+                })
+            }
+            walk(&body.instructions)
+        };
+        let has_triggering_spell_copier = evaluated.objects.values().any(|view| {
+            view.zone == ObjectZone::Battlefield
+                && (view.printed_text.triggered.iter().any(|trigger| {
+                    view.abilities.triggered.contains(&trigger.id)
+                        && matches!(trigger.condition.event, TriggerEvent::SpellCast { .. })
+                        && body_copies_triggering_spell(&trigger.body)
+                }) || view.granted_triggers.values().flatten().any(|trigger| {
+                    matches!(trigger.condition.event, TriggerEvent::SpellCast { .. })
+                        && body_copies_triggering_spell(&trigger.body)
+                }))
+        });
         for event in &mut values {
             let RulesOccurrence::CastCompleted(cast) = event else {
                 continue;
             };
-            if cast.copy_source.is_some()
-                || !crate::program::SpellFilter::instant_or_sorcery()
-                    .matches_spell_appearance(cast.spell())
+            if cast.copy_source.is_some() {
+                continue;
+            }
+            if has_triggering_spell_copier
+                && let Ok(src) = self.capture_copy_source(cast.entry(), 0.into())
+            {
+                cast.copy_source = Some(Box::new(src));
+                continue;
+            }
+            if !crate::program::SpellFilter::instant_or_sorcery()
+                .matches_spell_appearance(cast.spell())
             {
                 continue;
             }

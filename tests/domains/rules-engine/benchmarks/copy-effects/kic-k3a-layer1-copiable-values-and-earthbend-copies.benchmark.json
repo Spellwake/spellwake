@@ -1,0 +1,1131 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3a-layer1-copiable-values-and-earthbend-copies",
+  "title": "Earthbent Mirage Mirror copying Invigorating Hot Spring under Path to Exile, Clone-of-a-Clone chains, Mutavault animation vs Dack's Duplicate copy exceptions, and copying through Amphibian Downpour",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence."
+      },
+      {
+        "rule": "603.7",
+        "summary": "A delayed triggered ability created by a resolving spell or ability watches for its trigger event and fires when that event occurs."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "A spell or ability rechecks target legality on resolution and resolves if its target remains legal."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies copy effects modifying copiable values before all later continuous-effect layers."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing continuous effects after Layer 1 copy effects."
+      },
+      {
+        "rule": "613.1e",
+        "summary": "Layer 5 applies color-changing continuous effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set power and/or toughness to specific numbers."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies power/toughness modifications from continuous effects and counters."
+      },
+      {
+        "rule": "701.66a",
+        "summary": "Earthbend N turns target land you control into a 0/0 land creature with haste in addition to its other types, puts N +1/+1 counters on it, and creates a delayed trigger returning it tapped if it dies or is exiled."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying an object acquires its copiable values (printed values as modified by copy effects), ignoring Layer 4, 5, 6, and 7 continuous effects."
+      },
+      {
+        "rule": "707.3",
+        "summary": "A copy effect modifies the copy's copiable values so a later copy of that permanent copies the first copy's acquired characteristics."
+      },
+      {
+        "rule": "707.9a",
+        "summary": "Exceptions specified as part of a copy effect (such as Dack's Duplicate adding haste and dethrone) become part of the copy's copiable values."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (A_ewdtWCKDM-01, A_ewdtWCKDM-02, yWnNA_VZKw4-01, yWnNA_VZKw4-03, 4I7n3yFVBQQ-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Layer 1 copiable values and later-layer interactions: Toph earthbent Mirage Mirror copying Invigorating Hot Spring staying a 2/2 Enchantment Land Creature legal target for Path to Exile (CR 613.1a/d/f, 701.66a), Path to Exile triggering earthbend's delayed return of a fresh tapped Mirage Mirror (CR 400.7, 701.66a), Clone-of-a-Clone chains (CR 707.3), copying animated Mutavault vs Dack's Duplicate copy exceptions (CR 707.2, 707.9a), and copying through Amphibian Downpour's Layer 4/5/6/7b Frog transformation."
+  },
+  "required_capabilities": [
+    "copy.earthbend-layer4-6-7b-persists-over-layer1-mirage-mirror-701-66a",
+    "copy.earthbend-delayed-return-resets-copied-mirage-mirror-400-7",
+    "copy.clone-of-clone-chain-layer1-707-3",
+    "copy.mutavault-animation-ignored-vs-dacks-duplicate-exceptions-707-9a",
+    "copy.amphibian-downpour-layer4-5-6-7b-ignored-by-clone-707-2"
+  ],
+  "cards": {
+    "toph": {
+      "name": "Toph, the First Metalbender",
+      "oracle_id": "fbfef028-b10c-4ade-9503-d9af5b0c211b",
+      "mana_cost": "{1}{R}{G}{W}",
+      "type_line": "Legendary Creature — Human Warrior Ally",
+      "oracle_text": "Nontoken artifacts you control are lands in addition to their other types. (They don't gain the ability to {T} for mana.)\nAt the beginning of your end step, earthbend 2. (Target land you control becomes a 0/0 creature with haste that's still a land. Put two +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "mirage_mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "hot_spring": {
+      "name": "Invigorating Hot Spring",
+      "oracle_id": "a972630e-651e-439d-9412-5be50da9b934",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "This enchantment enters with four +1/+1 counters on it.\nModified creatures you control have haste. (Equipment, Auras you control, and counters are modifications.)\nRemove a +1/+1 counter from this enchantment: Put a +1/+1 counter on target creature you control. Activate only as a sorcery and only once each turn."
+    },
+    "path_to_exile": {
+      "name": "Path to Exile",
+      "oracle_id": "d683d985-9888-4d21-8b5f-69e69ce4a03b",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mutavault": {
+      "name": "Mutavault",
+      "oracle_id": "6b3cc59a-7ea5-4eb5-9bf9-5a9c07f80e2b",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land."
+    },
+    "dacks_duplicate": {
+      "name": "Dack's Duplicate",
+      "oracle_id": "724767ca-bd84-4137-9133-4ad2e96b8428",
+      "mana_cost": "{2}{U}{R}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it has haste and dethrone. (Whenever it attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "serra_angel": {
+      "name": "Serra Angel",
+      "oracle_id": "4b7ac066-e5c7-43e6-9e7e-2739b24a905d",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nVigilance (Attacking doesn't cause this creature to tap.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "amphibian_downpour": {
+      "name": "Amphibian Downpour",
+      "oracle_id": "a4280cea-386b-450d-a7e9-29c7aa58ce5a",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Flash\nStorm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies. Copies become tokens.)\nEnchant creature\nEnchanted creature loses all abilities and is a blue Frog creature with base power and toughness 1/1."
+    }
+  },
+  "cases": [
+    {
+      "id": "toph-earthbent-mirage-mirror-copying-hot-spring-stays-legal-path-target",
+      "name": "Earthbent Mirage Mirror copying Invigorating Hot Spring remains a 2/2 Enchantment Land Creature with haste and a legal Path to Exile target",
+      "summary": "Toph, the First Metalbender makes nontoken artifact Mirage Mirror a land in Layer 4, letting Toph's end-step ability earthbend it for 2 (CR 701.66a). When Player B targets it with Path to Exile and Mirage Mirror copies Invigorating Hot Spring in Layer 1a (CR 613.1a, 707.2), it ceases to be an artifact (so Toph stops applying), but earthbend's continuous effect still applies in Layer 4 (Land Creature), Layer 6 (Haste), and Layer 7b (base 0/0), while its two +1/+1 counters in Layer 7c make it a 2/2 Enchantment Land Creature — keeping it a legal target for Path to Exile.",
+      "rules": [
+        "613.1a",
+        "613.1d",
+        "613.1f",
+        "613.4b",
+        "613.4c",
+        "701.66a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "toph",
+            "card": "toph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirage_mirror",
+            "card": "mirage_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hot_spring",
+            "card": "hot_spring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 4
+            }
+          },
+          {
+            "alias": "path_to_exile",
+            "card": "path_to_exile",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "mirage_mirror",
+            "description": "Toph's beginning-of-end-step trigger resolves, earthbending Mirage Mirror (a land via Toph's Layer 4 static ability) for 2 so it becomes a 0/0 land creature with haste and two +1/+1 counters."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "path_to_exile",
+            "target": "mirage_mirror",
+            "description": "Player B casts Path to Exile targeting the earthbent Mirage Mirror."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirage_mirror",
+            "target": "hot_spring",
+            "description": "In response to Path to Exile, Player A activates Mirage Mirror ({2}) targeting Invigorating Hot Spring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mirage Mirror's copy ability resolves in Layer 1a, making it a copy of Invigorating Hot Spring while earthbend continues to apply in Layers 4, 6, and 7b."
+          },
+          "checkpoint": {
+            "id": "copied-mirror-stays-2-2-enchantment-land-creature-with-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mirage_mirror",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "mirage_mirror",
+                "name": "Invigorating Hot Spring"
+              },
+              {
+                "kind": "object-types",
+                "object": "mirage_mirror",
+                "types": [
+                  "Enchantment",
+                  "Land",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "mirage_mirror",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "mirage_mirror",
+                "abilities": [
+                  "Haste"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "mirage_mirror",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "stack-contains",
+                "source": "path_to_exile"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "earthbend-later-layers-keep-copied-enchantment-a-creature",
+          "rules": [
+            "613.1a",
+            "613.1d",
+            "613.1f",
+            "613.4b",
+            "613.4c",
+            "701.66a",
+            "707.2"
+          ],
+          "description": "A Layer 1a copy effect turning an earthbent permanent into a noncreature enchantment does not remove earthbend's Layer 4 Land Creature type, Layer 6 Haste, Layer 7b 0/0 base P/T, or existing +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "path-to-exile-on-earthbent-copied-mirage-mirror-returns-fresh-tapped-mirror",
+      "name": "Path to Exile exiling an earthbent Mirage Mirror copying Invigorating Hot Spring triggers earthbend's delayed return of a fresh tapped Mirage Mirror",
+      "summary": "When Path to Exile resolves against an earthbent Mirage Mirror temporarily copying Invigorating Hot Spring, the permanent is still a legal 2/2 creature target (CR 608.2b) and is exiled. Earthbend's delayed trigger (CR 701.66a, 603.7) fires on exile and returns Mirage Mirror to the battlefield tapped as a new object (CR 400.7) without its previous copy effect, creature type, haste, or +1/+1 counters — though Toph's Layer 4 static ability again makes it an Artifact Land.",
+      "rules": [
+        "400.7",
+        "603.7",
+        "608.2b",
+        "613.1d",
+        "701.66a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "toph",
+            "card": "toph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirage_mirror",
+            "card": "mirage_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hot_spring",
+            "card": "hot_spring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 4
+            }
+          },
+          {
+            "alias": "path_to_exile",
+            "card": "path_to_exile",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "mirage_mirror",
+            "description": "Toph's end-step ability earthbends Mirage Mirror for 2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "path_to_exile",
+            "target": "mirage_mirror",
+            "description": "Player B casts Path to Exile targeting Mirage Mirror."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirage_mirror",
+            "target": "hot_spring",
+            "description": "Player A activates Mirage Mirror targeting Invigorating Hot Spring in response."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "decline",
+            "description": "Mirage Mirror copies Invigorating Hot Spring, Path to Exile legally exiles the 2/2 creature (Player A declines the optional basic land search), and earthbend's delayed trigger returns Mirage Mirror tapped as a fresh object."
+          },
+          "checkpoint": {
+            "id": "earthbent-mirror-returned-tapped-without-copy-or-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mirage_mirror",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "path_to_exile",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-name",
+                "object": "mirage_mirror",
+                "name": "Mirage Mirror"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mirage_mirror",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "mirage_mirror",
+                "types": [
+                  "Artifact",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "mirage_mirror",
+                "counters": {}
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "earthbend-exile-return-creates-fresh-tapped-permanent",
+          "rules": [
+            "400.7",
+            "603.7",
+            "608.2b",
+            "613.1d",
+            "701.66a"
+          ],
+          "description": "Exiling an earthbent permanent with Path to Exile fires earthbend's delayed trigger to return it tapped as a new unmodified object with its prior copy effect and counters erased."
+        }
+      ]
+    },
+    {
+      "id": "clone-of-a-clone-inherits-layer1-copiable-grizzly-bears",
+      "name": "A second Clone copying a Clone that entered as Grizzly Bears enters as Grizzly Bears rather than a 0/0 Shapeshifter",
+      "summary": "Clone #1 enters as a copy of Grizzly Bears, overwriting Clone #1's copiable values in Layer 1a (CR 613.1a, 707.2, 707.3). When Clone #2 subsequently enters copying Clone #1, Clone #2 copies Clone #1's modified copiable values and enters as a 2/2 green Creature — Bear named Grizzly Bears rather than a 0/0 Clone.",
+      "rules": [
+        "613.1a",
+        "707.2",
+        "707.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone_1",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone_2",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_1",
+            "description": "Player A casts Clone #1 ({3}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "bears",
+            "description": "Clone #1 enters as a copy of Grizzly Bears, updating its Layer 1a copiable values."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_2",
+            "description": "Player A casts Clone #2 ({3}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "clone_1",
+            "description": "Clone #2 enters as a copy of Clone #1, inheriting Grizzly Bears' characteristics via CR 707.3."
+          },
+          "checkpoint": {
+            "id": "clone-2-is-2-2-green-grizzly-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone_2",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone_2",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone_2",
+                "subtypes": [
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone_2",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_2",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer1-copy-effects-update-copiable-values-for-subsequent-copies",
+          "rules": [
+            "613.1a",
+            "707.2",
+            "707.3"
+          ],
+          "description": "A copy effect becomes part of the copy's copiable values, so a second Clone copying the first inherits Grizzly Bears."
+        }
+      ]
+    },
+    {
+      "id": "clone-ignores-mutavault-animation-and-giant-growth-but-copies-dacks-duplicate-exceptions",
+      "name": "Clone copying animated Mutavault enters as an unanimated land, while Clone copying Dack's Duplicate inherits haste and dethrone without Giant Growth",
+      "summary": "Under CR 707.2, Layer 4/7b land animation (Mutavault) and Layer 7c buffs (Giant Growth) are excluded from copiable values, so Clone copying an animated Mutavault enters as an unanimated noncreature Land and Dack's Duplicate copying a Giant Growth'd Grizzly Bears enters as a 2/2. However, under CR 707.9a, Dack's Duplicate's copy-effect exceptions (haste and dethrone) become part of its copiable values and ARE inherited by a subsequent Clone copying Dack's Duplicate.",
+      "rules": [
+        "613.1a",
+        "613.1d",
+        "613.4b",
+        "613.4c",
+        "707.2",
+        "707.3",
+        "707.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 9,
+              "U": 3,
+              "R": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mutavault",
+            "card": "mutavault",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone_muta",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giant_growth",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dacks_dup",
+            "card": "dacks_duplicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone_dup",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mutavault",
+            "ability": "animate",
+            "description": "Player A activates Mutavault ({1}) to animate it into a 2/2 creature with all creature types until end of turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mutavault is now a 2/2 Land Creature with all creature types in Layers 4 and 7b."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_muta",
+            "description": "Player A casts Clone ({3}{U}) to copy animated Mutavault."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "mutavault",
+            "description": "Clone enters copying Mutavault's base copiable values without its Layer 4/7b animation."
+          },
+          "checkpoint": {
+            "id": "clone-of-animated-mutavault-is-noncreature-land",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone_muta",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone_muta",
+                "name": "Mutavault"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone_muta",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone_muta",
+                "subtypes": []
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "giant_growth",
+            "target": "bears",
+            "description": "Player A casts Giant Growth ({G}) targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Giant Growth resolves; Grizzly Bears is 5/5 in Layer 7c."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dacks_dup",
+            "description": "Player A casts Dack's Duplicate ({2}{U}{R})."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "bears",
+            "description": "Dack's Duplicate enters as a copy of Grizzly Bears (2/2, ignoring Giant Growth) with copiable exceptions haste and dethrone (CR 707.9a)."
+          },
+          "checkpoint": {
+            "id": "dacks-duplicate-is-2-2-bear-with-haste-and-dethrone",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "dacks_dup",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "dacks_dup",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "dacks_dup",
+                "abilities": [
+                  "Haste",
+                  "Dethrone"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_dup",
+            "description": "Player A casts a second Clone ({3}{U}) to copy Dack's Duplicate."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "dacks_dup",
+            "description": "The second Clone enters copying Dack's Duplicate's modified copiable values including haste and dethrone."
+          },
+          "checkpoint": {
+            "id": "clone-of-dacks-duplicate-inherits-haste-and-dethrone",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "clone_dup",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone_dup",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone_dup",
+                "subtypes": [
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_dup",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "clone_dup",
+                "abilities": [
+                  "Haste",
+                  "Dethrone"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-copy-layer-effects-excluded-while-copy-exceptions-are-copiable",
+          "rules": [
+            "613.1a",
+            "707.2",
+            "707.3",
+            "707.9a"
+          ],
+          "description": "Layer 4/7b animation and Layer 7c buffs are excluded from copiable values, whereas CR 707.9a exceptions added by Dack's Duplicate's own copy effect become copiable."
+        }
+      ]
+    },
+    {
+      "id": "clone-ignores-amphibian-downpour-layer-4-5-6-7b-frog-transformation",
+      "name": "Clone copying a Serra Angel enchanted by Amphibian Downpour ignores the blue 1/1 abilityless Frog changes and enters as a white 4/4 Angel with Flying and Vigilance",
+      "summary": "Amphibian Downpour transforms enchanted Serra Angel into a blue (Layer 5) 1/1 (Layer 7b) Frog (Layer 4) that loses all abilities (Layer 6). When Clone enters copying that Serra Angel, Layer 1a copying reads only Serra Angel's copiable values (CR 613.1a, 707.2), so Clone enters as an unmodified white 4/4 Creature — Angel with Flying and Vigilance.",
+      "rules": [
+        "613.1a",
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.4b",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "serra_angel",
+            "card": "serra_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "downpour",
+            "card": "amphibian_downpour",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone_angel",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "downpour",
+            "target": "serra_angel",
+            "description": "Player B casts Amphibian Downpour ({2}{U}, Flash, Storm 0) targeting Serra Angel."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Amphibian Downpour attaches to Serra Angel, turning it into a blue 1/1 Frog with no abilities."
+          },
+          "checkpoint": {
+            "id": "serra-angel-is-blue-1-1-frog-without-abilities",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "downpour",
+                "attached_to": "serra_angel"
+              },
+              {
+                "kind": "object-colors",
+                "object": "serra_angel",
+                "colors": [
+                  "U"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "serra_angel",
+                "subtypes": [
+                  "Frog"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "serra_angel",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "serra_angel",
+                "abilities": [
+                  "Flying",
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone_angel",
+            "description": "Player A casts Clone ({3}{U}) to copy the Frog-transformed Serra Angel."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "serra_angel",
+            "description": "Clone enters copying Serra Angel's Layer 1 copiable values, ignoring all of Amphibian Downpour's Layer 4/5/6/7b effects."
+          },
+          "checkpoint": {
+            "id": "clone-is-unmodified-white-4-4-serra-angel",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "clone_angel",
+                "name": "Serra Angel"
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone_angel",
+                "colors": [
+                  "W"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "clone_angel",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone_angel",
+                "subtypes": [
+                  "Angel"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone_angel",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "clone_angel",
+                "abilities": [
+                  "Flying",
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copying-ignores-amphibian-downpour-layers-4-5-6-7b",
+          "rules": [
+            "613.1a",
+            "613.1d",
+            "613.1e",
+            "613.1f",
+            "613.4b",
+            "707.2"
+          ],
+          "description": "Copying an Amphibian Downpour-enchanted creature ignores its Frog subtype, blue color, ability loss, and 1/1 P/T setting."
+        }
+      ]
+    }
+  ]
+}

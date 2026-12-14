@@ -1074,10 +1074,24 @@ impl EffectWindow {
         if let Some(cost) = loyalty_cost {
             let instant_timing = self.characteristics.emblems.values().any(|emblem| {
                 emblem.controller == actor
-                    && matches!(
-                        emblem.definition,
-                        crate::emblem::EmblemDefinition::LoyaltyAnyTurn
-                    )
+                    && match &emblem.definition {
+                        crate::emblem::EmblemDefinition::LoyaltyAnyTurn => true,
+                        crate::emblem::EmblemDefinition::Authored { continuous, .. } => {
+                            continuous.iter().any(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::CastPermission {
+                                        permission:
+                                            crate::characteristics::CastPermissionRule::LoyaltyAsInstant {
+                                                selector: None,
+                                            },
+                                        ..
+                                    }
+                                )
+                            })
+                        }
+                        _ => false,
+                    }
             }) || evaluated.objects.values().any(|obj| {
                 if !matches!(obj.zone, ObjectZone::Battlefield | ObjectZone::Command)
                     || obj.controller != Some(actor)
@@ -1264,7 +1278,8 @@ impl EffectWindow {
             source,
             self.characteristics
                 .copied_definition(source)
-                .map(|(_, stamp)| stamp),
+                .map(|(_, stamp)| stamp)
+                .max(evaluated.get(source).and_then(|v| v.text_box_timestamp)),
             ability,
             terms.origin.clone(),
         );

@@ -101,6 +101,9 @@ pub struct StackEntry {
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     pub(crate) cannot_be_copied: bool,
     pub(crate) entry_chosen_permanent: Option<ObjectId>,
+    /// CR 701.27f: Snapshot of `source.last_transformed_at()` when an activated or triggered
+    /// ability was placed onto the stack.
+    pub(crate) source_last_transformed_at: Option<u64>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -1603,6 +1606,14 @@ impl StackWindow {
             triggered_ability_id: None,
             cannot_be_copied: false,
             entry_chosen_permanent: None,
+            source_last_transformed_at: match &kind {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.cards
+                        .get(source.id())
+                        .and_then(GameObject::last_transformed_at)
+                }
+                _ => None,
+            },
             id: StackEntryId(self.next_entry),
             controller,
             kind,

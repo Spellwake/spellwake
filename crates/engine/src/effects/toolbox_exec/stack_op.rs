@@ -916,7 +916,7 @@ impl EffectWindow {
                     count,
                     may_choose_new_targets,
                     interactive_retarget,
-                    ability_mode,
+                    ability_mode: _,
                     copy_controller,
                     exceptions,
                     forced_target,
@@ -925,7 +925,6 @@ impl EffectWindow {
             ) => {
                 if *interactive_retarget
                     && *may_choose_new_targets
-                    && !*ability_mode
                     && self.copy_run(entry.id()).is_some()
                 {
                     if self.progress_copy_run(entry, index, ctx.append)? {
@@ -1004,13 +1003,27 @@ impl EffectWindow {
                     if copies == 0 {
                         break;
                     }
-                    let Some(target_entry) = self
+                    let lki_copy_source = self
+                        .execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| {
+                            t.causes.members().iter().find_map(|m| match &m.related {
+                                TriggerRelated::SpellCast(cast) if cast.entry() == target_id => {
+                                    cast.copy_source.as_deref().cloned()
+                                }
+                                _ => None,
+                            })
+                        });
+                    let live_target_entry = self
                         .window
                         .entries()
                         .iter()
                         .chain(self.window.resolving())
                         .find(|e| e.id() == target_id)
-                        .cloned()
+                        .cloned();
+                    let Some(target_entry) = live_target_entry
+                        .clone()
+                        .or_else(|| lki_copy_source.as_ref().map(|s| s.entry().clone()))
                     else {
                         continue;
                     };
@@ -1060,16 +1073,22 @@ impl EffectWindow {
                         if single_target
                             && *interactive_retarget
                             && *may_choose_new_targets
-                            && !*ability_mode
                             && forced_target.is_none()
                             && forced_target_player.is_none()
-                            && is_spell
                             && !target_entry.targets().targets().is_empty()
                             && copy_controllers.len() == 1
-                            && let Ok(mut copy_src) = self.capture_copy_source(target_id, 0.into())
+                            && let Some(mut copy_src) = if live_target_entry.is_some() {
+                                self.capture_copy_source(target_id, 0.into()).ok()
+                            } else {
+                                lki_copy_source.clone()
+                            }
                         {
                             let copy_seat = copy_controllers[0];
-                            let effective_copies = self.copy_spell_count(copy_seat, copies)?;
+                            let effective_copies = if is_spell {
+                                self.copy_spell_count(copy_seat, copies)?
+                            } else {
+                                copies
+                            };
                             if effective_copies == 0 {
                                 self.advance_instruction()?;
                                 return Ok(StepOutcome::Continue);
@@ -1117,9 +1136,11 @@ impl EffectWindow {
                                     };
                                 let before = self.rules_snapshot(None)?;
                                 let occ = if is_spell {
-                                    let Ok(mut copy_src) =
-                                        self.capture_copy_source(target_id, 0.into())
-                                    else {
+                                    let Some(mut copy_src) = (if live_target_entry.is_some() {
+                                        self.capture_copy_source(target_id, 0.into()).ok()
+                                    } else {
+                                        lki_copy_source.clone()
+                                    }) else {
                                         break 'copy_seats;
                                     };
                                     copy_src.copy_exceptions = exceptions.clone();
@@ -1420,16 +1441,37 @@ impl EffectWindow {
                         })
                         .filter(|&id| id != entry.id()),
                 };
+                let captured_copy_src = if matches!(
+                    copy_target,
+                    StackCopyTarget::TriggeringSpell | StackCopyTarget::TriggeringAbility
+                ) {
+                    self.execution_bindings(entry.id())
+                        .and_then(|b| b.trigger.as_ref())
+                        .and_then(|t| t.causes.members().first())
+                        .and_then(|member| match &member.related {
+                            TriggerRelated::SpellCast(cast) => cast.copy_source.as_deref().cloned(),
+                            _ => None,
+                        })
+                } else {
+                    None
+                };
                 let mut created_count = 0usize;
-                if let Some(target_id) = target_entry_id
-                    && let Some(target_entry) = self
-                        .window
+                let live_target_entry = target_entry_id.and_then(|target_id| {
+                    self.window
                         .entries()
                         .iter()
                         .chain(self.window.resolving())
                         .find(|e| e.id() == target_id)
                         .cloned()
-                {
+                });
+                let resolved_target = match (target_entry_id, live_target_entry) {
+                    (Some(tid), Some(te)) => Some((tid, te, true)),
+                    (Some(tid), None) => captured_copy_src
+                        .as_ref()
+                        .map(|src| (tid, src.entry().clone(), false)),
+                    _ => None,
+                };
+                if let Some((target_id, target_entry, target_on_stack)) = resolved_target {
                     let is_spell = matches!(
                         target_entry.kind(),
                         StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
@@ -1509,13 +1551,33 @@ impl EffectWindow {
                                     target: cand_ref,
                                     ..bt.choice()
                                 };
-                                if !self.existing_entry_target_legal_with_primary(
-                                    &target_entry,
-                                    proposed,
-                                    &evaluated,
-                                    &source,
-                                    Some(cand_ref),
-                                )? {
+                                let legal = if target_on_stack {
+                                    self.existing_entry_target_legal_with_primary(
+                                        &target_entry,
+                                        proposed,
+                                        &evaluated,
+                                        &source,
+                                        Some(cand_ref),
+                                    )?
+                                } else if let Some(lki_body) =
+                                    captured_copy_src.as_ref().and_then(|src| src.body())
+                                {
+                                    !Self::protected_target(cand_ref, &source, &evaluated)
+                                        && self.legal_body_target_in_with_source(
+                                            lki_body,
+                                            cand_ref,
+                                            target_entry.controller(),
+                                            TargetSourceContext {
+                                                id: self.window.spell_object(&target_entry),
+                                                names: None,
+                                                related_player: None,
+                                            },
+                                            &evaluated,
+                                        )
+                                } else {
+                                    false
+                                };
+                                if !legal {
                                     all_legal = false;
                                     break;
                                 }
@@ -1577,8 +1639,17 @@ impl EffectWindow {
                         for changes in ordered_copies {
                             let before = self.rules_snapshot(None)?;
                             let occ = if is_spell {
-                                let Ok(copy_src) = self.capture_copy_source(target_id, 0.into())
-                                else {
+                                let copy_src = if target_on_stack {
+                                    match self.capture_copy_source(target_id, 0.into()) {
+                                        Ok(src) => src,
+                                        Err(_) => match captured_copy_src.clone() {
+                                            Some(src) => src,
+                                            None => break,
+                                        },
+                                    }
+                                } else if let Some(src) = captured_copy_src.clone() {
+                                    src
+                                } else {
                                     break;
                                 };
                                 self.create_copy(&copy_src, copy_seat, changes)?
@@ -2270,6 +2341,18 @@ impl EffectWindow {
         };
         let evaluated = self.evaluated_characteristics()?;
         let ability_source = self.entry_source_object(Some(entry));
+        // CR 107.3i / 707.10: Bind dynamic `ManaValueAtMostX` / `chosen_x` bounds on extracted
+        // filters before passing them to `immediate_cast_playable_face`, since `eval_object_query_at`
+        // ran with `ObjectFilter::any()`.
+        let extra_filter = extra_filter.map(|f| {
+            self.bind_filter_chosen_x(
+                f,
+                entry.controller(),
+                Some(entry),
+                self.resolution_cursor(),
+                ability_source,
+            )
+        });
         let mut eligible = Vec::new();
         let mut eligible_faces: BTreeMap<
             ObjectId,

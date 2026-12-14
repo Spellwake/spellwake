@@ -768,6 +768,18 @@ pub(crate) fn lower_zone_op(
                 }
                 Ok(())
             }
+            v2::ZoneOpKind::ExileOnResolve => {
+                let built = build_source_and_selection(
+                    actor, subject, from, except, count, false, acc, ctx,
+                )?;
+                let mut spec = ZoneOpSpec::move_all(
+                    built.source,
+                    EngineZoneDest::ExileOnResolve { on_exiled: None },
+                );
+                spec.selection = built.selection;
+                acc.instructions.push(Instruction::ZoneOp(Box::new(spec)));
+                Ok(())
+            }
             v2::ZoneOpKind::Sacrifice => {
                 lower_sacrifice(actor, subject, from, to, modifiers, except, count, acc, ctx)
             }
