@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { createBeveledD20Geometry, d20Height, d20Landing } from "./cosmetic-dice-3d";
 import { OpeningRoll } from "./opening-roll";
+import { TABLE_DEPTH } from "./room-table";
 import { tablePoint } from "./table-camera";
 
 test("all twenty landings show the correct upright atlas triangle and rest on the opposite face", () => {
@@ -130,7 +131,7 @@ test("the complete throw fits the frame in duel, multiplayer and portrait views"
       const far = tablePoint(pose, { width, height }, fov, width / 2, 0).z;
       const near = tablePoint(pose, { width, height }, fov, width / 2, height).z;
       expect(near - far).toBeGreaterThan(12);
-      expect(Math.max(Math.abs(near), Math.abs(far))).toBeLessThan(41.8 / 2);
+      expect(Math.max(Math.abs(near), Math.abs(far))).toBeLessThan(TABLE_DEPTH / 2);
       const camera = new THREE.PerspectiveCamera(fov, width / height, 1.5, 1024);
       camera.position.set(0, pose.distance * Math.cos(pose.pitch), pose.z + pose.distance * Math.sin(pose.pitch));
       camera.lookAt(0, 0, pose.z);

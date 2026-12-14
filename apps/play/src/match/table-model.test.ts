@@ -1,3 +1,4 @@
+import { MAT_GAP, TABLE_DEPTH, TABLE_LENGTH } from "@spellwake/game-scene/table-dimensions";
 import { describe, expect, test } from "bun:test";
 import type {
   PlayerObject,
@@ -216,7 +217,29 @@ describe("fixed mat geometry", () => {
     }
   });
 
-  test("the duel seam and physical mat dimensions survive viewport changes", () => {
+  test.each([2, 3, 4, 5, 6])("all %i places share one gap and fit within the table", (count) => {
+    const players = Array.from({ length: count }, (_, i) =>
+      snapshot.players[i] ?? { ...snapshot.players[0]!, seatId: `extra-${i}` },
+    );
+    for (const viewport of [stage, { width: 390, height: 740 }]) {
+      const { playmats } = layoutTable({ ...snapshot, players }, view, viewport);
+      const scale = 32 / viewport.height;
+      expect(playmats).toHaveLength(count);
+      for (const mat of playmats) {
+        const row = playmats.filter((other) => other.y === mat.y && other !== mat);
+        const offset = Math.abs(mat.x - viewport.width / 2);
+        expect((offset + mat.width / 2) * scale).toBeLessThan(TABLE_LENGTH / 2);
+        expect((Math.abs(mat.y - viewport.height / 2) * 2 - mat.height) * scale).toBeCloseTo(MAT_GAP);
+        expect(TABLE_DEPTH / 2 - mat.height * scale - MAT_GAP / 2).toBeCloseTo(2.09);
+        for (const other of row) expect(Math.abs(mat.x - other.x)).toBeGreaterThan(mat.width);
+        if (count % 2 === 0) {
+          expect(playmats.some((other) => other.y !== mat.y && other.x === mat.x)).toBeTrue();
+        }
+      }
+    }
+  });
+
+  test("the duel gap and physical mat dimensions survive viewport changes", () => {
     const duel = { ...snapshot, players: snapshot.players.slice(0, 2) };
     for (const viewport of [
       stage,
@@ -227,12 +250,12 @@ describe("fixed mat geometry", () => {
       const [near, far] = playmats;
       expect((near!.height * 32) / viewport.height).toBeCloseTo(12.1);
       expect(
-        ((near!.y - far!.y - near!.height) * 14) / near!.height,
-      ).toBeCloseTo(0.5);
+        ((near!.y - far!.y - near!.height) * 32) / viewport.height,
+      ).toBeCloseTo(0.42);
     }
   });
 
-  test("the first two lands rotate in place instead of jumping across the portrait", () => {
+  test("early lands rotate in place in one continuous row", () => {
     const positions = (count: number, mask: number) => {
       const cards = Array.from({ length: count }, (_, index) => ({
         ...viewer.lands[0]!,
@@ -249,6 +272,14 @@ describe("fixed mat geometry", () => {
     expect(positions(1, 1)).toEqual(positions(1, 0));
     const upright = positions(2, 0);
     expect(upright[0]).toEqual(positions(1, 0)[0]);
+    const row = positions(4, 0).map(([x]) => x!);
+    const step = row[1]! - row[0]!;
+    expect(step).toBeGreaterThan(0);
+    expect(row[2]! - row[1]!).toBeCloseTo(step);
+    expect(row[3]! - row[2]!).toBeCloseTo(step);
+    const mat = layoutTable(snapshot, view, stage).playmats[0]!;
+    expect(row[0]!).toBeLessThan(mat.x);
+    expect(row[3]!).toBeGreaterThan(mat.x);
     for (const mask of [1, 2, 3]) expect(positions(2, mask)).toEqual(upright);
   });
 
@@ -279,7 +310,18 @@ describe("fixed mat geometry", () => {
       expect(p.x - half).toBeGreaterThan(library.x + library.width / 2);
       expect(p.x + half).toBeLessThan(mat.x + mat.width / 2);
     }
-    expect(lands.some((p) => Math.abs(p.x - mat.x) < p.width / 2)).toBe(true);
+    expect(lands.some((p) => Math.abs(p.x - mat.x) < p.width / 2)).toBeTrue();
+  });
+
+  test("a full creature row leaves only the pet’s corner free", () => {
+    const cards = Array.from({ length: 12 }, (_, i) => ({
+      ...viewer.front[0]!, handle: "creature-" + i, tapped: i % 2 === 0,
+    }));
+    const layout = layoutTable(battlefield(cards), view, stage, 0, undefined, undefined, new Map([[seat, "pet"]]));
+    const mat = layout.playmats[0]!;
+    for (const p of layout.placements.filter(p => p.zone === "battlefield" && p.seatId === seat)) {
+      expect(p.x + p.width * (p.rotate ? CARD_RATIO : 1) / 2).toBeLessThan(mat.x + mat.width * 0.32);
+    }
   });
 
   test("host comes forward while its attachments remain individually addressable", () => {
@@ -593,11 +635,7 @@ describe("viewer fan", () => {
     expect(new Set(placements.map((p) => p.key)).size).toBe(placements.length);
     const withPet = layoutTable(mixed, view, stage, 0, undefined, undefined, new Map([[far, "pet"]]));
     const besidePet = withPet.placements.filter(p => p.seatId === far && p.opponentFan);
-    expect(besidePet.map(p => p.key)).toEqual(fan.map(p => p.key));
-    for (const card of besidePet) {
-      expect(mat.x - card.x + card.width * 0.69).toBeLessThanOrEqual(6.5 * mat.height / 12.1 + 1e-6);
-      expect(card.x - mat.x + card.width * 0.69).toBeLessThan(mat.width / 2);
-    }
+    expect(besidePet).toEqual(fan);
   });
 
   test("the entire strip fits narrow, wide and short screens, including rotated edges", () => {
