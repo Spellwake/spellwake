@@ -203,7 +203,7 @@ export function computePrintingVisualSignature(
     frameAccent: printing?.frameAccent ?? "auto",
     frameAccents: printing?.frameAccents ?? null,
     frameStyle: printing?.frameStyle ?? "modern",
-    frameGeometry: 6,
+    frameGeometry: 7,
     borderColor: printing?.borderColor ?? "black",
     frameEffects: printing?.frameEffects ?? [],
     securityStamp: printing?.securityStamp ?? null,

@@ -314,6 +314,14 @@ function mapAssetColor(color: FrameColorKey, supportsLand: boolean, supportsVehi
   return color;
 }
 
+function hasStationPlate(style: CardFrameStyle): boolean {
+  return style !== "extended" && style !== "borderless" && style !== "showcase" && style !== "full_art";
+}
+
+function adventurePlate(color: string): string {
+  return color === "W" ? "corrections/adventure-W.webp" : `adventure/base/${color}.webp`;
+}
+
 function mapCrownColor(color: FrameColorKey, isNyx: boolean): string {
   if (color === "vehicle") return "artifact";
   if (isNyx) {
@@ -468,7 +476,7 @@ function buildGeometry(
       footerMuted: footer.muted,
       isDarkBox: false,
       hasHeaderShadow: false,
-      showHoloStamp: true,
+      showHoloStamp: style !== "modern_2003" && style !== "retro",
       isRetroTypography: false,
     };
   }
@@ -648,7 +656,7 @@ function buildGeometry(
     };
   }
 
-  if (layout === "station") {
+  if (layout === "station" && hasStationPlate(style)) {
     return {
       artRect: [42, 42, 978, 1332],
       artClipRadius: 20,
@@ -1187,7 +1195,7 @@ function buildGeometry(
   if (isFullArt) {
     const darkTitleBar = primaryColor !== "W";
     return {
-      artRect: [42, 46, 978, 1280],
+      artRect: [42, 42, 978, 1326],
       artClipRadius: 24,
       titleX: 90,
       titleBaselineY: 129,
@@ -1195,12 +1203,12 @@ function buildGeometry(
       manaCenterY: 110.5,
       manaSymbolSize: 49,
       typeX: 90,
-      typeBaselineY: 1020,
+      typeBaselineY: 1054,
       rarityCenterX: 950,
-      rarityCenterY: 1004,
+      rarityCenterY: 1039,
       indicatorCenterX: 106,
-      indicatorCenterY: 1004,
-      rulesRect: [88, 1054, 882, 308],
+      indicatorCenterY: 1039,
+      rulesRect: [88, 1086, 882, 274],
       ptRect: UNIFIED_PT_RECT,
       ptTextCenter: UNIFIED_PT_TEXT_CENTER,
       loyaltyCenter: [925, 1372],
@@ -1323,6 +1331,15 @@ function buildGeometry(
   };
 }
 
+/** Only offer the treatment for frames with a matching plate or side overlay. */
+export function supportsNyxFrame(input: CardFaceFrameInput): boolean {
+  const layout = resolveEffectiveFaceLayout(input.layout, input.face, input.secondaryFace);
+  if (layout === "saga") return true;
+  return (input.frameStyle ?? "modern") === "modern" &&
+    !input.face.defense?.trim() && !/\bbattle\b/i.test(input.face.typeLine) &&
+    ["normal", "modal_dfc", "transform", "adventure", "omen", "prototype", "leveler", "mutate"].includes(layout);
+}
+
 /**
  * Resolve a card face input into a deterministic compositor layer stack and geometry spec.
  * Pure function with zero DOM or network access; safe for unit tests and SSR.
@@ -1343,8 +1360,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   const isDevoid = effects.has("devoid") || /^Devoid\b/im.test(oracleText);
   const isMiracle = effects.has("miracle") || /^Miracle\s+\{/im.test(oracleText);
   const isCompanion = effects.has("companion") || /^Companion\s*[—–-]/im.test(oracleText);
-  const isUniversesBeyond =
-    effects.has("universesbeyond") || input.securityStamp === "triangle";
+  const isUniversesBeyond = effects.has("universesbeyond");
   const isDualTypeEnchantment =
     typeLower.includes("enchantment") &&
     (typeLower.includes("creature") ||
@@ -1352,9 +1368,9 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       typeLower.includes("land") ||
       typeLower.includes("planeswalker") ||
       typeLower.includes("battle"));
+  const hasNyxMarker = effects.has("nyxtouched") || effects.has("enchantment");
   const isEnchantment =
-    (isDualTypeEnchantment || effects.has("nyxtouched") || effects.has("enchantment")) &&
-    layout !== "saga" &&
+    (hasNyxMarker || (isDualTypeEnchantment && layout !== "saga")) &&
     layout !== "class" &&
     layout !== "case" &&
     layout !== "room";
@@ -1363,6 +1379,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     style === "full_art" && typeLower.includes("basic") && typeLower.includes("land");
   const isTokenFrame = layout === "token" && style !== "retro" && style !== "borderless";
   const isEmblemFrame = layout === "emblem";
+  const otherAccent = input.secondaryFrameAccent ?? "auto";
   const isRoomSplit = layout === "room" && Boolean(input.secondaryFace);
   const isFuseSplit =
     layout === "split" &&
@@ -1407,7 +1424,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     }
   } else if (layout === "aftermath" && input.secondaryFace) {
     const topId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-    const botId = resolveColorIdentity(input.secondaryFace, "auto");
+    const botId = resolveColorIdentity(input.secondaryFace, otherAccent);
     const topKey = topId.secondaryColor ? "gold" : mapAssetColor(topId.primaryColor, false, false);
     const botKey = botId.secondaryColor ? "gold" : mapAssetColor(botId.primaryColor, false, false);
     if (topKey === botKey) {
@@ -1446,7 +1463,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     } else {
       layers.push({ kind: "image", asset: `leveler/base/${c1}.webp` });
     }
-  } else if (layout === "station") {
+  } else if (layout === "station" && hasStationPlate(style)) {
     const c1 = mapAssetColor(primaryColor, false, false);
     if (secondaryColor) {
       const c2 = mapAssetColor(secondaryColor, false, false);
@@ -1461,7 +1478,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     }
   } else if (isRoomSplit && input.secondaryFace) {
     const leftId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-    const rightId = resolveColorIdentity(input.secondaryFace, "auto");
+    const rightId = resolveColorIdentity(input.secondaryFace, otherAccent);
     const leftKey = leftId.secondaryColor ? "gold" : mapAssetColor(leftId.primaryColor, false, false);
     const rightKey = rightId.secondaryColor ? "gold" : mapAssetColor(rightId.primaryColor, false, false);
     layers.push({
@@ -1472,19 +1489,20 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     });
   } else if (layout === "split" && input.secondaryFace) {
     const leftId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-    const rightId = resolveColorIdentity(input.secondaryFace, "auto");
+    const rightId = resolveColorIdentity(input.secondaryFace, otherAccent);
     const leftKey = leftId.secondaryColor ? "gold" : mapAssetColor(leftId.primaryColor, false, false);
     const rightKey = rightId.secondaryColor ? "gold" : mapAssetColor(rightId.primaryColor, false, false);
-    const fuseLeftKey = leftKey === "colorless" ? "artifact" : leftKey;
-    const fuseRightKey = rightKey === "colorless" ? "artifact" : rightKey;
+    // The legacy colorless file contains a Room divider. Use the neutral split plate.
+    const splitLeftKey = leftKey === "colorless" ? "artifact" : leftKey;
+    const splitRightKey = rightKey === "colorless" ? "artifact" : rightKey;
     layers.push({
       kind: "split_halves",
-      leftAsset: `split/base/${leftKey}.webp`,
-      rightAsset: `split/base/${rightKey}.webp`,
+      leftAsset: `split/base/${splitLeftKey}.webp`,
+      rightAsset: `split/base/${splitRightKey}.webp`,
       ...(isFuseSplit
         ? {
-            fuseLeftAsset: `fuse/bar/${fuseLeftKey}.webp`,
-            fuseRightAsset: `fuse/bar/${fuseRightKey}.webp`,
+            fuseLeftAsset: `fuse/bar/${splitLeftKey}.webp`,
+            fuseRightAsset: `fuse/bar/${splitRightKey}.webp`,
           }
         : {}),
     });
@@ -1590,17 +1608,43 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     const c1 = mapAssetColor(primaryColor, true, false);
     layers.push({ kind: "image", asset: `full_art_basic/base/${c1}.webp` });
   } else if (layout === "saga") {
-    const c1 = mapAssetColor(primaryColor, false, false);
+    // Saga sides extend around a vertical illustration. The regular Nyx
+    // overlay crosses its chapter panel, so choose a whole Saga plate.
+    const sagaPlate = (color: FrameColorKey) => {
+      const key = mapAssetColor(color, false, false);
+      if (hasNyxMarker && ["W", "U", "R", "G"].includes(key)) {
+        return `corrections/saga-nyx-${key}.webp`;
+      }
+      if (key === "R" && input.layout !== "transform" && input.layout !== "modal_dfc") {
+        return "corrections/saga-R.webp";
+      }
+      return `saga/base/${key}.webp`;
+    };
     if (secondaryColor) {
-      const c2 = mapAssetColor(secondaryColor, false, false);
       layers.push({
         kind: "dual_split",
-        leftAsset: `saga/base/${c1}.webp`,
-        rightAsset: `saga/base/${c2}.webp`,
+        leftAsset: sagaPlate(primaryColor),
+        rightAsset: sagaPlate(secondaryColor),
         featherMask: "masks/right-half-feather.png",
       });
+      if (dualMode === "dual_gold") {
+        layers.push({
+          kind: "image",
+          asset: "corrections/saga-gold.webp",
+          regions: [[69, 63, 924, 94], [69, 1251, 924, 94]],
+        });
+      }
     } else {
-      layers.push({ kind: "image", asset: `saga/base/${c1}.webp` });
+      layers.push({ kind: "image", asset: sagaPlate(primaryColor) });
+      // No separate black or colorless Saga master is available. Keep
+      // the starfield on the outer rails, clear of the chapter column.
+      if (hasNyxMarker && !["W", "U", "R", "G"].includes(primaryColor)) {
+        layers.push({
+          kind: "image",
+          asset: `nyx/sides/${mapNyxColor(primaryColor)}.webp`,
+          regions: [[45, 42, 972, 20], [995, 72, 24, 1240]],
+        });
+      }
     }
   } else if (layout === "adventure" && input.secondaryFace) {
     const c1 = mapAssetColor(primaryColor, false, false);
@@ -1608,12 +1652,12 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       const c2 = mapAssetColor(secondaryColor, false, false);
       layers.push({
         kind: "dual_split",
-        leftAsset: `adventure/base/${c1}.webp`,
-        rightAsset: `adventure/base/${c2}.webp`,
+        leftAsset: adventurePlate(c1),
+        rightAsset: adventurePlate(c2),
         featherMask: "masks/right-half-feather.png",
       });
     } else {
-      layers.push({ kind: "image", asset: `adventure/base/${c1}.webp` });
+      layers.push({ kind: "image", asset: adventurePlate(c1) });
     }
   } else if (style === "retro") {
     const c1 = secondaryColor ? "gold" : mapAssetColor(primaryColor, true, false);
@@ -1879,6 +1923,21 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     }
   }
 
+  // These layouts share a single illustration. Recolor only the second
+  // panel, retaining the original primary title, illustration and type line.
+  if (input.secondaryFace && otherAccent !== "auto" && !isBattle) {
+    const color = mapAssetColor(otherAccent, false, false);
+    if (layout === "flip") {
+      layers.push({ kind: "image", asset: `flip/base/${color}.webp`, regions: [[0, 741, 1062, 741]] });
+    } else if (layout === "adventure" || layout === "omen") {
+      layers.push({
+        kind: "image",
+        asset: layout === "adventure" ? adventurePlate(color) : `omen/base/${color}.webp`,
+        regions: [[69, 922, 462, 447]],
+      });
+    }
+  }
+
   const isSpecialtyMultiplayer =
     layout === "plane" ||
     layout === "phenomenon" ||
@@ -1888,17 +1947,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     layout === "meld";
 
   // Nyx Enchantment starfield overlay (modern style non-saga/non-split/non-planeswalker/non-battle)
-  const supportsNyxOverlay =
-    isEnchantment &&
-    !isBattle &&
-    !isTokenFrame &&
-    !isSpecialtyMultiplayer &&
-    style === "modern" &&
-    layout !== "planeswalker" &&
-    layout !== "split" &&
-    layout !== "aftermath" &&
-    layout !== "flip" &&
-    layout !== "station";
+  const supportsNyxOverlay = isEnchantment && layout !== "saga" && supportsNyxFrame(input);
   if (supportsNyxOverlay) {
     if (secondaryColor) {
       layers.push({
@@ -2057,29 +2106,28 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   // using the exact same proportional chapter layout solver as renderCompositedSagaText.
   if (layout === "saga") {
     const sagaPlan = computeSagaChapterLayout(input.face.oracleText, geometry.rulesRect);
-    const badgeW = 72;
-    const badgeH = 82;
     for (const row of sagaPlan.rows) {
-      layers.push({
-        kind: "image",
-        asset: row.badgeAsset,
-        rect: [
-          Math.round(row.hexCx - badgeW / 2),
-          Math.round(row.hexCy - badgeH / 2),
-          badgeW,
-          badgeH,
-        ],
-      });
+      for (const badge of row.badges) {
+        const width = Math.round(badge.height * 72 / 82);
+        layers.push({
+          kind: "image",
+          asset: badge.asset,
+          rect: [Math.round(row.hexCx - width / 2), Math.round(badge.cy - badge.height / 2), width, badge.height],
+        });
+      }
     }
   }
 
-  // Optional authentic color-tinted rules-box watermark (layered underneath holo arch & PT box).
-  // Supports dual-color gradients (e.g. Blue -> Red Izzet) and rotated Split-card per-half watermarks.
   const watermarkId = normalizeWatermarkId(input.watermark);
   if (watermarkId) {
+    // Two legacy watermark files duplicate guild emblems. Render the
+    // generic creator symbols independently of those private bitmaps.
+    const mark = watermarkId === "flame" || watermarkId === "sphere"
+      ? `builtin:${watermarkId}`
+      : `watermarks/${watermarkId}.webp`;
     if ((layout === "split" || layout === "room") && input.secondaryFace) {
       const leftId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-      const rightId = resolveColorIdentity(input.secondaryFace, "auto");
+      const rightId = resolveColorIdentity(input.secondaryFace, otherAccent);
       const isRoom = layout === "room";
       const wmSize = isRoom ? 210 : isFuseSplit ? 215 : 268;
       // Landscape rules box centers rotated -90deg CCW onto portrait 1062x1482:
@@ -2091,7 +2139,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       const rightCy = CARD_HEIGHT - (isRoom ? 1111 : 1106);
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [Math.round(leftCx - wmSize / 2), Math.round(leftCy - wmSize / 2), wmSize, wmSize],
         tintLeft: WATERMARK_TINTS[leftId.primaryColor],
         opacity: 0.36,
@@ -2099,7 +2147,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       });
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [Math.round(rightCx - wmSize / 2), Math.round(rightCy - wmSize / 2), wmSize, wmSize],
         tintLeft: WATERMARK_TINTS[rightId.primaryColor],
         opacity: 0.36,
@@ -2107,17 +2155,17 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       });
     } else if (layout === "aftermath" && input.secondaryFace) {
       const topId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-      const botId = resolveColorIdentity(input.secondaryFace, "auto");
+      const botId = resolveColorIdentity(input.secondaryFace, otherAccent);
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [466, 610, 130, 130],
         tintLeft: WATERMARK_TINTS[topId.primaryColor],
         opacity: 0.34,
       });
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [164, 974, 230, 230],
         tintLeft: WATERMARK_TINTS[botId.primaryColor],
         opacity: 0.34,
@@ -2126,16 +2174,16 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     } else if (layout === "flip") {
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [456, 162, 150, 150],
         tintLeft: WATERMARK_TINTS[primaryColor],
         opacity: 0.32,
       });
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [456, 1054, 150, 150],
-        tintLeft: WATERMARK_TINTS[primaryColor],
+        tintLeft: WATERMARK_TINTS[otherAccent === "auto" ? primaryColor : otherAccent],
         opacity: 0.32,
         rotationDeg: 180,
       });
@@ -2148,7 +2196,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
       const tintRight = secondaryColor ? WATERMARK_TINTS[secondaryColor] : undefined;
       layers.push({
         kind: "watermark",
-        asset: `watermarks/${watermarkId}.webp`,
+        asset: mark,
         rect: [wmX, wmY, wmSize, wmSize],
         tintLeft,
         ...(tintRight ? { tintRight } : {}),
@@ -2226,7 +2274,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     if (secHasPt) {
       layers.push({
         kind: "image",
-        asset: `pt/${ptKey}.webp`,
+        asset: `pt/${otherAccent === "auto" ? ptKey : otherAccent}.webp`,
         rect: [55, 926, 214, 106],
         rotationDeg: 180,
       });
@@ -2259,7 +2307,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   }
 
   const cacheKey = JSON.stringify({
-    v: 13,
+    v: 14,
     isThreeAbilityPw,
     layout,
     style,

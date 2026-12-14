@@ -432,7 +432,10 @@ export const customCardFileV1Schema = z
     frameStyle: customCardFrameStyleSchema.optional(),
     borderColor: customCardBorderColorSchema.optional(),
     frameEffects: z
-      .array(customCardFrameEffectSchema)
+      .array(z.preprocess(
+        (value) => value === "enchantment" ? "nyxtouched" : value,
+        customCardFrameEffectSchema,
+      ))
       .max(8)
       .refine((xs) => new Set(xs).size === xs.length)
       .optional(),

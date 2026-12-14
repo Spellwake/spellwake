@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { customCardFileV1Schema } from "@spellwake/application-contracts";
 import {
   CARD_FONT_FAMILIES,
   CARD_HEIGHT,
   CARD_WIDTH,
+  computeSagaChapterLayout,
+  supportsNyxFrame,
   SCRYFALL_SYMBOL_SVGS,
   fitSingleLineFontSize,
   lookupManaSymbolSvg,
@@ -21,6 +24,102 @@ import {
   hydrateImportedPrintingAndSet,
 } from "./card-printing";
 import { createEmptyDraftFace } from "./studio-draft";
+
+describe("frame registration and printing metadata", () => {
+  const spell = {
+    kind: "card_face",
+    rarity: "rare",
+    layout: "normal",
+    face: { name: "Arc", typeLine: "Instant", manaCost: "{U}", oracleText: "Draw a card." },
+  } as const;
+
+  test("Read ahead and wrapped abilities do not create extra Saga chapters", () => {
+    const text = "Read ahead (Choose a chapter.)\nI — Draw a card.\nThen discard a card.\nII, III — Scry 1.";
+    const plan = computeSagaChapterLayout(text, [90, 170, 430, 1080]);
+    expect(plan.rows.map((r) => r.chapLabel)).toEqual(["I", "II, III"]);
+    expect(JSON.stringify(plan.rows[0]?.wrapped)).toContain("discard");
+    const saga = {
+      ...spell, layout: "saga",
+      face: { ...spell.face, oracleText: text, typeLine: "Enchantment — Saga", manaCost: "{R}" },
+    } as const;
+    const { layers } = resolveCardFrameSpec(saga);
+    expect(layers.map((l) => l.kind === "image" && l.asset)).toEqual([
+      "corrections/saga-R.webp", "saga/chapters/1.webp", "saga/chapters/2.webp", "saga/chapters/3.webp",
+    ]);
+    const nyx = resolveCardFrameSpec({ ...saga, frameEffects: ["enchantment"] });
+    expect(nyx.layers[0]).toMatchObject({ asset: "corrections/saga-nyx-R.webp" });
+    expect(nyx.layers).toHaveLength(4);
+    const dual = resolveCardFrameSpec({ ...saga, face: { ...saga.face, manaCost: "{U}{R}" } });
+    expect(dual.layers[0]).toMatchObject({ leftAsset: "saga/base/U.webp", rightAsset: "corrections/saga-R.webp" });
+    expect(dual.layers[1]).toMatchObject({ asset: "corrections/saga-gold.webp" });
+  });
+
+  test("full art and token plates agree on their type bar, symbol and rules panel", () => {
+    const { geometry } = resolveCardFrameSpec({ ...spell, frameStyle: "full_art" });
+    const token = resolveCardFrameSpec({ ...spell, layout: "token" }).geometry;
+    expect(geometry.typeBaselineY).toBe(token.typeBaselineY);
+    expect(geometry.rarityCenterY).toBe(token.rarityCenterY);
+    expect(geometry.indicatorCenterY).toBe(token.indicatorCenterY);
+    expect(geometry.rulesRect).toEqual(token.rulesRect);
+  });
+
+  test("the creator honors second-panel frame accents independently of the mana cost", () => {
+    for (const layout of ["split", "room", "aftermath", "adventure", "omen", "flip"] as const) {
+      const faces = [
+        { ...createEmptyDraftFace("Arc"), ...spell.face },
+        { ...createEmptyDraftFace("Glow"), manaCost: "{R}", typeLine: "Sorcery", oracleText: "Scry 1." },
+      ];
+      const make = (other: "G" | "R") => buildCustomCardFrameInput({
+        layout, rarity: "rare", faceIndex: 1, faces, customSet: DEFAULT_CUSTOM_SET,
+        printing: createDefaultPrinting({ frameAccents: ["U", other] }),
+      });
+      const input = make("G");
+      expect(input.face.name).toBe("Arc");
+      expect(input.secondaryFace?.manaCost).toBe("{R}");
+      expect(input.secondaryFrameAccent).toBe("G");
+      const spec = resolveCardFrameSpec(input);
+      expect(JSON.stringify(spec.layers)).toContain(layout + "/base/G.webp");
+      expect(spec.cacheKey).not.toBe(resolveCardFrameSpec(make("R")).cacheKey);
+    }
+  });
+
+  test("colorless split halves keep split geometry, including the fuse bar", () => {
+    const face = { ...spell.face, manaCost: "{3}", oracleText: "Draw a card.\nFuse" };
+    const spec = resolveCardFrameSpec({ ...spell, layout: "split", face, secondaryFace: face });
+    expect(spec.layers[0]).toMatchObject({
+      leftAsset: "split/base/artifact.webp", rightAsset: "split/base/artifact.webp",
+      fuseLeftAsset: "fuse/bar/artifact.webp", fuseRightAsset: "fuse/bar/artifact.webp",
+    });
+  });
+
+  test("frame family and stamp overrides are independent", () => {
+    const triangle = resolveCardFrameSpec({ ...spell, securityStamp: "triangle" });
+    expect(triangle.layers[0]).toMatchObject({ asset: "modern/base/U.webp" });
+    const classic = resolveCardFrameSpec({ ...spell, layout: "planeswalker", frameStyle: "modern_2003" });
+    expect(classic.geometry.showHoloStamp).toBe(false);
+    const station = { ...spell, layout: "station" } as const;
+    expect(resolveCardFrameSpec({ ...station, frameStyle: "extended" }).layers[0])
+      .toMatchObject({ asset: "extended/base/U.webp" });
+    expect(resolveCardFrameSpec({ ...station, frameStyle: "borderless" }).layers[0])
+      .toMatchObject({ asset: "borderless/base/U.webp" });
+  });
+
+  test("generic watermarks have independent silhouettes and artwork inputs", () => {
+    for (const watermark of ["flame", "sphere"] as const) {
+      expect(resolveCardFrameSpec({ ...spell, watermark }).layers).toContainEqual(
+        expect.objectContaining({ kind: "watermark", asset: "builtin:" + watermark }),
+      );
+    }
+  });
+
+  test("imported Nyx metadata is canonical before validation and the toggle follows compatible layouts", () => {
+    expect(customCardFileV1Schema.shape.frameEffects.parse(["enchantment"])).toEqual(["nyxtouched"]);
+    expect(supportsNyxFrame(spell)).toBe(true);
+    expect(supportsNyxFrame({ ...spell, layout: "saga" })).toBe(true);
+    expect(supportsNyxFrame({ ...spell, frameStyle: "retro" })).toBe(false);
+    expect(supportsNyxFrame({ ...spell, layout: "planeswalker" })).toBe(false);
+  });
+});
 
 describe("unified 300-DPI SVG card frame engine", () => {
   test("hybrid Auras honor the printing's enchantment sides and the creator's Nyx setting", () => {
@@ -1616,6 +1715,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
       kind: "card_face" as const,
       layout: "normal" as const,
       rarity: "mythic" as const,
+      frameEffects: ["universesbeyond"] as const,
       securityStamp: "triangle" as const,
       face: { name: "The One Ring", manaCost: "{4}", typeLine: "Legendary Artifact", oracleText: "Indestructible" },
     };

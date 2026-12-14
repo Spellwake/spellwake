@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { statSync } from "node:fs";
 import { checkRuntimeAsset } from "./check-runtime-asset";
+import { checkCardFrameAssets } from "./check-card-frame-assets";
 import { copyFile, cp, mkdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { appAssets } from "./app-assets";
@@ -21,6 +22,7 @@ const files = [
   ...appAssets.map((path) => ({ source: resolve(app, path), path })),
 ];
 for (const { source, path } of files) checkRuntimeAsset(source, path);
+checkCardFrameAssets(resolve(app, "card-frames"));
 
 await rm(output, { recursive: true, force: true });
 await Promise.all(files.map(async ({ source, path }) => {

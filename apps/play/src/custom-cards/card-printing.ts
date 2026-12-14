@@ -6,6 +6,7 @@ import type {
   CustomCardSecurityStamp,
   SetRulesPlugin,
 } from "@spellwake/application-contracts";
+import { DRAGONFIRE_PATH } from "@spellwake/card-renderer";
 import type {
   CardFaceFrameInput,
   CardFrameBorder,
@@ -117,8 +118,7 @@ export const BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] = [
   {
     id: "flame",
     label: "Dragonfire",
-    svgPath:
-      "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z",
+    svgPath: DRAGONFIRE_PATH,
   },
   {
     id: "crown",
@@ -735,6 +735,9 @@ export function buildCustomCardFrameInput(params: {
       effectiveFaceIndex,
       primary.frameAccent,
     ),
+    ...(secondary && isSingleSidedTwoFace
+      ? { secondaryFrameAccent: resolvePrintingFaceAccent(printing, secondaryFaceIndex, secondary.frameAccent) }
+      : {}),
     frameStyle: printing?.frameStyle ?? "modern",
     borderColor: printing?.borderColor ?? "black",
     ...(printing?.frameEffects && printing.frameEffects.length > 0
