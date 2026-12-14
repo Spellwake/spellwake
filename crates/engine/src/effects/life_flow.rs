@@ -25,10 +25,7 @@ impl EffectWindow {
                         rule: crate::characteristics::StaticRestriction::OpponentsCannotGainLife,
                         ..
                     } => {
-                        prohibited.extend(
-                            self.combat_rules
-                                .opponents(self.window.participants(), active.controller)?,
-                        );
+                        prohibited.extend(self.opponents_of(active.controller)?);
                     }
                     _ => {}
                 }
@@ -55,10 +52,7 @@ impl EffectWindow {
                 )
             });
             if forbids_gain && let Some(controller) = source.controller {
-                prohibited.extend(
-                    self.combat_rules
-                        .opponents(self.window.participants(), controller)?,
-                );
+                prohibited.extend(self.opponents_of(controller)?);
             }
             let forbids_enchanted = Self::permanent_has_restriction(source, |rule| {
                 matches!(
@@ -200,10 +194,9 @@ impl EffectWindow {
                 } => {
                     let applies = match relation {
                         crate::program::PlayerRelation::Controller => player == active.controller,
-                        crate::program::PlayerRelation::Opponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), active.controller)?
-                            .contains(&player),
+                        crate::program::PlayerRelation::Opponent => {
+                            self.opponents_of(active.controller)?.contains(&player)
+                        }
                         crate::program::PlayerRelation::AnyParticipant => true,
                     };
                     if applies {
@@ -264,11 +257,18 @@ impl EffectWindow {
                                 }
                             }
                         },
-                        crate::program::AffectedPlayers::EachOpponent
-                        | crate::program::AffectedPlayers::EachOtherPlayer => self
-                            .combat_rules
-                            .opponents(self.window.participants(), active.controller)?
-                            .contains(&player),
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(active.controller)?.contains(&player)
+                        }
+                        crate::program::AffectedPlayers::EachOtherPlayer => {
+                            player != active.controller
+                                && crate::variants::seats_within_range_of_influence(
+                                    self.window.participants(),
+                                    self.range_of_influence,
+                                    active.controller,
+                                    player,
+                                )
+                        }
                         crate::program::AffectedPlayers::YourTeam => {
                             crate::variants::are_teammates(
                                 &self.seat_teams,
@@ -361,10 +361,9 @@ impl EffectWindow {
                     } => {
                         let applies = match relation {
                             crate::program::PlayerRelation::Controller => player == source_ctrl,
-                            crate::program::PlayerRelation::Opponent => self
-                                .combat_rules
-                                .opponents(self.window.participants(), source_ctrl)?
-                                .contains(&player),
+                            crate::program::PlayerRelation::Opponent => {
+                                self.opponents_of(source_ctrl)?.contains(&player)
+                            }
                             crate::program::PlayerRelation::AnyParticipant => true,
                         };
                         if applies {
@@ -393,10 +392,9 @@ impl EffectWindow {
                     } => {
                         let applies = match relation {
                             crate::program::PlayerRelation::Controller => player == source_ctrl,
-                            crate::program::PlayerRelation::Opponent => self
-                                .combat_rules
-                                .opponents(self.window.participants(), source_ctrl)?
-                                .contains(&player),
+                            crate::program::PlayerRelation::Opponent => {
+                                self.opponents_of(source_ctrl)?.contains(&player)
+                            }
                             crate::program::PlayerRelation::AnyParticipant => true,
                         };
                         if applies {
@@ -437,11 +435,18 @@ impl EffectWindow {
                             crate::program::AffectedPlayers::One(
                                 crate::program::ResolvingPlayer::Controller,
                             ) => player == source_ctrl,
-                            crate::program::AffectedPlayers::EachOpponent
-                            | crate::program::AffectedPlayers::EachOtherPlayer => self
-                                .combat_rules
-                                .opponents(self.window.participants(), source_ctrl)?
-                                .contains(&player),
+                            crate::program::AffectedPlayers::EachOpponent => {
+                                self.opponents_of(source_ctrl)?.contains(&player)
+                            }
+                            crate::program::AffectedPlayers::EachOtherPlayer => {
+                                player != source_ctrl
+                                    && crate::variants::seats_within_range_of_influence(
+                                        self.window.participants(),
+                                        self.range_of_influence,
+                                        source_ctrl,
+                                        player,
+                                    )
+                            }
                             crate::program::AffectedPlayers::YourTeam => {
                                 crate::variants::are_teammates(
                                     &self.seat_teams,
@@ -613,10 +618,9 @@ impl EffectWindow {
                                 crate::program::PlayerRelation::Controller => {
                                     player == active.controller
                                 }
-                                crate::program::PlayerRelation::Opponent => self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), active.controller)?
-                                    .contains(&player),
+                                crate::program::PlayerRelation::Opponent => {
+                                    self.opponents_of(active.controller)?.contains(&player)
+                                }
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
                             if applies {
@@ -687,11 +691,18 @@ impl EffectWindow {
                                             }
                                         }
                                     },
-                                    crate::program::AffectedPlayers::EachOpponent
-                                    | crate::program::AffectedPlayers::EachOtherPlayer => self
-                                        .combat_rules
-                                        .opponents(self.window.participants(), active.controller)?
-                                        .contains(&player),
+                                    crate::program::AffectedPlayers::EachOpponent => {
+                                        self.opponents_of(active.controller)?.contains(&player)
+                                    }
+                                    crate::program::AffectedPlayers::EachOtherPlayer => {
+                                        player != active.controller
+                                            && crate::variants::seats_within_range_of_influence(
+                                                self.window.participants(),
+                                                self.range_of_influence,
+                                                active.controller,
+                                                player,
+                                            )
+                                    }
                                     crate::program::AffectedPlayers::YourTeam => {
                                         crate::variants::are_teammates(
                                             &self.seat_teams,
@@ -845,10 +856,9 @@ impl EffectWindow {
                         } if is_gain => {
                             let applies = match relation {
                                 crate::program::PlayerRelation::Controller => player == source_ctrl,
-                                crate::program::PlayerRelation::Opponent => self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), source_ctrl)?
-                                    .contains(&player),
+                                crate::program::PlayerRelation::Opponent => {
+                                    self.opponents_of(source_ctrl)?.contains(&player)
+                                }
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
                             if applies {
@@ -877,10 +887,9 @@ impl EffectWindow {
                         } if is_gain => {
                             let applies = match relation {
                                 crate::program::PlayerRelation::Controller => player == source_ctrl,
-                                crate::program::PlayerRelation::Opponent => self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), source_ctrl)?
-                                    .contains(&player),
+                                crate::program::PlayerRelation::Opponent => {
+                                    self.opponents_of(source_ctrl)?.contains(&player)
+                                }
                                 crate::program::PlayerRelation::AnyParticipant => true,
                             };
                             if applies {
@@ -931,11 +940,18 @@ impl EffectWindow {
                                     crate::program::AffectedPlayers::One(
                                         crate::program::ResolvingPlayer::Controller,
                                     ) => player == source_ctrl,
-                                    crate::program::AffectedPlayers::EachOpponent
-                                    | crate::program::AffectedPlayers::EachOtherPlayer => self
-                                        .combat_rules
-                                        .opponents(self.window.participants(), source_ctrl)?
-                                        .contains(&player),
+                                    crate::program::AffectedPlayers::EachOpponent => {
+                                        self.opponents_of(source_ctrl)?.contains(&player)
+                                    }
+                                    crate::program::AffectedPlayers::EachOtherPlayer => {
+                                        player != source_ctrl
+                                            && crate::variants::seats_within_range_of_influence(
+                                                self.window.participants(),
+                                                self.range_of_influence,
+                                                source_ctrl,
+                                                player,
+                                            )
+                                    }
                                     crate::program::AffectedPlayers::YourTeam => {
                                         crate::variants::are_teammates(
                                             &self.seat_teams,
@@ -1173,10 +1189,9 @@ impl EffectWindow {
          -> Result<(), EffectError> {
             let applies = match relation {
                 crate::program::PlayerRelation::Controller => player == source_ctrl,
-                crate::program::PlayerRelation::Opponent => self
-                    .combat_rules
-                    .opponents(self.window.participants(), source_ctrl)?
-                    .contains(&player),
+                crate::program::PlayerRelation::Opponent => {
+                    self.opponents_of(source_ctrl)?.contains(&player)
+                }
                 crate::program::PlayerRelation::AnyParticipant => true,
             };
             if applies {
@@ -1248,8 +1263,7 @@ impl EffectWindow {
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
         let losses = self
-            .combat_rules
-            .opponents(self.window.participants(), controller)?
+            .opponents_of(controller)?
             .into_iter()
             .map(|player| (player, LifeAdjustment::Lose(amount.clone())))
             .collect();
@@ -1322,8 +1336,11 @@ impl EffectWindow {
                 crate::program::AffectedPlayers::One(
                     crate::program::ResolvingPlayer::Controller,
                 ) => player == ctrl,
-                crate::program::AffectedPlayers::EachOpponent
-                | crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
+                crate::program::AffectedPlayers::EachOpponent => {
+                    player != ctrl
+                        && !crate::variants::are_teammates(&self.seat_teams, ctrl, player)
+                }
+                crate::program::AffectedPlayers::EachOtherPlayer => player != ctrl,
                 crate::program::AffectedPlayers::EachPlayer => true,
                 _ => false,
             };

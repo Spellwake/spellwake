@@ -2978,9 +2978,7 @@ impl EffectWindow {
                         let existing = cursor_snap.results.clash_state.clone();
                         match existing {
                             None => {
-                                let opponents = self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), actor)?;
+                                let opponents = self.opponents_of(actor)?;
                                 let opp = match opponents.as_slice() {
                                     [] => {
                                         if let Some(cur) = self.resolution_cursor_mut() {
@@ -3926,9 +3924,7 @@ impl EffectWindow {
                             .unwrap_or_else(|| entry.id());
                         if let Ok(copy_src) = self.capture_copy_source(target_id, 0.into()) {
                             let mut recipients = vec![entry.controller()];
-                            if let Ok(opps) = self
-                                .combat_rules
-                                .opponents(self.window.participants(), entry.controller())
+                            if let Ok(opps) = self.opponents_of(entry.controller())
                                 && let Some(&first_opp) = opps.first()
                             {
                                 recipients.push(first_opp);

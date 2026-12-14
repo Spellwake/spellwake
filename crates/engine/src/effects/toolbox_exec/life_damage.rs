@@ -1635,8 +1635,7 @@ impl EffectWindow {
                                 .map(DamageRecipient::Player)
                                 .collect(),
                             DamageRecipientsRef::EachOtherOpponent => self
-                                .combat_rules
-                                .opponents(self.window.participants(), src_controller)?
+                                .opponents_of(src_controller)?
                                 .into_iter()
                                 .filter(|&p| {
                                     !crate::variants::are_teammates(

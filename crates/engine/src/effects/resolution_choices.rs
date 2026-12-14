@@ -968,9 +968,7 @@ impl EffectWindow {
                 .and_then(|cursor| cursor.results.loop_player)
                 .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::RandomOpponent => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), entry.controller())?;
+                let opponents = self.opponents_of(entry.controller())?;
                 if opponents.is_empty() {
                     return Err(EffectError::InvalidResolvingPlayer);
                 }

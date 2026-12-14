@@ -729,8 +729,7 @@ impl EffectWindow {
         }
         let player = self.window.active_player();
         let defenders = if self.window.active_participant().is_some() {
-            self.combat_rules
-                .opponents(self.window.participants(), player)?
+            self.opponents_of(player)?
         } else {
             vec![]
         };
@@ -866,10 +865,16 @@ impl EffectWindow {
         }
         let attacked: BTreeSet<_> = combat.attackers().map(|a| a.defender()).collect();
         let remaining = if let Some(active) = self.window.active_participant() {
-            self.combat_rules
-                .opponents(self.window.participants(), active)?
+            let shared_team = self.table_variant.uses_shared_team_turns();
+            self.opponents_of(active)?
                 .into_iter()
-                .filter(|player| attacked.contains(player))
+                .filter(|player| {
+                    attacked.contains(player)
+                        || (shared_team
+                            && attacked.iter().any(|&def| {
+                                crate::variants::are_teammates(&self.seat_teams, def, *player)
+                            }))
+                })
                 .collect()
         } else {
             vec![]
@@ -899,10 +904,15 @@ impl EffectWindow {
                 continue;
             }
             if domain.eligible_blockers().is_empty() {
+                let finalize_unblocked = !self.table_variant.uses_shared_team_turns()
+                    || !remaining.iter().any(|&other| {
+                        crate::variants::are_teammates(&self.seat_teams, player, other)
+                    });
                 self.declare_blocks_at_cut(
                     player,
                     DeclarationOrigin::ForcedEmpty,
                     vec![],
+                    finalize_unblocked,
                     turn,
                     &mut append,
                 )?;
@@ -933,6 +943,45 @@ impl EffectWindow {
                 },
                 append,
             ));
+        }
+        // If the last defending teammate in a shared-team game departed mid-declaration,
+        // finalize any attackers still in `NotDeclared` targeting a living player so combat
+        // damage does not fail and `Unblocked` triggers fire properly.
+        if self.table_variant.uses_shared_team_turns()
+            && self.combat.as_ref().is_some_and(|c| {
+                c.attackers().any(|a| {
+                    a.block_status() == crate::combat::BlockStatus::NotDeclared
+                        && self.window.participants().contains(&a.defender())
+                })
+            })
+        {
+            let before = self.rules_snapshot(Some(turn))?;
+            let calendar = before.view().turn.ok_or(CombatError::InvalidContext)?;
+            let living = self.window.participants().to_vec();
+            let combat = self.combat.as_mut().ok_or(CombatError::InvalidContext)?;
+            let transitions = combat.finalize_remaining_unblocked(&living);
+            if !transitions.is_empty() {
+                let active_actor = self.window.active_player();
+                self.emit_from(
+                    EventCause::BlockersDeclared {
+                        position: calendar.position(),
+                        actor: active_actor,
+                    },
+                    &before,
+                    Some(turn),
+                    &mut append,
+                    |_, current, _| {
+                        let combat = current.combat.ok_or(CombatError::InvalidContext)?;
+                        let membership = combat.blockers().cloned().collect();
+                        Ok(vec![RulesOccurrence::BlockersDeclared {
+                            origin: DeclarationOrigin::ForcedEmpty,
+                            selected: vec![],
+                            membership,
+                            statuses: transitions,
+                        }])
+                    },
+                )?;
+            }
         }
         Ok(RuleProgress::new(
             self,
@@ -1002,6 +1051,7 @@ impl EffectWindow {
         actor: SeatId,
         origin: DeclarationOrigin,
         participants: Vec<(Combatant, ObjectId)>,
+        finalize_unblocked: bool,
         turn: &TurnScheduler,
         append: &mut RulesJournal,
     ) -> Result<(), EffectError> {
@@ -1011,15 +1061,35 @@ impl EffectWindow {
         if calendar.stage() != TurnStage::Work(TurnWork::DeclareBlockers) {
             return Err(CombatError::InvalidContext.into());
         }
+        let shared_team = self.table_variant.uses_shared_team_turns();
+        let team_defenders: Option<BTreeSet<SeatId>> = shared_team.then(|| {
+            self.window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&s| crate::variants::are_teammates(&self.seat_teams, actor, s))
+                .collect()
+        });
         let statuses: Vec<_> = previous
             .combat
             .ok_or(CombatError::InvalidContext)?
             .attackers()
-            .filter(|attacker| attacker.defender() == actor)
+            .filter(|attacker| {
+                team_defenders
+                    .as_ref()
+                    .map_or(attacker.defender() == actor, |team| {
+                        team.contains(&attacker.defender())
+                    })
+            })
             .map(|attacker| (attacker.combatant().object(), attacker.block_status()))
             .collect();
         let combat = self.combat.as_mut().ok_or(CombatError::InvalidContext)?;
-        let selected = combat.declare_blocks(actor, participants)?;
+        let selected = combat.declare_blocks_with_team(
+            actor,
+            participants,
+            team_defenders.as_ref(),
+            finalize_unblocked,
+        )?;
         self.emit_from(
             EventCause::BlockersDeclared {
                 position: calendar.position(),
@@ -1455,10 +1525,15 @@ impl EffectWindow {
                 mana: spend,
             }])
         })?;
+        let finalize_unblocked = !next.table_variant.uses_shared_team_turns()
+            || !work.remaining_actors.iter().any(|&other| {
+                crate::variants::are_teammates(&next.seat_teams, work.defender, other)
+            });
         next.declare_blocks_at_cut(
             work.defender,
             DeclarationOrigin::PlayerReply,
             work.participants.clone(),
+            finalize_unblocked,
             turn,
             &mut append,
         )?;
@@ -1676,9 +1751,7 @@ impl EffectWindow {
                     return Err(CombatError::InvalidContext.into());
                 }
                 let eligible = self.eligible_attackers(attacking_player)?;
-                let defenders = self
-                    .combat_rules
-                    .opponents(self.window.participants(), attacking_player)?;
+                let defenders = self.opponents_of(attacking_player)?;
                 let mut seen = BTreeSet::new();
                 for declaration in &selected {
                     if !seen.insert(declaration.attacker) {
@@ -2112,7 +2185,23 @@ impl EffectWindow {
                 bound.validate(&selected)?;
                 let distinct_blockers: BTreeSet<ObjectId> =
                     selected.iter().map(|b| b.blocker).collect();
-                if distinct_blockers.len() == 1
+                let existing_team_blockers: usize = if self.table_variant.uses_shared_team_turns() {
+                    self.combat.as_ref().map_or(0, |c| {
+                        c.blockers()
+                            .filter(|b| {
+                                crate::variants::are_teammates(
+                                    &self.seat_teams,
+                                    defender,
+                                    b.combatant().controller(),
+                                )
+                            })
+                            .count()
+                    })
+                } else {
+                    0
+                };
+                let total_team_blockers = distinct_blockers.len() + existing_team_blockers;
+                if total_team_blockers == 1
                     && let Some(&sole_blocker) = distinct_blockers.iter().next()
                     && self
                         .current_characteristics(sole_blocker)?
@@ -2124,7 +2213,7 @@ impl EffectWindow {
                 {
                     return Err(CombatError::IllegalBlocker.into());
                 }
-                if distinct_blockers.len() > 1 {
+                if total_team_blockers > 1 {
                     for &blocker in &distinct_blockers {
                         if self.current_characteristics(blocker)?.is_some_and(|view| {
                             view.blocking_restrictions.contains(
@@ -2132,6 +2221,30 @@ impl EffectWindow {
                             )
                         }) {
                             return Err(CombatError::IllegalBlocker.into());
+                        }
+                    }
+                    // Also check if an earlier teammate already declared a `CanOnlyBlockAlone` blocker!
+                    if existing_team_blockers > 0
+                        && !distinct_blockers.is_empty()
+                        && let Some(c) = self.combat.as_ref()
+                    {
+                        for b in c.blockers().filter(|b| {
+                            crate::variants::are_teammates(
+                                &self.seat_teams,
+                                defender,
+                                b.combatant().controller(),
+                            )
+                        }) {
+                            if self
+                                .current_characteristics(b.combatant().object())?
+                                .is_some_and(|view| {
+                                    view.blocking_restrictions.contains(
+                                        &crate::characteristics::BlockingRestriction::CanOnlyBlockAlone,
+                                    )
+                                })
+                            {
+                                return Err(CombatError::IllegalBlocker.into());
+                            }
                         }
                     }
                 }
@@ -2193,10 +2306,15 @@ impl EffectWindow {
                         return Ok(next.await_attack_payment(frame, RulesJournal::default()));
                     }
                 }
+                let finalize_unblocked = !next.table_variant.uses_shared_team_turns()
+                    || !cursor.remaining_actors.iter().any(|&other| {
+                        crate::variants::are_teammates(&next.seat_teams, defender, other)
+                    });
                 next.declare_blocks_at_cut(
                     defender,
                     DeclarationOrigin::PlayerReply,
                     participants,
+                    finalize_unblocked,
                     turn,
                     &mut append,
                 )?;

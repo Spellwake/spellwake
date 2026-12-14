@@ -559,8 +559,7 @@ impl EffectWindow {
                         )
                 )
         ) && (!self
-            .combat_rules
-            .opponents(self.window.participants(), caster)?
+            .opponents_of(caster)?
             .contains(&self.window.active_player())
             || self
                 .current_step

@@ -3281,6 +3281,9 @@ pub(super) fn select_affected(
                 | ControllerSelector::OwnerIsSourceController => seat == controller,
                 ControllerSelector::Opponents | ControllerSelector::OwnerIsOpponent => {
                     seat != controller
+                        && !state.is_some_and(|s| {
+                            crate::variants::are_teammates(&s.seat_teams, controller, seat)
+                        })
                 }
                 ControllerSelector::EnchantedPlayer => objects.get(&source).is_some_and(|aura| {
                     aura.attached_to == Some(crate::targets::TargetRef::Player(seat))
@@ -3353,7 +3356,16 @@ pub(super) fn select_affected(
                         };
                         match owner_sel {
                             OwnerSelector::SourceController => seat == controller,
-                            OwnerSelector::Opponents => seat != controller,
+                            OwnerSelector::Opponents => {
+                                seat != controller
+                                    && !state.is_some_and(|s| {
+                                        crate::variants::are_teammates(
+                                            &s.seat_teams,
+                                            controller,
+                                            seat,
+                                        )
+                                    })
+                            }
                         }
                     }
             })
@@ -3920,9 +3932,12 @@ pub(super) fn select_affected(
                         ControllerSelector::SourceController => {
                             object.controller == Some(controller)
                         }
-                        ControllerSelector::Opponents => {
-                            object.controller.is_some_and(|owner| owner != controller)
-                        }
+                        ControllerSelector::Opponents => object.controller.is_some_and(|owner| {
+                            owner != controller
+                                && !state.is_some_and(|s| {
+                                    crate::variants::are_teammates(&s.seat_teams, controller, owner)
+                                })
+                        }),
                         ControllerSelector::EnchantedPlayer => {
                             object.controller.is_some_and(|owner| {
                                 objects.get(&source).is_some_and(|aura| {
@@ -3947,7 +3962,16 @@ pub(super) fn select_affected(
                             *id == source && object.controller_speed == 4
                         }
                         ControllerSelector::OwnerIsSourceController => object.owner == controller,
-                        ControllerSelector::OwnerIsOpponent => object.owner != controller,
+                        ControllerSelector::OwnerIsOpponent => {
+                            object.owner != controller
+                                && !state.is_some_and(|s| {
+                                    crate::variants::are_teammates(
+                                        &s.seat_teams,
+                                        controller,
+                                        object.owner,
+                                    )
+                                })
+                        }
                         ControllerSelector::EntryChosenPermanent => {
                             state.and_then(|s| s.entry_chosen_permanent(source)) == Some(*id)
                         }
@@ -3971,7 +3995,16 @@ pub(super) fn select_affected(
                 }
                 && selector.owner.is_none_or(|owner| match owner {
                     OwnerSelector::SourceController => object.owner == controller,
-                    OwnerSelector::Opponents => object.owner != controller,
+                    OwnerSelector::Opponents => {
+                        object.owner != controller
+                            && !state.is_some_and(|s| {
+                                crate::variants::are_teammates(
+                                    &s.seat_teams,
+                                    controller,
+                                    object.owner,
+                                )
+                            })
+                    }
                 })
                 && selector.forbidden_name.as_deref().is_none_or(|forbidden| {
                     spellwake_contracts::names::EnglishCardName::new(forbidden.to_owned())

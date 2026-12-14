@@ -15,10 +15,9 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         Ok(match rel {
             crate::program::PlayerRelation::Controller => candidate == rule_ctrl,
-            crate::program::PlayerRelation::Opponent => self
-                .combat_rules
-                .opponents(self.window.participants(), rule_ctrl)?
-                .contains(&candidate),
+            crate::program::PlayerRelation::Opponent => {
+                self.opponents_of(rule_ctrl)?.contains(&candidate)
+            }
             crate::program::PlayerRelation::AnyParticipant => true,
         })
     }

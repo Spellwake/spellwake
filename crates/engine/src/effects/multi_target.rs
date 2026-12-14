@@ -137,11 +137,7 @@ impl EffectWindow {
                 .filter(|&s| self.is_player_stoned(s))
                 .collect(),
             AffectedPlayers::EachOpponent => {
-                let opponents: BTreeSet<SeatId> = self
-                    .combat_rules
-                    .opponents(self.window.participants(), actor)?
-                    .into_iter()
-                    .collect();
+                let opponents: BTreeSet<SeatId> = self.opponents_of(actor)?.into_iter().collect();
                 apnap
                     .into_iter()
                     .filter(|s| opponents.contains(s))
@@ -159,10 +155,7 @@ impl EffectWindow {
                     .collect();
                 let mut opps = BTreeSet::new();
                 for base in resolved {
-                    for opp in self
-                        .combat_rules
-                        .opponents(self.window.participants(), base)?
-                    {
+                    for opp in self.opponents_of(base)? {
                         opps.insert(opp);
                     }
                 }
@@ -869,16 +862,14 @@ impl EffectWindow {
                 PlayerTargetFilter::OpponentsOnly => {
                     !crate::variants::are_teammates(&self.seat_teams, actor, seat)
                         && self
-                            .combat_rules
-                            .opponents(self.window.participants(), actor)
+                            .opponents_of(actor)
                             .is_ok_and(|ops| ops.contains(&seat))
                 }
                 PlayerTargetFilter::OpponentWhoseTurnItIs => {
                     seat == self.window.active_player()
                         && !crate::variants::are_teammates(&self.seat_teams, actor, seat)
                         && self
-                            .combat_rules
-                            .opponents(self.window.participants(), actor)
+                            .opponents_of(actor)
                             .is_ok_and(|ops| ops.contains(&seat))
                 }
                 PlayerTargetFilter::LostLifeThisTurn => self
@@ -901,8 +892,7 @@ impl EffectWindow {
                 } => {
                     let opp_ok = !opponents_only
                         || self
-                            .combat_rules
-                            .opponents(self.window.participants(), actor)
+                            .opponents_of(actor)
                             .is_ok_and(|ops| ops.contains(&seat));
                     opp_ok
                         && source_ctx.id.is_some_and(|src| {
@@ -924,8 +914,7 @@ impl EffectWindow {
                     let opp_ok = !opponents_only
                         || (!crate::variants::are_teammates(&self.seat_teams, actor, seat)
                             && self
-                                .combat_rules
-                                .opponents(self.window.participants(), actor)
+                                .opponents_of(actor)
                                 .is_ok_and(|ops| ops.contains(&seat)));
                     opp_ok
                         && source_ctx.id.is_some_and(|src| {
@@ -951,8 +940,7 @@ impl EffectWindow {
                                 .or_else(|| self.active_trigger_related_player(trigger_entry))
                         })
                         .unwrap_or(actor);
-                    self.combat_rules
-                        .opponents(self.window.participants(), related)
+                    self.opponents_of(related)
                         .is_ok_and(|ops| ops.contains(&seat))
                         && self
                             .life_total(seat)
@@ -985,8 +973,7 @@ impl EffectWindow {
                             })
                             .count()
                     };
-                    self.combat_rules
-                        .opponents(self.window.participants(), related)
+                    self.opponents_of(related)
                         .is_ok_and(|ops| ops.contains(&seat))
                         && count_lands(seat) > count_lands(related)
                 }
@@ -1016,8 +1003,7 @@ impl EffectWindow {
                             })
                             .count()
                     };
-                    self.combat_rules
-                        .opponents(self.window.participants(), related)
+                    self.opponents_of(related)
                         .is_ok_and(|ops| ops.contains(&seat))
                         && count_creatures(seat) > count_creatures(related)
                 }
@@ -1037,8 +1023,7 @@ impl EffectWindow {
                             .filter(|obj| obj.zone() == ObjectZone::Hand(player))
                             .count()
                     };
-                    self.combat_rules
-                        .opponents(self.window.participants(), related)
+                    self.opponents_of(related)
                         .is_ok_and(|ops| ops.contains(&seat))
                         && hand_count(seat) > hand_count(related)
                 }
@@ -1063,8 +1048,7 @@ impl EffectWindow {
                             })
                             .count()
                     };
-                    self.combat_rules
-                        .opponents(self.window.participants(), related)
+                    self.opponents_of(related)
                         .is_ok_and(|ops| ops.contains(&seat))
                         && gy_creatures(seat) < gy_creatures(related)
                 }

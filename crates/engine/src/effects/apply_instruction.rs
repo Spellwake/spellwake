@@ -546,9 +546,7 @@ impl EffectWindow {
         let chosen_basic_land_type = cursor
             .and_then(|c| c.results.chosen_basic_land_type)
             .and_then(crate::land::LandType::basic);
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), entry.controller())?;
+        let opponents = self.opponents_of(entry.controller())?;
         let subject_object = parts.0.iter().find_map(|spec| {
             if let crate::characteristics::ResolvedPartSpec::MustBlockSubject(subj) = spec {
                 self.resolve_pass_c_move_subject(entry, *subj)

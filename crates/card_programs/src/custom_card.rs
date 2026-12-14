@@ -401,11 +401,12 @@ pub fn compile_custom_card(
                     );
                 }
                 if !plugin.custom_tokens.is_empty() {
-                    cloned.oracle_text = expand_custom_tokens(
+                    cloned.oracle_text = expand_custom_tokens_with_mode(
                         &cloned.oracle_text,
                         &plugin.custom_tokens,
                         idx,
                         &mut diagnostics,
+                        true,
                     );
                 }
                 if !plugin.engine_hooks.is_empty() {
@@ -1994,11 +1995,22 @@ fn adjust_preceding_article(out: &mut String, definition: &str) {
 
 /// Layer 1++: Expand set-defined predefined custom tokens (`Create a <Name> token.` /
 /// `Create two <Name> tokens.`) into standard MTG token creation text before Stage 1 parsing.
+#[cfg(test)]
 fn expand_custom_tokens(
     oracle_text: &str,
     tokens: &[CustomTokenRule],
     face_index: usize,
     diagnostics: &mut Vec<CompileDiagnostic>,
+) -> String {
+    expand_custom_tokens_with_mode(oracle_text, tokens, face_index, diagnostics, false)
+}
+
+fn expand_custom_tokens_with_mode(
+    oracle_text: &str,
+    tokens: &[CustomTokenRule],
+    face_index: usize,
+    diagnostics: &mut Vec<CompileDiagnostic>,
+    canonicalize_for_lowering: bool,
 ) -> String {
     if tokens.is_empty() || oracle_text.is_empty() {
         return oracle_text.to_owned();
@@ -2039,7 +2051,13 @@ fn expand_custom_tokens(
                 break;
             }
             let name = rule.name.trim();
-            let def = rule.definition.trim();
+            let raw_def = rule.definition.trim();
+            let effective_def = if canonicalize_for_lowering {
+                canonicalize_custom_token_definition(raw_def, name)
+            } else {
+                std::borrow::Cow::Borrowed(raw_def)
+            };
+            let def = effective_def.as_ref();
             let singular_phrase = format!("{name} token");
             let plural_phrase = format!("{name} tokens");
 
@@ -2123,6 +2141,77 @@ fn expand_custom_tokens(
     }
 
     out_lines.join("\n")
+}
+
+/// Rewrite non-builtin custom artifact/enchantment token subtype words inside a token
+/// definition (`<Name> artifact token[s]` -> `artifact token[s] named <Name>`) at verified
+/// creation sites so Stage 1 & Stage 2 compile custom set tokens like
+/// `"colorless Scrap artifact token with ..."` into real named tokens without corrupting
+/// non-creation references, already-named tokens, or artifact/enchantment creature tokens.
+fn canonicalize_custom_token_definition<'a>(def: &'a str, name: &str) -> std::borrow::Cow<'a, str> {
+    let trimmed_name = name.trim();
+    if trimmed_name.len() < 2 {
+        return std::borrow::Cow::Borrowed(def);
+    }
+    let def_lower = def.to_ascii_lowercase();
+    if def_lower.contains(" named ")
+        || def_lower.contains("artifact creature")
+        || def_lower.contains("enchantment creature")
+    {
+        return std::borrow::Cow::Borrowed(def);
+    }
+
+    let mut candidates: Vec<(String, String)> = Vec::new();
+    if ArtifactSubtype::from_wire_label(trimmed_name).is_none() {
+        candidates.push((
+            format!("{trimmed_name} artifact tokens"),
+            format!("artifact tokens named {trimmed_name}"),
+        ));
+        candidates.push((
+            format!("{trimmed_name} artifact token"),
+            format!("artifact token named {trimmed_name}"),
+        ));
+    }
+    if trimmed_name != "Aura" && EnchantmentSubtype::from_wire_label(trimmed_name).is_none() {
+        candidates.push((
+            format!("{trimmed_name} enchantment tokens"),
+            format!("enchantment tokens named {trimmed_name}"),
+        ));
+        candidates.push((
+            format!("{trimmed_name} enchantment token"),
+            format!("enchantment token named {trimmed_name}"),
+        ));
+    }
+
+    for (needle, replacement) in candidates {
+        let mut cursor = 0usize;
+        while cursor + needle.len() <= def.len() {
+            if def.is_char_boundary(cursor)
+                && def.is_char_boundary(cursor + needle.len())
+                && def[cursor..cursor + needle.len()].eq_ignore_ascii_case(&needle)
+            {
+                let prev_ok = def[..cursor]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|c| !is_word_char(c));
+                let next_ok = def[cursor + needle.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !is_word_char(c));
+                if prev_ok && next_ok {
+                    let mut out = String::with_capacity(def.len() + replacement.len());
+                    out.push_str(&def[..cursor]);
+                    out.push_str(&replacement);
+                    out.push_str(&def[cursor + needle.len()..]);
+                    return std::borrow::Cow::Owned(out);
+                }
+            }
+            let ch = def[cursor..].chars().next().unwrap_or('\0');
+            cursor += ch.len_utf8().max(1);
+        }
+    }
+
+    std::borrow::Cow::Borrowed(def)
 }
 
 /// Validate that `cost` consists exclusively of 1..=16 non-empty `{...}` mana-symbol tokens

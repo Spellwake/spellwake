@@ -3549,8 +3549,7 @@ impl EffectWindow {
         }) {
             let schedule = turn.ok_or(TimingError::TurnRequired)?;
             if !self
-                .combat_rules
-                .opponents(self.window.participants(), actor)?
+                .opponents_of(actor)?
                 .contains(&self.window.active_player())
                 || schedule.position().step.phase() != crate::turn::Phase::Combat
             {
@@ -5199,8 +5198,7 @@ impl EffectWindow {
                 match relation {
                     crate::program::PlayerRelation::Controller => actor == rule_ctrl,
                     crate::program::PlayerRelation::Opponent => self
-                        .combat_rules
-                        .opponents(self.window.participants(), rule_ctrl)
+                        .opponents_of(rule_ctrl)
                         .is_ok_and(|ops| ops.contains(&actor)),
                     crate::program::PlayerRelation::AnyParticipant => true,
                 }
@@ -5942,8 +5940,7 @@ impl EffectWindow {
                     && active_rule(id)
                     && (!*opponents_only
                         || permanent.controller.is_some_and(|ctrl| {
-                            self.combat_rules
-                                .opponents(self.window.participants(), ctrl)
+                            self.opponents_of(ctrl)
                                 .is_ok_and(|opps| opps.contains(&actor))
                         }))
                     && self.cast_targets_match_spell_target_shape(
@@ -6084,8 +6081,7 @@ impl EffectWindow {
                     && active_rule(id)
                     && if *opponents_only {
                         permanent.controller.is_some_and(|ctrl| {
-                            self.combat_rules
-                                .opponents(self.window.participants(), ctrl)
+                            self.opponents_of(ctrl)
                                 .is_ok_and(|opps| opps.contains(&actor))
                         })
                     } else {
@@ -6357,8 +6353,7 @@ impl EffectWindow {
                 ..
             } = rule
                 && if *opponents_only {
-                    self.combat_rules
-                        .opponents(self.window.participants(), *seat)
+                    self.opponents_of(*seat)
                         .is_ok_and(|opps| opps.contains(&actor))
                 } else {
                     *any_player || *seat == actor
@@ -6453,8 +6448,7 @@ impl EffectWindow {
                 ..
             } = rule
                 && if *opponents_only {
-                    self.combat_rules
-                        .opponents(self.window.participants(), active.controller)
+                    self.opponents_of(active.controller)
                         .is_ok_and(|opps| opps.contains(&actor))
                 } else {
                     *any_player || active.controller == actor
@@ -8449,10 +8443,7 @@ impl EffectWindow {
             R::XEqualsAnyOpponentValue(expr) => {
                 let x = chosen_x.cloned().unwrap_or_else(|| RulesInteger::from(0));
                 let evaluated = self.evaluated_characteristics()?;
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), caster)
-                    .unwrap_or_default();
+                let opponents = self.opponents_of(caster).unwrap_or_default();
                 let mut matched = false;
                 for seat in opponents {
                     let ctx = crate::characteristics::WorldEvalCtx {
@@ -10445,8 +10436,7 @@ impl EffectWindow {
             match rel {
                 crate::program::PlayerRelation::Controller => seat == source_ctrl,
                 crate::program::PlayerRelation::Opponent => self
-                    .combat_rules
-                    .opponents(self.window.participants(), source_ctrl)
+                    .opponents_of(source_ctrl)
                     .is_ok_and(|opps| opps.contains(&seat)),
                 crate::program::PlayerRelation::AnyParticipant => true,
             }

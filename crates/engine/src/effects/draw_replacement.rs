@@ -294,9 +294,7 @@ impl EffectWindow {
         count: &RulesInteger,
     ) -> Result<(Vec<SeatId>, bool, bool), EffectError> {
         let current = self.evaluated_characteristics()?;
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let collectors = if *count > 1.into() {
             opponents
                 .iter()
@@ -1032,9 +1030,7 @@ impl EffectWindow {
                     self.find_exile_drawn_rule(&current, player)
                 {
                     let library_owner = if from_opponent_library {
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), player)?;
+                        let opponents = self.opponents_of(player)?;
                         if opponents.is_empty() {
                             work.spend_one()?;
                             continue;
@@ -1400,9 +1396,7 @@ impl EffectWindow {
         if *count <= 1.into() {
             return Ok(Vec::new());
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let mut out = Vec::new();
         for perm in current
             .objects
@@ -1499,9 +1493,7 @@ impl EffectWindow {
             .iter()
             .all(|obj| obj.zone() != ObjectZone::Hand(player));
         let is_first_draw_step = matches!(origin, DrawOrigin::Turn { .. });
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let mut out = Vec::new();
         for perm in current
             .objects

@@ -782,6 +782,7 @@ pub struct CombatState {
     attacked_player_count: usize,
     had_attackers: bool,
     blockers_started: bool,
+    declared_defenders: BTreeSet<SeatId>,
     first_strike_participants: BTreeMap<ObjectId, Combatant>,
     last_strike_participants: BTreeMap<ObjectId, Combatant>,
 }
@@ -814,6 +815,7 @@ impl CombatState {
                 .collect::<BTreeSet<_>>()
                 .len(),
             blockers_started: false,
+            declared_defenders: BTreeSet::new(),
             attacking_bands: Vec::new(),
             attackers: current,
             blockers: BTreeMap::new(),
@@ -974,15 +976,35 @@ impl CombatState {
         self.had_attackers
     }
 
+    #[cfg(test)]
     pub(crate) fn declare_blocks(
         &mut self,
         defender: SeatId,
         blockers: Vec<(Combatant, ObjectId)>,
     ) -> Result<Vec<BlockDeclaration>, CombatError> {
-        if self
-            .attackers
-            .values()
-            .any(|a| a.defender == defender && a.block_status != BlockStatus::NotDeclared)
+        self.declare_blocks_with_team(defender, blockers, None, true)
+    }
+
+    /// Declare blockers for `defender`, optionally sharing defense with `team_defenders` (CR 810.7b
+    /// Two-Headed Giant / Three-Headed Giant). When `finalize_unblocked` is `false`, attackers
+    /// targeting this team that are not yet blocked remain `NotDeclared` until the final teammate
+    /// finishes declaring blockers.
+    pub(crate) fn declare_blocks_with_team(
+        &mut self,
+        defender: SeatId,
+        blockers: Vec<(Combatant, ObjectId)>,
+        team_defenders: Option<&BTreeSet<SeatId>>,
+        finalize_unblocked: bool,
+    ) -> Result<Vec<BlockDeclaration>, CombatError> {
+        let is_team_defender = |seat: SeatId| -> bool {
+            team_defenders.map_or(seat == defender, |team| team.contains(&seat))
+        };
+        if self.declared_defenders.contains(&defender)
+            || (team_defenders.is_none()
+                && self
+                    .attackers
+                    .values()
+                    .any(|a| a.defender == defender && a.block_status != BlockStatus::NotDeclared))
         {
             return Err(CombatError::AlreadyDeclared);
         }
@@ -999,17 +1021,22 @@ impl CombatState {
             if !self
                 .attackers
                 .get(&attacker)
-                .is_some_and(|a| a.defender == defender)
+                .is_some_and(|a| is_team_defender(a.defender))
             {
                 return Err(CombatError::IllegalBlockTarget);
             }
         }
-        for attacker in self
-            .attackers
-            .values_mut()
-            .filter(|a| a.defender == defender)
-        {
-            attacker.block_status = BlockStatus::Unblocked;
+        self.declared_defenders.insert(defender);
+        if finalize_unblocked {
+            for attacker in self
+                .attackers
+                .values_mut()
+                .filter(|a| is_team_defender(a.defender))
+            {
+                if attacker.block_status == BlockStatus::NotDeclared {
+                    attacker.block_status = BlockStatus::Unblocked;
+                }
+            }
         }
         let mut relationships = Vec::with_capacity(blockers.len());
         for (combatant, attacker) in self.expand_band_blocks(blockers) {
@@ -1030,6 +1057,28 @@ impl CombatState {
                 .insert(attacker);
         }
         Ok(relationships)
+    }
+
+    /// Finalize any attackers targeting a living player that remain `BlockStatus::NotDeclared`
+    /// (for example when the last defending teammate in 2HG/3HG departs mid-declaration).
+    pub(crate) fn finalize_remaining_unblocked(
+        &mut self,
+        living: &[SeatId],
+    ) -> Vec<(ObjectId, BlockStatus, BlockStatus)> {
+        let mut transitions = Vec::new();
+        for attacker in self.attackers.values_mut() {
+            if attacker.block_status == BlockStatus::NotDeclared
+                && living.contains(&attacker.defender)
+            {
+                attacker.block_status = BlockStatus::Unblocked;
+                transitions.push((
+                    attacker.combatant.object(),
+                    BlockStatus::NotDeclared,
+                    BlockStatus::Unblocked,
+                ));
+            }
+        }
+        transitions
     }
     /// The executor supplies its canonical current creature/controller/epoch check.
     /// Opposite membership and historical status are not recomputed from link count.

@@ -1894,8 +1894,7 @@ impl EffectWindow {
                                 p_ctrl == caster
                             }
                             crate::characteristics::ControllerSelector::Opponents => self
-                                .combat_rules
-                                .opponents(self.window.participants(), p_ctrl)
+                                .opponents_of(p_ctrl)
                                 .is_ok_and(|opps| opps.contains(&caster)),
                             _ => false,
                         };
@@ -1912,8 +1911,7 @@ impl EffectWindow {
                         let applies = if *any_player {
                             true
                         } else if *opponents_only {
-                            self.combat_rules
-                                .opponents(self.window.participants(), p_ctrl)
+                            self.opponents_of(p_ctrl)
                                 .is_ok_and(|opps| opps.contains(&caster))
                         } else {
                             p_ctrl == caster

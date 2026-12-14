@@ -216,9 +216,7 @@ impl EffectWindow {
             Box::new(RevealedPiles::new(cards))
         };
 
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let opponent = if target_opponent {
             let Some(resolving) = self.window.resolving() else {
                 return Err(EffectError::WrongResolutionFrame);

@@ -870,9 +870,7 @@ impl EffectWindow {
                         if *combat_only && batch.kind() != DamageKind::Combat {
                             continue;
                         }
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?;
+                        let opponents = self.opponents_of(controller)?;
                         let excluded = BTreeSet::new();
                         for component in batch
                             .components()
@@ -1065,9 +1063,7 @@ impl EffectWindow {
                     }
                     _ => {}
                 }
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 let excluded = BTreeSet::new();
                 for component in batch
                     .components()
@@ -1240,9 +1236,7 @@ impl EffectWindow {
             if !doubles && !halves && enchanted.is_none() {
                 continue;
             }
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), controller)?;
+            let opponents = self.opponents_of(controller)?;
             for component in batch
                 .components()
                 .filter(|component| component.remaining().is_positive())
@@ -1302,9 +1296,7 @@ impl EffectWindow {
                         if *combat_only && batch.kind() != DamageKind::Combat {
                             continue;
                         }
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?;
+                        let opponents = self.opponents_of(controller)?;
                         let excluded = BTreeSet::new();
                         for component in batch
                             .components()
@@ -1488,9 +1480,7 @@ impl EffectWindow {
                         },
                         _ => {}
                     }
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     for component in batch
                         .components()
                         .filter(|component| component.remaining().is_positive())
@@ -1742,9 +1732,7 @@ impl EffectWindow {
                     } else {
                         None
                     };
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     for component in batch
                         .components()
                         .filter(|component| component.remaining().is_positive())
@@ -1875,9 +1863,7 @@ impl EffectWindow {
                     {
                         continue;
                     }
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     for component in batch
                         .components()
                         .filter(|component| component.remaining().is_positive())

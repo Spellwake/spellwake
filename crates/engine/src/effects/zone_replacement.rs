@@ -2634,9 +2634,7 @@ impl EffectWindow {
                         card.entry_tap == Some(crate::land::EntryTap::ChosenOpponentControls)
                     })
             {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 if !opponents.is_empty() {
                     controller_domains.insert(candidate.before.id(), (controller, opponents));
                 }
@@ -2785,9 +2783,7 @@ impl EffectWindow {
                     let Some(source_ctrl) = source_ctrl else {
                         continue;
                     };
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), source_ctrl)?;
+                    let opponents = self.opponents_of(source_ctrl)?;
                     for candidate in candidates.values() {
                         let cid = candidate.before.id();
                         if is_not_cast {
@@ -2923,9 +2919,7 @@ impl EffectWindow {
                             let cid = candidate.before.id();
                             if cid == instance.source {
                                 let owner = candidate.before.owner();
-                                let opponents = self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), owner)?;
+                                let opponents = self.opponents_of(owner)?;
                                 if opponents.contains(&actor)
                                     && !crate::variants::are_teammates(
                                         &self.seat_teams,
@@ -2950,9 +2944,7 @@ impl EffectWindow {
                             .and_then(|v| v.controller)
                             .or_else(|| source.before.controller())
                             .unwrap_or_else(|| source.before.owner());
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), source_ctrl)?;
+                        let opponents = self.opponents_of(source_ctrl)?;
                         if opponents.contains(&actor)
                             && !crate::variants::are_teammates(&self.seat_teams, source_ctrl, actor)
                         {

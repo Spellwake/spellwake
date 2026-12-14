@@ -3186,9 +3186,7 @@ impl EffectWindow {
                 .base_program(&self.programs)
                 .ok_or(EffectError::InconsistentProgram)?
                 .clone();
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), entry.controller())?;
+            let opponents = self.opponents_of(entry.controller())?;
             let groups = opponents
                 .iter()
                 .map(|_| (entry.controller(), 1, definition.clone(), false))
@@ -6335,10 +6333,9 @@ impl EffectWindow {
          -> Result<bool, EffectError> {
             Ok(match relation {
                 crate::program::PlayerRelation::Controller => player == controller,
-                crate::program::PlayerRelation::Opponent => self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?
-                    .contains(&player),
+                crate::program::PlayerRelation::Opponent => {
+                    self.opponents_of(controller)?.contains(&player)
+                }
                 crate::program::PlayerRelation::AnyParticipant => true,
             })
         };

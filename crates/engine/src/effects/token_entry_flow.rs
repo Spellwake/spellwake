@@ -43,10 +43,9 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         Ok(match rel {
             crate::program::PlayerRelation::Controller => candidate == rule_ctrl,
-            crate::program::PlayerRelation::Opponent => self
-                .combat_rules
-                .opponents(self.window.participants(), rule_ctrl)?
-                .contains(&candidate),
+            crate::program::PlayerRelation::Opponent => {
+                self.opponents_of(rule_ctrl)?.contains(&candidate)
+            }
             crate::program::PlayerRelation::AnyParticipant => true,
         })
     }
@@ -1404,9 +1403,7 @@ impl EffectWindow {
                     if matches!(spec.op, crate::toolbox::StackOpKind::Encore)
             )
         {
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), controller)?;
+            let opponents = self.opponents_of(controller)?;
             if opponents.len() != groups.len() {
                 return Err(EffectError::InconsistentProgram);
             }

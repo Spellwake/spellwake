@@ -233,8 +233,7 @@ impl EffectWindow {
                     .collect()
             }
             DamageGroup::Opponents => self
-                .combat_rules
-                .opponents(participants, controller)?
+                .opponents_of_in(participants, controller)?
                 .into_iter()
                 .filter(|&p| !crate::variants::are_teammates(&self.seat_teams, controller, p))
                 .collect(),

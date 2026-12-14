@@ -1057,9 +1057,7 @@ impl EffectWindow {
             }
             ContinuousPayload::BlockDeclarations(rule) => match rule {
                 crate::program::BlockDeclarationRule::EachOpponentOneBlocker => {
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     if let Some(combat) = &mut self.combat {
                         combat.one_blocker_for.extend(opponents);
                     }

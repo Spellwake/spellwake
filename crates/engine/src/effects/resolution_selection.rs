@@ -541,9 +541,7 @@ impl EffectWindow {
                 .filter(|&seat| self.is_player_stoned(seat))
                 .collect()),
             AffectedPlayers::EachOpponent => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 Ok(self
                     .window
                     .apnap_players()?
@@ -555,9 +553,7 @@ impl EffectWindow {
             }
             AffectedPlayers::OpponentsOf(role) => {
                 let base = self.resolving_player_at(role, cursor)?;
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), base)?;
+                let opponents = self.opponents_of(base)?;
                 Ok(self
                     .window
                     .apnap_players()?
@@ -749,10 +745,7 @@ impl EffectWindow {
         effect_controller: SeatId,
     ) -> Result<bool, EffectError> {
         Ok(evaluated.ignores_opposing_sacrifices(player)
-            && self
-                .combat_rules
-                .opponents(self.window.participants(), player)?
-                .contains(&effect_controller))
+            && self.opponents_of(player)?.contains(&effect_controller))
     }
 
     pub(super) fn opposing_discard_prohibited(
@@ -762,10 +755,7 @@ impl EffectWindow {
         effect_controller: SeatId,
     ) -> Result<bool, EffectError> {
         Ok(evaluated.ignores_opposing_discards(player)
-            && self
-                .combat_rules
-                .opponents(self.window.participants(), player)?
-                .contains(&effect_controller))
+            && self.opponents_of(player)?.contains(&effect_controller))
     }
 
     /// True if the currently resolving stack entry is a triggered ability controlled by a player

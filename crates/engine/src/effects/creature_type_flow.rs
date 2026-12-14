@@ -1722,9 +1722,7 @@ impl EffectWindow {
                     }
                     ValueZone::OpponentsHands => {
                         let evaluated = self.evaluated_characteristics()?;
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?;
+                        let opponents = self.opponents_of(controller)?;
                         let count = evaluated
                             .objects
                             .values()
@@ -1744,9 +1742,7 @@ impl EffectWindow {
                     }
                     ValueZone::OpponentsGraveyards => {
                         let evaluated = self.evaluated_characteristics()?;
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?;
+                        let opponents = self.opponents_of(controller)?;
                         let count = evaluated
                             .objects
                             .values()
@@ -2046,14 +2042,12 @@ impl EffectWindow {
                         .map(ObjectZone::Hand)
                         .collect(),
                     ValueZone::OpponentsHands => self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?
+                        .opponents_of(controller)?
                         .into_iter()
                         .map(ObjectZone::Hand)
                         .collect(),
                     ValueZone::OpponentsGraveyards => self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?
+                        .opponents_of(controller)?
                         .into_iter()
                         .map(ObjectZone::Graveyard)
                         .collect(),
@@ -3889,17 +3883,16 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| self.is_player_stoned(p))
                             .collect(),
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?
+                        }
                         crate::program::AffectedPlayers::OpponentsOf(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
+                            self.opponents_of(base)?
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
@@ -4197,17 +4190,16 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| self.is_player_stoned(p))
                             .collect(),
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?
+                        }
                         crate::program::AffectedPlayers::OpponentsOf(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
+                            self.opponents_of(base)?
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
@@ -4366,9 +4358,7 @@ impl EffectWindow {
                             })
                         }
                     };
-                    let opp_vec = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opp_vec = self.opponents_of(controller)?;
                     let count = self
                         .characteristics
                         .cards_put_into_graveyard_this_turn
@@ -4474,21 +4464,16 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| self.is_player_stoned(p))
                             .collect(),
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
-                            .into_iter()
-                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?.into_iter().collect()
+                        }
                         crate::program::AffectedPlayers::OpponentsOf(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
-                                .into_iter()
-                                .collect()
+                            self.opponents_of(base)?.into_iter().collect()
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
@@ -4561,14 +4546,12 @@ impl EffectWindow {
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::OpponentsHands => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
+                            .opponents_of(controller)?
                             .into_iter()
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::OpponentsGraveyards => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
+                            .opponents_of(controller)?
                             .into_iter()
                             .map(ObjectZone::Graveyard)
                             .collect(),
@@ -4665,21 +4648,16 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| self.is_player_stoned(p))
                             .collect(),
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
-                            .into_iter()
-                            .collect(),
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?.into_iter().collect()
+                        }
                         crate::program::AffectedPlayers::OpponentsOf(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
-                                .into_iter()
-                                .collect()
+                            self.opponents_of(base)?.into_iter().collect()
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
@@ -4742,17 +4720,16 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| self.is_player_stoned(p))
                             .collect(),
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?
+                        }
                         crate::program::AffectedPlayers::OpponentsOf(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
+                            self.opponents_of(base)?
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
@@ -4768,9 +4745,7 @@ impl EffectWindow {
                                 .collect()
                         }
                     };
-                    let opp_vec = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opp_vec = self.opponents_of(controller)?;
                     let mut count = 0usize;
                     for seat in seats {
                         if let Some(records) = self.characteristics.sacrificed_this_turn.get(&seat)
@@ -6090,17 +6065,16 @@ impl EffectWindow {
                             .copied()
                             .filter(|&p| self.is_player_stoned(p))
                             .collect(),
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?
+                        }
                         crate::program::AffectedPlayers::OpponentsOf(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
                                 controller
                             } else {
                                 self.resolving_player_at(role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
+                            self.opponents_of(base)?
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if role == crate::program::ResolvingPlayer::Controller {
@@ -6116,9 +6090,7 @@ impl EffectWindow {
                                 .collect()
                         }
                     };
-                    let opp_vec = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opp_vec = self.opponents_of(controller)?;
                     let mut count = 0usize;
                     for seat in seats {
                         if let Some(records) =
@@ -6318,14 +6290,12 @@ impl EffectWindow {
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::OpponentsHands => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
+                            .opponents_of(controller)?
                             .into_iter()
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::OpponentsGraveyards => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
+                            .opponents_of(controller)?
                             .into_iter()
                             .map(ObjectZone::Graveyard)
                             .collect(),
@@ -6693,14 +6663,12 @@ impl EffectWindow {
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::OpponentsHands => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
+                            .opponents_of(controller)?
                             .into_iter()
                             .map(ObjectZone::Hand)
                             .collect(),
                         ValueZone::OpponentsGraveyards => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?
+                            .opponents_of(controller)?
                             .into_iter()
                             .map(ObjectZone::Graveyard)
                             .collect(),
@@ -6770,9 +6738,9 @@ impl EffectWindow {
                         crate::program::AffectedPlayers::EachPlayer => {
                             self.window.participants().to_vec()
                         }
-                        crate::program::AffectedPlayers::EachOpponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?,
+                        crate::program::AffectedPlayers::EachOpponent => {
+                            self.opponents_of(controller)?
+                        }
                         crate::program::AffectedPlayers::EachOtherPlayer => self
                             .window
                             .participants()
@@ -6810,8 +6778,7 @@ impl EffectWindow {
                             } else {
                                 self.resolving_player_at(*role, cursor)?
                             };
-                            self.combat_rules
-                                .opponents(self.window.participants(), base)?
+                            self.opponents_of(base)?
                         }
                         crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                             let base = if *role == crate::program::ResolvingPlayer::Controller {
@@ -8357,17 +8324,14 @@ impl EffectWindow {
                 .copied()
                 .filter(|&p| self.is_player_stoned(p))
                 .collect(),
-            AffectedPlayers::EachOpponent => self
-                .combat_rules
-                .opponents(self.window.participants(), controller)?,
+            AffectedPlayers::EachOpponent => self.opponents_of(controller)?,
             AffectedPlayers::OpponentsOf(role) => {
                 let base = if role == ResolvingPlayer::Controller {
                     controller
                 } else {
                     self.resolving_player_at(role, cursor)?
                 };
-                self.combat_rules
-                    .opponents(self.window.participants(), base)?
+                self.opponents_of(base)?
             }
             AffectedPlayers::EachPlayerExcept(role) => {
                 let base = if role == ResolvingPlayer::Controller {
@@ -8384,9 +8348,7 @@ impl EffectWindow {
             }
         };
 
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), controller)?;
+        let opponents = self.opponents_of(controller)?;
         let evaluated = match &query.metric {
             TurnEventMetric::CountersPlaced {
                 filter: Some(_), ..

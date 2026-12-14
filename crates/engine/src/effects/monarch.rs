@@ -64,11 +64,7 @@ impl EffectWindow {
         )?;
         let mut returning = Vec::new();
         for (object, controller) in std::mem::take(&mut self.monarch_linked_exiles) {
-            if self
-                .combat_rules
-                .opponents(self.window.participants(), controller)?
-                .contains(&player)
-            {
+            if self.opponents_of(controller)?.contains(&player) {
                 returning.push(object);
             } else {
                 self.monarch_linked_exiles.push((object, controller));

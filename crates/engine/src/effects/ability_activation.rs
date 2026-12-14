@@ -2982,8 +2982,7 @@ impl EffectWindow {
                     match relation {
                         crate::program::PlayerRelation::Controller => actor == rule_ctrl,
                         crate::program::PlayerRelation::Opponent => self
-                            .combat_rules
-                            .opponents(self.window.participants(), rule_ctrl)
+                            .opponents_of(rule_ctrl)
                             .is_ok_and(|ops| ops.contains(&actor)),
                         crate::program::PlayerRelation::AnyParticipant => true,
                     }
@@ -5582,8 +5581,7 @@ impl EffectWindow {
         match relation {
             crate::program::PlayerRelation::Controller => actor == rule_ctrl,
             crate::program::PlayerRelation::Opponent => self
-                .combat_rules
-                .opponents(self.window.participants(), rule_ctrl)
+                .opponents_of(rule_ctrl)
                 .is_ok_and(|ops| ops.contains(&actor)),
             crate::program::PlayerRelation::AnyParticipant => true,
         }

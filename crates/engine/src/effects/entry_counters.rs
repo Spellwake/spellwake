@@ -906,10 +906,9 @@ impl EffectWindow {
                         p.zone == ObjectZone::Battlefield && p.has_type(CardType::Land)
                     });
                 let mut controlled = lands.clone().filter(|p| p.controller == Some(controller));
-                let opponents = || {
-                    self.combat_rules
-                        .opponents(previous.window.participants(), controller)
-                };
+                let opponents_cached =
+                    self.opponents_of_in(previous.window.participants(), controller);
+                let opponents = || opponents_cached.clone();
                 tapped = match rule {
                     EntryTap::ReadAhead { .. } => false,
                     EntryTap::Tribute(_) => {
@@ -2803,9 +2802,8 @@ impl EffectWindow {
                             .and_then(|entry| entry.kicker_choices().get(index))
                             .is_some_and(RulesInteger::is_positive)
                         {
-                            let opponents = self
-                                .combat_rules
-                                .opponents(previous.window.participants(), controller)?;
+                            let opponents =
+                                self.opponents_of_in(previous.window.participants(), controller)?;
                             let count = previous
                                 .evaluated
                                 .objects

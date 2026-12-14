@@ -1618,9 +1618,7 @@ impl EffectWindow {
         player: SeatId,
         excluded: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
     ) -> Result<Option<EventBodyReplacement>, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let draws_so_far = self
             .cards_drawn_this_turn
             .get(&player)
@@ -2086,9 +2084,7 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<bool, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -2386,9 +2382,7 @@ impl EffectWindow {
         if current_tokens.is_empty() {
             return Ok(TokenCreationReplacementOutcome::Tokens(Vec::new()));
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), creator)?;
+        let opponents = self.opponents_of(creator)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => creator == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -2861,9 +2855,7 @@ impl EffectWindow {
         if !base.is_positive() {
             return Ok(Some(0.into()));
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), affected_player)?;
+        let opponents = self.opponents_of(affected_player)?;
         let putting_actor = explicit_actor
             .or_else(|| match cause {
                 EventCause::Instruction { entry, .. } => self
@@ -2875,9 +2867,7 @@ impl EffectWindow {
                 _ => None,
             })
             .unwrap_or(affected_player);
-        let actor_opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), putting_actor)?;
+        let actor_opponents = self.opponents_of(putting_actor)?;
         let excluded_subtypes = BTreeSet::new();
         let mut amount = base.clone();
         let mut double_actor_count: usize = 0;
@@ -3703,9 +3693,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         player: SeatId,
     ) -> Result<Option<EventBodyReplacement>, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -3827,9 +3815,7 @@ impl EffectWindow {
         player: SeatId,
         declined: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
     ) -> Result<Option<EventBodyReplacement>, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -9398,9 +9384,7 @@ impl EffectWindow {
                 TokenRecipients::Controller => vec![rep.controller],
                 TokenRecipients::EachPlayer => self.window.apnap_players()?.collect(),
                 TokenRecipients::EachOpponent => {
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), rep.controller)?;
+                    let opponents = self.opponents_of(rep.controller)?;
                     self.window
                         .apnap_players()?
                         .filter(|s| opponents.contains(s))

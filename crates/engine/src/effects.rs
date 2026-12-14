@@ -3920,13 +3920,36 @@ impl EffectWindow {
         result.update_city_blessing(&evaluated);
         Ok(result)
     }
+    /// Query legal opponents of `seat` within `participants`, excluding teammates (CR 102.2 / CR 805.2)
+    /// and players outside `range_of_influence` (CR 801.2).
+    ///
+    /// # Errors
+    /// Returns an error if `seat` is not in `participants`.
+    pub(crate) fn opponents_of_in(
+        &self,
+        participants: &[SeatId],
+        seat: SeatId,
+    ) -> Result<Vec<SeatId>, CombatError> {
+        let raw = self.combat_rules.opponents(participants, seat)?;
+        Ok(raw
+            .into_iter()
+            .filter(|&other| {
+                !crate::variants::are_teammates(&self.seat_teams, seat, other)
+                    && crate::variants::seats_within_range_of_influence(
+                        participants,
+                        self.range_of_influence,
+                        seat,
+                        other,
+                    )
+            })
+            .collect())
+    }
     /// Legal opponents of a participant under the current multiplayer rules.
     ///
     /// # Errors
     /// Returns an error if the seat is outside this game.
     pub fn opponents_of(&self, seat: SeatId) -> Result<Vec<SeatId>, CombatError> {
-        self.combat_rules
-            .opponents(self.window.participants(), seat)
+        self.opponents_of_in(self.window.participants(), seat)
     }
     pub fn window(&self) -> &StackWindow {
         &self.window
@@ -4710,10 +4733,7 @@ impl EffectWindow {
             return Ok(());
         }
         if !self.window.participants().contains(&active)
-            || !self
-                .combat_rules
-                .opponents(self.window.participants(), active)?
-                .contains(&actor)
+            || !self.opponents_of(active)?.contains(&actor)
         {
             return Ok(());
         }
@@ -5130,8 +5150,7 @@ impl EffectWindow {
                 let player_matches = match rel {
                     crate::program::PlayerRelation::Controller => actor == ctrl,
                     crate::program::PlayerRelation::Opponent => self
-                        .combat_rules
-                        .opponents(self.window.participants(), ctrl)
+                        .opponents_of(ctrl)
                         .is_ok_and(|opps| opps.contains(&actor)),
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
@@ -5194,8 +5213,7 @@ impl EffectWindow {
             match rel {
                 crate::program::PlayerRelation::Controller => actor == ctrl,
                 crate::program::PlayerRelation::Opponent => self
-                    .combat_rules
-                    .opponents(self.window.participants(), ctrl)
+                    .opponents_of(ctrl)
                     .is_ok_and(|opps| opps.contains(&actor)),
                 crate::program::PlayerRelation::AnyParticipant => true,
             }
@@ -9879,8 +9897,7 @@ impl EffectWindow {
                 let player_matches = match rel {
                     crate::program::PlayerRelation::Controller => actor == ctrl,
                     crate::program::PlayerRelation::Opponent => self
-                        .combat_rules
-                        .opponents(self.window.participants(), ctrl)
+                        .opponents_of(ctrl)
                         .is_ok_and(|opps| opps.contains(&actor)),
                     crate::program::PlayerRelation::AnyParticipant => true,
                 };
@@ -9932,8 +9949,7 @@ impl EffectWindow {
             let player_matches = match rel {
                 crate::program::PlayerRelation::Controller => actor == active.controller,
                 crate::program::PlayerRelation::Opponent => self
-                    .combat_rules
-                    .opponents(self.window.participants(), active.controller)
+                    .opponents_of(active.controller)
                     .is_ok_and(|opps| opps.contains(&actor)),
                 crate::program::PlayerRelation::AnyParticipant => true,
             };
@@ -10090,9 +10106,7 @@ impl EffectWindow {
         if !self.window.participants().contains(&player) {
             return Ok(false);
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let restriction_prevents = |ctrl: SeatId, rule: &StaticRestriction| -> bool {
             match rule {
                 StaticRestriction::ControllerCantLoseOpponentsCantWin
@@ -10150,9 +10164,7 @@ impl EffectWindow {
         if !self.window.participants().contains(&player) {
             return Ok(false);
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let restriction_prevents = |ctrl: SeatId, rule: &StaticRestriction| -> bool {
             match rule {
                 StaticRestriction::ControllerCantLoseOpponentsCantWin => opponents.contains(&ctrl),
@@ -10367,10 +10379,9 @@ impl EffectWindow {
             |rel: crate::program::PlayerRelation, ctrl: SeatId| -> Result<bool, EffectError> {
                 Ok(match rel {
                     crate::program::PlayerRelation::Controller => player == ctrl,
-                    crate::program::PlayerRelation::Opponent => self
-                        .combat_rules
-                        .opponents(self.window.participants(), ctrl)?
-                        .contains(&player),
+                    crate::program::PlayerRelation::Opponent => {
+                        self.opponents_of(ctrl)?.contains(&player)
+                    }
                     crate::program::PlayerRelation::AnyParticipant => true,
                 })
             };
@@ -15121,8 +15132,7 @@ impl EffectWindow {
                     })
                 }),
             ControllerFilter::Opponent => p.controller.is_some_and(|seat| {
-                self.combat_rules
-                    .opponents(self.window.participants(), controller)
+                self.opponents_of(controller)
                     .is_ok_and(|opponents| opponents.contains(&seat))
             }),
             ControllerFilter::NotYou => p.controller != Some(controller),
@@ -15132,8 +15142,7 @@ impl EffectWindow {
                 .get(id)
                 .is_some_and(|object| object.owner() == controller),
             ControllerFilter::OwnerOpponent => self.window.cards().get(id).is_some_and(|object| {
-                self.combat_rules
-                    .opponents(self.window.participants(), controller)
+                self.opponents_of(controller)
                     .is_ok_and(|opponents| opponents.contains(&object.owner()))
             }),
             ControllerFilter::RelatedPlayer => self
@@ -15201,8 +15210,7 @@ impl EffectWindow {
                         })
                 });
                 ref_seat.is_some_and(|seat| {
-                    self.combat_rules
-                        .opponents(self.window.participants(), seat)
+                    self.opponents_of(seat)
                         .is_ok_and(|opponents| p.controller.is_some_and(|c| opponents.contains(&c)))
                 })
             }
@@ -15218,12 +15226,10 @@ impl EffectWindow {
                 let excluded =
                     self.excluded_opponent_for_other_opponent(controller, source, evaluated);
                 excluded.is_some_and(|ex| {
-                    self.combat_rules
-                        .opponents(self.window.participants(), controller)
-                        .is_ok_and(|opponents| {
-                            p.controller
-                                .is_some_and(|seat| seat != ex && opponents.contains(&seat))
-                        })
+                    self.opponents_of(controller).is_ok_and(|opponents| {
+                        p.controller
+                            .is_some_and(|seat| seat != ex && opponents.contains(&seat))
+                    })
                 })
             }
         };
@@ -15242,8 +15248,7 @@ impl EffectWindow {
                     crate::variants::are_teammates(&self.seat_teams, target_seat, p.owner)
                 }),
             ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => self
-                .combat_rules
-                .opponents(self.window.participants(), controller)
+                .opponents_of(controller)
                 .is_ok_and(|opponents| opponents.contains(&p.owner)),
             ControllerFilter::NotYou => p.owner != controller,
             ControllerFilter::RelatedPlayer => self
@@ -15311,8 +15316,7 @@ impl EffectWindow {
                         })
                 });
                 ref_seat.is_some_and(|seat| {
-                    self.combat_rules
-                        .opponents(self.window.participants(), seat)
+                    self.opponents_of(seat)
                         .is_ok_and(|opponents| opponents.contains(&p.owner))
                 })
             }
@@ -15327,8 +15331,7 @@ impl EffectWindow {
                 let excluded =
                     self.excluded_opponent_for_other_opponent(controller, source, evaluated);
                 excluded.is_some_and(|ex| {
-                    self.combat_rules
-                        .opponents(self.window.participants(), controller)
+                    self.opponents_of(controller)
                         .is_ok_and(|opponents| p.owner != ex && opponents.contains(&p.owner))
                 })
             }
@@ -15438,10 +15441,7 @@ impl EffectWindow {
                 })
             }
             CombatFilter::AttackingOpponentOrPermanent => self.combat.as_ref().is_some_and(|c| {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)
-                    .ok();
+                let opponents = self.opponents_of(controller).ok();
                 c.attacker(id).is_some_and(|a| {
                     let defender_is_opp = opponents
                         .as_ref()
@@ -18900,10 +18900,7 @@ impl EffectWindow {
             .flags
             .contains(ObjectFilterFlags::ATTACKED_OPPONENT_THIS_TURN)
         {
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), controller)
-                .ok();
+            let opponents = self.opponents_of(controller).ok();
             let attacked_opponent = opponents.as_ref().is_some_and(|opps| {
                 opps.iter().any(|opp| {
                     self.characteristics
@@ -20890,8 +20887,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> Option<SeatId> {
         let is_opp = |seat: SeatId| {
-            self.combat_rules
-                .opponents(self.window.participants(), controller)
+            self.opponents_of(controller)
                 .is_ok_and(|opps| opps.contains(&seat))
         };
         if let Some(spell_entry) = self.triggering_spell_stack_entry() {
@@ -21028,8 +21024,7 @@ impl EffectWindow {
                 ControllerFilter::Any => true,
                 ControllerFilter::You => seat == controller,
                 ControllerFilter::Opponent => self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)
+                    .opponents_of(controller)
                     .is_ok_and(|opps| opps.contains(&seat)),
                 _ => false,
             }
@@ -21285,9 +21280,7 @@ impl EffectWindow {
             if has_shroud {
                 return false;
             }
-            if self
-                .combat_rules
-                .opponents(self.window.participants(), controller)
+            if self.opponents_of(controller)
                 .is_ok_and(|opponents| opponents.contains(&player))
                 && !evaluated.objects.values().any(|perm| {
                     perm.zone == ObjectZone::Battlefield
@@ -21468,8 +21461,7 @@ impl EffectWindow {
                     }
                     if opponents_only
                         && !self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)
+                            .opponents_of(controller)
                             .is_ok_and(|opponents| opponents.contains(&owner))
                     {
                         return false;
@@ -21500,8 +21492,7 @@ impl EffectWindow {
                                     )
                                 }),
                             ControllerFilter::Opponent | ControllerFilter::OwnerOpponent => self
-                                .combat_rules
-                                .opponents(self.window.participants(), controller)
+                                .opponents_of(controller)
                                 .is_ok_and(|opponents| opponents.contains(&owner)),
                             ControllerFilter::NotYou => owner != controller,
                             ControllerFilter::TargetPlayer | ControllerFilter::TargetOpponent => {
@@ -21561,8 +21552,7 @@ impl EffectWindow {
                                     })
                                 });
                                 ref_seat.is_some_and(|seat| {
-                                    self.combat_rules
-                                        .opponents(self.window.participants(), seat)
+                                    self.opponents_of(seat)
                                         .is_ok_and(|opponents| opponents.contains(&owner))
                                 })
                             }
@@ -21734,8 +21724,7 @@ impl EffectWindow {
             },
             SingleTargetKind::Player { opponents_only } => match target {
                 TargetRef::Player(seat) if opponents_only => self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)
+                    .opponents_of(controller)
                     .is_ok_and(|opponents| opponents.contains(&seat)),
                 TargetRef::Player(player) => self.window.participants().contains(&player),
                 _ => false,
@@ -21798,8 +21787,7 @@ impl EffectWindow {
                 AnyTargetKind::OpponentOrPlaneswalker
                 | AnyTargetKind::OpponentOrPlaneswalkerThenCreature => match target {
                     TargetRef::Player(player) => self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)
+                        .opponents_of(controller)
                         .is_ok_and(|opponents| opponents.contains(&player)),
                     TargetRef::Object(id) => evaluated.get(id).is_some_and(|object| {
                         object.zone == ObjectZone::Battlefield
@@ -22324,8 +22312,7 @@ impl EffectWindow {
                                     .enchanted_player_of(source.id)
                                     .is_some_and(|seat| entry.controller() == seat),
                                 crate::program::ControllerFilter::OpponentOf(Some(seat)) => self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), seat)
+                                    .opponents_of(seat)
                                     .is_ok_and(|opponents| opponents.contains(&entry.controller())),
                                 crate::program::ControllerFilter::OwnerYou
                                 | crate::program::ControllerFilter::OwnerOpponent

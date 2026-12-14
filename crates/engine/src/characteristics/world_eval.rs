@@ -6770,8 +6770,15 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                                         ctx.state.entry_player_choices.get(&object.object).copied()
                                             == Some(seat)
                                     }
-                                    crate::program::AffectedPlayers::EachOpponent
-                                    | crate::program::AffectedPlayers::EachOtherPlayer => {
+                                    crate::program::AffectedPlayers::EachOpponent => {
+                                        seat != ctrl
+                                            && !crate::variants::are_teammates(
+                                                &ctx.state.seat_teams,
+                                                ctrl,
+                                                seat,
+                                            )
+                                    }
+                                    crate::program::AffectedPlayers::EachOtherPlayer => {
                                         seat != ctrl
                                     }
                                     crate::program::AffectedPlayers::EachPlayer => true,
@@ -6801,7 +6808,14 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             } => {
                                 let applies = match rel {
                                     crate::program::PlayerRelation::Controller => seat == ctrl,
-                                    crate::program::PlayerRelation::Opponent => seat != ctrl,
+                                    crate::program::PlayerRelation::Opponent => {
+                                        seat != ctrl
+                                            && !crate::variants::are_teammates(
+                                                &ctx.state.seat_teams,
+                                                ctrl,
+                                                seat,
+                                            )
+                                    }
                                     crate::program::PlayerRelation::AnyParticipant => true,
                                 };
                                 if applies {
@@ -8631,8 +8645,22 @@ pub(crate) fn eval_world_value_expr(ctx: &WorldEvalCtx<'_>, expr: &ValueExpr) ->
                             total = total.plus(&seat_count(seat));
                         }
                     }
-                    crate::program::AffectedPlayers::OpponentsOf(role)
-                    | crate::program::AffectedPlayers::EachPlayerExcept(role) => {
+                    crate::program::AffectedPlayers::OpponentsOf(role) => {
+                        if let Some(base) = resolve_world_player(ctx, *role) {
+                            for &seat in ctx.participants {
+                                if seat != base
+                                    && !crate::variants::are_teammates(
+                                        &ctx.state.seat_teams,
+                                        base,
+                                        seat,
+                                    )
+                                {
+                                    total = total.plus(&seat_count(seat));
+                                }
+                            }
+                        }
+                    }
+                    crate::program::AffectedPlayers::EachPlayerExcept(role) => {
                         if let Some(base) = resolve_world_player(ctx, *role) {
                             for &seat in ctx.participants {
                                 if seat != base {

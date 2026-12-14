@@ -136,10 +136,7 @@ impl EffectWindow {
                                 crate::toolbox::PromptDomain::Players { .. }
                             )
                     ) || matches!(current_instruction, Instruction::MutatePlayer(_)))
-                    || self
-                        .combat_rules
-                        .opponents(self.window.participants(), actor)?
-                        != bound.opponents
+                    || self.opponents_of(actor)? != bound.opponents
                     || !bound.opponents.contains(&player)
                 {
                     return Err(EffectError::WrongResolutionFrame);

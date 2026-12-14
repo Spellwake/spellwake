@@ -43,11 +43,7 @@ impl EffectWindow {
         &self,
         actor: SeatId,
     ) -> Result<BTreeSet<ManaType>, EffectError> {
-        let opponents: BTreeSet<SeatId> = self
-            .combat_rules
-            .opponents(self.window.participants(), actor)?
-            .into_iter()
-            .collect();
+        let opponents: BTreeSet<SeatId> = self.opponents_of(actor)?.into_iter().collect();
         self.land_colors_for_players(&opponents)
     }
 
@@ -389,9 +385,7 @@ impl EffectWindow {
                     .into_iter()
                     .collect(),
                 SpecialColorYield::OpponentsLandColors => {
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     world
                         .objects
                         .values()

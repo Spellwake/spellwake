@@ -868,9 +868,7 @@ impl EffectWindow {
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
         use crate::program::{AffectedPlayers, ResolvingPlayer};
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), searcher)?;
+        let opponents = self.opponents_of(searcher)?;
         let mut limit: Option<usize> = None;
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
             let StaticContinuousAbility::EventReplacement {
@@ -963,9 +961,7 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), searcher)?;
+        let opponents = self.opponents_of(searcher)?;
         let mut best: Option<(u64, SeatId)> = None;
         for perm in evaluated
             .objects
@@ -1048,9 +1044,7 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), searcher)?;
+        let opponents = self.opponents_of(searcher)?;
         let mut best: Option<(u64, SeatId, bool, bool)> = None;
         for perm in evaluated
             .objects

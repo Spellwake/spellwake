@@ -119,7 +119,9 @@ fn stack_entry_matches_spell_target_req(
     let seat_ok = |seat: SeatId, cf: ControllerFilter| match cf {
         ControllerFilter::Any => true,
         ControllerFilter::You => seat == controller,
-        ControllerFilter::Opponent => seat != controller,
+        ControllerFilter::Opponent => {
+            player_matches(PlayerRelation::Opponent, controller, seat, after)
+        }
         _ => false,
     };
     entry
@@ -910,8 +912,10 @@ pub(super) fn matches_evaluated_permanent(
                 crate::variants::are_teammates(after.teams, controller, candidate.owner)
             }
             crate::program::ControllerFilter::Opponent
-            | crate::program::ControllerFilter::NotYou
-            | crate::program::ControllerFilter::OwnerOpponent => candidate.owner != controller,
+            | crate::program::ControllerFilter::OwnerOpponent => {
+                player_matches(PlayerRelation::Opponent, controller, candidate.owner, after)
+            }
+            crate::program::ControllerFilter::NotYou => candidate.owner != controller,
             crate::program::ControllerFilter::RelatedPlayer
             | crate::program::ControllerFilter::TargetPlayer
             | crate::program::ControllerFilter::TargetOpponent
@@ -9136,11 +9140,9 @@ fn matches_cast_spell_filter(
                         return false;
                     }
                     targets.iter().any(|target| match target.choice().target {
-                        crate::targets::TargetRef::Player(seat) => match player {
-                            crate::program::PlayerRelation::Controller => seat == controller,
-                            crate::program::PlayerRelation::Opponent => seat != controller,
-                            crate::program::PlayerRelation::AnyParticipant => true,
-                        },
+                        crate::targets::TargetRef::Player(seat) => {
+                            player_matches(player, controller, seat, after)
+                        }
                         crate::targets::TargetRef::Object(obj_id) => {
                             after.evaluated.get(obj_id).is_some_and(|p| {
                                 crate::characteristics::matches_world_object_filter(
@@ -9554,7 +9556,12 @@ fn matches_cast_spell_filter(
                         let owner_ok = match ref_owner {
                             crate::program::ControllerFilter::Any => true,
                             crate::program::ControllerFilter::You => gy_owner == controller,
-                            crate::program::ControllerFilter::Opponent => gy_owner != controller,
+                            crate::program::ControllerFilter::Opponent => player_matches(
+                                PlayerRelation::Opponent,
+                                controller,
+                                gy_owner,
+                                after,
+                            ),
                             crate::program::ControllerFilter::Player(seat) => gy_owner == seat,
                             _ => false,
                         };

@@ -1683,9 +1683,7 @@ impl EffectWindow {
             amount = 0.into();
         }
         if amount.is_positive() && !matches!(origin, DrawOrigin::Opening) {
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), player)?;
+            let opponents = self.opponents_of(player)?;
             let draw_prohibited = context.evaluated.objects.values().any(|perm| {
                 perm.zone == ObjectZone::Battlefield
                     && perm.has_battlefield_rule(|rule| match rule {
@@ -1720,9 +1718,7 @@ impl EffectWindow {
                 super::event_replacement::EventBodyReplacement,
                 Option<usize>,
             )> = Vec::new();
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), player)?;
+            let opponents = self.opponents_of(player)?;
             for perm in context
                 .evaluated
                 .objects
@@ -2181,32 +2177,27 @@ impl EffectWindow {
             }
         }
         if amount.is_positive() {
-            let capped = self
-                .combat_rules
-                .opponents(self.window.participants(), player)?
-                .into_iter()
-                .any(|controller| {
-                    context.evaluated.controlled_rules(controller, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::DrawRule {
-                                rule: crate::characteristics::StaticDrawRule::OpponentsAtMostOne,
-                                ..
-                            }
-                        )
-                    }) > 0
-                })
-                || self.window.participants().iter().any(|&controller| {
-                    context.evaluated.controlled_rules(controller, |rule| {
-                        matches!(
-                            rule,
-                            crate::characteristics::StaticContinuousAbility::DrawRule {
-                                rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
-                                ..
-                            }
-                        )
-                    }) > 0
-                });
+            let capped = self.opponents_of(player)?.into_iter().any(|controller| {
+                context.evaluated.controlled_rules(controller, |rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::OpponentsAtMostOne,
+                            ..
+                        }
+                    )
+                }) > 0
+            }) || self.window.participants().iter().any(|&controller| {
+                context.evaluated.controlled_rules(controller, |rule| {
+                    matches!(
+                        rule,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::PlayersAtMostOne,
+                            ..
+                        }
+                    )
+                }) > 0
+            });
             if capped {
                 if self.cards_drawn_this_turn.contains_key(&player) {
                     amount = 0.into();
