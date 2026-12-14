@@ -70,10 +70,12 @@ function ensureLoaderVideoBlobUrl(): Promise<string | null> {
   preloadVideoPromise = fetch(asset("logo-morph.webm"))
     .then((response) => {
       if (!response.ok) throw new Error(`Logo video failed (${response.status})`);
-      return response.blob();
+      return response.arrayBuffer();
     })
-    .then((blob) => {
-      preloadedVideoBlobUrl = URL.createObjectURL(blob);
+    .then((buffer) => {
+      preloadedVideoBlobUrl = URL.createObjectURL(
+        new Blob([buffer], { type: "video/webm" }),
+      );
       return preloadedVideoBlobUrl;
     })
     .catch((error: unknown) => {
@@ -138,7 +140,7 @@ export function SpellwakeLogo({
   const stepRef = useRef(halfCycleStep);
   const lastPlayedStepRef = useRef<number | undefined>(halfCycleStep);
   const [lottieReady, setLottieReady] = useState(false);
-  const [videoSrc] = useState<string>(
+  const [videoSrc, setVideoSrc] = useState<string>(
     () => preloadedVideoBlobUrl ?? asset("logo-morph.webm"),
   );
   const [videoReady, setVideoReady] = useState(false);
@@ -299,9 +301,22 @@ export function SpellwakeLogo({
             playsInline
             preload="auto"
             disablePictureInPicture
-            onLoadedData={() => setVideoReady(true)}
+            onLoadedData={(event) => {
+              setVideoReady(true);
+              if (active) {
+                event.currentTarget.muted = true;
+                void event.currentTarget.play().catch(() => undefined);
+              }
+            }}
             onPlaying={() => setVideoReady(true)}
-            onError={() => setVideoFailed(true)}
+            onError={() => {
+              const directUrl = asset("logo-morph.webm");
+              if (videoSrc !== directUrl) {
+                setVideoSrc(directUrl);
+              } else {
+                setVideoFailed(true);
+              }
+            }}
             style={{
               position: "absolute",
               inset: 0,
