@@ -205,6 +205,7 @@ function normalizeFormatSlug(value: string): string {
 const FORMAT_DISPLAY_NAMES: Record<string, string> = {
   "canadian-highlander": "Canadian Highlander",
   "pre-fire-modern": "Pre-FIRE Modern",
+  crucible: "Crucible",
   tlr: "Tiny Leaders Reborn",
   oldschool: "Old School 93/94",
   predh: "PreDH",

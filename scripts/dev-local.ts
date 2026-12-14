@@ -479,6 +479,10 @@ export function buildApiEnvironment(params: {
 
   // Core local Supabase + API + starter cosmetic defaults.
   setDefault("SPELLWAKE_API_BIND", LOCAL_API_BIND);
+  setDefault(
+    "SPELLWAKE_CRUCIBLE_MANIFEST",
+    resolve(REPO_ROOT, "formats/crucible/manifest.json"),
+  );
   setDefault("SPELLWAKE_SUPABASE_URL", LOCAL_SUPABASE_URL);
   setDefault("SPELLWAKE_AUTH_ISSUER", LOCAL_SUPABASE_AUTH_ISSUER);
   setDefault("SPELLWAKE_SUPABASE_PUBLISHABLE_KEY", supabaseKeys.publishableKey);

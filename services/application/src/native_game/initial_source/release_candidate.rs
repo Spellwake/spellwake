@@ -606,7 +606,7 @@ impl NativeProgramSource {
             // Computed formats without a direct Scryfall legality key inherit paper-legal
             // Vintage here; PostgreSQL `app.card_legality` + `app.format_card_points` enforce
             // exact per-revision Pre-FIRE Modern bans and Canadian Highlander points/bans.
-            "pre-fire-modern" => card.legalities.get("vintage").map(|leg| match leg {
+            "pre-fire-modern" | "crucible" => card.legalities.get("vintage").map(|leg| match leg {
                 Legality::Restricted => Legality::Legal,
                 other => other.clone(),
             }),

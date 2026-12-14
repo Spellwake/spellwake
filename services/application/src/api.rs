@@ -498,13 +498,21 @@ impl ProxyTrustMode {
     }
 }
 
-type RateLimitBuckets = Arc<Mutex<lru::LruCache<(String, bool), (f64, Instant)>>>;
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum RateLimitTier {
+    General,
+    UnauthSensitive,
+    PublicFormatManifest,
+}
+
+type RateLimitBuckets = Arc<Mutex<lru::LruCache<(String, RateLimitTier), (f64, Instant)>>>;
 
 #[derive(Clone)]
 struct RateLimiter {
     buckets: RateLimitBuckets,
     general_per_min: f64,
     unauth_per_min: f64,
+    public_format_per_min: f64,
     proxy_trust: ProxyTrustMode,
 }
 
@@ -518,21 +526,26 @@ impl RateLimiter {
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(20);
+        let public_format = std::env::var("SPELLWAKE_API_PUBLIC_FORMAT_RATE_LIMIT_PER_MIN")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1);
         let capacity = std::num::NonZeroUsize::new(MAX_RATE_LIMIT_BUCKETS)
             .expect("MAX_RATE_LIMIT_BUCKETS is non-zero");
         Self {
             buckets: Arc::new(Mutex::new(lru::LruCache::new(capacity))),
             general_per_min: f64::from(general),
             unauth_per_min: f64::from(unauth),
+            public_format_per_min: f64::from(public_format),
             proxy_trust: ProxyTrustMode::from_env(),
         }
     }
 
-    fn allow(&self, client_key: &str, unauthenticated_sensitive: bool) -> bool {
-        let capacity = if unauthenticated_sensitive {
-            self.unauth_per_min
-        } else {
-            self.general_per_min
+    fn allow(&self, client_key: &str, tier: RateLimitTier) -> bool {
+        let capacity = match tier {
+            RateLimitTier::General => self.general_per_min,
+            RateLimitTier::UnauthSensitive => self.unauth_per_min,
+            RateLimitTier::PublicFormatManifest => self.public_format_per_min,
         };
         if capacity <= 0.0 {
             return true;
@@ -542,7 +555,7 @@ impl RateLimiter {
         let Ok(mut guard) = self.buckets.lock() else {
             return true;
         };
-        let key = (client_key.to_owned(), unauthenticated_sensitive);
+        let key = (client_key.to_owned(), tier);
         let entry = guard.get_or_insert_mut(key, || (capacity, now));
         let elapsed = now.saturating_duration_since(entry.1).as_secs_f64();
         entry.0 = (entry.0 + elapsed * refill_per_sec).min(capacity);
@@ -1108,6 +1121,10 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/formats", get(deck_routes::formats))
         .route(
+            "/v1/formats/crucible",
+            get(automation_routes::crucible_manifest),
+        )
+        .route(
             "/v1/formats/canadian-highlander/points",
             get(automation_routes::canlander_points),
         )
@@ -1559,6 +1576,15 @@ fn router_with_state(state: ApiState) -> Router {
             post(reconcile_routes::ops_health),
         )
         .route(
+            "/v1/internal/crucible/releases",
+            get(reconcile_routes::list_crucible_releases)
+                .post(reconcile_routes::upsert_crucible_release),
+        )
+        .route(
+            "/v1/internal/crucible/releases/{release_key}",
+            axum::routing::delete(reconcile_routes::cancel_crucible_release),
+        )
+        .route(
             crate::ai_runtime::worker_provider::AI_WORKER_PROBE_PATH,
             post(native_ai_probe_routes::probe),
         )
@@ -1577,11 +1603,21 @@ fn router_with_state(state: ApiState) -> Router {
                 async move {
                     let method = request.method().clone();
                     let path = request.uri().path().to_owned();
-                    let is_private = path != "/health";
+                    let is_public_format_manifest =
+                        method == Method::GET && path == "/v1/formats/crucible";
+                    let is_private = path != "/health" && !is_public_format_manifest;
                     let started = Instant::now();
-                    if is_private && let Some(ip) = client_ip_key(&request, limiter.proxy_trust) {
-                        let sensitive_unauth = path == "/v1/account/deletion/observe";
-                        if !limiter.allow(&ip, sensitive_unauth) {
+                    if path != "/health"
+                        && let Some(ip) = client_ip_key(&request, limiter.proxy_trust)
+                    {
+                        let tier = if is_public_format_manifest {
+                            RateLimitTier::PublicFormatManifest
+                        } else if path == "/v1/account/deletion/observe" {
+                            RateLimitTier::UnauthSensitive
+                        } else {
+                            RateLimitTier::General
+                        };
+                        if !limiter.allow(&ip, tier) {
                             tracing::warn!(
                                 http.method = %method,
                                 http.path = %path,
@@ -1593,6 +1629,11 @@ fn router_with_state(state: ApiState) -> Router {
                                 "rate",
                                 "limited",
                             ));
+                            if tier == RateLimitTier::PublicFormatManifest {
+                                limited
+                                    .headers_mut()
+                                    .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+                            }
                             apply_security_headers(limited.headers_mut());
                             return limited;
                         }

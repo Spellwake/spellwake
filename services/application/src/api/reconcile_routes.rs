@@ -29,6 +29,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 const MAX_RECONCILE_BODY: usize = 1024;
+const MAX_CRUCIBLE_RELEASE_BODY: usize = 65_536;
 const MAX_BATCHES_PER_DOMAIN: usize = 20;
 const RECONCILE_BUDGET: Duration = Duration::from_secs(20);
 const SYNC_LEASE_SECONDS: i32 = 900;
@@ -40,6 +41,7 @@ const INLINE_SYNC_DOMAINS: &[&str] = &[
     "sealed_msrp",
     "commander_brackets",
     "canlander_points",
+    "crucible_releases",
 ];
 const HEAVY_SYNC_DOMAINS: &[&str] = &["daily_prices", "ai_system_pool"];
 
@@ -183,38 +185,54 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
         .cloned()
         .collect();
 
-    let heavy_dispatched = if !heavy_sync_domains.is_empty() {
-        dispatch_bounded_heavy_syncs(state.config.clone(), heavy_sync_domains)
-    } else {
-        Vec::new()
-    };
+    let has_inline_work =
+        run_stripe || run_patreon || run_deletion || !inline_sync_domains.is_empty();
 
-    if !heavy_dispatched.is_empty()
-        && !run_stripe
-        && !run_patreon
-        && !run_deletion
-        && inline_sync_domains.is_empty()
-    {
-        return (
-            StatusCode::ACCEPTED,
-            Json(ApiResponse::Success {
-                data: json!({
-                    "accepted": true,
-                    "domains": heavy_dispatched,
+    // When only heavy sync domains are requested, dispatch immediately and return 202 Accepted.
+    // When inline domains (e.g. `canlander_points`, `commander_brackets`) are also present,
+    // wait for all inline domains to finish publishing BEFORE dispatching heavy syncs such as
+    // `ai_system_pool` so downstream deck validation always observes the freshly published rules.
+    if !heavy_sync_domains.is_empty() && !has_inline_work {
+        let heavy_dispatched =
+            dispatch_bounded_heavy_syncs(state.config.clone(), heavy_sync_domains);
+        if !heavy_dispatched.is_empty() {
+            return (
+                StatusCode::ACCEPTED,
+                Json(ApiResponse::Success {
+                    data: json!({
+                        "accepted": true,
+                        "domains": heavy_dispatched,
+                    }),
                 }),
-            }),
-        )
-            .into_response();
+            )
+                .into_response();
+        }
+        return success(json!({
+            "stripe": {
+                "configured": state.config.stripe.is_some(),
+                "completed": 0,
+                "errors": 0,
+            },
+            "patreon": {
+                "configured": state.config.patreon.is_some() || state.config.patreon_intake.is_some(),
+                "evidenceCompleted": 0,
+                "refreshesCompleted": 0,
+                "errors": 0,
+            },
+            "deletion": {
+                "acknowledged": 0,
+                "errors": 0,
+            },
+            "syncResults": serde_json::Map::new(),
+            "heavySyncDispatched": heavy_dispatched,
+        }));
     }
 
-    state
-        .blocking(move |config| {
+    let inline_result = state
+        .blocking_value(move |config| {
             let started = Instant::now();
             let stopped = Arc::new(AtomicBool::new(false));
-            let backend_cfg = match config.backend_config() {
-                Ok(cfg) => cfg,
-                Err(_) => return unavailable(),
-            };
+            let backend_cfg = config.backend_config().ok()?;
 
             let mut stripe_completed: u64 = 0;
             let mut stripe_errors: u64 = 0;
@@ -383,27 +401,62 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
                 "background reconcile sweep finished"
             );
 
-            success(json!({
-                "stripe": {
-                    "configured": config.stripe.is_some(),
-                    "completed": stripe_completed,
-                    "errors": stripe_errors,
-                },
-                "patreon": {
-                    "configured": config.patreon.is_some() || config.patreon_intake.is_some(),
-                    "evidenceCompleted": patreon_evidence_completed,
-                    "refreshesCompleted": patreon_refreshes_completed,
-                    "errors": patreon_errors,
-                },
-                "deletion": {
-                    "acknowledged": deletion_acknowledged,
-                    "errors": deletion_errors,
-                },
-                "syncResults": sync_results,
-                "heavySyncDispatched": heavy_dispatched,
-            }))
+            Some((
+                config.stripe.is_some(),
+                stripe_completed,
+                stripe_errors,
+                config.patreon.is_some() || config.patreon_intake.is_some(),
+                patreon_evidence_completed,
+                patreon_refreshes_completed,
+                patreon_errors,
+                deletion_acknowledged,
+                deletion_errors,
+                sync_results,
+            ))
         })
-        .await
+        .await;
+
+    let Ok(Some((
+        stripe_configured,
+        stripe_completed,
+        stripe_errors,
+        patreon_configured,
+        patreon_evidence_completed,
+        patreon_refreshes_completed,
+        patreon_errors,
+        deletion_acknowledged,
+        deletion_errors,
+        sync_results,
+    ))) = inline_result
+    else {
+        return unavailable();
+    };
+
+    let heavy_dispatched = if !heavy_sync_domains.is_empty() {
+        dispatch_bounded_heavy_syncs(state.config.clone(), heavy_sync_domains)
+    } else {
+        Vec::new()
+    };
+
+    success(json!({
+        "stripe": {
+            "configured": stripe_configured,
+            "completed": stripe_completed,
+            "errors": stripe_errors,
+        },
+        "patreon": {
+            "configured": patreon_configured,
+            "evidenceCompleted": patreon_evidence_completed,
+            "refreshesCompleted": patreon_refreshes_completed,
+            "errors": patreon_errors,
+        },
+        "deletion": {
+            "acknowledged": deletion_acknowledged,
+            "errors": deletion_errors,
+        },
+        "syncResults": sync_results,
+        "heavySyncDispatched": heavy_dispatched,
+    }))
 }
 
 fn dispatch_bounded_heavy_syncs(config: Arc<ApiConfig>, domains: Vec<String>) -> Vec<String> {
@@ -518,4 +571,279 @@ fn execute_leased_sync_domain(
         "revision": revision,
         "consecutiveFailures": consecutive_failures,
     })
+}
+
+fn verify_reconcile_secret(
+    state: &ApiState,
+    headers: &axum::http::HeaderMap,
+) -> Result<(), Response> {
+    let Some(expected_secret) = state.config.reconcile_secret.as_deref() else {
+        return Err(unavailable());
+    };
+    let mut values = headers.get_all("x-spellwake-reconcile").iter();
+    let provided = values.next().and_then(|v| v.to_str().ok());
+    if provided.is_none() || values.next().is_some() {
+        return Err(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
+    }
+    if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
+        return Err(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpsertCrucibleReleaseRequest {
+    release_key: String,
+    kind: String,
+    title: String,
+    summary: String,
+    #[serde(default)]
+    printing_id: Option<Uuid>,
+    publish_at: String,
+    #[serde(default)]
+    effective_at: Option<String>,
+    #[serde(default)]
+    payload: Option<Value>,
+    #[serde(default)]
+    notify_players: Option<bool>,
+}
+
+/// `GET /v1/internal/crucible/releases`: list all scheduled & published Crucible releases
+/// (including unpublished embargoed entries; gated by `x-spellwake-reconcile`).
+pub(super) async fn list_crucible_releases(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    if let Err(resp) = verify_reconcile_secret(&state, request.headers()) {
+        return resp;
+    }
+    let include_canceled = request
+        .uri()
+        .query()
+        .is_some_and(|q| q == "includeCanceled=true");
+    if request.uri().query().is_some() && !include_canceled {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+
+    state
+        .blocking(move |config| {
+            let Ok(backend_cfg) = config.backend_config() else {
+                return unavailable();
+            };
+            let Ok(backend) = BackendClient::new(
+                backend_cfg,
+                "spellwake-crucible-admin",
+                Duration::from_secs(15),
+            ) else {
+                return unavailable();
+            };
+            match backend.rpc::<Value>(
+                "list_crucible_scheduled_releases",
+                &json!({ "p_include_canceled": include_canceled }),
+            ) {
+                Ok(releases) => success(json!({ "releases": releases })),
+                Err(err) => {
+                    tracing::error!(error = %err, "list_crucible_scheduled_releases failed");
+                    unavailable()
+                }
+            }
+        })
+        .await
+}
+
+/// `POST /v1/internal/crucible/releases`: schedule or update a private Crucible release
+/// (B&R drop, watchlist update, season reveal, or announcement). When `publishAt <= now`,
+/// immediately publishes legality, reconciles AI decks, and notifies players in one flow.
+pub(super) async fn upsert_crucible_release(
+    State(state): State<ApiState>,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    if let Err(resp) = verify_reconcile_secret(&state, request.headers()) {
+        return resp;
+    }
+    if !is_json_content_type(request.headers()) {
+        return fail(StatusCode::BAD_REQUEST, "body", "json_required");
+    }
+    let bytes = match to_bytes(request.into_body(), MAX_CRUCIBLE_RELEASE_BODY).await {
+        Ok(bytes) => bytes,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"),
+    };
+    let parsed: UpsertCrucibleReleaseRequest = match parse_object(&bytes) {
+        Ok(v) => v,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "body", "invalid"),
+    };
+
+    let Ok(publish_at) = chrono::DateTime::parse_from_rfc3339(&parsed.publish_at) else {
+        return fail(StatusCode::BAD_REQUEST, "publishAt", "invalid_rfc3339");
+    };
+    let effective_at = match parsed.effective_at.as_deref() {
+        Some(raw) => match chrono::DateTime::parse_from_rfc3339(raw) {
+            Ok(dt) => dt,
+            Err(_) => return fail(StatusCode::BAD_REQUEST, "effectiveAt", "invalid_rfc3339"),
+        },
+        None => publish_at,
+    };
+    if effective_at < publish_at {
+        return fail(
+            StatusCode::BAD_REQUEST,
+            "effectiveAt",
+            "must_not_precede_publish_at",
+        );
+    }
+
+    let publish_utc = publish_at.with_timezone(&Utc);
+    let effective_utc = effective_at.with_timezone(&Utc);
+    let payload = parsed.payload.unwrap_or_else(|| json!({}));
+    if !payload.is_object() {
+        return fail(StatusCode::BAD_REQUEST, "payload", "must_be_object");
+    }
+    let notify_players = parsed.notify_players.unwrap_or(true);
+    let is_immediate_drop = publish_utc <= Utc::now();
+
+    state
+        .blocking(move |config| {
+            let Ok(backend_cfg) = config.backend_config() else {
+                return unavailable();
+            };
+            let Ok(backend) = BackendClient::new(
+                backend_cfg,
+                "spellwake-crucible-admin",
+                Duration::from_secs(30),
+            ) else {
+                return unavailable();
+            };
+            let saved = match backend.rpc::<Value>(
+                "upsert_crucible_scheduled_release",
+                &json!({
+                    "p_release_key": parsed.release_key,
+                    "p_kind": parsed.kind,
+                    "p_title": parsed.title,
+                    "p_summary": parsed.summary,
+                    "p_printing_id": parsed.printing_id,
+                    "p_publish_at": publish_utc.to_rfc3339(),
+                    "p_effective_at": effective_utc.to_rfc3339(),
+                    "p_payload": payload,
+                    "p_notify_players": notify_players,
+                }),
+            ) {
+                Ok(val) => val,
+                Err(err) => {
+                    tracing::error!(error = %err, "upsert_crucible_scheduled_release failed");
+                    return unavailable();
+                }
+            };
+
+            if saved.get("status").and_then(Value::as_str) == Some("fail") {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(ApiResponse::<Value>::Fail {
+                        data: saved
+                            .get("data")
+                            .and_then(Value::as_object)
+                            .map(|obj| {
+                                obj.iter()
+                                    .map(|(k, v)| {
+                                        (k.clone(), v.as_str().unwrap_or("invalid").to_owned())
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    }),
+                )
+                    .into_response();
+            }
+
+            crate::crucible_format::invalidate_published_overlays();
+            let sync_outcome = if is_immediate_drop {
+                Some(execute_leased_sync_domain(
+                    &backend,
+                    "crucible_releases",
+                    config.commander_admission.as_deref(),
+                ))
+            } else {
+                None
+            };
+
+            success(json!({
+                "release": saved.get("data").cloned().unwrap_or(Value::Null),
+                "sync": sync_outcome,
+            }))
+        })
+        .await
+}
+
+/// `DELETE /v1/internal/crucible/releases/{release_key}`: cancel an unpublished scheduled release.
+pub(super) async fn cancel_crucible_release(
+    State(state): State<ApiState>,
+    Path(release_key): Path<String>,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    if let Err(resp) = verify_reconcile_secret(&state, request.headers()) {
+        return resp;
+    }
+
+    state
+        .blocking(move |config| {
+            let Ok(backend_cfg) = config.backend_config() else {
+                return unavailable();
+            };
+            let Ok(backend) = BackendClient::new(
+                backend_cfg,
+                "spellwake-crucible-admin",
+                Duration::from_secs(15),
+            ) else {
+                return unavailable();
+            };
+            let res = match backend.rpc::<Value>(
+                "cancel_crucible_scheduled_release",
+                &json!({ "p_release_key": release_key }),
+            ) {
+                Ok(val) => val,
+                Err(err) => {
+                    tracing::error!(error = %err, "cancel_crucible_scheduled_release failed");
+                    return unavailable();
+                }
+            };
+
+            if res.get("status").and_then(Value::as_str) == Some("fail") {
+                let code = if res
+                    .get("data")
+                    .and_then(|d| d.get("releaseKey"))
+                    .and_then(Value::as_str)
+                    == Some("not_found")
+                {
+                    StatusCode::NOT_FOUND
+                } else {
+                    StatusCode::CONFLICT
+                };
+                return (
+                    code,
+                    Json(ApiResponse::<Value>::Fail {
+                        data: res
+                            .get("data")
+                            .and_then(Value::as_object)
+                            .map(|obj| {
+                                obj.iter()
+                                    .map(|(k, v)| {
+                                        (k.clone(), v.as_str().unwrap_or("invalid").to_owned())
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default(),
+                    }),
+                )
+                    .into_response();
+            }
+
+            crate::crucible_format::invalidate_published_overlays();
+            success(res.get("data").cloned().unwrap_or(Value::Null))
+        })
+        .await
 }

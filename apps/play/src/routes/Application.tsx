@@ -101,6 +101,9 @@ const PatreonReturnRoute = lazy(() =>
 const ModerationPage = lazy(() =>
   routeLoaders.moderation().then((m) => ({ default: m.ModerationPage })),
 );
+const CrucibleFormatPage = lazy(() =>
+  routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
+);
 
 /** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
 const lazyRoute = (element: ReactElement): ReactElement => (
@@ -265,6 +268,11 @@ const router = createBrowserRouter(
           path: "decks/:deckId",
           handle: entry,
           element: gated(<DeckBuilderRoute />),
+        },
+        {
+          path: "crucible",
+          handle: immersive,
+          element: lazyRoute(<CrucibleFormatPage />),
         },
         {
           path: "sign-in",

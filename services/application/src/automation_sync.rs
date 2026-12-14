@@ -64,6 +64,7 @@ pub(crate) fn run_domain_sync(
         "sealed_msrp" => sync_sealed_msrp(&client),
         "commander_brackets" => sync_commander_brackets(&client, backend, release),
         "canlander_points" => sync_canlander_points(&client, backend, release),
+        "crucible_releases" => sync_crucible_releases(backend),
         "ai_system_pool" => ai_pool::sync(&client, backend, release),
         _ => Err(format!("unsupported_sync_domain:{domain}")),
     }
@@ -345,8 +346,8 @@ fn build_single_card_inventory(raw: &Value, oracle_id: &str) -> Inventory {
 }
 
 /// Constructed formats published atomically into `app.card_legality` during `scryfall_catalog`.
-/// Indices `0..15` map 1:1 to Scryfall's `legalities` JSON keys; indices `15` (`pre-fire-modern`)
-/// and `16` (`canadian-highlander`) are derived canonically across all collectible printings.
+/// Indices `0..15` map 1:1 to Scryfall's `legalities` JSON keys; indices `15` (`pre-fire-modern`),
+/// `16` (`canadian-highlander`), and `17` (`crucible`) are derived canonically across all collectible printings.
 const DYNAMIC_LEGALITY_FORMATS: &[&str] = &[
     "standard",
     "pioneer",
@@ -365,6 +366,7 @@ const DYNAMIC_LEGALITY_FORMATS: &[&str] = &[
     "tlr",
     "pre-fire-modern",
     "canadian-highlander",
+    "crucible",
 ];
 const SCRYFALL_NATIVE_LEGALITY_COUNT: usize = 15;
 const VINTAGE_SLOT: usize = 4;
@@ -373,7 +375,8 @@ const OLDSCHOOL_SLOT: usize = 12;
 const PAUPERCOMMANDER_SLOT: usize = 13;
 const PRE_FIRE_MODERN_SLOT: usize = 15;
 const CANLANDER_SLOT: usize = 16;
-const DYNAMIC_LEGALITY_SCHEMA_VERSION: &str = "v3";
+const CRUCIBLE_SLOT: usize = 17;
+const DYNAMIC_LEGALITY_SCHEMA_VERSION: &str = "v4";
 
 fn encode_legality_byte(status: Option<&str>) -> u8 {
     match status {
@@ -414,8 +417,10 @@ struct ScryfallStreamEvaluator {
     oracle_vocab: OracleVocabulary,
     nonland_names: Option<Arc<spellwake_engine::land::NonlandCardNames>>,
     pre_fire_banlist: BTreeSet<String>,
+    crucible_sets: BTreeSet<String>,
+    crucible_banlist: BTreeSet<String>,
     seen_oracles: BTreeMap<String, (bool, bool)>,
-    oracle_legalities: BTreeMap<String, [u8; 17]>,
+    oracle_legalities: BTreeMap<String, [u8; 18]>,
     pending_definitions: Vec<Value>,
     pending_printings: Vec<Value>,
     blockers: Vec<(String, String, bool, Option<String>)>,
@@ -435,6 +440,8 @@ impl ScryfallStreamEvaluator {
             oracle_vocab,
             nonland_names: None,
             pre_fire_banlist: crate::formats::default_pre_fire_modern_banlist(),
+            crucible_sets: crate::crucible_format::active_set_codes_at(Utc::now()),
+            crucible_banlist: crate::crucible_format::crucible_banlist_at(Utc::now()),
             seen_oracles: BTreeMap::new(),
             oracle_legalities: BTreeMap::new(),
             pending_definitions: Vec::new(),
@@ -505,7 +512,7 @@ impl ScryfallStreamEvaluator {
                 (verdict.stage1_parsed, verdict.stage2_playable),
             );
 
-            let mut statuses = [b'N'; 17];
+            let mut statuses = [b'N'; 18];
             if let Some(leg_map) = raw.get("legalities").and_then(Value::as_object) {
                 for (slot, &fmt_key) in DYNAMIC_LEGALITY_FORMATS
                     .iter()
@@ -595,6 +602,16 @@ impl ScryfallStreamEvaluator {
                 statuses[PRE_FIRE_MODERN_SLOT] = if self
                     .pre_fire_banlist
                     .contains(&normalize_pre_fire_name(name))
+                {
+                    b'B'
+                } else {
+                    b'L'
+                };
+            }
+            if self.crucible_sets.contains(&set_code.to_ascii_uppercase()) {
+                statuses[CRUCIBLE_SLOT] = if self
+                    .crucible_banlist
+                    .contains(&crate::crucible_format::normalize_crucible_card_name(name))
                 {
                     b'B'
                 } else {
@@ -1040,8 +1057,9 @@ pub fn sync_scryfall_catalog_with_lease(
 }
 
 fn scryfall_sync_fingerprint(bulk_updated: &str, vocabulary: &CreatureTypeVocabulary) -> String {
+    let crucible_marker = crate::crucible_format::active_legality_fingerprint_at(Utc::now());
     format!(
-        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|legality:{DYNAMIC_LEGALITY_SCHEMA_VERSION}|rules:{}|vocab:{}",
+        "scryfall:{bulk_updated}|compiler:{SUPPORT_COMPILER_REVISION}|legality:{DYNAMIC_LEGALITY_SCHEMA_VERSION}|crucible:{crucible_marker}|rules:{}|vocab:{}",
         vocabulary.rules_revision(),
         vocabulary.id()
     )
@@ -1077,11 +1095,70 @@ fn can_skip(
     Ok(previous == fingerprint || previous.starts_with(&format!("{fingerprint}|")))
 }
 
+fn sync_crucible_releases(backend: &BackendClient) -> Result<Option<String>, String> {
+    let now = Utc::now();
+    let overlays = crate::crucible_format::refresh_published_overlays(backend, true)?;
+
+    let notify_result = backend
+        .rpc::<Value>("dispatch_due_crucible_release_notifications", &json!({}))
+        .map_err(|err| format!("crucible_notify_failed:{err}"))?;
+
+    let fingerprint = crate::crucible_format::active_legality_fingerprint_at(now);
+    let active_sets: Vec<String> = crate::crucible_format::active_set_codes_at(now)
+        .into_iter()
+        .collect();
+    let banned_names: Vec<String> = crate::crucible_format::crucible_banlist_at(now)
+        .into_iter()
+        .collect();
+    let source_ref = format!("crucible-release:{fingerprint}");
+
+    let legality_result = backend
+        .rpc::<Value>(
+            "publish_crucible_legality",
+            &json!({
+                "p_source_ref": source_ref,
+                "p_set_codes": active_sets,
+                "p_banned_names": banned_names,
+            }),
+        )
+        .map_err(|err| format!("crucible_legality_publish_failed:{err}"))?;
+
+    let due_keys: Vec<String> = overlays
+        .iter()
+        .filter(|rel| {
+            chrono::DateTime::parse_from_rfc3339(&rel.effective_at)
+                .map(|dt| dt.with_timezone(&Utc) <= now)
+                .unwrap_or(false)
+        })
+        .map(|rel| rel.release_key.clone())
+        .collect();
+
+    if !due_keys.is_empty() {
+        let _ = backend.rpc::<i32>(
+            "mark_crucible_releases_legality_synced",
+            &json!({ "p_release_keys": due_keys }),
+        );
+    }
+
+    tracing::info!(
+        %fingerprint,
+        ?notify_result,
+        ?legality_result,
+        "synchronized due Crucible scheduled releases"
+    );
+
+    Ok(Some(fingerprint))
+}
+
 fn sync_scryfall_catalog(
     client: &reqwest::blocking::Client,
     backend: &BackendClient,
     release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
+    // Ensure published DB Crucible overlays (scheduled B&R drops / season reveals) are merged
+    // before computing the legality fingerprint and deriving Crucible card legality.
+    let _ = crate::crucible_format::refresh_published_overlays(backend, true);
+
     let bulk = fetch_json(client, "https://api.scryfall.com/bulk-data/default-cards")?;
     let bulk_updated = bulk
         .get("updated_at")

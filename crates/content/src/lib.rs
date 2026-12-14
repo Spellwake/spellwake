@@ -38,7 +38,8 @@ pub const EXTENDED_PAPER_FORMATS: [&str; 9] = [
 ];
 
 /// Curated computed paper formats derived from all-printings set membership or points manifests.
-pub const COMPUTED_PAPER_FORMATS: [&str; 2] = ["pre-fire-modern", "canadian-highlander"];
+pub const COMPUTED_PAPER_FORMATS: [&str; 3] =
+    ["pre-fire-modern", "canadian-highlander", "crucible"];
 
 /// Digital-only formats explicitly excluded by Spellwake's Zero-Alchemy policy.
 pub const EXCLUDED_DIGITAL_FORMATS: [&str; 6] = [
