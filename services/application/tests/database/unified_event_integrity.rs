@@ -358,6 +358,32 @@ async fn commander_and_2hg_lobbies_enforce_teams_caps_timeout_and_active_session
     Ok(())
 }
 
+async fn start_for_payout(c: &tokio_postgres::Client, event: Uuid, host_sub: Uuid) -> TestResult {
+    set_auth_claims(c, host_sub).await?;
+    let intent: Value = c
+        .query_one("SELECT app.start_event($1)", &[&event])
+        .await?
+        .get(0);
+    assert_eq!(intent["status"], "success", "{intent}");
+    assert_eq!(intent["data"]["state"], "preparing", "{intent}");
+    c.batch_execute("RESET ROLE").await?;
+
+    // Exercise the same accounting transition as start_room_match. The native
+    // reservation itself is covered by player_collection_single_match.sql.
+    let committed: Value = c
+        .query_one(
+            "SELECT app.commit_event_start(e, \
+                (SELECT count(*)::integer FROM app.event_participant WHERE event_id=e.id AND NOT dropped), \
+                p.entry_unit) FROM (SELECT * FROM app.event WHERE id=$1 AND state='lobby' FOR UPDATE) e \
+             JOIN app.table_profile_revision p ON p.id=e.table_profile_revision_id",
+            &[&event],
+        )
+        .await?
+        .get(0);
+    assert_eq!(committed["status"], "success", "{committed}");
+    Ok(())
+}
+
 // Exercise the real ready transition, then advance the clock for payout tests.
 async fn ready_for_payout(
     c: &tokio_postgres::Client,
@@ -406,6 +432,7 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
     let (retiring_winner, retiring_sub) = account(&c).await?;
 
     let fmt = seed_format(&c).await?;
+    super::event_lifecycle_integrity::seed_event_pool(&c, fmt).await?;
     let duel_prof = seed_profile(&c, "solo", Some(2), 2, 2, true, false).await?;
 
     c.execute(
@@ -531,13 +558,7 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
     let bot_part_id = Uuid::parse_str(added_bot["data"]["participantId"].as_str().unwrap())?;
 
     ready_for_payout(&c, bot_ev_id, fmt, &[(mature_host, mature_sub)]).await?;
-    set_auth_claims(&c, mature_sub).await?;
-    let started: Value = c
-        .query_one("SELECT app.start_event($1)", &[&bot_ev_id])
-        .await?
-        .get(0);
-    assert_eq!(started["status"], "success", "{started}");
-    c.batch_execute("RESET ROLE").await?;
+    start_for_payout(&c, bot_ev_id, mature_sub).await?;
 
     // Complete with AI bot as rank 1 -> prize disposition MUST be 'eaten_by_bot'.
     let payout: Value = c
@@ -627,13 +648,7 @@ async fn trade_restricted_host_rules_bot_eats_prize_and_retired_forfeit_payout()
         &[(mature_host, mature_sub), (retiring_winner, retiring_sub)],
     )
     .await?;
-    set_auth_claims(&c, mature_sub).await?;
-    let started2: Value = c
-        .query_one("SELECT app.start_event($1)", &[&ret_ev_id])
-        .await?
-        .get(0);
-    assert_eq!(started2["status"], "success", "{started2}");
-    c.batch_execute("RESET ROLE").await?;
+    start_for_payout(&c, ret_ev_id, mature_sub).await?;
 
     // Participant drops and retires their account via canonical deletion before payout completes.
     set_auth_claims(&c, retiring_sub).await?;

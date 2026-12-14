@@ -63,6 +63,52 @@ async fn coin_balance(
     Ok(bal)
 }
 
+pub(super) async fn seed_event_pool(c: &tokio_postgres::Client, format_id: Uuid) -> TestResult {
+    let [back, sleeve, dice] = super::auth_admission::slots(c).await?;
+    c.batch_execute(&format!(
+        "DO $$
+         DECLARE
+           fmt uuid := '{format_id}';
+           fmt_key text := (SELECT key FROM app.format WHERE id=fmt);
+           legal uuid;
+           expansion uuid;
+           card uuid;
+           printing uuid;
+           deck uuid;
+           revision uuid;
+         BEGIN
+           INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+             VALUES(gen_random_uuid()::text,now(),now()) RETURNING id INTO legal;
+           INSERT INTO app.card_set(external_set_ref,name)
+             VALUES(gen_random_uuid()::text,'Test event pool') RETURNING id INTO expansion;
+           FOR i IN 1..(CASE WHEN fmt_key='commander' THEN 3 ELSE 1 END) LOOP
+             INSERT INTO app.card_definition(oracle_ref,name,stage2_playable)
+               VALUES(gen_random_uuid()::text,'Event fixture '||i,true) RETURNING id INTO card;
+             INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,image_ref)
+               VALUES(card,expansion,gen_random_uuid()::text,'rare','nonfoil','fixture') RETURNING id INTO printing;
+             INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+               VALUES(card,fmt,legal,'legal');
+             INSERT INTO app.deck(source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,sleeve_id,dice_id)
+               VALUES ('system_pool','pool:'||gen_random_uuid(),'manifest:'||gen_random_uuid(),
+                      'open',fmt,'Scheduled bot '||i,'{back}','{sleeve}','{dice}') RETURNING id INTO deck;
+             INSERT INTO app.deck_revision(deck_id,revision_number,created_at)
+               VALUES(deck,1,now()) RETURNING id INTO revision;
+             INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity)
+               VALUES(revision,card,printing,CASE WHEN fmt_key='commander' THEN 'commander' ELSE 'main' END,
+                      CASE WHEN fmt_key='commander' THEN 1 ELSE 60 END);
+             UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=revision;
+             UPDATE app.deck AS d SET current_revision_id=revision WHERE d.id=deck;
+             INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,
+                                                  stage2_verified,active,legality_revision_id,commander_bracket)
+               VALUES(deck,fmt_key,'curated_seed','src:'||deck,'competitive',true,true,legal,
+                      CASE WHEN fmt_key='commander' THEN 3 END);
+           END LOOP;
+         END $$",
+    ))
+    .await?;
+    Ok(())
+}
+
 pub(super) async fn create_deck_revision(
     c: &tokio_postgres::Client,
     actor: Uuid,
@@ -75,6 +121,13 @@ pub(super) async fn create_deck_revision(
     let deck_id = Uuid::new_v4();
     let rev_id = Uuid::new_v4();
     let [back, sleeve, dice] = super::auth_admission::slots(c).await?;
+    for cosmetic in [back, sleeve, dice] {
+        c.execute(
+            "INSERT INTO app.cosmetic_grant(account_id,cosmetic_id,source_kind,state) VALUES($1,$2,'free','active')",
+            &[&actor, &cosmetic],
+        )
+        .await?;
+    }
     let name = format!("Test Deck {}", &deck_id.simple().to_string()[..8]);
     let in_transaction = super::in_open_transaction(c).await?;
     if !in_transaction {
@@ -90,6 +143,19 @@ pub(super) async fn create_deck_revision(
         &[&rev_id, &deck_id],
     )
     .await?;
+    if format_key.starts_with("ev-fmt-") {
+        // The payout test uses its own format and a complete constructed list.
+        let inserted = c
+            .execute(
+                "INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity)
+             SELECT $1,e.definition_id,e.printing_id,e.section,e.quantity
+             FROM app.deck d JOIN app.deck_entry e ON d.current_revision_id=e.revision_id
+             WHERE d.format_id=$2 AND d.source_kind='system_pool'",
+                &[&rev_id, &format_id],
+            )
+            .await?;
+        assert_eq!(inserted, 1);
+    }
     c.execute(
         "UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=$1",
         &[&rev_id],
@@ -224,45 +290,11 @@ async fn scheduled_commander_bracket_event_opens_enforces_bracket_and_fills_to_m
     assert_eq!(reg_p1["status"], "success", "{reg_p1}");
 
     // Scheduled fill draws three distinct, sealed decks from the published pool.
-    c.batch_execute(
-        "DO $$
-         DECLARE
-           fmt uuid := (SELECT id FROM app.format WHERE key='commander');
-           legal uuid;
-           expansion uuid;
-           card uuid;
-           printing uuid;
-           deck uuid;
-           revision uuid;
-         BEGIN
-           INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
-             VALUES(gen_random_uuid()::text,now(),now()) RETURNING id INTO legal;
-           INSERT INTO app.card_set(external_set_ref,name)
-             VALUES(gen_random_uuid()::text,'Scheduled Commander') RETURNING id INTO expansion;
-           FOR i IN 1..3 LOOP
-             INSERT INTO app.card_definition(oracle_ref,name,stage2_playable)
-               VALUES(gen_random_uuid()::text,'Fixture Commander '||i,true) RETURNING id INTO card;
-             INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish,image_ref)
-               VALUES(card,expansion,gen_random_uuid()::text,'rare','nonfoil','fixture') RETURNING id INTO printing;
-             INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
-               VALUES(card,fmt,legal,'legal');
-             INSERT INTO app.deck(source_kind,system_pool_ref,source_manifest_ref,mode,format_id,name,back_id,sleeve_id,dice_id)
-               SELECT 'system_pool','pool:'||gen_random_uuid(),'manifest:'||gen_random_uuid(),
-                      'open',fmt,'Scheduled bot '||i,back_id,sleeve_id,dice_id
-               FROM app.deck WHERE format_id=fmt AND source_kind='account' ORDER BY id LIMIT 1 RETURNING id INTO deck;
-             INSERT INTO app.deck_revision(deck_id,revision_number,created_at)
-               VALUES(deck,1,now()) RETURNING id INTO revision;
-             INSERT INTO app.deck_entry(revision_id,definition_id,printing_id,section,quantity)
-               VALUES(revision,card,printing,'commander',1);
-             UPDATE app.deck_revision SET sealed_at=clock_timestamp() WHERE id=revision;
-             UPDATE app.deck AS d SET current_revision_id=revision WHERE d.id=deck;
-             INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,
-                                                  stage2_verified,active,legality_revision_id,commander_bracket)
-               VALUES(deck,'commander','mtgjson_precon','src:'||deck,'competitive',true,true,legal,3);
-           END LOOP;
-         END $$",
-    )
-    .await?;
+    let format = c
+        .query_one("SELECT id FROM app.format WHERE key='commander'", &[])
+        .await?
+        .get(0);
+    seed_event_pool(&c, format).await?;
 
     // Move starts_at into the past with 1 ready human (< min_players = 4) -> backfills remaining
     // minimum seats with System Advanced AI bots, consumes the entry hold, and starts immediately.
