@@ -175,11 +175,11 @@ export function CrucibleApi({ api }: { api: Api }) {
     ? "Sending…"
     : ok
       ? "200 OK"
-      : api.status === 429
-        ? "429"
-        : api.status
-          ? "HTTP " + api.status
-          : "Offline";
+      : api.status
+        ? "HTTP " + api.status
+        : api.showFallback
+          ? "Offline"
+          : null;
   return (
     <section className={s.api}>
       <p>
@@ -211,9 +211,11 @@ export function CrucibleApi({ api }: { api: Api }) {
         <section className={s.codePanel}>
           <div className={s.codeHeading}>
             <h3>Response</h3>
-            <span role="status" className={s.status} data-ok={ok}>
-              {status}
-            </span>
+            {status && (
+              <span role="status" className={s.status} data-ok={ok}>
+                {status}
+              </span>
+            )}
             <button
               type="button"
               className={s.tool}
@@ -265,9 +267,8 @@ export function CrucibleApi({ api }: { api: Api }) {
               </div>
             </div>
           </div>
-          {!ok && (
+          {api.showFallback && (
             <div className={s.notice}>
-              {api.status === 429 ? "Rate limited. " : ""}
               {api.body ? "Last successful response" : "Bundled example"}
             </div>
           )}

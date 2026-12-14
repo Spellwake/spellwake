@@ -200,6 +200,15 @@ function CardArt({ printingId }: { printingId?: string | undefined }) {
   );
 }
 
+function EmptyCardList({ children }: { children: string }) {
+  return (
+    <p className={s.emptyList}>
+      <span>{children}</span>
+      <PartyHorn size="1.15em" aria-hidden="true" />
+    </p>
+  );
+}
+
 function Banlist({ manifest }: SectionProps) {
   return (
     <section>
@@ -214,9 +223,7 @@ function Banlist({ manifest }: SectionProps) {
       {manifest.banlist.entries.length > 0 ? (
         <CardList list={manifest.banlist} />
       ) : (
-        <p className={s.legend}>
-          No cards are banned this season <PartyHorn size="1.15em" />
-        </p>
+        <EmptyCardList>No cards are banned this season</EmptyCardList>
       )}
     </section>
   );
@@ -236,7 +243,7 @@ function Watchlist({ manifest, linked }: SectionProps & { linked: boolean }) {
       {manifest.watchlist.entries.length ? (
         <CardList list={manifest.watchlist} />
       ) : (
-        <p>No cards are under review.</p>
+        <EmptyCardList>No cards are watchlisted this season</EmptyCardList>
       )}
     </section>
   );
@@ -677,7 +684,7 @@ export function CrucibleFormatPage(): ReactElement {
                     <ChevronRight size="1em" aria-hidden="true" />
                   </time>
                 </button>
-                {!api.body && !api.pending && (
+                {!api.body && api.showFallback && (
                   <span className={s.fallback} role="status">
                     Showing saved schedule
                   </span>

@@ -415,11 +415,11 @@ export const legend = style({
   letterSpacing: ".025em",
 });
 globalStyle(`${heading} ${legend}`, { maxWidth: "46%", textAlign: "right" });
-globalStyle(`${legend} svg`, {
-  display: "inline-block",
-  verticalAlign: "-.18em",
-  marginLeft: t.space.xs,
-});
+export const emptyList = style([
+  legend,
+  { display: "flex", alignItems: "center", gap: t.space.sm },
+]);
+globalStyle(`${emptyList} svg`, { flexShrink: 0 });
 export const columns = style({
   display: "grid",
   gridTemplateColumns: "minmax(0,1fr)",
