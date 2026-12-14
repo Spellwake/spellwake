@@ -4,6 +4,11 @@
   "title": "Wave 9 KIC Triggers & Timing: Roaming Throne + Ward & Retarget, Dack Fayden + Venser ETB Control, Etali + Relentless Assault in Combat, Simultaneous Lethal Suppresses Blood Artist, Return the Favor + Rebound, Phasing Out Blitz Creature, BoC Target Before Crew",
   "category": "triggers-and-timing",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -40,16 +45,17 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #399/#400 I6Bv8AZoP1o-01/02, #333/#334 TsYV0FfBWEc-01/02, #311 zcpClfOlfk0-01, #272 0LodbscgYQE-01, #406 K5i9jHuvRyo-01, #382 6I9rCvBsfOE-02, #512 txyijRCeWa8-02)."
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #399/#400 I6Bv8AZoP1o-01/02, #333/#334 TsYV0FfBWEc-01/02, #311 zcpClfOlfk0-01, #272 0LodbscgYQE-01, #406 K5i9jHuvRyo-01, #382 6I9rCvBsfOE-02, #512 txyijRCeWa8-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for roaming-throne-ward-multiplication-and-retarget-triggers-new-ward, dack-fayden-keeps-etb-triggers-and-venser-targets-given-away-original, etali-casts-relentless-assault-during-combat-creates-zero-extra-phases, simultaneous-combat-lethal-sba-suppresses-eliminated-defenders-blood-artist, return-the-favor-copies-opponents-rebound-upkeep-trigger, phasing-out-blitz-creature-dodges-one-shot-end-step-sacrifice-permanently, beginning-of-combat-trigger-targets-chosen-before-priority-to-crew-vehicle."
   },
   "required_capabilities": [
-    "triggers.roaming-throne-doubles-ward-and-retarget-triggers-fresh-ward",
-    "triggers.dack-fayden-keeps-etb-control-after-giving-venser-away",
     "combat.etali-relentless-assault-in-combat-adds-zero-phases",
     "multiplayer.simultaneous-lethal-sba-suppresses-blood-artist-800-4d",
+    "triggers.boc-target-chosen-before-priority-to-crew",
     "triggers.copied-rebound-casts-opponents-exiled-spell",
+    "triggers.dack-fayden-keeps-etb-control-after-giving-venser-away",
     "triggers.phasing-out-blitz-dodges-delayed-sacrifice-permanently",
-    "triggers.boc-target-chosen-before-priority-to-crew"
+    "triggers.roaming-throne-doubles-ward-and-retarget-triggers-fresh-ward"
   ],
   "cards": {
     "throne": {
@@ -284,22 +290,16 @@
           "step": 2,
           "action": {
             "kind": "resolve-top",
-            "description": "Resolve first Ward {2} trigger (P2 pays {2})."
-          },
-          "checkpoint": {
-            "id": "first-ward-paid",
-            "assertions": []
+            "description": "Resolve first Ward {2} trigger (P2 pays {2}).",
+            "actor": "game"
           }
         },
         {
           "step": 3,
           "action": {
             "kind": "resolve-top",
-            "description": "Resolve second Ward {2} trigger (P2 pays remaining {2})."
-          },
-          "checkpoint": {
-            "id": "second-ward-paid",
-            "assertions": []
+            "description": "Resolve second Ward {2} trigger (P2 pays remaining {2}).",
+            "actor": "game"
           }
         },
         {
@@ -312,17 +312,14 @@
             "targets": [
               "bolt"
             ]
-          },
-          "checkpoint": {
-            "id": "retarget-triggered-fresh-ward-countering-bolt-cast",
-            "assertions": []
           }
         },
         {
           "step": 5,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Deflecting Swat retargeting Bolt to t2; t2 Ward {2} triggers twice fresh, P2 declines to pay, and Bolt is countered."
+            "description": "Resolve Deflecting Swat retargeting Bolt to t2; t2 Ward {2} triggers twice fresh, P2 declines to pay, and Bolt is countered.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "retarget-triggered-fresh-ward-countering-bolt",
@@ -349,6 +346,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "roaming-throne-ward-multiplication-and-retarget-triggers-new-ward",
+          "rules": [
+            "702.21a",
+            "603.2d",
+            "115.7a"
+          ],
+          "description": "P1 controls two Roaming Thrones naming Golem. P2 casts Lightning Bolt targeting Throne 1 (paying {4} for both Ward {2} triggers). P1 casts Deflecting Swat changing Bolt's target to Throne 2 -> Throne 2's Ward {2} triggers twice fresh; P2 has 0 mana left, so Bolt is countered."
         }
       ]
     },
@@ -413,17 +421,14 @@
             "actor": "p1",
             "source": "dack",
             "description": "P1 casts Dack Fayden, Helping Hand; Dack's ETB puts Venser onto the battlefield under P1's control then gives control to P2. P1 controls Venser's ETB trigger and chooses mode 2 targeting P2's Venser to create token copies."
-          },
-          "checkpoint": {
-            "id": "p2-controls-original-venser-and-p1-created-copy-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve dack."
+            "description": "Resolve dack.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p2-controls-original-venser-and-p1-created-copy",
@@ -446,6 +451,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dack-fayden-keeps-etb-triggers-and-venser-targets-given-away-original",
+          "rules": [
+            "603.2",
+            "603.3a",
+            "603.3b",
+            "603.3d",
+            "704.5j"
+          ],
+          "description": "Dack Fayden puts Venser, Fervent Forger onto the battlefield under P1's control and immediately transfers control of Venser to P2 within the same resolution. P1 controls Venser's waiting ETB trigger (CR 603.3a); when it stacks after Dack resolves (CR 603.3d), P2 already controls Venser, so P1 legally chooses mode 2 targeting P2's Venser to create copies."
         }
       ]
     },
@@ -508,17 +526,14 @@
               }
             ],
             "description": "P1 attacks with Etali, Primal Storm, triggering Etali."
-          },
-          "checkpoint": {
-            "id": "etali-triggered",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Etali's attack trigger exiles Relentless Assault and casts it during Declare Attackers, untapping Etali."
+            "description": "Etali's attack trigger exiles Relentless Assault and casts it during Declare Attackers, untapping Etali.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "etali-untapped-after-relentless-assault-in-combat",
@@ -541,7 +556,8 @@
           "action": {
             "kind": "advance-phase",
             "phase": "POSTCOMBAT_MAIN",
-            "description": "Combat resolves and game enters Postcombat Main Phase."
+            "description": "Combat resolves and game enters Postcombat Main Phase.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "postcombat-main-reached",
@@ -559,7 +575,8 @@
           "action": {
             "kind": "advance-phase",
             "phase": "END_STEP",
-            "description": "Advancing out of Postcombat Main goes straight to End Step (NO extra combat phase created by Relentless Assault)."
+            "description": "Advancing out of Postcombat Main goes straight to End Step (NO extra combat phase created by Relentless Assault).",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "no-extra-combat-phase-created",
@@ -571,6 +588,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "etali-casts-relentless-assault-during-combat-creates-zero-extra-phases",
+          "rules": [
+            "500.8",
+            "608.2g"
+          ],
+          "description": "Relentless Assault says 'After this main phase, there is an additional combat phase followed by an additional main phase.' When cast during Declare Attackers via Etali's attack trigger, it untaps Etali, but creates no extra combat or main phase after Postcombat Main."
         }
       ]
     },
@@ -640,10 +667,6 @@
               }
             ],
             "description": "P1 (at 1 life) attacks P2 (at 3 life) with 5/5 Trample Thunderfoot Baloth."
-          },
-          "checkpoint": {
-            "id": "baloth-attacking",
-            "assertions": []
           }
         },
         {
@@ -658,10 +681,6 @@
               }
             ],
             "description": "P2 blocks with Grizzly Bears (2/2)."
-          },
-          "checkpoint": {
-            "id": "bears-blocking",
-            "assertions": []
           }
         },
         {
@@ -697,6 +716,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-combat-lethal-sba-suppresses-eliminated-defenders-blood-artist",
+          "rules": [
+            "510.2",
+            "603.3",
+            "704.3",
+            "704.5a",
+            "800.4d"
+          ],
+          "description": "In a 3-player game, P1 attacks P2 with Thunderfoot Baloth (5/5 Trample) while P2 is at 3 life and controls Blood Artist + Grizzly Bears (which blocks). Combat damage simultaneously kills Bears and drops P2 to 0 life. SBA 704.5a eliminates P2 BEFORE waiting triggers stack, so P2's Blood Artist triggers never go on the stack (P1 stays at 1 life)."
         }
       ]
     },
@@ -786,17 +818,14 @@
             "targets": [
               "p1_bears"
             ]
-          },
-          "checkpoint": {
-            "id": "ephem-exiled-with-rebound-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve ephem."
+            "description": "Resolve ephem.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "ephem-exiled-with-rebound",
@@ -814,11 +843,8 @@
           "action": {
             "kind": "advance-to-next-turn",
             "phase": "PRECOMBAT_MAIN",
-            "description": "Advance through P2's turn."
-          },
-          "checkpoint": {
-            "id": "p2-turn",
-            "assertions": []
+            "description": "Advance through P2's turn.",
+            "actor": "game"
           }
         },
         {
@@ -826,7 +852,8 @@
           "action": {
             "kind": "advance-to-next-turn",
             "phase": "UPKEEP",
-            "description": "Advance to P1's upkeep where Ephemerate's Rebound trigger goes on the stack."
+            "description": "Advance to P1's upkeep where Ephemerate's Rebound trigger goes on the stack.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "rebound-trigger-on-stack",
@@ -851,17 +878,14 @@
             "modes": [
               0
             ]
-          },
-          "checkpoint": {
-            "id": "p2-cast-p1-ephemerate-to-p1-graveyard-cast",
-            "assertions": []
           }
         },
         {
           "step": 6,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve rtf."
+            "description": "Resolve rtf.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p2-cast-p1-ephemerate-to-p1-graveyard",
@@ -878,6 +902,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "return-the-favor-copies-opponents-rebound-upkeep-trigger",
+          "rules": [
+            "702.88a",
+            "707.10",
+            "400.3"
+          ],
+          "description": "P1 casts Ephemerate from hand (rebounding to exile). On P1's next upkeep, Rebound triggers. P2 casts Return the Favor (mode 1) copying P1's Rebound trigger; P2's copy resolves first, casting P1's exiled Ephemerate targeting P2's creature, after which Ephemerate goes to P1's graveyard."
         }
       ]
     },
@@ -949,17 +984,14 @@
             "source": "dog",
             "description": "P1 casts Tenacious Underdog from graveyard using Blitz {2}{B}{B}, Pay 2 life.",
             "ability": "blitz"
-          },
-          "checkpoint": {
-            "id": "dog-blitzed-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve dog."
+            "description": "Resolve dog.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "dog-blitzed",
@@ -987,17 +1019,14 @@
             "targets": [
               "dog"
             ]
-          },
-          "checkpoint": {
-            "id": "dog-phased-out-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve slip."
+            "description": "Resolve slip.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "dog-phased-out",
@@ -1015,11 +1044,8 @@
           "action": {
             "kind": "advance-to-next-turn",
             "phase": "PRECOMBAT_MAIN",
-            "description": "Advance through P1's end step (delayed Blitz sacrifice misses) and P2's turn."
-          },
-          "checkpoint": {
-            "id": "p2-turn-done",
-            "assertions": []
+            "description": "Advance through P1's end step (delayed Blitz sacrifice misses) and P2's turn.",
+            "actor": "game"
           }
         },
         {
@@ -1027,7 +1053,8 @@
           "action": {
             "kind": "advance-to-next-turn",
             "phase": "END_STEP",
-            "description": "Advance to P1's next turn (Underdog phases back in) and resolve P1's next End Step; Underdog is NOT sacrificed."
+            "description": "Advance to P1's next turn (Underdog phases back in) and resolve P1's next End Step; Underdog is NOT sacrificed.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "dog-survived-next-end-step",
@@ -1044,6 +1071,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phasing-out-blitz-creature-dodges-one-shot-end-step-sacrifice-permanently",
+          "rules": [
+            "702.152a",
+            "702.26b",
+            "603.7b"
+          ],
+          "description": "P1 casts Tenacious Underdog for its Blitz cost, then phases it out with Slip Out the Back before the End Step. Blitz's delayed end-step sacrifice trigger resolves while Underdog is phased out (doing nothing) and never triggers again after Underdog phases back in."
         }
       ]
     },
@@ -1093,18 +1131,16 @@
           "action": {
             "kind": "advance-phase",
             "phase": "BEGIN_COMBAT",
-            "description": "Advance straight from Precombat Main to Beginning of Combat without crewing Smuggler's Copter."
-          },
-          "checkpoint": {
-            "id": "boc-entered",
-            "assertions": []
+            "description": "Advance straight from Precombat Main to Beginning of Combat without crewing Smuggler's Copter.",
+            "actor": "game"
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Luminarch Aspirant's trigger resolves targeting Luminarch Aspirant itself (the only creature), NOT uncrewed Smuggler's Copter."
+            "description": "Luminarch Aspirant's trigger resolves targeting Luminarch Aspirant itself (the only creature), NOT uncrewed Smuggler's Copter.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "aspirant-got-counter-copter-got-zero",
@@ -1125,6 +1161,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "beginning-of-combat-trigger-targets-chosen-before-priority-to-crew-vehicle",
+          "rules": [
+            "507.2",
+            "603.3d",
+            "702.122a"
+          ],
+          "description": "When entering Beginning of Combat, Luminarch Aspirant's trigger stacks and chooses targets before any player receives priority to activate Crew. Uncrewed Smuggler's Copter is not a creature, so it cannot be targeted unless crewed in Precombat Main first."
         }
       ]
     }

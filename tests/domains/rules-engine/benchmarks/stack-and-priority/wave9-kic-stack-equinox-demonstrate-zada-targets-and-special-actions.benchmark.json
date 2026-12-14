@@ -4,6 +4,11 @@
   "title": "Wave 9 KIC Stack & Special Actions: Equinox Direct vs Indestructible/Bolt/Choice, Demonstrate Stack Order, Zada+Pyromancer & Mirrorwing Opponent Cast, Empty-Hand Discard & Up-To-N Zero Targets (115.6), Circling Vultures 116.2e & Manifested Grand Abolisher, Command Beacon Untargeted, Kozilek Trigger vs Mikokoro",
   "category": "stack-and-priority",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -36,16 +41,17 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #190/#191/#192 fYz934916Mc-01/02/03, #124 R2bJFq7HcFY-01, #250/#177/#197 9TpwvqUZNaE-01 & EJKUpquZnhE-01, #453 UPWqmLk2-NM-01, #142/#316 gtUOASEgLQQ-02 & 9Pwn2ZVOKGs-03, #235 6kPlTF0ZyLM-02, #292 tygcLjMoRVs-02)."
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #190/#191/#192 fYz934916Mc-01/02/03, #124 R2bJFq7HcFY-01, #250/#177/#197 9TpwvqUZNaE-01 & EJKUpquZnhE-01, #453 UPWqmLk2-NM-01, #142/#316 gtUOASEgLQQ-02 & 9Pwn2ZVOKGs-03, #235 6kPlTF0ZyLM-02, #292 tygcLjMoRVs-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty, demonstrate-opponents-copy-stacks-on-top-and-resolves-first, zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast, empty-hand-discard-target-and-up-to-n-zero-targets-115-6, circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher, command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana, kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order."
   },
   "required_capabilities": [
-    "stack.equinox-direct-destruction-vs-indestructible-and-bolt-sba",
-    "stack.demonstrate-opponent-copy-resolves-first",
-    "triggers.zada-resolution-time-count-and-mirrorwing-opponent-cast",
-    "targets.empty-hand-discard-and-up-to-n-zero-targets-115-6",
     "special-actions.circling-vultures-116-2e-and-manifested-grand-abolisher",
     "stack.command-beacon-untargeted-commander-903-9a",
-    "stack.kozilek-trigger-vs-mikokoro-lethal-draw"
+    "stack.demonstrate-opponent-copy-resolves-first",
+    "stack.equinox-direct-destruction-vs-indestructible-and-bolt-sba",
+    "stack.kozilek-trigger-vs-mikokoro-lethal-draw",
+    "targets.empty-hand-discard-and-up-to-n-zero-targets-115-6",
+    "triggers.zada-resolution-time-count-and-mirrorwing-opponent-cast"
   ],
   "cards": {
     "equinox": {
@@ -390,17 +396,14 @@
             "source": "vault",
             "description": "P1 animates Mutavault (2/2 land creature).",
             "ability": "becomes a 2/2"
-          },
-          "checkpoint": {
-            "id": "vault-animated-act",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve vault ability."
+            "description": "Resolve vault ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "vault-animated",
@@ -426,10 +429,6 @@
               "vault"
             ],
             "description": "P2 casts Murder targeting animated Mutavault."
-          },
-          "checkpoint": {
-            "id": "murder-on-stack",
-            "assertions": []
           }
         },
         {
@@ -440,17 +439,14 @@
             "source": "eq_land",
             "description": "P1 activates Equinox's granted ability targeting murder; Murder would directly destroy a land P1 controls so Murder is countered.",
             "target": "murder"
-          },
-          "checkpoint": {
-            "id": "equinox-countered-murder-act",
-            "assertions": []
           }
         },
         {
           "step": 5,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve eq_land ability."
+            "description": "Resolve eq_land ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "equinox-countered-murder",
@@ -478,10 +474,6 @@
               "vault"
             ],
             "description": "P2 casts Lightning Bolt targeting 2/2 animated Mutavault."
-          },
-          "checkpoint": {
-            "id": "bolt-on-stack",
-            "assertions": []
           }
         },
         {
@@ -492,17 +484,14 @@
             "source": "eq_land2",
             "description": "P1 activates second Equinox targeting bolt; Bolt itself only deals damage (SBA destroys Mutavault), so Equinox does NOT counter Bolt and Mutavault dies.",
             "target": "bolt"
-          },
-          "checkpoint": {
-            "id": "equinox-did-not-counter-bolt-vault-died-act",
-            "assertions": []
           }
         },
         {
           "step": 8,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve eq_land2 ability."
+            "description": "Resolve eq_land2 ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "equinox-did-not-counter-bolt-vault-died",
@@ -519,6 +508,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty",
+          "rules": [
+            "701.8a",
+            "702.12b",
+            "704.5g"
+          ],
+          "description": "Equinox checks what the targeted spell would directly destroy if it resolved right now. It counters Murder aimed at animated Mutavault (land creature), and does NOT counter Lightning Bolt aimed at animated Mutavault (SBA 704.5g destroys it, not Bolt)."
         }
       ]
     },
@@ -668,7 +668,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-top",
-            "description": "Resolve Demonstrate trigger choosing yes (copy for P1, then copy for P2 on top of the stack)."
+            "description": "Resolve Demonstrate trigger choosing yes (copy for P1, then copy for P2 on top of the stack).",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "three-copies-on-stack",
@@ -686,7 +687,8 @@
           "step": 3,
           "action": {
             "kind": "resolve-top",
-            "description": "Resolve top of stack: P2's copy resolves FIRST, putting P2's Hill Giant onto the battlefield while P1's Bears is still in graveyard."
+            "description": "Resolve top of stack: P2's copy resolves FIRST, putting P2's Hill Giant onto the battlefield while P1's Bears is still in graveyard.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p2-copy-resolved-first",
@@ -703,6 +705,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "demonstrate-opponents-copy-stacks-on-top-and-resolves-first",
+          "rules": [
+            "702.144a",
+            "707.10",
+            "405.5"
+          ],
+          "description": "P1 casts Incarnation Technique and chooses to Demonstrate, choosing P2. P1's copy goes on the stack first, then P2's copy on top. Resolving the top entry resolves P2's copy first (reanimating P2's Hill Giant before P1's copy/original resolve)."
         }
       ]
     },
@@ -827,17 +840,14 @@
             "targets": [
               "zada"
             ]
-          },
-          "checkpoint": {
-            "id": "zada-copied-onto-newly-created-elemental-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve expedite."
+            "description": "Resolve expedite.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "zada-copied-onto-newly-created-elemental",
@@ -866,17 +876,14 @@
             "targets": [
               "mw"
             ]
-          },
-          "checkpoint": {
-            "id": "mirrorwing-exiled-p2-bears-left-p1-others-safe-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve swords."
+            "description": "Resolve swords.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "mirrorwing-exiled-p2-bears-left-p1-others-safe",
@@ -903,6 +910,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast",
+          "rules": [
+            "603.3b",
+            "608.2h",
+            "707.10",
+            "115.9c"
+          ],
+          "description": "Part A: Casting Expedite targeting Zada triggers both Zada and Young Pyromancer; stacking Pyromancer on top creates a 1/1 Elemental first so Zada copies Expedite onto Pyromancer, Mirrorwing, and the new Elemental (4 total draws). Part B: P2 casting Swords to Plowshares on P1's Mirrorwing Dragon forces P2 to copy Swords onto P2's own Grizzly Bears."
         }
       ]
     },
@@ -979,17 +998,14 @@
             "targets": [
               "p2"
             ]
-          },
-          "checkpoint": {
-            "id": "mind-rot-resolved-no-waste-not-trigger-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve rot."
+            "description": "Resolve rot.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "mind-rot-resolved-no-waste-not-trigger",
@@ -1021,17 +1037,14 @@
             "description": "P1 activates Teferi, Time Raveler -3 choosing 0 targets (CR 115.6) and draws a card.",
             "ability": "-3",
             "targets": []
-          },
-          "checkpoint": {
-            "id": "teferi-zero-target-drew-card-act",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve t3f ability."
+            "description": "Resolve t3f ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "teferi-zero-target-drew-card",
@@ -1050,6 +1063,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "empty-hand-discard-target-and-up-to-n-zero-targets-115-6",
+          "rules": [
+            "115.1",
+            "115.6",
+            "608.2b",
+            "609.3"
+          ],
+          "description": "A player with 0 cards in hand is a legal target for Mind Rot, which discards 0 cards so Waste Not never triggers. Teferi, Time Raveler's -3 says 'up to one target', allowing 0 targets on an empty board (CR 115.6) and still drawing a card."
         }
       ]
     },
@@ -1200,7 +1225,8 @@
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Krosan Grip resolves destroying Sol Ring."
+            "description": "Krosan Grip resolves destroying Sol Ring.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "kgrip-resolved",
@@ -1232,6 +1258,20 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher",
+          "rules": [
+            "116.2b",
+            "116.2e",
+            "117.3a",
+            "117.3c",
+            "701.34b",
+            "702.61a"
+          ],
+          "description": "Part A: With P2's Krosan Grip (Split Second) on the stack, P1 takes Circling Vultures' special action (CR 116.2e) to discard it without using the stack. Part B: In upkeep, active player P1 turns manifested Grand Abolisher face up as a special action (CR 116.2b); Grand Abolisher immediately stops P2 from casting spells during P1's turn."
         }
       ]
     },
@@ -1327,17 +1367,14 @@
             "sacrifice": [
               "f1"
             ]
-          },
-          "checkpoint": {
-            "id": "lumra-retrieved-to-hand-by-command-beacon-act",
-            "assertions": []
           }
         },
         {
           "step": 3,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve zuran ability."
+            "description": "Resolve zuran ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "lumra-retrieved-to-hand-by-command-beacon",
@@ -1354,6 +1391,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana",
+          "rules": [
+            "115.1",
+            "608.2c",
+            "903.9a"
+          ],
+          "description": "Command Beacon does not target, so P1 activates it while commander Lumra is on battlefield, then sacrifices Forest to Zuran Orb -> Lumra becomes 0/0, dies (704.5f), moves to command zone via SBA 903.9a before Command Beacon resolves, returning Lumra to hand."
         }
       ]
     },
@@ -1424,17 +1472,14 @@
             "target": "p2",
             "ability": "mills",
             "description": "P1 activates Trenchpost milling Kozilek, Butcher of Truth from P2's library."
-          },
-          "checkpoint": {
-            "id": "trenchpost-activated",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-top",
-            "description": "Trenchpost resolves milling Kozilek -> Kozilek's shuffle trigger goes on the stack."
+            "description": "Trenchpost resolves milling Kozilek -> Kozilek's shuffle trigger goes on the stack.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "kozilek-shuffle-trigger-on-stack",
@@ -1461,17 +1506,14 @@
             "source": "mikokoro",
             "description": "In response to Kozilek's shuffle trigger, P1 activates Mikokoro, Center of the Sea; P2 attempts to draw from an empty library and loses via SBA 704.5b before Kozilek shuffles.",
             "ability": "Each player draws a card"
-          },
-          "checkpoint": {
-            "id": "p1-wins-before-kozilek-shuffles-act",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve mikokoro ability."
+            "description": "Resolve mikokoro ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p1-wins-before-kozilek-shuffles",
@@ -1482,6 +1524,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order",
+          "rules": [
+            "603.2",
+            "603.3",
+            "704.5b"
+          ],
+          "description": "Trenchpost mills Kozilek, Butcher of Truth from P2's 1-card library; Kozilek's shuffle is a triggered ability (CR 603.2) that uses the stack. With that trigger on the stack, P1 activates Mikokoro, Center of the Sea so P2 draws from an empty library and loses via SBA 704.5b before Kozilek shuffles."
         }
       ]
     }

@@ -4,6 +4,11 @@
   "title": "Wave 9 KIC Layers: Titania's Song + Reconfigure & Lingering, Swift Reconfiguration + Devoted Druid, Chain Veil 611.2c, P/T Stickers 123.8, Mind Bend Layer 3, Hand Size Timestamps",
   "category": "layers-and-sagas",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -48,16 +53,17 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #113 HdQpi7L-Sto-01, #133 GWhr9kiJA-s-02, #317 9Pwn2ZVOKGs-04, #318 bGYwVyvImMY-01, #205 93eUUrNdGXE-01, #195 yaiRPQ0xO7o-03, #488/#489 hdzleAf0ScM-01)."
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #113 HdQpi7L-Sto-01, #133 GWhr9kiJA-s-02, #317 9Pwn2ZVOKGs-04, #318 bGYwVyvImMY-01, #205 93eUUrNdGXE-01, #195 yaiRPQ0xO7o-03, #488/#489 hdzleAf0ScM-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for titanias-song-detaches-reconfigured-rabbit-battery-and-lingers, swift-reconfiguration-devoted-druid-noncreature-vehicle-no-sickness-no-sba, the-chain-veil-611-2c-grants-extra-loyalty-activation-to-blinked-planeswalker, pt-sticker-persists-in-graveyard-123-8-reveillark-targets-itself, mind-bend-layer3-urborg-swamp-to-island-and-sword-protection-shift, max-hand-size-timestamps-reliquary-tower-vs-null-profusion-402-2-613-11."
   },
   "required_capabilities": [
-    "layers.reconfigure-dependency-titanias-song-detach",
-    "layers.titanias-song-lingers-until-eot",
-    "layers.swift-reconfiguration-noncreature-vehicle",
     "layers.chain-veil-611-2c-blinked-planeswalker",
-    "stickers.pt-sticker-persists-in-graveyard-123-8",
+    "layers.hand-size-modifier-timestamps-402-2",
     "layers.mind-bend-layer3-urborg-and-sword",
-    "layers.hand-size-modifier-timestamps-402-2"
+    "layers.reconfigure-dependency-titanias-song-detach",
+    "layers.swift-reconfiguration-noncreature-vehicle",
+    "layers.titanias-song-lingers-until-eot",
+    "stickers.pt-sticker-persists-in-graveyard-123-8"
   ],
   "cards": {
     "titanias_song": {
@@ -336,17 +342,14 @@
             "actor": "p1",
             "source": "song",
             "description": "P1 casts Titania's Song."
-          },
-          "checkpoint": {
-            "id": "rabbit-detached-and-ring-animated-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve song."
+            "description": "Resolve song.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "rabbit-detached-and-ring-animated",
@@ -403,17 +406,14 @@
             "targets": [
               "song"
             ]
-          },
-          "checkpoint": {
-            "id": "song-lingers-on-sol-ring-until-eot-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve disenchant."
+            "description": "Resolve disenchant.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "song-lingers-on-sol-ring-until-eot",
@@ -456,6 +456,20 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "titanias-song-detaches-reconfigured-rabbit-battery-and-lingers",
+          "rules": [
+            "702.151b",
+            "613.8a",
+            "613.6",
+            "704.5n",
+            "301.5c",
+            "611.2a"
+          ],
+          "description": "Reconfigure removes Creature in Layer 4, so Titania's Song depends on it, animates Rabbit Battery, strips abilities, SBA 704.5n detaches it, and unattached Rabbit Battery becomes a native creature again with abilities. Destroying Titania's Song leaves Sol Ring animated without abilities until EOT."
         }
       ]
     },
@@ -512,17 +526,14 @@
             "actor": "p1",
             "source": "druid",
             "description": "P1 casts Devoted Druid (enters with summoning sickness)."
-          },
-          "checkpoint": {
-            "id": "druid-entered-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve druid."
+            "description": "Resolve druid.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "druid-entered",
@@ -545,17 +556,14 @@
             "targets": [
               "druid"
             ]
-          },
-          "checkpoint": {
-            "id": "druid-is-noncreature-vehicle-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve swift."
+            "description": "Resolve swift.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "druid-is-noncreature-vehicle",
@@ -600,17 +608,14 @@
             "source": "druid",
             "description": "P1 puts a first -1/-1 counter on Devoted Druid to untap it.",
             "ability": "Put a -1/-1 counter on this creature: Untap this creature."
-          },
-          "checkpoint": {
-            "id": "druid-untapped-1-counter-act",
-            "assertions": []
           }
         },
         {
           "step": 7,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve druid ability."
+            "description": "Resolve druid ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "druid-untapped-1-counter",
@@ -662,17 +667,14 @@
             "source": "druid",
             "description": "P1 puts a second -1/-1 counter on Devoted Druid (toughness would be 0 if it were a creature).",
             "ability": "Put a -1/-1 counter on this creature: Untap this creature."
-          },
-          "checkpoint": {
-            "id": "druid-survives-with-2-minus-counters-act",
-            "assertions": []
           }
         },
         {
           "step": 10,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve druid ability."
+            "description": "Resolve druid ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "druid-survives-with-2-minus-counters",
@@ -705,17 +707,14 @@
             "source": "druid",
             "description": "P1 puts a third -1/-1 counter on Devoted Druid; survives SBA 704.5f because it is not a creature.",
             "ability": "Put a -1/-1 counter on this creature: Untap this creature."
-          },
-          "checkpoint": {
-            "id": "druid-survives-with-3-minus-counters-act",
-            "assertions": []
           }
         },
         {
           "step": 12,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve druid ability."
+            "description": "Resolve druid ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "druid-survives-with-3-minus-counters",
@@ -734,6 +733,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "swift-reconfiguration-devoted-druid-noncreature-vehicle-no-sickness-no-sba",
+          "rules": [
+            "302.6",
+            "613.1d",
+            "704.5f"
+          ],
+          "description": "In Layer 4 Devoted Druid loses Creature and becomes a Vehicle artifact while keeping its abilities, so it can tap for {G} on its entry turn and take three -1/-1 counters without dying to CR 704.5f."
         }
       ]
     },
@@ -823,17 +833,14 @@
             "actor": "p1",
             "source": "veil",
             "description": "P1 activates The Chain Veil."
-          },
-          "checkpoint": {
-            "id": "veil-resolved-act",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve veil ability."
+            "description": "Resolve veil ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "veil-resolved",
@@ -855,17 +862,14 @@
             "description": "P1 activates Aminatou's -1 to blink Teferi, Temporal Archmage as a new object.",
             "ability": "-1: Exile another target permanent",
             "target": "teferi"
-          },
-          "checkpoint": {
-            "id": "teferi-blinked-act",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve aminatou ability."
+            "description": "Resolve aminatou ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "teferi-blinked",
@@ -894,17 +898,14 @@
             "description": "P1 activates blinked Teferi's -1 a first time to untap Sol Ring.",
             "ability": "-1: Untap",
             "target": "ring"
-          },
-          "checkpoint": {
-            "id": "teferi-first-activation-act",
-            "assertions": []
           }
         },
         {
           "step": 6,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve teferi ability."
+            "description": "Resolve teferi ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "teferi-first-activation",
@@ -933,17 +934,14 @@
             "description": "Under CR 611.2c, blinked Teferi also gets The Chain Veil's extra activation and activates -1 a second time to untap The Chain Veil.",
             "ability": "-1: Untap",
             "target": "veil"
-          },
-          "checkpoint": {
-            "id": "teferi-second-activation-via-chain-veil-act",
-            "assertions": []
           }
         },
         {
           "step": 8,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve teferi ability."
+            "description": "Resolve teferi ability.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "teferi-second-activation-via-chain-veil",
@@ -962,6 +960,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "the-chain-veil-611-2c-grants-extra-loyalty-activation-to-blinked-planeswalker",
+          "rules": [
+            "400.7",
+            "606.3",
+            "611.2c"
+          ],
+          "description": "The Chain Veil modifies the rules of the game for the rest of the turn rather than locking in objects at resolution, so after Aminatou blinks Teferi, Temporal Archmage, the returned Teferi can activate loyalty abilities twice."
         }
       ]
     },
@@ -1033,17 +1042,14 @@
             "actor": "p1",
             "source": "cmd_perf",
             "description": "P1 casts Command Performance choosing modes 3 (get two tickets) and 4 (put a 1/4 power/toughness sticker on Reveillark)."
-          },
-          "checkpoint": {
-            "id": "lark-has-2-1-pt-sticker-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Command Performance: get 2 tickets and put a Power/Toughness sticker (1/4) on Reveillark."
+            "description": "Resolve Command Performance: get 2 tickets and put a Power/Toughness sticker (1/4) on Reveillark.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "lark-has-1-4-pt-sticker",
@@ -1069,17 +1075,14 @@
             "actor": "p1",
             "source": "bart",
             "description": "P1 activates Bartolome del Presidio sacrificing Reveillark; Reveillark LTB trigger targets Reveillark itself in the graveyard (power 1 via CR 123.8) and returns it to the battlefield."
-          },
-          "checkpoint": {
-            "id": "lark-returned-itself-from-graveyard-act",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Bartolome ability and Reveillark LTB trigger (which targets Reveillark itself in the graveyard) returning Reveillark to the battlefield."
+            "description": "Resolve Bartolome ability and Reveillark LTB trigger (which targets Reveillark itself in the graveyard) returning Reveillark to the battlefield.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "lark-returned-itself-from-graveyard",
@@ -1097,6 +1100,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pt-sticker-persists-in-graveyard-123-8-reveillark-targets-itself",
+          "rules": [
+            "123.5",
+            "123.8",
+            "400.7m",
+            "613.4b",
+            "603.3d"
+          ],
+          "description": "Placing a 2/1 power/toughness sticker on Reveillark sets its base P/T to 2/1 both on the battlefield and in the graveyard (CR 123.8). When sacrificed to Bartolome del Presidio, Reveillark's LTB trigger sees power 2 in the graveyard and returns Reveillark to the battlefield."
         }
       ]
     },
@@ -1195,17 +1211,14 @@
             "targets": [
               "urborg"
             ]
-          },
-          "checkpoint": {
-            "id": "plains-is-now-island-cast",
-            "assertions": []
           }
         },
         {
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Mind Bend on Urborg choosing basic land type: change Swamp to Island."
+            "description": "Resolve Mind Bend on Urborg choosing basic land type: change Swamp to Island.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "plains-is-now-island",
@@ -1231,17 +1244,14 @@
             "targets": [
               "sword"
             ]
-          },
-          "checkpoint": {
-            "id": "pacifism-detached-by-white-protection-cast",
-            "assertions": []
           }
         },
         {
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Resolve Mind Bend on Sword of Feast and Famine choosing color: change black to white."
+            "description": "Resolve Mind Bend on Sword of Feast and Famine choosing color: change black to white.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "pacifism-detached-by-white-protection",
@@ -1253,6 +1263,21 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mind-bend-layer3-urborg-swamp-to-island-and-sword-protection-shift",
+          "rules": [
+            "612.1",
+            "612.2",
+            "613.1c",
+            "613.1d",
+            "305.6",
+            "702.16c",
+            "704.5m"
+          ],
+          "description": "Mind Bend changing Swamp to Island on Urborg applies in Layer 3 before Layer 4 so Plains becomes an Island; changing black to white on Sword of Feast and Famine gives equipped creature protection from white, detaching Pacifism via SBA 704.5m."
         }
       ]
     },
@@ -1340,7 +1365,8 @@
           "action": {
             "kind": "advance-phase",
             "phase": "CLEANUP",
-            "description": "Advance to cleanup without copying Reliquary Tower; Null Profusion has a newer timestamp than Reliquary Tower, forcing P1 to discard down to 2 cards."
+            "description": "Advance to cleanup without copying Reliquary Tower; Null Profusion has a newer timestamp than Reliquary Tower, forcing P1 to discard down to 2 cards.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "discarded-down-to-two-under-null-profusion",
@@ -1367,6 +1393,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "max-hand-size-timestamps-reliquary-tower-vs-null-profusion-402-2-613-11",
+          "rules": [
+            "402.2",
+            "514.1",
+            "613.11"
+          ],
+          "description": "When Null Profusion enters after Reliquary Tower, its newer timestamp sets maximum hand size to 2, forcing P1 to discard down to 2 cards at cleanup."
         }
       ]
     }

@@ -4,7 +4,11 @@
   "title": "Non-transitive Layer 4 dependency, Layer 6 granted-ability removal, noncreature dying with Kindred, and Devoid vs Layer 3 text change: Dralnu's Crusade + Arcane Adaptation + March of the Machines (CR 613.8a-c), Iron Man Armor vs The Wondrous Wasp (CR 704.5f), noncreature Heliod vs Kindred Bitterblossom with Kratos (CR 700.4/205.3d/205.3m), and Devoid Brutal Expulsion plus Artificial Evolution + Lord of Atlantis (CR 702.114a/903.4/613.1c-d)",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

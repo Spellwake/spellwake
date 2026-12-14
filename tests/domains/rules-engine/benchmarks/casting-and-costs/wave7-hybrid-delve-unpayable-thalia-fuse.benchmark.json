@@ -4,6 +4,11 @@
   "title": "Wave 7 Casting: Delve under Trinisphere, Unpayable As Foretold, Sacrificing Thalia in 601.2h, Omniscience Fuse, Chromatic Sphere Lab Maniac, Hybrid Reduction",
   "category": "casting-and-costs",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -28,14 +33,15 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for delve-treasure-cruise-under-trinisphere, as-foretold-casts-ancestral-vision-for-zero, sacrificing-thalia-to-bone-splinters-still-pays-tax, omniscience-fuses-wear-tear-from-hand, chromatic-sphere-empty-library-lab-maniac-wins, spectral-procession-hybrid-helm-of-awakening."
   },
   "required_capabilities": [
-    "casting.delve",
-    "casting.trinisphere",
     "casting.alternative-cost",
     "casting.cost-lock-in",
-    "casting.split-fuse"
+    "casting.delve",
+    "casting.split-fuse",
+    "casting.trinisphere"
   ],
   "cards": {
     "trinisphere": {
@@ -57,7 +63,7 @@
       "oracle_id": "9728dec9-d482-4c7a-8cdc-44d010dc878d",
       "mana_cost": "",
       "type_line": "Sorcery",
-      "oracle_text": "Suspend 4\u2014{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards."
+      "oracle_text": "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards."
     },
     "as_foretold": {
       "name": "As Foretold",
@@ -70,7 +76,7 @@
       "name": "Thalia, Guardian of Thraben",
       "oracle_id": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
       "mana_cost": "{1}{W}",
-      "type_line": "Legendary Creature \u2014 Human Soldier",
+      "type_line": "Legendary Creature — Human Soldier",
       "oracle_text": "First strike\nNoncreature spells cost {1} more to cast.",
       "power": "2",
       "toughness": "1"
@@ -86,7 +92,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -116,7 +122,7 @@
       "name": "Holy Strength",
       "oracle_id": "9357de36-f8be-4f49-b2c8-9fe9eaf82b07",
       "mana_cost": "{W}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant creature\nEnchanted creature gets +1/+2."
     },
     "sphere": {
@@ -130,7 +136,7 @@
       "name": "Laboratory Maniac",
       "oracle_id": "aa286dd5-aa19-446d-9003-684d81eb57ca",
       "mana_cost": "{2}{U}",
-      "type_line": "Creature \u2014 Human Wizard",
+      "type_line": "Creature — Human Wizard",
       "oracle_text": "If you would draw a card while your library has no cards in it, you win the game instead.",
       "power": "2",
       "toughness": "2"
@@ -160,7 +166,7 @@
       "name": "Forest",
       "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
       "mana_cost": "",
-      "type_line": "Basic Land \u2014 Forest",
+      "type_line": "Basic Land — Forest",
       "oracle_text": "({T}: Add {G}.)"
     }
   },
@@ -285,6 +291,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "delve-treasure-cruise-under-trinisphere",
+          "rules": [
+            "601.2f",
+            "601.2h",
+            "702.66a"
+          ],
+          "description": "Trinisphere checks total cost ({7}{U}, MV 8 >= 3) in CR 601.2f before Delve pays {7} in CR 601.2h."
+        }
       ]
     },
     {
@@ -357,6 +374,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "as-foretold-casts-ancestral-vision-for-zero",
+          "rules": [
+            "118.6",
+            "118.9"
+          ],
+          "description": "Although Ancestral Vision has an unpayable mana cost (CR 118.6), As Foretold supplies a payable {0} alternative cost."
         }
       ]
     },
@@ -433,6 +460,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sacrificing-thalia-to-bone-splinters-still-pays-tax",
+          "rules": [
+            "601.2f",
+            "601.2h"
+          ],
+          "description": "Total cost locks in at CR 601.2f ({1}{B}) while Thalia is still on the battlefield before CR 601.2h sacrifices her."
         }
       ]
     },
@@ -535,6 +572,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "omniscience-fuses-wear-tear-from-hand",
+          "rules": [
+            "118.9",
+            "702.102a",
+            "709.3a"
+          ],
+          "description": "Fuse allows casting both halves from hand, and Omnisciences {0} alternative cost covers the combined fused mana cost."
+        }
       ]
     },
     {
@@ -618,7 +666,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Both players pass priority; Chromatic Sphere resolves, adding mana and drawing from an empty library with Laboratory Maniac."
+            "description": "Both players pass priority; Chromatic Sphere resolves, adding mana and drawing from an empty library with Laboratory Maniac.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "p1-wins-via-lab-maniac",
@@ -629,6 +678,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chromatic-sphere-empty-library-lab-maniac-wins",
+          "rules": [
+            "605.1a",
+            "614.1a"
+          ],
+          "description": "Under CR 2026-09-25 605.1a, Chromatic Sphere's activated ability moves a card from a library (Draw a card), so it is NOT a mana ability and uses the stack; once it resolves, Laboratory Maniac replaces the empty-library draw with winning the game."
         }
       ]
     },
@@ -703,6 +762,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spectral-procession-hybrid-helm-of-awakening",
+          "rules": [
+            "107.4e",
+            "601.2b",
+            "601.2f"
+          ],
+          "description": "Monocolored hybrid choices happen in CR 601.2b before generic cost reductions in CR 601.2f."
         }
       ]
     }

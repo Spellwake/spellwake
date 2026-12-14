@@ -4,6 +4,11 @@
   "title": "Wave 8 KIC Layers & Stickers: Kudo Copy Layer, Weatherlight+Dress Down, Toph+Lattice+Zhao, Maze's End Stickers, Paradigm+Stickers",
   "category": "layers-and-sagas",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -40,14 +45,15 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #11 hJNghwq7Fxo-02, #12 hJNghwq7Fxo-03, #14 TaVUtYqMlmY-01, #76 aVvoUs0qHew-01, #46/#50/#52 y4CcEui3EUM-01 & A4ZRjQFQ2lw-02)."
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #11 hJNghwq7Fxo-02, #12 hJNghwq7Fxo-03, #14 TaVUtYqMlmY-01, #76 aVvoUs0qHew-01, #46/#50/#52 y4CcEui3EUM-01 & A4ZRjQFQ2lw-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect, weatherlight-compleated-layer4-creature-survives-dress-down-layer6, toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain, mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win, paradigm-name-sticker-and-reverberate-two-distinct-paradigms."
   },
   "required_capabilities": [
     "layers.layer1-copy-blocks-later-layers",
-    "layers.layer4-survives-layer6-no-reeval",
     "layers.layer4-dependency-chain",
-    "stickers.layer3-after-layer1-copy",
-    "paradigm.name-sticker-distinct-resolutions"
+    "layers.layer4-survives-layer6-no-reeval",
+    "paradigm.name-sticker-distinct-resolutions",
+    "stickers.layer3-after-layer1-copy"
   ],
   "cards": {
     "kudo": {
@@ -433,6 +439,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect",
+          "rules": [
+            "613.1a",
+            "613.1d",
+            "613.4b"
+          ],
+          "description": "Unlike Layer 6 ability removal (Dress Down), turning Kudo, King Among Bears into a copy of Grizzly Bears in Layer 1 via True Polymorph removes Kudo's static ability before Layer 4 begins, so Hill Giant remains a 3/3 Giant rather than a 2/2 Bear."
+        }
       ]
     },
     {
@@ -543,6 +560,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "weatherlight-compleated-layer4-creature-survives-dress-down-layer6",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.6"
+          ],
+          "description": "Weatherlight Compleated's Layer 4 static ability animates it into a Phyrexian creature when it has 4+ phyresis counters. Dress Down removes its abilities in Layer 6, but layer evaluation does not restart, so Weatherlight remains a 5/5 Phyrexian artifact creature without flying."
         }
       ]
     },
@@ -656,6 +684,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain",
+          "rules": [
+            "613.1d",
+            "613.8a",
+            "305.7"
+          ],
+          "description": "With Zhao (conqueror counter), Toph, and Mycosynth Lattice on board, Lattice applies first (everything becomes artifacts), then Toph (nontoken artifacts controlled by Toph's controller become lands), then Zhao (nonbasic lands become Mountains, stripping abilities and granting {T}: Add {R})."
         }
       ]
     },
@@ -1032,6 +1071,18 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win",
+          "rules": [
+            "123.6",
+            "613.1a",
+            "613.1c",
+            "707.2"
+          ],
+          "description": "Player A controls 7 distinct Guildgates, Baldur's Gate (8th), Mirran Safehouse (borrowing Maze's End from graveyard), and two Mirage Mirrors that receive distinct name stickers before copying Baldur's Gate. Because Layer 3 name stickers apply after Layer 1 copy effects, Player A controls 10 differently named Gates and wins via Maze's End's borrowed activation."
+        }
       ]
     },
     {
@@ -1382,6 +1433,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "paradigm-name-sticker-and-reverberate-two-distinct-paradigms",
+          "rules": [
+            "123.5",
+            "613.1c",
+            "702.192a",
+            "707.2"
+          ],
+          "description": "Scroll of Fate manifests Decorum Dissertation, Baaallerina puts a name sticker on it, Murder kills it (retaining the sticker per CR 123.5), Iroh flashes it back, and Reverberate copies it. Under CR 707.2 the Reverberate copy has base name 'Decorum Dissertation' while the original has the stickered name, so BOTH establish separate Paradigm delayed triggers under CR 702.192a."
         }
       ]
     }

@@ -4,7 +4,11 @@
   "title": "Static vs triggered Layer 6 timestamps (Kenrith's Transformation), Layer 4 surviving Layer 6 removal (Dryad + Curious Colossus vs Song of the Dryads), and batching reminder text",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

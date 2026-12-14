@@ -3451,8 +3451,9 @@ fn blue_loyal_raptor_copies_each_counter_kind_on_entering_dinosaur() {
         ALICE,
         GameCommand::CastWithResources {
             spell: spell_id,
-            target: Some(spellwake_engine::targets::TargetRef::Object(blue_id)),
+            target: None,
             payment: CastingPayment {
+                slot_targets: vec![vec![spellwake_engine::targets::TargetRef::Object(blue_id)]; 2],
                 mana: pay_mana(&[(ManaType::Green, 1)]),
                 ..CastingPayment::default()
             },
@@ -31113,7 +31114,7 @@ fn vorinclex_halve_counters_lowers_and_halves_opponent_permanent_and_player_coun
         "Opponent putting 3 poison counters on Vorinclex's controller must be halved to 1"
     );
 
-    // Alice (Vorinclex's controller) targets BOB with 3 poison counters -> NOT halved (Bob 1 -> 4)!
+    // Alice controls Vorinclex, so the three counters she puts on Bob double to six.
     let alice_poisons_bob = object(&g, 9).id();
     g = advance(
         &g,
@@ -31133,8 +31134,8 @@ fn vorinclex_halve_counters_lowers_and_halves_opponent_permanent_and_player_coun
     }
     assert_eq!(
         g.execution().poison_counters(BOB),
-        4.into(),
-        "Vorinclex's controller putting 3 poison counters on opponent must NOT be halved"
+        7.into(),
+        "Vorinclex doubles the counters its controller puts on an opponent"
     );
 }
 

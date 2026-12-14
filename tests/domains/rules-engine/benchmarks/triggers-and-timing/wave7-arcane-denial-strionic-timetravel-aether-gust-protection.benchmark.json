@@ -4,6 +4,11 @@
   "title": "Wave 7 Triggers & Actions: Double Arcane Denial Delayed Tracks, Strionic Resonator Triggered-Only Filter, Protection Detaching White Aura vs Shroud",
   "category": "triggers-and-timing",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -24,12 +29,13 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for double-arcane-denial-both-delayed-upkeep-triggers-draw, strionic-resonator-rejects-activated-ability-on-stack, protection-detaches-white-aura, shroud-keeps-existing-aura-attached."
   },
   "required_capabilities": [
-    "triggers.delayed-instance-isolation",
+    "combat.protection-aura-detach",
     "targeting.triggered-ability-only",
-    "combat.protection-aura-detach"
+    "triggers.delayed-instance-isolation"
   ],
   "cards": {
     "denial": {
@@ -57,7 +63,7 @@
       "name": "Neurok Transmuter",
       "oracle_id": "08a64b22-49da-415e-98ce-e1a61d3dfff3",
       "mana_cost": "{2}{U}",
-      "type_line": "Creature \u2014 Human Wizard",
+      "type_line": "Creature — Human Wizard",
       "oracle_text": "{U}: Target creature becomes an artifact in addition to its other types until end of turn.\n{U}: Until end of turn, target artifact creature becomes blue and isn't an artifact.",
       "power": "2",
       "toughness": "2"
@@ -73,7 +79,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -82,14 +88,14 @@
       "name": "Holy Strength",
       "oracle_id": "9357de36-f8be-4f49-b2c8-9fe9eaf82b07",
       "mana_cost": "{W}",
-      "type_line": "Enchantment \u2014 Aura",
+      "type_line": "Enchantment — Aura",
       "oracle_text": "Enchant creature\nEnchanted creature gets +1/+2."
     },
     "greaves": {
       "name": "Lightning Greaves",
       "oracle_id": "ca204b66-8d0c-431a-8d34-282f7c2d17da",
       "mana_cost": "{2}",
-      "type_line": "Artifact \u2014 Equipment",
+      "type_line": "Artifact — Equipment",
       "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}"
     },
     "gods_willing": {
@@ -264,6 +270,15 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "double-arcane-denial-both-delayed-upkeep-triggers-draw",
+          "rules": [
+            "603.7"
+          ],
+          "description": "CR 603.7: Each Arcane Denial creates an isolated per-instance delayed trigger; clearing the first must not erase the second."
+        }
       ]
     },
     {
@@ -344,6 +359,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "strionic-resonator-rejects-activated-ability-on-stack",
+          "rules": [
+            "115.1"
+          ],
+          "description": "CR 115.1: Target triggered ability you control must reject activated abilities on the stack."
         }
       ]
     },
@@ -430,6 +454,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "protection-detaches-white-aura",
+          "rules": [
+            "702.16c",
+            "704.5m"
+          ],
+          "description": "CR 702.16c: Protection immediately unattaches existing white Auras via CR 704.5m."
         }
       ]
     },
@@ -518,6 +552,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shroud-keeps-existing-aura-attached",
+          "rules": [
+            "702.18a"
+          ],
+          "description": "CR 702.18a: Shroud only prevents targeting; it never unattaches Auras that are already attached."
         }
       ]
     }

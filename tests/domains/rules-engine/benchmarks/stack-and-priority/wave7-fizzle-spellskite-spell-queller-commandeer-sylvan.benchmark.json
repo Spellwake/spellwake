@@ -4,6 +4,11 @@
   "title": "Wave 7 Stack & Targeting: Cryptic Command Fizzle, Seeds of Strength Triple-Target, Spellskite Illegal Redirect, Spell Queller Exiles Supreme Verdict, Gilded Drake Exchange Failure",
   "category": "stack-and-priority",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -32,13 +37,14 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for cryptic-command-fizzles-draws-zero-cards, seeds-of-strength-targets-same-creature-three-times, spellskite-illegal-lava-spike-redirect-noop, spell-queller-exiles-uncounterable-supreme-verdict, gilded-drake-exchange-fails-when-bounced."
   },
   "required_capabilities": [
-    "stack.fizzle",
-    "stack.target-redirect",
+    "stack.exchange-control",
     "stack.exile-uncounterable",
-    "stack.exchange-control"
+    "stack.fizzle",
+    "stack.target-redirect"
   ],
   "cards": {
     "cryptic": {
@@ -46,7 +52,7 @@
       "oracle_id": "a3e51a35-09df-4189-b131-08a21e6a557d",
       "mana_cost": "{1}{U}{U}{U}",
       "type_line": "Instant",
-      "oracle_text": "Choose two \u2014\n\u2022 Counter target spell.\n\u2022 Return target permanent to its owner's hand.\n\u2022 Tap all creatures your opponents control.\n\u2022 Draw a card."
+      "oracle_text": "Choose two —\n• Counter target spell.\n• Return target permanent to its owner's hand.\n• Tap all creatures your opponents control.\n• Draw a card."
     },
     "shock": {
       "name": "Shock",
@@ -73,7 +79,7 @@
       "name": "Grizzly Bears",
       "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
       "mana_cost": "{1}{G}",
-      "type_line": "Creature \u2014 Bear",
+      "type_line": "Creature — Bear",
       "oracle_text": "",
       "power": "2",
       "toughness": "2"
@@ -82,7 +88,7 @@
       "name": "Spellskite",
       "oracle_id": "e0aa6ce0-ca31-433b-ac6c-32b8675cdb71",
       "mana_cost": "{2}",
-      "type_line": "Artifact Creature \u2014 Phyrexian Horror",
+      "type_line": "Artifact Creature — Phyrexian Horror",
       "oracle_text": "{U/P}: Change a target of target spell or ability to this creature. ({U/P} can be paid with either {U} or 2 life.)",
       "power": "0",
       "toughness": "4"
@@ -91,14 +97,14 @@
       "name": "Lava Spike",
       "oracle_id": "2837888c-bfa8-4955-9334-0605ad409f7e",
       "mana_cost": "{R}",
-      "type_line": "Sorcery \u2014 Arcane",
+      "type_line": "Sorcery — Arcane",
       "oracle_text": "Lava Spike deals 3 damage to target player or planeswalker."
     },
     "queller": {
       "name": "Spell Queller",
       "oracle_id": "135135f2-1643-40db-91f2-bb7b956d212c",
       "mana_cost": "{1}{W}{U}",
-      "type_line": "Creature \u2014 Spirit",
+      "type_line": "Creature — Spirit",
       "oracle_text": "Flash\nFlying\nWhen this creature enters, exile target spell with mana value 4 or less.\nWhen this creature leaves the battlefield, the exiled card's owner may cast that card without paying its mana cost.",
       "power": "2",
       "toughness": "3"
@@ -114,7 +120,7 @@
       "name": "Gilded Drake",
       "oracle_id": "7f06c098-6482-4bf3-a9a1-110d6d5b5703",
       "mana_cost": "{1}{U}",
-      "type_line": "Creature \u2014 Drake",
+      "type_line": "Creature — Drake",
       "oracle_text": "Flying\nWhen this creature enters, exchange control of this creature and up to one target creature an opponent controls. If you don't or can't make an exchange, sacrifice this creature. This ability still resolves if its target becomes illegal.",
       "power": "3",
       "toughness": "3"
@@ -250,6 +256,15 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "cryptic-command-fizzles-draws-zero-cards",
+          "rules": [
+            "608.2b"
+          ],
+          "description": "CR 608.2b: Because Cryptic Commands sole target became illegal, none of its effects (including Draw a card) happen."
+        }
       ]
     },
     {
@@ -327,6 +342,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "seeds-of-strength-targets-same-creature-three-times",
+          "rules": [
+            "115.3"
+          ],
+          "description": "CR 115.3: Three separate instances of the word target allow targeting the same creature three times."
         }
       ]
     },
@@ -420,6 +444,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spellskite-illegal-lava-spike-redirect-noop",
+          "rules": [
+            "115.7a"
+          ],
+          "description": "CR 115.7a: Spellskite can target any spell on the stack, but cannot become the target of a player-only spell on resolution."
         }
       ]
     },
@@ -527,6 +560,15 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "spell-queller-exiles-uncounterable-supreme-verdict",
+          "rules": [
+            "701.13a"
+          ],
+          "description": "CR 701.13a: Spell Queller exiles target spell with MV <= 4 without countering it, bypassing Supreme Verdicts cant be countered."
+        }
       ]
     },
     {
@@ -628,6 +670,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "gilded-drake-exchange-fails-when-bounced",
+          "rules": [
+            "701.12a"
+          ],
+          "description": "CR 701.12a: Because Gilded Drake is no longer on the battlefield when its ETB resolves, no exchange occurs and P2 keeps Grizzly Bears."
         }
       ]
     }

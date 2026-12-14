@@ -4,6 +4,11 @@
   "title": "Wave 8 KIC Replacements & Kathril: Ojer Axonil+City on Fire, Blightsteel+Dauthi+RiP, Vigor+Protection+Grothama, Raphael+Torbran, Kathril Variants",
   "category": "replacement-effects",
   "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "MTG Comprehensive Rules (2026-09-25)",
@@ -28,14 +33,15 @@
     ]
   },
   "provenance": {
-    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #5 fTCaeDJ2eiQ-01, #6 fTCaeDJ2eiQ-02, #110 LI9y-xhDuVo-01, #38 hNJ-A7wKQ2c-01, #36 r66yRShsqig-01)."
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #5 fTCaeDJ2eiQ-01, #6 fTCaeDJ2eiQ-02, #110 LI9y-xhDuVo-01, #38 hNJ-A7wKQ2c-01, #36 r66yRShsqig-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for ojer-axonil-city-on-fire-shock-affected-opponent-chooses-6-not-12, blightsteel-colossus-dauthi-voidwalker-rest-in-peace-affected-owner-shuffles, colossal-dreadmaw-vigor-before-protection-grothama-fight-and-trample, raphael-the-muscle-damage-doubling-without-instead-ordered-before-torbran, kathril-aspect-warper-counts-distinct-hexproof-and-trample-variants."
   },
   "required_capabilities": [
-    "replacement.affected-player-damage-ordering-616-1",
+    "keywords.kathril-distinct-variants-702-11d",
     "replacement.affected-owner-zone-change-ordering-616-1",
-    "replacement.prevention-before-protection-vigor",
+    "replacement.affected-player-damage-ordering-616-1",
     "replacement.double-without-instead-701-10g",
-    "keywords.kathril-distinct-variants-702-11d"
+    "replacement.prevention-before-protection-vigor"
   ],
   "cards": {
     "ojer": {
@@ -340,6 +346,15 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "ojer-axonil-city-on-fire-shock-affected-opponent-chooses-6-not-12",
+          "rules": [
+            "616.1"
+          ],
+          "description": "Player A controls Ojer Axonil (power 4) and City on Fire and casts Shock at Player B. Under CR 616.1, affected opponent Player B applies City on Fire first (2*3=6), after which Ojer Axonil no longer applies since 6 is not less than 4, so Player B takes 6 instead of 12."
+        }
       ]
     },
     {
@@ -428,6 +443,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "blightsteel-colossus-dauthi-voidwalker-rest-in-peace-affected-owner-shuffles",
+          "rules": [
+            "616.1",
+            "614.6"
+          ],
+          "description": "When Player A sacrifices their Blightsteel Colossus to Ashnod's Altar while Player B controls Dauthi Voidwalker and Rest in Peace, all three replacement effects apply to the graveyard move. Under CR 616.1, affected owner/controller Player A chooses Blightsteel's shuffle replacement first so it goes to Player A's library instead of exile."
         }
       ]
     },
@@ -598,6 +623,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "colossal-dreadmaw-vigor-before-protection-grothama-fight-and-trample",
+          "rules": [
+            "616.1",
+            "702.16e",
+            "702.19b"
+          ],
+          "description": "Colossal Dreadmaw equipped with Sword of Feast and Famine (8/8, trample, protection from black and from green) attacks with Vigor and Grothama on board. Choosing to fight Grothama (10/8), Player A orders Vigor's prevention before protection from green under CR 616.1, preventing 10 damage to add ten +1/+1 counters (18/18). Blocked by 10/10 Metalwork Colossus, Dreadmaw assigns 10 lethal and tramples for 8, triggering Sword of Feast and Famine."
+        }
       ]
     },
     {
@@ -713,6 +749,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "raphael-the-muscle-damage-doubling-without-instead-ordered-before-torbran",
+          "rules": [
+            "616.1",
+            "701.10g"
+          ],
+          "description": "Raphael, the Muscle omits the word 'instead' yet doubles damage as a replacement effect under CR 701.10g. When a 2/3 Monastery Swiftspear (with a +1/+1 counter) deals 2 combat damage to an 8/8 blocker while Player A controls Raphael and Torbran, Player B chooses Raphael first (2*2=4) then Torbran (+2=6), so the 8/8 blocker survives."
         }
       ]
     },
@@ -869,6 +915,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kathril-aspect-warper-counts-distinct-hexproof-and-trample-variants",
+          "rules": [
+            "702.11d",
+            "702.1c"
+          ],
+          "description": "Under CR 702.11d and CR 702.1c, distinct hexproof and trample variants in the graveyard each generate their own keyword counter and an additional +1/+1 counter for Kathril, Aspect Warper. With Slippery Bogle (hexproof), Knight of Malice (first strike, hexproof from white), Knight of Grace (first strike, hexproof from black), Charging Badger (trample), and Thrasta (trample, trample over planeswalkers) in graveyard, Kathril places 6 distinct keyword counters and gets 6 +1/+1 counters (9/9)."
         }
       ]
     }
