@@ -10,6 +10,7 @@ export function seatPets(
   camera: T.PerspectiveCamera,
   base: string,
   dirty: () => void,
+  onMount?: (root: T.Object3D) => void,
 ) {
   const pets = new Map<string, SeatPet & { spec: PetSpec }>();
   const resources = new Map<PetSpec, Awaited<ReturnType<PetSpec["load"]>>>();
@@ -30,6 +31,7 @@ export function seatPets(
       let pet = pets.get(mat.seatId);
       if (!pet) {
         pet = { spec, ...shared.create() };
+        onMount?.(pet.root);
         scene.add(pet.root);
         pets.set(mat.seatId, pet);
       }

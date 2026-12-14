@@ -1,5 +1,6 @@
 import { loadSleeveFilm, type SleeveFilm, type SleeveFilmKind } from "spellwake-renderer-benchmark/sleeve-film";
 import { isCardBackPrint } from "./card-back-prints";
+import { TableAtmosphere } from "./table-atmosphere";
 import { CardLayers } from "./card-layers";
 import { OpeningRoll, type OpeningDie } from "./opening-roll";
 import { playmatDataMaps } from "./playmat-data-maps";
@@ -848,6 +849,7 @@ export function mountLiveMatchScene(
   orbitControls.minDistance = 8;
   orbitControls.maxDistance = 150;
 
+  const atmosphere = new TableAtmosphere();
   const boardGroup = new THREE.Group();
   scene.add(boardGroup);
 
@@ -1027,6 +1029,7 @@ export function mountLiveMatchScene(
     assetBaseUrl: activePlaymatAssetBaseUrl ?? "/",
     deckBoxColors: options.deckBoxColors,
     diceStyle: options.diceStyle ?? "cream",
+    onMount: root => atmosphere.attachGroup(root),
     onUpdate: () => {
       materialsChanged = true;
       boardShadowCheckNeeded = true;
@@ -1044,6 +1047,7 @@ export function mountLiveMatchScene(
       boardShadowCheckNeeded = true;
       scheduleRender();
     },
+    root => atmosphere.attachGroup(root),
   );
 
   // Real 3D portrait seals resting directly on the walnut tabletop (zero pedestals/auras).
@@ -1052,6 +1056,7 @@ export function mountLiveMatchScene(
         glbBaseUrl: options.sealGlbBaseUrl,
         buildGems: options.buildSealGems,
         onDirty: () => {
+          if (seatSealsRig) atmosphere.attachGroup(seatSealsRig.group);
           materialsChanged = true;
           boardShadowCheckNeeded = true;
           forceProject = true;
@@ -1254,7 +1259,16 @@ export function mountLiveMatchScene(
     }
   });
 
+  function syncAtmosphere() {
+    atmosphere.sync(
+      activeLightingMode === "baked" ? loadedRoom?.roomId : undefined,
+      matPoses,
+      latestState?.roomReversed,
+    );
+  }
+
   function syncEnvironmentAndLighting(): void {
+    syncAtmosphere();
     keyLight.shadow.needsUpdate = true;
     const hasRoom = loadedRoom !== null;
     const isBaked = activeLightingMode === "baked";
@@ -1677,6 +1691,11 @@ export function mountLiveMatchScene(
         cardWear,
       );
     }
+    // Leave the printed face and its transparent front film in neutral light.
+    for (const layer of [stockMat, sleeveSeamMat, sleeveStockMat, print, backing]) {
+      if (layer) atmosphere.attach(layer, true);
+    }
+    atmosphere.attach(deckLayerMat);
     return {
       bare,
       isToploader,
@@ -2536,6 +2555,7 @@ export function mountLiveMatchScene(
         topMesh.receiveShadow = true;
         group.add(baseMesh, topMesh);
         const releaseFinish = attachPlaymatFinish(finish, group, baseMesh, topMesh);
+        atmosphere.attachGroup(group);
         seatPlaymatGroup.add(group);
         entry = {
           group,
@@ -2567,6 +2587,7 @@ export function mountLiveMatchScene(
       );
     }
     matPoses = seatPlaymatWorldPoses;
+    syncAtmosphere();
     syncCamera(state, resized || fovChanged);
     companions.sync(seatPlaymatWorldPoses, state.seatPets);
     if (seatSealsRig) {
@@ -3676,7 +3697,10 @@ export function mountLiveMatchScene(
           : null;
         if (!reveal) openingRoll?.dispose();
         openingRoll = next;
-        if (next) scene.add(next.group);
+        if (next) {
+          atmosphere.attachGroup(next.group);
+          scene.add(next.group);
+        }
         // Three compiles hidden groups, so incoming gameplay can link
         // while the dice remain on an uncluttered stretch of walnut.
         boardGroup.visible = !next;

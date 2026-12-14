@@ -52,6 +52,7 @@ export type TabletopPropsOptions = {
   assetBaseUrl?: string | undefined;
   deckBoxColors?: readonly TabletopDeckBoxColor[] | undefined;
   diceStyle?: TabletopDiceStyle | undefined;
+  onMount?: (root: THREE.Group) => void;
   onUpdate?: (() => void) | undefined;
 };
 
@@ -118,11 +119,13 @@ export class TabletopPropsRig {
     endQuat: new THREE.Quaternion(),
   };
 
+  private readonly onMount: TabletopPropsOptions["onMount"];
   private readonly onUpdate?: (() => void) | undefined;
   private pendingDiceSpec: CosmeticDice3DSpec;
 
   constructor(options: TabletopPropsOptions) {
     this.group.name = "spellwake-tabletop-props";
+    this.onMount = options.onMount;
     this.onUpdate = options.onUpdate;
     this.group.add(this.deckBoxAnchor, this.diceAnchor);
     // Keep idle props hidden on the playmat so no gray box or loose dice/coin
@@ -192,6 +195,7 @@ export class TabletopPropsRig {
     if (assembly.coin) {
       this.coinGroup.add(assembly.coin);
     }
+    this.onMount?.(this.diceAnchor);
   }
 
   /** Position the props relative to the viewer's playmat without showing idle clutter. */
