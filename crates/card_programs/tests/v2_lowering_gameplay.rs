@@ -48275,6 +48275,15 @@ fn wave_c25_enlist_training_mentor_and_cephalid_facetaker() {
         ObjectZone::Exile,
         "Savior of Ollenbock training must trigger and exile Bob's Grizzly Bears"
     );
+    let shield = spellwake_engine::effects::CounterKind::Shield;
+    assert_eq!(
+        tm_game.execution().counters_of_kind(bear_id, shield),
+        1.into()
+    );
+    assert_eq!(
+        tm_game.execution().counters_of_kind(giant_id, shield),
+        0.into()
+    );
     // Bear (#4) is now 3/3 (from Mentor +1/+1 counter) WITH a shield counter from Aegis of the Legion!
     // Tap Mountain (#7) for {R} and cast Lightning Bolt (#6, 3 lethal damage) on Bear -> shield counter prevents it so Bear survives!
     tm_game = advance(
@@ -105247,7 +105256,8 @@ fn wave_c52_nephalia_academy_replaces_opponent_caused_discard_to_library_top() {
     assert_eq!(
         academy.zone_replacements[0].actions,
         ZoneActionPredicate::OneOf(std::collections::BTreeSet::from([
-            ZoneActionKind::EffectDiscard
+            ZoneActionKind::EffectDiscard,
+            ZoneActionKind::DiscardCost,
         ]))
     );
     assert_eq!(
