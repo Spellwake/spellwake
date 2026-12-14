@@ -1,4 +1,4 @@
-import { TABLE_DEPTH, TABLE_LENGTH } from "@spellwake/game-scene/table-dimensions";
+import { MAT_GAP, TABLE_DEPTH, TABLE_LENGTH } from "@spellwake/game-scene/table-dimensions";
 import { describe, expect, test } from "bun:test";
 import type {
   PlayerObject,
@@ -217,7 +217,7 @@ describe("fixed mat geometry", () => {
     }
   });
 
-  test.each([2, 3, 4, 5, 6])("all %i places share one seam and fit within the table", (count) => {
+  test.each([2, 3, 4, 5, 6])("all %i places share one gap and fit within the table", (count) => {
     const players = Array.from({ length: count }, (_, i) =>
       snapshot.players[i] ?? { ...snapshot.players[0]!, seatId: `extra-${i}` },
     );
@@ -229,8 +229,8 @@ describe("fixed mat geometry", () => {
         const row = playmats.filter((other) => other.y === mat.y && other !== mat);
         const offset = Math.abs(mat.x - viewport.width / 2);
         expect((offset + mat.width / 2) * scale).toBeLessThan(TABLE_LENGTH / 2);
-        expect(Math.abs(mat.y - viewport.height / 2)).toBeCloseTo(mat.height / 2);
-        expect(TABLE_DEPTH / 2 - mat.height * scale).toBeCloseTo(2.3);
+        expect((Math.abs(mat.y - viewport.height / 2) * 2 - mat.height) * scale).toBeCloseTo(MAT_GAP);
+        expect(TABLE_DEPTH / 2 - mat.height * scale - MAT_GAP / 2).toBeCloseTo(2.09);
         for (const other of row) expect(Math.abs(mat.x - other.x)).toBeGreaterThan(mat.width);
         if (count % 2 === 0) {
           expect(playmats.some((other) => other.y !== mat.y && other.x === mat.x)).toBeTrue();
@@ -239,7 +239,7 @@ describe("fixed mat geometry", () => {
     }
   });
 
-  test("the duel seam and physical mat dimensions survive viewport changes", () => {
+  test("the duel gap and physical mat dimensions survive viewport changes", () => {
     const duel = { ...snapshot, players: snapshot.players.slice(0, 2) };
     for (const viewport of [
       stage,
@@ -250,8 +250,8 @@ describe("fixed mat geometry", () => {
       const [near, far] = playmats;
       expect((near!.height * 32) / viewport.height).toBeCloseTo(12.1);
       expect(
-        ((near!.y - far!.y - near!.height) * 14) / near!.height,
-      ).toBeCloseTo(0);
+        ((near!.y - far!.y - near!.height) * 32) / viewport.height,
+      ).toBeCloseTo(0.42);
     }
   });
 

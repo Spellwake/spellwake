@@ -36,13 +36,15 @@ export interface SeatPlaymatWorldPose {
 }
 
 /** Seal on the rear lip, companion just inside the player’s upper right corner. */
-export function seatLanes(mat: SeatPlaymatWorldPose) {
+export function seatLanes(mat: SeatPlaymatWorldPose, pitch = 0) {
   const direction = mat.cz < 0 ? -1 : 1;
   return {
     sealX: mat.cx,
     z: mat.cz + direction * mat.mh * 0.58,
-    petX: mat.cx + direction * mat.mw * 0.412,
-    petZ: mat.cz - direction * mat.mh * 0.285,
+    petX: mat.cx + direction * mat.mw * 0.424,
+    // Both silhouettes rise toward the far rail in projection. Move the
+    // footing toward the viewer as the sightline gets shallower.
+    petZ: mat.cz - direction * mat.mh * 0.338 + Math.min(1.13, 1.02 * Math.tan(pitch)),
   };
 }
 

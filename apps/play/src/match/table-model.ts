@@ -1,4 +1,4 @@
-import { MAT_DEPTH } from "@spellwake/game-scene/table-dimensions";
+import { MAT_CENTER, MAT_DEPTH } from "@spellwake/game-scene/table-dimensions";
 import { isPlayableFromZone } from "./action-wiring";
 import { sameView } from "./snapshot-progress";
 import type {
@@ -784,8 +784,9 @@ export function layoutTable(
       });
     }
   }
-  // Opposing mats share the same seam at every seat count and camera angle.
+  // Opposing mats keep the same gap at every seat count and camera angle.
   const matHeight = (MAT_DEPTH * stage.height) / 32;
+  const centerOffset = (MAT_CENTER * stage.height) / 32;
   const unit = matHeight / MAT_HEIGHT;
   const matWidth = matHeight * PLAYMAT_ASPECT;
   const placements: Placement[] = [];
@@ -795,7 +796,7 @@ export function layoutTable(
   for (const slot of slots) {
     const { seatId, top, colOffset } = slot;
     const x = stage.width / 2 + colOffset * (matWidth + unit * 1.36);
-    const y = stage.height / 2 + (top ? -matHeight : matHeight) / 2;
+    const y = stage.height / 2 + (top ? -centerOffset : centerOffset);
     const mat = {
       seatId,
       x,

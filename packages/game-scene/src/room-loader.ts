@@ -3,6 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { batchTableProps, fitRoomTable } from "./room-table";
+import { mountRoomCandles, type RoomCandles } from "./room-candles";
 import { addSkylightReflection } from "./table-skylight";
 import type { GraphicsProfile, RenderLightingMode } from "./graphics";
 import {
@@ -24,6 +25,7 @@ type BakedMatRecord = {
 /** Loaded 3D Cycles Hybrid Lightmap room instance with dynamic chairs and quality control. */
 export type LoadedRoomInstance = {
   readonly roomId: string;
+  readonly candles: RoomCandles | undefined;
   readonly manifest: RoomManifest;
   readonly root: THREE.Group;
   readonly envTexture: THREE.Texture;
@@ -47,6 +49,7 @@ export type LoadedRoomInstance = {
 export type LoadRoomOptions = {
   roomId: string;
   manifestUrl: string;
+  loadCandleFlow?: () => Promise<Uint8Array>;
   dracoPath: string;
   texturesBaseUrl?: string | undefined;
   renderer: THREE.WebGLRenderer;
@@ -121,9 +124,11 @@ export async function loadBakedRoom(
   const ownedMaterials: THREE.Material[] = [];
   const ownedGeometries: THREE.BufferGeometry[] = [];
   let envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  let candles: RoomCandles | undefined;
   let glbRoot: THREE.Object3D | null = null;
 
   const disposePartial = (): void => {
+    candles?.dispose();
     for (const tex of ownedTextures) tex.dispose();
     for (const mat of ownedMaterials) mat.dispose();
     for (const geo of ownedGeometries) geo.dispose();
@@ -745,6 +750,11 @@ export async function loadBakedRoom(
     }
 
     batchTableProps(model);
+    candles = await mountRoomCandles(model, options.loadCandleFlow);
+    if (options.signal?.aborted) {
+      disposePartial();
+      return { status: "fail", reason: "Room load aborted" };
+    }
 
     // 5. Align room so native table center rests cleanly at (0, 0, 0)
     const [cx, cy, cz] = manifest.tableCenterThree;
@@ -1008,6 +1018,7 @@ export async function loadBakedRoom(
       status: "success",
       data: {
         roomId: options.roomId,
+        candles,
         manifest,
         root,
         envTexture,

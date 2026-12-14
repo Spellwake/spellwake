@@ -7,6 +7,7 @@ import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } fr
 import { handPreviewY } from "./hand-preview";
 import { tableShadowUpdates } from "./table-shadows";
 import { ROOM_SCALE } from "./room-table";
+import { loadWick } from "./wick";
 import { seatPets } from "./seat-pets";
 import { dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
 /**
@@ -3142,6 +3143,7 @@ export function mountLiveMatchScene(
 
     collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
+    loadedRoom?.candles?.beginFrame(reducedMotion ? 0 : now * 0.001);
     if (openingRoll) {
       if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
       boardMoved = true;
@@ -3209,7 +3211,7 @@ export function mountLiveMatchScene(
     dirty = false;
     if (animating || dirty) {
       rafId = requestAnimationFrame(renderFrame);
-    } else if (animateRims) {
+    } else if (animateRims || (!reducedMotion && loadedRoom?.candles?.drawn)) {
       // A still table need not run at the display refresh rate for wisps.
       rimTimer = window.setTimeout(scheduleRender, 46);
     }
@@ -3236,6 +3238,7 @@ export function mountLiveMatchScene(
     const result = await loadBakedRoom({
       roomId: request.roomId,
       manifestUrl: request.manifestUrl,
+      loadCandleFlow: () => loadWick(activePlaymatAssetBaseUrl ?? "/"),
       dracoPath:
         request.dracoPath ??
         joinAssetUrl(dirnameUrl(request.manifestUrl), "draco/"),

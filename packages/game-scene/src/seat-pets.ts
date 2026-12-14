@@ -1,4 +1,5 @@
 import * as T from "three";
+import { MAT_DEPTH } from "./table-dimensions";
 import { seatLanes, type SeatPlaymatWorldPose } from "./seat-seals-3d";
 import { petForId, type PetSpec, type SeatPet } from "./pets";
 
@@ -32,10 +33,7 @@ export function seatPets(
         scene.add(pet.root);
         pets.set(mat.seatId, pet);
       }
-      const scale = T.MathUtils.clamp(mat.mh * 0.071, 0.5, 1.05);
-      pet.root.scale.setScalar(scale);
-      const { petX, petZ: z } = seatLanes(mat);
-      pet.root.position.set(petX, 0.06 + 0.38 * scale, z);
+      pet.root.scale.setScalar(spec.table.scale * mat.mh / MAT_DEPTH);
     }
   }
   function sync(
@@ -135,10 +133,16 @@ export function seatPets(
     let active = false;
     let flaring = false;
     let offset = 0;
-    for (const pet of pets.values()) {
-      // A near-overhead camera must still see the pet silhouette.
-      pet.root.quaternion.copy(camera.quaternion);
-      pet.root.rotateX(0.24);
+    const pitch = T.MathUtils.clamp(Math.PI / 2 + camera.rotation.x, 0, Math.PI / 2);
+    for (const [seat, pet] of pets) {
+      const { mat } = pending.get(seat)!;
+      const { petX, petZ } = seatLanes(mat, pitch);
+      const { yaw, turn } = pet.spec.table;
+      const lean = Math.max(0, Math.PI / 2 - pitch - 0.48);
+      pet.root.position.set(petX, 0.09 + 0.52 * pet.root.scale.x * Math.sin(lean), petZ);
+      // Keep the models upright in perspective. In overhead views tip them
+      // toward the lens so the face remains visible, with both rows looking in.
+      pet.root.rotation.set(-lean, yaw - Math.sign(mat.cz) * turn, 0, "XYZ");
       active = pet.tick(now, reduced, offset) || active;
       if (pet.isFlaring(now)) flaring = true;
       offset += 1.73;

@@ -1,6 +1,6 @@
 import { BatchedMesh, Box3, Mesh, type Material, type Object3D } from "three";
 import type { RoomManifest } from "./room-manifest";
-import { MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
+import { MAT_CENTER, MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
 
 export { ROOM_SCALE, TABLE_DEPTH } from "./table-dimensions";
 
@@ -15,7 +15,7 @@ export function fitRoomTable(model: Object3D, manifest: RoomManifest) {
   if (!table || depth <= 0 || length <= 0 || worldScale <= 0) return;
   const half = TABLE_DEPTH / (2 * ROOM_SCALE * worldScale);
   const center = tableCenterThree[0];
-  const lip = half - MAT_DEPTH / (ROOM_SCALE * worldScale);
+  const lip = half - (MAT_CENTER + MAT_DEPTH / 2) / (ROOM_SCALE * worldScale);
   const chair = key(manifest.hero?.chairNodePattern ?? "dinnerchair");
   table.scale.x *= TABLE_LENGTH / (length * ROOM_SCALE * worldScale);
   table.scale.z *= (2 * half) / depth;

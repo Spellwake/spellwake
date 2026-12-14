@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { PerspectiveCamera, Vector3 } from "three";
+import { MAT_CENTER } from "./table-dimensions";
 import { seatLanes } from "./seat-seals-3d";
 import {
   dragTable,
@@ -17,7 +18,7 @@ function mats(count: number) {
     seatId: String(index),
     isViewer: index === 0,
     cx: (Math.floor(index / 2) - (count / 2 - 1) * 0.5) * 21.92,
-    cz: (index % 2 ? -1 : 1) * 6.05,
+    cz: (index % 2 ? -1 : 1) * MAT_CENTER,
     mw: 20.74,
     mh: 12.1,
   }));
@@ -196,9 +197,9 @@ describe("fixed-compass tabletop camera", () => {
       const edge = mat.cz + (Math.sign(mat.cz) * mat.mh) / 2;
       const sign = Math.sign(mat.cz);
       expect((z - edge) * sign).toBeGreaterThan(0.9);
-      expect((petX - mat.cx) * sign).toBeGreaterThan(mat.mw * 0.4);
-      expect(Math.abs(petX - mat.cx) + 1.62).toBeLessThan(mat.mw / 2);
-      expect((mat.cz - petZ) * sign).toBeGreaterThan(mat.mh * 0.28);
+      expect((petX - mat.cx) * sign).toBeGreaterThan(mat.mw * 0.42);
+      expect(Math.abs(petX - mat.cx) + 1.5).toBeLessThan(mat.mw / 2);
+      expect((mat.cz - petZ) * sign).toBeGreaterThan(mat.mh * 0.33);
       expect(Math.abs(petZ)).toBeGreaterThan(1.62);
     }
   });

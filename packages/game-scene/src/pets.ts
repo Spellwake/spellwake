@@ -4,6 +4,8 @@ import { WICK_ID, wickSubject, createWick, loadWick, wickVolume } from "./wick";
 export interface PetSpec {
   readonly id: string;
   readonly action: string;
+  /** Idle scale and yaw correction for the tabletop rig, independent of its store pose. */
+  readonly table: { scale: number; yaw: number; turn: number };
   readonly subject: typeof wickSubject;
   readonly load: (base: string) => Promise<{
     create: () => SeatPet;
@@ -23,6 +25,7 @@ export interface SeatPet {
 const pets: PetSpec[] = [
   {
     id: WICK_ID,
+    table: { scale: 0.54, yaw: 0, turn: 0.14 },
     action: "Stoke Wick",
     subject: wickSubject,
     async load(base) {
@@ -43,6 +46,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0002-4000-8000-000000000001",
+    table: { scale: 0.65, yaw: 0.64, turn: 0.68 },
     action: "Make Cinder breathe fire",
     async subject(base, trigger, preview) {
       const { cinderSubject } = await import("./cinder");
@@ -55,6 +59,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0003-4000-8000-000000000001",
+    table: { scale: 0.66, yaw: 0.29, turn: 0.38 },
     action: "Make Rattle fall apart",
     async subject(base, trigger, preview) {
       const { rattleSubject } = await import("./rattle");
@@ -67,6 +72,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0004-4000-8000-000000000001",
+    table: { scale: 0.68, yaw: 0.41, turn: 0.34 },
     action: "Make Gilt flip a coin",
     async subject(base, trigger, preview) {
       const { giltSubject } = await import("./gilt");
@@ -79,6 +85,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0005-4000-8000-000000000001",
+    table: { scale: 0.83, yaw: 0.57, turn: 0.45 },
     action: "Make Thistle grow wildflowers",
     async subject(base, trigger, preview) {
       const { thistleSubject } = await import("./thistle");
@@ -91,6 +98,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0006-4000-8000-000000000001",
+    table: { scale: 0.73, yaw: 0.2, turn: 0.16 },
     action: "Draw in Hollow’s disk",
     async subject(base, trigger, preview) {
       const { hollow } = await import("./hollow");
@@ -103,6 +111,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0007-4000-8000-000000000001",
+    table: { scale: 0.96, yaw: 1.026, turn: 0.84 },
     action: "Send Morrow flying",
     async subject(base, trigger, preview) {
       const { morrow } = await import("./morrow");
@@ -115,6 +124,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0008-4000-8000-000000000001",
+    table: { scale: 0.76, yaw: 0.524, turn: 0.4 },
     action: "Make Opal wobble",
     async subject(base, trigger, preview) {
       const { opal } = await import("./opal");
@@ -127,6 +137,7 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0009-4000-8000-000000000001",
+    table: { scale: 0.78, yaw: 0.187, turn: 0.27 },
     action: "Turn Vesper into stardust",
     async subject(base, trigger, preview) {
       const { vesper } = await import("./vesper");
