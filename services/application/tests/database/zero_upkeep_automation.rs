@@ -946,7 +946,7 @@ async fn weekly_limited_calendar_assigns_distinct_sets_per_slot() -> TestResult 
     let tx = c.transaction().await?;
 
     // Clear existing scheduled occurrences inside this rolled-back transaction and seed
-    // 10 flagship play_booster expansions so the 6 Fri/Sat core Limited slots draw from a full pool.
+    // 10 flagship play_booster expansions so the 8 Fri/Sat core Limited slots draw from a full pool.
     tx.batch_execute(
         "DELETE FROM app.collection_scheduled_occurrence;
          DELETE FROM app.automated_release_schedule;",
@@ -997,9 +997,9 @@ async fn weekly_limited_calendar_assigns_distinct_sets_per_slot() -> TestResult 
         .get(0);
     assert!(inserted >= 40, "expected full schedule, got {inserted}");
 
-    // Find the first complete Mon-Sun ISO week inside the 14-day horizon and confirm all 6
-    // core Fri/Sat Limited slots (3x Keeper Draft, 2x Phantom Draft, 1x Keeper Sealed) use
-    // 6 distinct sets.
+    // Find the first complete Mon-Sun ISO week inside the 14-day horizon and confirm all 8
+    // core Fri/Sat Limited slots (two Keeper Drafts, one Phantom Draft and one Sealed per format) use
+    // 8 distinct sets.
     let rows = tx
         .query(
             "WITH core_limited AS (
@@ -1016,7 +1016,7 @@ async fn weekly_limited_calendar_assigns_distinct_sets_per_slot() -> TestResult 
                SELECT week_idx
                FROM core_limited
                GROUP BY week_idx
-               HAVING count(*) = 6
+               HAVING count(*) = 8
                ORDER BY week_idx ASC
                LIMIT 1
              )
@@ -1030,15 +1030,15 @@ async fn weekly_limited_calendar_assigns_distinct_sets_per_slot() -> TestResult 
 
     assert_eq!(
         rows.len(),
-        6,
-        "expected 6 core Limited slots in a full week"
+        8,
+        "expected 8 core Limited slots in a full week"
     );
     let sets: Vec<String> = rows.iter().map(|r| r.get::<_, String>(1)).collect();
     let unique: std::collections::BTreeSet<&str> = sets.iter().map(String::as_str).collect();
     assert_eq!(
         unique.len(),
-        6,
-        "expected 6 distinct sets across Fri/Sat core Limited events, got {sets:?}"
+        8,
+        "expected 8 distinct sets across Fri/Sat core Limited events, got {sets:?}"
     );
 
     tx.rollback().await?;

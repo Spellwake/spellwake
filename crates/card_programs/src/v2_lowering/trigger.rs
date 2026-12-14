@@ -2631,7 +2631,11 @@ fn trigger_event_involves_attached_host(ev: &v2::TriggerEvent) -> bool {
             source: Some(subj), ..
         } => is_host(subj),
         v2::TriggerEvent::Blocks { subject, .. }
-        | v2::TriggerEvent::BecomesBlocked { subject, .. } => is_host(subject),
+        | v2::TriggerEvent::BecomesBlocked { subject, .. }
+        | v2::TriggerEvent::SubjectState {
+            subject,
+            event: v2::SubjectTriggerKind::Mentors,
+        } => is_host(subject),
         _ => false,
     }
 }
@@ -2677,6 +2681,11 @@ fn trigger_event_establishes_attached_host_antecedent(ev: &v2::TriggerEvent) -> 
             subject, blocked, ..
         } => is_host(subject) && blocked.is_none(),
         v2::TriggerEvent::BecomesBlocked { subject, by, .. } => is_host(subject) && by.is_none(),
+        // The mentor is the host, but "that creature" is the recipient of the counter.
+        v2::TriggerEvent::SubjectState {
+            event: v2::SubjectTriggerKind::Mentors,
+            ..
+        } => false,
         // `Dies` and `BecomesTarget` have distinct/LKI `TriggerSubject` (the dying permanent's LKI
         // after leaving battlefield, or the targeting spell/ability) — do not shadow with AttachedHost.
         v2::TriggerEvent::ZoneChange { subject, .. }
