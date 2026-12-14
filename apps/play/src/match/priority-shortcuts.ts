@@ -1,8 +1,8 @@
+import { resolveControlKey, type KeyboardEventLike } from "./control-input";
 import {
   DEFAULT_MATCH_CONTROLS,
-  inferEventCode,
-  isControlModifierChord,
-  matchActionBinding,
+  PRIORITY_ACTIONS,
+  type GameplayControlActionId,
   type MatchControlsConfig,
 } from "./controls";
 
@@ -31,100 +31,9 @@ export function createInitialPriorityState(): PriorityShortcutState {
   };
 }
 
-export type PriorityShortcutCommand =
-  | { readonly kind: "pass_or_resolve" }
-  | { readonly kind: "toggle_smart_yield_eot" }
-  | { readonly kind: "toggle_hard_yield_eot" }
-  | { readonly kind: "toggle_full_control" }
-  | { readonly kind: "arm_full_control_once" }
-  | { readonly kind: "undo_mana" }
-  | { readonly kind: "cancel_yields" };
+export type PriorityShortcutCommand = { readonly kind: GameplayControlActionId };
 
-export interface KeyboardEventLike {
-  readonly key: string;
-  readonly code?: string;
-  readonly ctrlKey: boolean;
-  readonly shiftKey: boolean;
-  readonly altKey: boolean;
-  readonly metaKey: boolean;
-  readonly repeat?: boolean;
-  readonly target?:
-    | EventTarget
-    | {
-        readonly tagName?: string;
-        readonly isContentEditable?: boolean;
-        readonly closest?: (selector: string) => unknown;
-      }
-    | null;
-}
-
-const INTERACTIVE_SELECTOR =
-  'button, a, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="combobox"], [role="listbox"], [role="log"]';
-
-export function isEditableTarget(
-  target: KeyboardEventLike["target"],
-): boolean {
-  if (!target || typeof target !== "object") return false;
-  const candidate = target as {
-    readonly tagName?: unknown;
-    readonly isContentEditable?: unknown;
-  };
-  if (candidate.isContentEditable === true) return true;
-  const tag =
-    typeof candidate.tagName === "string"
-      ? candidate.tagName.toUpperCase()
-      : "";
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-}
-
-export function isInteractiveTarget(
-  target: KeyboardEventLike["target"],
-): boolean {
-  if (!target || typeof target !== "object") return false;
-  const candidate = target as {
-    readonly tagName?: unknown;
-    readonly closest?: unknown;
-  };
-  const tag =
-    typeof candidate.tagName === "string"
-      ? candidate.tagName.toUpperCase()
-      : "";
-  if (tag === "BUTTON" || tag === "A") return true;
-  if (typeof candidate.closest === "function") {
-    return Boolean(
-      (candidate.closest as (selector: string) => unknown)(INTERACTIVE_SELECTOR),
-    );
-  }
-  return false;
-}
-
-const PRIORITY_COMMAND_ORDER: readonly PriorityShortcutCommand["kind"][] = [
-  "toggle_hard_yield_eot",
-  "toggle_smart_yield_eot",
-  "toggle_full_control",
-  "arm_full_control_once",
-  "pass_or_resolve",
-  "undo_mana",
-  "cancel_yields",
-];
-
-/**
- * Resolves a standalone Control or Control+Shift release chord against the
- * player's configured gameplay bindings.
- */
-export function resolveControlChordCommand(
-  controls: MatchControlsConfig,
-  shiftSeen: boolean,
-): PriorityShortcutCommand | null {
-  for (const kind of PRIORITY_COMMAND_ORDER) {
-    const binding = controls.bindings[kind].keyboard;
-    if (!isControlModifierChord(binding)) continue;
-    if (Boolean(binding?.shift) === shiftSeen) {
-      return { kind };
-    }
-  }
-  return null;
-}
+export { isEditableTarget, isInteractiveTarget, type KeyboardEventLike } from "./control-input";
 
 /**
  * Translates a match table keyboard event into a deterministic priority command
@@ -138,25 +47,9 @@ export function resolvePriorityShortcut(
     readonly controls?: MatchControlsConfig;
   } = {},
 ): PriorityShortcutCommand | null {
-  if (options.modalOpen || event.repeat || isEditableTarget(event.target)) {
-    return null;
-  }
-  const controls = options.controls ?? DEFAULT_MATCH_CONTROLS;
-  const eventCode = inferEventCode(event);
-
-  for (const kind of PRIORITY_COMMAND_ORDER) {
-    const entry = controls.bindings[kind];
-    if (!matchActionBinding(event, entry)) continue;
-    if (
-      kind === "pass_or_resolve" &&
-      (eventCode === "Space" || eventCode === "Enter") &&
-      isInteractiveTarget(event.target)
-    ) {
-      return null;
-    }
-    return { kind };
-  }
-  return null;
+  if (options.modalOpen) return null;
+  const kind = resolveControlKey(options.controls ?? DEFAULT_MATCH_CONTROLS, PRIORITY_ACTIONS, event);
+  return kind ? { kind } : null;
 }
 
 export function applyPriorityShortcut(

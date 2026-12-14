@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { useAtom } from "jotai";
-import { Camera, RotateCcw } from "@spellwake/ui/icons";
+import { useAtomValue, useSetAtom } from "jotai";
+import { Camera, RotateCcw, X } from "@spellwake/ui/icons";
 import { RadioGroup, SelectMenu, SettingSwitch, toast } from "@spellwake/ui";
 import {
   DEFAULT_MATCH_CONTROLS,
@@ -16,7 +16,7 @@ import {
   matchControlsAtom,
   parseGamepadGlyphOverride,
   parseSeatCameraBehavior,
-  readMatchControls,
+  activeControlsAtom,
   rebindMatchControl,
   rebindMatchGamepadControl,
   resetMatchControl,
@@ -32,6 +32,7 @@ import {
   type ControllerGlyphFamily,
 } from "../../match/gamepad-profiles";
 import {
+  enterGamepadCapture,
   listenForGamepadBindingCapture,
   useConnectedControllers,
 } from "../../match/use-match-gamepad";
@@ -54,12 +55,14 @@ const GAMEPLAY_DEFINITIONS = MATCH_CONTROL_DEFINITIONS.filter(
  */
 export function MatchControlsPanel({
   active,
+  standalone = false,
 }: {
+  readonly standalone?: boolean;
   /** True while the Controls tab is visible inside an open Settings dialog. */
   readonly active: boolean;
 }): ReactElement {
-  const [stored, store] = useAtom(matchControlsAtom);
-  const controls = readMatchControls(stored);
+  const store = useSetAtom(matchControlsAtom);
+  const controls = useAtomValue(activeControlsAtom);
   const controllers = useConnectedControllers();
   const primaryController = controllers[0] ?? null;
 
@@ -82,6 +85,7 @@ export function MatchControlsPanel({
   useEffect(() => {
     if (!listeningAction || device !== "keyboard") return;
 
+    const stopPadInput = enterGamepadCapture();
     const pendingCtrl = {
       down: false,
       shiftSeen: false,
@@ -158,6 +162,7 @@ export function MatchControlsPanel({
     window.addEventListener("keyup", onKeyUp, { capture: true });
     window.addEventListener("blur", onBlur);
     return () => {
+      stopPadInput();
       window.removeEventListener("keydown", onKeyDown, { capture: true });
       window.removeEventListener("keyup", onKeyUp, { capture: true });
       window.removeEventListener("blur", onBlur);
@@ -224,13 +229,29 @@ export function MatchControlsPanel({
         ? "Press key…"
         : "Press button…"
       : isKeyboard
-        ? formatKeyBinding(entry.keyboard)
+        ? [entry.keyboard, entry.secondaryKeyboard].filter(Boolean).map(key => formatKeyBinding(key!)).join(" / ") || "Unbound"
         : formatGamepadBinding(entry.gamepad, effectiveGlyphFamily);
 
     return (
       <div key={def.id} className={s.keybindRow}>
         <span className={account.rowTitle}>{def.label}</span>
         <span className={s.keybindActions}>
+          {currentBinding && !listening && (
+            <button
+              type="button"
+              className={s.keybindReset}
+              aria-label={`Clear ${def.label} binding`}
+              title="Clear binding"
+              onClick={() => {
+                setListeningAction(null);
+                store(isKeyboard
+                  ? rebindMatchControl(controls, def.id, null).config
+                  : rebindMatchGamepadControl(controls, def.id, null).config);
+              }}
+            >
+              <X size={14} strokeWidth={1.8} aria-hidden="true" />
+            </button>
+          )}
           {customized && (
             <button
               type="button"
@@ -272,7 +293,7 @@ export function MatchControlsPanel({
   const anyCustomized = hasCustomMatchControls(controls);
 
   return (
-    <div className={s.settingGroup} role="tabpanel" aria-label="Controls">
+    <div className={s.settingGroup} role={standalone ? "group" : "tabpanel"} aria-label="Controls">
       <div className={s.controlsDeviceBar}>
         <RadioGroup
           treatment="segmented"
@@ -337,6 +358,12 @@ export function MatchControlsPanel({
         </>
       )}
 
+      <h3 className={s.controlsSectionHeading}>Priority</h3>
+      {GAMEPLAY_DEFINITIONS.map(renderRow)}
+
+      <h3 className={s.controlsSectionHeading}>Table</h3>
+      {MATCH_CONTROL_DEFINITIONS.filter(def => def.group === "table").map(renderRow)}
+
       <h3 className={s.controlsSectionHeading}>Camera</h3>
       <div className={account.staticRow}>
         <span className={account.rowLeft}>
@@ -362,8 +389,8 @@ export function MatchControlsPanel({
       </div>
       {CAMERA_DEFINITIONS.map(renderRow)}
 
-      <h3 className={s.controlsSectionHeading}>Priority</h3>
-      {GAMEPLAY_DEFINITIONS.map(renderRow)}
+      <h3 className={s.controlsSectionHeading}>Menus and builders</h3>
+      {MATCH_CONTROL_DEFINITIONS.filter(def => def.group === "navigation").map(renderRow)}
 
       <div className={s.controlsFooter}>
         <button

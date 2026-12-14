@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { listenForControlKeys, resolveControlKey } from "./control-input";
 import { listenForCameraGamepad } from "./camera-gamepad";
 import { isGamepadCaptureActive } from "./use-match-gamepad";
 import { useAtomValue } from "jotai";
@@ -6,9 +7,8 @@ import {
   CAMERA_PEEK_HOLD_MS,
   SEAT_VIEW_ACTION_IDS,
   inferEventCode,
-  matchActionBinding,
-  matchControlsAtom,
-  readMatchControls,
+  activeControlsAtom,
+  CAMERA_ACTIONS,
   type CameraControlActionId,
   type MatchControlsConfig,
 } from "./controls";
@@ -51,24 +51,7 @@ function resolveCameraAction(
   event: KeyboardEventLike,
   controls: MatchControlsConfig,
 ): CameraControlActionId | null {
-  if (matchActionBinding(event, controls.bindings.view_home)) {
-    return "view_home";
-  }
-  if (matchActionBinding(event, controls.bindings.toggle_overview)) {
-    return "toggle_overview";
-  }
-  if (matchActionBinding(event, controls.bindings.view_prev_seat)) {
-    return "view_prev_seat";
-  }
-  if (matchActionBinding(event, controls.bindings.view_next_seat)) {
-    return "view_next_seat";
-  }
-  for (const actionId of SEAT_VIEW_ACTION_IDS) {
-    if (matchActionBinding(event, controls.bindings[actionId])) {
-      return actionId;
-    }
-  }
-  return null;
+  return resolveControlKey(controls, CAMERA_ACTIONS, event);
 }
 
 /**
@@ -313,11 +296,7 @@ export function useTableCameraHotkeys({
   readonly onChangeView: (next: TableView) => void;
   readonly disabled?: boolean;
 }): { visit: (next: TableView) => void; toggleOverview: () => void } {
-  const storedControls = useAtomValue(matchControlsAtom);
-  const controls = useMemo(
-    () => readMatchControls(storedControls),
-    [storedControls],
-  );
+  const controls = useAtomValue(activeControlsAtom);
   const origin = useRef(viewerSeatId);
   if (currentView.kind === "seat") origin.current = currentView.seatId;
 
@@ -350,9 +329,8 @@ export function useTableCameraHotkeys({
   }, [disabled]);
 
   useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEventLike) => {
       const cur = stateRef.current;
-      if (event.defaultPrevented) return;
       const transition = handleCameraHotkeyDown(event, {
         overviewOrigin: origin.current,
         controls: cur.controls,
@@ -363,12 +341,11 @@ export function useTableCameraHotkeys({
         now: performance.now(),
         disabled: cur.disabled,
       });
-      if (!transition.matched) return;
-      event.preventDefault();
-      peekRef.current = transition.nextPeek;
-      if (transition.nextView) {
-        cur.onChangeView(transition.nextView);
-      }
+      if (!transition.matched) return false;
+      // A standalone Ctrl binding resolves on release, so there is no held peek.
+      peekRef.current = event.key === "Control" ? null : transition.nextPeek;
+      if (transition.nextView) cur.onChangeView(transition.nextView);
+      return true;
     };
 
     const onKeyUp = (event: KeyboardEvent) => {
@@ -427,15 +404,15 @@ export function useTableCameraHotkeys({
       () => {
         if (peekRef.current?.keyCode === "gamepad") onBlur();
       },
-      isGamepadCaptureActive,
+      () => stateRef.current.disabled || isGamepadCaptureActive() || isEditableTarget(document.activeElement),
     );
-    window.addEventListener("keydown", onKeyDown);
+    const detachKeys = listenForControlKeys(onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", cancelPeek, true);
       detachPad();
-      window.removeEventListener("keydown", onKeyDown);
+      detachKeys();
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };

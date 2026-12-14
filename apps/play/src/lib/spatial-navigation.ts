@@ -1,3 +1,5 @@
+import type { NavigationActionId } from "../match/controls";
+
 /**
  * Pure 2D geometric spatial focus navigation for Spellwake menus, dialogs,
  * grids, and side rails, plus DOM helpers for controller-driven focus,
@@ -400,5 +402,22 @@ export function scrollActiveContainer(deltaY: number): void {
   const main = document.querySelector<HTMLElement>("main");
   if (main && main.scrollHeight > main.clientHeight + 4) {
     main.scrollBy({ top: deltaY });
+  }
+}
+
+/** Route menu shortcuts through the active focus scope on either input device. */
+export function navigateMenu(action: NavigationActionId, goBack: () => void): boolean {
+  switch (action) {
+    case "confirm": return activateFocusedElement();
+    case "back":
+      if (!dismissTopOverlay() && !hasOpenUiOverlay()) goBack();
+      return true;
+    case "previous_tab": return cycleScopedTabs(-1);
+    case "next_tab": return cycleScopedTabs(1);
+    case "previous_section": return cycleRailSections(-1);
+    case "next_section": return cycleRailSections(1);
+    case "focus_search":
+      if (hasOpenUiOverlay()) return false;
+      return !window.dispatchEvent(new Event("spellwake:focus-builder-search", { cancelable: true }));
   }
 }

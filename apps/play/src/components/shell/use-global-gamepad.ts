@@ -3,50 +3,26 @@ import { useAtomValue } from "jotai";
 import { useNavigate } from "react-router-dom";
 import "./gamepad-focus.css";
 import {
-  activateFocusedElement,
   clearGamepadFocusIndicator,
-  cycleRailSections,
-  cycleScopedTabs,
-  dismissTopOverlay,
-  hasOpenUiOverlay,
+  navigateMenu,
   moveSpatialFocus,
   scrollActiveContainer,
   type SpatialDirection,
 } from "../../lib/spatial-navigation";
 import {
-  matchControlsAtom,
-  readMatchControls,
-  type GamepadButtonCode,
+  activeControlsAtom,
+  NAVIGATION_ACTIONS,
 } from "../../match/controls";
 import {
   getConnectedGamepads,
   readNormalizedGamepad,
   triggerGamepadRumble,
-  type NormalizedGamepadState,
 } from "../../match/gamepad-profiles";
-import { isGamepadCaptureActive } from "../../match/use-match-gamepad";
+import { ControlButtons, isDirectionBound, listenForControlKeys, resolveControlKey } from "../../match/control-input";
+import { isGamepadCaptureActive, readStickOrDpadDirection } from "../../match/use-match-gamepad";
 
-const STICK_NAV_THRESHOLD = 0.55;
 const REPEAT_INITIAL_MS = 300;
 const REPEAT_STEP_MS = 130;
-
-function readStickOrDpadDirection(
-  state: NormalizedGamepadState,
-): SpatialDirection | null {
-  if (state.pressed.has("dpad_up")) return "up";
-  if (state.pressed.has("dpad_down")) return "down";
-  if (state.pressed.has("dpad_left")) return "left";
-  if (state.pressed.has("dpad_right")) return "right";
-  const ax = state.leftStickX;
-  const ay = state.leftStickY;
-  if (Math.abs(ax) < STICK_NAV_THRESHOLD && Math.abs(ay) < STICK_NAV_THRESHOLD) {
-    return null;
-  }
-  if (Math.abs(ax) >= Math.abs(ay)) {
-    return ax > 0 ? "right" : "left";
-  }
-  return ay > 0 ? "down" : "up";
-}
 
 /**
  * Global 2D spatial controller navigation for AppShell menus, modals, shelves,
@@ -62,16 +38,19 @@ export function useGlobalGamepad({
   readonly canNavigateBack?: boolean;
 }): void {
   const navigate = useNavigate();
-  const storedControls = useAtomValue(matchControlsAtom);
-  const vibration = readMatchControls(storedControls).gamepadVibration;
+  const controls = useAtomValue(activeControlsAtom);
 
-  const stateRef = useRef({
-    disabled,
-    canNavigateBack,
-    vibration,
-    navigate,
-  });
-  stateRef.current = { disabled, canNavigateBack, vibration, navigate };
+  const stateRef = useRef({ disabled, controls, canNavigateBack, navigate });
+  stateRef.current = { disabled, controls, canNavigateBack, navigate };
+
+  useEffect(() => listenForControlKeys(event => {
+    const cur = stateRef.current;
+    if (cur.disabled || isGamepadCaptureActive()) return false;
+    const action = resolveControlKey(cur.controls, NAVIGATION_ACTIONS, event);
+    return action !== null && navigateMenu(action, () => {
+      if (cur.canNavigateBack) void cur.navigate(-1);
+    });
+  }), []);
 
   // Clear the controller focus ring as soon as the player touches the mouse.
   useEffect(() => {
@@ -97,14 +76,14 @@ export function useGlobalGamepad({
     }
 
     let frame = 0;
-    const prevPressed = new Map<number, Set<GamepadButtonCode>>();
+    const trackers = new Map<number, ControlButtons>();
     let heldDir: SpatialDirection | null = null;
     let nextRepeatAt = 0;
 
     const stop = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      prevPressed.clear();
+      trackers.clear();
       heldDir = null;
     };
 
@@ -121,9 +100,14 @@ export function useGlobalGamepad({
       }
 
       const cur = stateRef.current;
+      for (const index of trackers.keys()) {
+        if (!pads.some(pad => pad.index === index)) trackers.delete(index);
+      }
       if (cur.disabled || isGamepadCaptureActive()) {
         for (const pad of pads) {
-          prevPressed.set(pad.index, new Set(readNormalizedGamepad(pad).pressed));
+          const tracker = trackers.get(pad.index) ?? new ControlButtons();
+          tracker.suppress(readNormalizedGamepad(pad).pressed);
+          trackers.set(pad.index, tracker);
         }
         heldDir = null;
         frame = requestAnimationFrame(poll);
@@ -136,36 +120,21 @@ export function useGlobalGamepad({
 
       for (const pad of pads) {
         const state = readNormalizedGamepad(pad);
-        const prev = prevPressed.get(pad.index) ?? new Set<GamepadButtonCode>();
-        const justPressed = (code: GamepadButtonCode) =>
-          state.pressed.has(code) && !prev.has(code);
-
-        if (justPressed("south")) {
-          if (activateFocusedElement() && cur.vibration) {
-            triggerGamepadRumble(pad, { durationMs: 28, weak: 0.14, strong: 0.06 });
-          }
-        } else if (justPressed("east")) {
-          if (!dismissTopOverlay() && cur.canNavigateBack && !hasOpenUiOverlay()) {
-            void cur.navigate(-1);
-          }
-        } else if (justPressed("lb")) {
-          cycleScopedTabs(-1);
-        } else if (justPressed("rb")) {
-          cycleScopedTabs(1);
-        } else if (justPressed("lt")) {
-          cycleRailSections(-1);
-        } else if (justPressed("rt")) {
-          cycleRailSections(1);
+        const tracker = trackers.get(pad.index) ?? new ControlButtons();
+        trackers.set(pad.index, tracker);
+        const action = tracker.read(state.pressed, cur.controls, NAVIGATION_ACTIONS);
+        if (action && navigateMenu(action, () => {
+          if (cur.canNavigateBack) void cur.navigate(-1);
+        }) && cur.controls.gamepadVibration) {
+          triggerGamepadRumble(pad, { durationMs: 28, weak: 0.14, strong: 0.06 });
         }
-
-        if (!combinedDir) {
+        if (!combinedDir && !isDirectionBound(state.pressed, cur.controls, NAVIGATION_ACTIONS)) {
           combinedDir = readStickOrDpadDirection(state);
         }
         if (Math.abs(state.rightStickY) > 0.25) {
           scrollY += state.rightStickY * 14;
         }
 
-        prevPressed.set(pad.index, new Set(state.pressed));
       }
 
       if (combinedDir) {

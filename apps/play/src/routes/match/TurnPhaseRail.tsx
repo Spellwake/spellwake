@@ -71,7 +71,8 @@ export interface TurnPhaseRailProps {
   skipActive?: boolean;
   /** Disable Skip while resolving a mandatory decision or declaration (unless already armed so it can be cancelled). */
   skipDisabled?: boolean;
-  /** Toggle smart yield through turn (same behavior as F6). */
+  skipShortcut?: string;
+  /** Toggle smart yield through turn. */
   onToggleSkip?: () => void;
   /** True when viewer is eliminated and observing the table. */
   watching?: boolean;
@@ -98,6 +99,7 @@ export function TurnPhaseRail({
   statusTone = "neutral",
   skipActive = false,
   skipDisabled = false,
+  skipShortcut,
   onToggleSkip,
   watching = false,
 }: TurnPhaseRailProps): ReactElement {
@@ -107,6 +109,8 @@ export function TurnPhaseRail({
     ? (step ?? "beginning-combat")
     : (phase ?? "beginning");
 
+  const skipLabel = skipActive ? "Cancel pass through turn" : "Pass through turn";
+  const skipHint = skipShortcut ? `${skipLabel} (${skipShortcut})` : skipLabel;
   const cancelOnly =
     primary?.label === "Cancel" || primary?.label === "Cancel Blocks";
   const undo = secondary?.label === "Back" || secondary?.label === "Undo";
@@ -201,17 +205,9 @@ export function TurnPhaseRail({
                 type="button"
                 className={s.skipBtn}
                 disabled={!skipActive && skipDisabled}
-                aria-label={
-                  skipActive
-                    ? "Cancel pass through turn"
-                    : "Pass through turn (F6)"
-                }
+                aria-label={skipHint}
                 aria-pressed={skipActive}
-                title={
-                  skipActive
-                    ? "Cancel pass through turn (Esc)"
-                    : "Pass through turn (F6)"
-                }
+                title={skipHint}
                 onClick={onToggleSkip}
               >
                 <SkipForward size={19} aria-hidden="true" />

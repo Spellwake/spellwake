@@ -8,13 +8,15 @@ import {
   scrollActiveContainer,
   type SpatialDirection,
 } from "../lib/spatial-navigation";
-import { pressedGamepadAction } from "./camera-gamepad";
+import { ControlButtons, isDirectionBound } from "./control-input";
 import {
-  matchControlsAtom,
-  readMatchControls,
+  activeControlsAtom,
+  MATCH_ACTIONS,
+  NAVIGATION_ACTIONS,
+  SETTINGS_ACTIONS,
+  PRIORITY_ACTIONS,
   type GamepadBinding,
   type GamepadButtonCode,
-  type GameplayControlActionId,
   type MatchControlsConfig,
 } from "./controls";
 import {
@@ -33,21 +35,10 @@ import {
 } from "./priority-shortcuts";
 import {
   activateFocusedTabletopItem,
-  clearTabletopFocus,
   inspectFocusedTabletopCard,
   isTabletopItemFocused,
   moveTabletopFocus,
 } from "./tabletop-focus";
-
-const GAMEPLAY_ACTIONS: readonly GameplayControlActionId[] = [
-  "toggle_hard_yield_eot",
-  "toggle_smart_yield_eot",
-  "toggle_full_control",
-  "arm_full_control_once",
-  "pass_or_resolve",
-  "undo_mana",
-  "cancel_yields",
-];
 
 const MODIFIER_SET = new Set<GamepadButtonCode>(GAMEPAD_MODIFIER_BUTTONS);
 const STICK_NAV_THRESHOLD = 0.55;
@@ -228,7 +219,7 @@ export function listenForGamepadBindingCapture(
   };
 }
 
-function readStickOrDpadDirection(
+export function readStickOrDpadDirection(
   state: NormalizedGamepadState,
 ): SpatialDirection | null {
   if (state.pressed.has("dpad_up")) return "up";
@@ -258,36 +249,35 @@ export function useMatchGamepad({
   viewerSeatId,
   disabled = false,
   modalOpen = false,
-  targetingActive = false,
+  settingsOpen = false,
   onPriorityCommand,
   onToggleSettings,
+  onToggleChat,
   onCloseOverlay,
-  onCancelTargeting,
   onInspectCard,
 }: {
   readonly viewerSeatId: string;
   readonly disabled?: boolean;
   readonly modalOpen?: boolean;
-  readonly targetingActive?: boolean;
+  readonly settingsOpen?: boolean;
   readonly onPriorityCommand: (command: PriorityShortcutCommand) => void;
   readonly onToggleSettings: () => void;
+  readonly onToggleChat: () => void;
   readonly onCloseOverlay: () => void;
-  readonly onCancelTargeting?: (() => void) | undefined;
   readonly onInspectCard?: ((handle: string) => void) | undefined;
 }): void {
-  const storedControls = useAtomValue(matchControlsAtom);
-  const controls: MatchControlsConfig = readMatchControls(storedControls);
+  const controls: MatchControlsConfig = useAtomValue(activeControlsAtom);
 
   const stateRef = useRef({
     controls,
     viewerSeatId,
     disabled,
     modalOpen,
-    targetingActive,
+    settingsOpen,
     onPriorityCommand,
     onToggleSettings,
+    onToggleChat,
     onCloseOverlay,
-    onCancelTargeting,
     onInspectCard,
   });
   stateRef.current = {
@@ -295,11 +285,11 @@ export function useMatchGamepad({
     viewerSeatId,
     disabled,
     modalOpen,
-    targetingActive,
+    settingsOpen,
     onPriorityCommand,
     onToggleSettings,
+    onToggleChat,
     onCloseOverlay,
-    onCancelTargeting,
     onInspectCard,
   };
 
@@ -312,14 +302,14 @@ export function useMatchGamepad({
     }
 
     let frame = 0;
-    const prevPressed = new Map<number, Set<GamepadButtonCode>>();
+    const trackers = new Map<number, ControlButtons>();
     let heldDir: SpatialDirection | null = null;
     let nextRepeatAt = 0;
 
     const stop = () => {
       cancelAnimationFrame(frame);
       frame = 0;
-      prevPressed.clear();
+      trackers.clear();
       heldDir = null;
     };
 
@@ -338,9 +328,14 @@ export function useMatchGamepad({
       const cur = stateRef.current;
       const now = performance.now();
 
+      for (const index of trackers.keys()) {
+        if (!pads.some(pad => pad.index === index)) trackers.delete(index);
+      }
       if (isGamepadCaptureActive()) {
         for (const pad of pads) {
-          prevPressed.set(pad.index, new Set(readNormalizedGamepad(pad).pressed));
+          const tracker = trackers.get(pad.index) ?? new ControlButtons();
+          tracker.suppress(readNormalizedGamepad(pad).pressed);
+          trackers.set(pad.index, tracker);
         }
         heldDir = null;
         frame = requestAnimationFrame(poll);
@@ -353,80 +348,40 @@ export function useMatchGamepad({
 
       for (const pad of pads) {
         const state = readNormalizedGamepad(pad);
-        const prev = prevPressed.get(pad.index) ?? new Set<GamepadButtonCode>();
-        const justPressed = (code: GamepadButtonCode) =>
-          state.pressed.has(code) && !prev.has(code);
-
-        if (justPressed("menu")) {
-          cur.onToggleSettings();
-          if (cur.controls.gamepadVibration) {
-            triggerGamepadRumble(pad, { durationMs: 35, weak: 0.16, strong: 0.08 });
-          }
-          prevPressed.set(pad.index, new Set(state.pressed));
+        const tracker = trackers.get(pad.index) ?? new ControlButtons();
+        trackers.set(pad.index, tracker);
+        const actions = cur.settingsOpen ? SETTINGS_ACTIONS : overlayActive ? NAVIGATION_ACTIONS : MATCH_ACTIONS;
+        const action = tracker.read(state.pressed, cur.controls, actions);
+        if (!combinedDir && !isDirectionBound(state.pressed, cur.controls, actions)) {
+          combinedDir = readStickOrDpadDirection(state);
+        }
+        if (overlayActive) {
+          if (action === "toggle_settings") cur.onToggleSettings();
+          else if (action === "back") cur.onCloseOverlay();
+          else if (action === "confirm") activateFocusedElement();
+          else if (action === "previous_tab") cycleScopedTabs(-1);
+          else if (action === "next_tab") cycleScopedTabs(1);
+          if (Math.abs(state.rightStickY) > 0.25) scrollY += state.rightStickY * 14;
           continue;
         }
-
-        if (overlayActive) {
-          if (justPressed("east")) {
-            cur.onCloseOverlay();
-          } else if (justPressed("south")) {
-            activateFocusedElement();
-          } else if (justPressed("lb")) {
-            cycleScopedTabs(-1);
-          } else if (justPressed("rb")) {
-            cycleScopedTabs(1);
-          }
-          if (!combinedDir) {
-            combinedDir = readStickOrDpadDirection(state);
-          }
-          if (Math.abs(state.rightStickY) > 0.25) {
-            scrollY += state.rightStickY * 14;
-          }
-        } else if (!cur.disabled && !isEditableTarget(document.activeElement)) {
-          if (!combinedDir) {
-            combinedDir = readStickOrDpadDirection(state);
-          }
-
-          if (justPressed("r3") && inspectFocusedTabletopCard(cur.onInspectCard)) {
-            prevPressed.set(pad.index, new Set(state.pressed));
-            continue;
-          }
-
-          const action = pressedGamepadAction(
-            pad,
-            cur.controls,
-            GAMEPLAY_ACTIONS,
-          );
-          if (action) {
-            const binding = cur.controls.bindings[action].gamepad;
-            if (binding && justPressed(binding.button)) {
-              // When a tabletop card/permanent is focused, South activates that
-              // card (cast/tap/target/attack) instead of passing priority, and
-              // East cancels targeting or clears card focus before undoing mana.
-              if (action === "pass_or_resolve" && isTabletopItemFocused()) {
-                activateFocusedTabletopItem();
-                if (cur.controls.gamepadVibration) {
-                  triggerGamepadRumble(pad, { durationMs: 35, weak: 0.18, strong: 0.08 });
-                }
-              } else if (action === "undo_mana" && cur.targetingActive && cur.onCancelTargeting) {
-                cur.onCancelTargeting();
-              } else if (action === "undo_mana" && isTabletopItemFocused()) {
-                clearTabletopFocus();
-              } else {
-                cur.onPriorityCommand({ kind: action });
-                if (cur.controls.gamepadVibration) {
-                  triggerGamepadRumble(pad, {
-                    durationMs: action === "pass_or_resolve" ? 45 : 35,
-                    weak: 0.2,
-                    strong: 0.1,
-                  });
-                }
-              }
-            }
-          }
+        if (isEditableTarget(document.activeElement)) continue;
+        if (action === "toggle_settings") cur.onToggleSettings();
+        else if (action === "toggle_chat") cur.onToggleChat();
+        else if (cur.disabled || !action) continue;
+        else if (action === "inspect_focused") inspectFocusedTabletopCard(cur.onInspectCard);
+        else if (action === "pass_or_resolve" && isTabletopItemFocused()) {
+          activateFocusedTabletopItem();
+        } else {
+          const kind = PRIORITY_ACTIONS.find(id => id === action);
+          if (!kind) continue;
+          cur.onPriorityCommand({ kind });
         }
-
-        prevPressed.set(pad.index, new Set(state.pressed));
+        if (cur.controls.gamepadVibration) {
+          triggerGamepadRumble(pad, {
+            durationMs: action === "pass_or_resolve" ? 45 : 35,
+            weak: 0.2, strong: 0.1,
+          });
+        }
       }
 
       if (combinedDir) {

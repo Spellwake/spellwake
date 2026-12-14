@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { pressedCameraAction } from "./camera-gamepad";
-import { DEFAULT_MATCH_CONTROLS } from "./controls";
+import { ControlButtons } from "./control-input";
+import { CAMERA_ACTIONS, DEFAULT_MATCH_CONTROLS, MATCH_ACTIONS, type MatchControlsConfig } from "./controls";
+import { readNormalizedGamepad, type GamepadLike } from "./gamepad-profiles";
 import { handleCameraHotkeyDown } from "./camera-hotkeys";
 import { fixedTableSlots } from "./table-model";
 import { pulledSeat } from "./table-navigation";
@@ -62,7 +63,15 @@ describe("table movement", () => {
 });
 
 describe("camera controller bindings", () => {
+  function pressedCameraAction(input: GamepadLike, config: MatchControlsConfig) {
+    const action = new ControlButtons().read(readNormalizedGamepad(input).pressed, config, MATCH_ACTIONS);
+    return CAMERA_ACTIONS.find(id => id === action) ?? null;
+  }
   const pad = (...held: number[]) => ({
+    index: 0,
+    id: "",
+    axes: [],
+    connected: true,
     mapping: "standard" as const,
     buttons: Array.from({ length: 17 }, (_, i) => ({
       pressed: held.includes(i),

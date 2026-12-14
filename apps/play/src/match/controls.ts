@@ -1,9 +1,10 @@
+import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import {
   detectControllerFamily,
   type ControllerGlyphFamily,
 } from "./gamepad-profiles";
-import type { KeyboardEventLike } from "./priority-shortcuts";
+import type { KeyboardEventLike } from "./control-input";
 
 /**
  * Action-based in-game controls schema, default keybindings, conflict
@@ -15,7 +16,7 @@ import type { KeyboardEventLike } from "./priority-shortcuts";
  * the canonical `"Control"` code token.
  */
 
-export type MatchControlGroup = "camera" | "gameplay";
+export type MatchControlGroup = "camera" | "gameplay" | "table" | "navigation";
 
 export type CameraControlActionId =
   | "toggle_overview"
@@ -38,7 +39,14 @@ export type GameplayControlActionId =
   | "undo_mana"
   | "cancel_yields";
 
+export type TableControlActionId = "toggle_settings" | "inspect_focused" | "toggle_chat";
+export type NavigationActionId =
+  | "confirm" | "back" | "previous_tab" | "next_tab"
+  | "previous_section" | "next_section" | "focus_search";
+
 export type MatchControlActionId =
+  | TableControlActionId
+  | NavigationActionId
   | CameraControlActionId
   | GameplayControlActionId;
 
@@ -279,7 +287,7 @@ export const MATCH_CONTROL_DEFINITIONS: readonly MatchControlDefinition[] = [
   {
     id: "undo_mana",
     group: "gameplay",
-    label: "Undo mana",
+    label: "Cancel selection",
     defaultBinding: {
       keyboard: { code: "KeyZ" },
       gamepad: { button: "east" },
@@ -293,6 +301,66 @@ export const MATCH_CONTROL_DEFINITIONS: readonly MatchControlDefinition[] = [
       keyboard: { code: "Escape" },
       gamepad: { button: "east", modifier: "lt" },
     },
+  },
+  {
+    id: "toggle_settings",
+    group: "table",
+    label: "Settings",
+    defaultBinding: { keyboard: null, gamepad: { button: "menu" } },
+  },
+  {
+    id: "inspect_focused",
+    group: "table",
+    label: "Inspect focused card",
+    defaultBinding: { keyboard: null, gamepad: { button: "r3" } },
+  },
+  {
+    id: "toggle_chat",
+    group: "table",
+    label: "Table chat",
+    defaultBinding: { keyboard: null, gamepad: null },
+  },
+  {
+    id: "confirm",
+    group: "navigation",
+    label: "Select",
+    defaultBinding: { keyboard: null, gamepad: { button: "south" } },
+  },
+  {
+    id: "back",
+    group: "navigation",
+    label: "Back",
+    defaultBinding: { keyboard: null, gamepad: { button: "east" } },
+  },
+  {
+    id: "previous_tab",
+    group: "navigation",
+    label: "Previous tab",
+    defaultBinding: { keyboard: null, gamepad: { button: "lb" } },
+  },
+  {
+    id: "next_tab",
+    group: "navigation",
+    label: "Next tab",
+    defaultBinding: { keyboard: null, gamepad: { button: "rb" } },
+  },
+  {
+    id: "previous_section",
+    group: "navigation",
+    label: "Previous section",
+    defaultBinding: { keyboard: null, gamepad: { button: "lt" } },
+  },
+  {
+    id: "next_section",
+    group: "navigation",
+    label: "Next section",
+    defaultBinding: { keyboard: null, gamepad: { button: "rt" } },
+  },
+  {
+    id: "focus_search",
+    group: "navigation",
+    label: "Deck and cube search",
+    defaultBinding: { keyboard: { code: "Slash" }, gamepad: { button: "view" } },
   },
 ];
 
@@ -318,6 +386,29 @@ export const matchControlsAtom = atomWithStorage<unknown>(
   undefined,
   { getOnInit: true },
 );
+
+// All consumers share one validated configuration, including stored v1 overrides.
+export const activeControlsAtom = atom((get) => readMatchControls(get(matchControlsAtom)));
+
+export type ControlScope = "match" | "navigation";
+
+export function controlScope(id: MatchControlActionId): ControlScope {
+  return DEFINITION_BY_ID[id].group === "navigation" ? "navigation" : "match";
+}
+
+export function actionsInGroup(group: MatchControlGroup) {
+  return MATCH_CONTROL_DEFINITIONS.filter((def) => def.group === group).map((def) => def.id);
+}
+
+export const PRIORITY_ACTIONS = actionsInGroup("gameplay") as GameplayControlActionId[];
+export const CAMERA_ACTIONS = actionsInGroup("camera") as CameraControlActionId[];
+export const NAVIGATION_ACTIONS = actionsInGroup("navigation") as NavigationActionId[];
+export const SETTINGS_ACTIONS = [
+  ...NAVIGATION_ACTIONS.filter(id => id !== "focus_search" && !id.endsWith("_section")),
+  "toggle_settings",
+] as const;
+export const TABLE_ACTIONS = actionsInGroup("table") as TableControlActionId[];
+export const MATCH_ACTIONS = [...CAMERA_ACTIONS, ...PRIORITY_ACTIONS, ...TABLE_ACTIONS];
 
 const VALID_GAMEPAD_BUTTONS = new Set<string>([
   "south",
@@ -350,11 +441,6 @@ const STANDALONE_MODIFIER_CODES = new Set<string>([
   "MetaLeft",
   "MetaRight",
 ]);
-
-/** True when a `KeyBinding` represents a standalone Ctrl / Ctrl+Shift chord. */
-export function isControlModifierChord(binding: KeyBinding | null): boolean {
-  return binding !== null && binding.code === "Control";
-}
 
 /** Normalizes a `KeyBinding` into canonical minimal fields. */
 export function normalizeKeyBinding(binding: KeyBinding): KeyBinding {
@@ -415,7 +501,7 @@ function parseGamepadBinding(raw: unknown): GamepadBinding | null | undefined {
   }
   const modifier =
     typeof record.modifier === "string" &&
-    VALID_GAMEPAD_MODIFIERS.has(record.modifier)
+    record.modifier !== record.button && VALID_GAMEPAD_MODIFIERS.has(record.modifier)
       ? (record.modifier as GamepadBinding["modifier"])
       : undefined;
   return {
@@ -502,7 +588,8 @@ export function readMatchControls(stored: unknown): MatchControlsConfig {
           : def.defaultBinding.keyboard,
       ...(parsedSecondary !== undefined
         ? { secondaryKeyboard: parsedSecondary }
-        : def.defaultBinding.secondaryKeyboard !== undefined
+        : def.defaultBinding.secondaryKeyboard !== undefined &&
+            (parsedKeyboard === undefined || keyBindingsEqual(parsedKeyboard, def.defaultBinding.keyboard))
           ? { secondaryKeyboard: def.defaultBinding.secondaryKeyboard }
           : {}),
       ...(parsedGamepad !== undefined
@@ -511,6 +598,23 @@ export function readMatchControls(stored: unknown): MatchControlsConfig {
           ? { gamepad: def.defaultBinding.gamepad }
           : {}),
     };
+  }
+
+  // Existing custom bindings win over defaults added by a later app version.
+  for (const { id } of MATCH_CONTROL_DEFINITIONS) {
+    const entry = bindings[id];
+    const defaults = DEFINITION_BY_ID[id].defaultBinding;
+    for (const other of MATCH_CONTROL_DEFINITIONS) {
+      if (other.id === id || controlScope(other.id) !== controlScope(id)) continue;
+      const saved = bindings[other.id];
+      if (entry.gamepad && gamepadBindingsEqual(entry.gamepad, defaults.gamepad) &&
+          gamepadBindingsEqual(entry.gamepad, saved.gamepad)) {
+        bindings[id] = { ...bindings[id], gamepad: null };
+      }
+      if (entry.secondaryKeyboard && keyBindingsEqual(entry.secondaryKeyboard, saved.keyboard)) {
+        bindings[id] = { ...bindings[id], secondaryKeyboard: null };
+      }
+    }
   }
 
   return {
@@ -530,6 +634,7 @@ export function inferEventCode(event: KeyboardEventLike): string {
     return event.code;
   }
   const key = event.key;
+  if (key === "/") return "Slash";
   if (key === " ") return "Space";
   if (key === "Enter") return "Enter";
   if (key === "Escape") return "Escape";
@@ -658,7 +763,7 @@ export function rebindMatchControl(
 
   if (normalized) {
     for (const def of MATCH_CONTROL_DEFINITIONS) {
-      if (def.id === actionId) continue;
+      if (def.id === actionId || controlScope(def.id) !== controlScope(actionId)) continue;
       const existing = nextBindings[def.id];
       const matchesPrimary = keyBindingsEqual(existing.keyboard, normalized);
       const matchesSecondary = keyBindingsEqual(
@@ -677,25 +782,23 @@ export function rebindMatchControl(
               }
             : {}),
         };
-        if (matchesPrimary) {
-          clearedActions.push(def);
-        }
+        clearedActions.push(def);
       }
     }
   }
 
-  const currentEntry = nextBindings[actionId];
   const defaultEntry = DEFINITION_BY_ID[actionId].defaultBinding;
-  // Keep secondary default (e.g. Enter on Pass/Resolve) only while primary stays at its default.
-  const keepSecondary =
-    defaultEntry.secondaryKeyboard !== undefined &&
-    keyBindingsEqual(normalized, defaultEntry.keyboard);
+  // Reset must not silently restore Enter over another action's explicit mapping.
+  const secondary = keyBindingsEqual(normalized, defaultEntry.keyboard)
+    ? defaultEntry.secondaryKeyboard : null;
+  const taken = secondary && MATCH_CONTROL_DEFINITIONS.some(({ id }) =>
+    id !== actionId && controlScope(id) === controlScope(actionId) &&
+    (keyBindingsEqual(nextBindings[id].keyboard, secondary) ||
+      keyBindingsEqual(nextBindings[id].secondaryKeyboard, secondary)));
   nextBindings[actionId] = {
-    ...currentEntry,
+    ...nextBindings[actionId],
     keyboard: normalized,
-    ...(keepSecondary
-      ? { secondaryKeyboard: defaultEntry.secondaryKeyboard }
-      : { secondaryKeyboard: null }),
+    secondaryKeyboard: taken ? null : secondary ?? null,
   };
 
   return {
@@ -744,7 +847,7 @@ export function rebindMatchGamepadControl(
 
   if (normalized) {
     for (const def of MATCH_CONTROL_DEFINITIONS) {
-      if (def.id === actionId) continue;
+      if (def.id === actionId || controlScope(def.id) !== controlScope(actionId)) continue;
       const existing = nextBindings[def.id];
       if (gamepadBindingsEqual(existing.gamepad, normalized)) {
         nextBindings[def.id] = {

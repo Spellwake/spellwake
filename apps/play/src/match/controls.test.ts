@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   CAMERA_PEEK_HOLD_MS,
+  MATCH_ACTIONS,
   DEFAULT_MATCH_CONTROLS,
   captureControlChordOnKeyUp,
   captureKeyBindingOnKeyDown,
@@ -23,16 +24,13 @@ import {
   readNormalizedGamepad,
   type GamepadLike,
 } from "./gamepad-profiles";
-import { pressedCameraAction, pressedGamepadAction } from "./camera-gamepad";
+import { ControlButtons } from "./control-input";
 import {
   cancelActiveCameraPeek,
   handleCameraHotkeyDown,
   handleCameraHotkeyUp,
 } from "./camera-hotkeys";
-import {
-  resolveControlChordCommand,
-  resolvePriorityShortcut,
-} from "./priority-shortcuts";
+import { resolvePriorityShortcut } from "./priority-shortcuts";
 import type { TableView } from "./table-model";
 
 const baseEvent = {
@@ -215,7 +213,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
       pressedIndices: [5],
     });
     expect(detectControllerProfile(xboxPad)).toBe("standard");
-    expect(pressedCameraAction(xboxPad, DEFAULT_MATCH_CONTROLS)).toBe(
+    expect(new ControlButtons().read(readNormalizedGamepad(xboxPad).pressed, DEFAULT_MATCH_CONTROLS, MATCH_ACTIONS)).toBe(
       "view_next_seat",
     );
     expect(formatGamepadBinding({ button: "south" }, "xbox")).toBe("A");
@@ -249,7 +247,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
     expect(gcState.pressed.has("rb")).toBe(true);
     expect(gcState.pressed.has("lt")).toBe(true);
     expect(gcState.pressed.has("dpad_up")).toBe(true);
-    expect(pressedCameraAction(gcPad, DEFAULT_MATCH_CONTROLS)).toBe(
+    expect(new ControlButtons().read(readNormalizedGamepad(gcPad).pressed, DEFAULT_MATCH_CONTROLS, MATCH_ACTIONS)).toBe(
       "view_next_seat",
     );
     expect(formatGamepadBinding({ button: "rb" }, "gamecube")).toBe("Z");
@@ -262,7 +260,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
     });
     expect(detectControllerFamily(wiiPro.id)).toBe("wii");
     expect(detectControllerProfile(wiiPro)).toBe("wii_classic");
-    expect(pressedCameraAction(wiiPro, DEFAULT_MATCH_CONTROLS)).toBe(
+    expect(new ControlButtons().read(readNormalizedGamepad(wiiPro).pressed, DEFAULT_MATCH_CONTROLS, MATCH_ACTIONS)).toBe(
       "toggle_overview",
     );
     expect(formatGamepadBinding({ button: "view" }, "wii")).toBe("−");
@@ -290,10 +288,7 @@ describe("multi-controller gamepad profiles & native Web Gamepad normalization",
       pressedIndices: [0, 6], // south + lt
     });
     expect(
-      pressedGamepadAction(chordPad, withChord, [
-        "pass_or_resolve",
-        "view_seat_1",
-      ]),
+      new ControlButtons().read(readNormalizedGamepad(chordPad).pressed, withChord, MATCH_ACTIONS),
     ).toBe("view_seat_1");
     expect(
       formatGamepadBinding({ button: "south", modifier: "lt" }, "nintendo"),
@@ -377,8 +372,8 @@ describe("custom bindings in priority-shortcuts", () => {
       "arm_full_control_once",
       { code: "KeyC" },
     );
-    expect(resolveControlChordCommand(noCtrl, false)).toBeNull();
-    expect(resolveControlChordCommand(noCtrl, true)).toEqual({
+    expect(resolvePriorityShortcut({ ...baseEvent, key: "Control", shiftKey: false }, { controls: noCtrl })).toBeNull();
+    expect(resolvePriorityShortcut({ ...baseEvent, key: "Control", shiftKey: true }, { controls: noCtrl })).toEqual({
       kind: "toggle_full_control",
     });
     expect(

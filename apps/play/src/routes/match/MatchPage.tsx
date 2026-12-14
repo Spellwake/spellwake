@@ -62,17 +62,20 @@ import { evaluateConnectionHeartbeat } from "../../match/connection-heartbeat";
 import {
   applyPriorityShortcut,
   createInitialPriorityState,
-  isEditableTarget,
+  type PriorityShortcutCommand,
   resetYieldsOnNewTurn,
-  resolveControlChordCommand,
   resolvePriorityShortcut,
   shouldAutoPassPriority,
   togglePhaseStop,
   type PriorityShortcutState,
 } from "../../match/priority-shortcuts";
-import { formatKeyBinding, matchControlsAtom, readMatchControls } from "../../match/controls";
+import { activeControlsAtom, formatKeyBinding, MATCH_ACTIONS, SETTINGS_ACTIONS, TABLE_ACTIONS } from "../../match/controls";
+import { isEditableTarget, listenForControlKeys, resolveControlKey, type KeyboardEventLike } from "../../match/control-input";
+import { clearTabletopFocus, inspectFocusedTabletopCard } from "../../match/tabletop-focus";
+import { formatGamepadBinding } from "../../match/gamepad-profiles";
 import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
-import { useMatchGamepad } from "../../match/use-match-gamepad";
+import { navigateMenu } from "../../lib/spatial-navigation";
+import { isGamepadCaptureActive, useConnectedControllers, useMatchGamepad } from "../../match/use-match-gamepad";
 import { ConcedeConfirmation, MatchSettings, TableChat } from "./TablePanels";
 import {
   devSceneOptionsAtom,
@@ -547,11 +550,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   const lastAutoPassedSeqRef = useRef<string | null>(null);
   const [failedPassSeq, setFailedPassSeq] = useState<string | null>(null);
   const passInFlightRef = useRef<boolean>(false);
-  const ctrlModifierChordRef = useRef<{
-    ctrlDown: boolean;
-    shiftSeen: boolean;
-    otherKeyPressed: boolean;
-  }>({ ctrlDown: false, shiftSeen: false, otherKeyPressed: false });
   const currentTurnNumber = snapshot.turn?.number ?? null;
   const lastTurnNumberRef = useRef<string | null>(currentTurnNumber);
 
@@ -585,11 +583,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     () => roomCatalog.rooms.filter((entry) => entry.maxSeats >= snapshot.players.length),
     [roomCatalog, snapshot.players.length],
   );
-  const storedControls = useAtomValue(matchControlsAtom);
-  const matchControls = useMemo(
-    () => readMatchControls(storedControls),
-    [storedControls],
-  );
+  const matchControls = useAtomValue(activeControlsAtom);
+  const controllers = useConnectedControllers();
   const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
   const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
   const sceneHandleRef = useRef<LiveMatchSceneHandle | null>(null);
@@ -619,23 +614,17 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   useEffect(() => {
     if (!devEnabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== "f" || event.ctrlKey || event.metaKey || event.altKey) {
+      if (event.defaultPrevented || event.repeat || settingsOpen || event.isComposing ||
+          resolveControlKey(matchControls, MATCH_ACTIONS, event) ||
+          event.key.toLowerCase() !== "f" || event.ctrlKey || event.metaKey || event.altKey) {
         return;
       }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+      if (isEditableTarget(event.target)) return;
       setDevOptions((current) => ({ ...current, freeLook: !current.freeLook }));
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [devEnabled, setDevOptions]);
+  }, [devEnabled, setDevOptions, settingsOpen, matchControls]);
 
   const objectByHandle = useMemo(
     () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
@@ -1158,7 +1147,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
   // The dot clears only once the newest message has been on screen.
   const unreadChat = !chatOpen && hasUnseen(source.chat.messages, chatSeen);
 
-  // MTGO-grade priority shortcuts (Space/Enter, F6, Shift+F6, Ctrl, Shift+Ctrl, Esc).
+  // Pause all gameplay shortcuts while a decision or overlay owns the input.
   const modalBlockingShortcuts =
     !tableReady ||
     interrupted ||
@@ -1207,121 +1196,58 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     snapshot.throughEventSequence,
   ]);
 
-  useEffect(() => {
-    if (!tableReady || watching) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      if (event.key === "Control") {
-        if (
-          !event.repeat &&
-          !event.altKey &&
-          !event.metaKey &&
-          !isEditableTarget(event.target)
-        ) {
-          ctrlModifierChordRef.current = {
-            ctrlDown: true,
-            shiftSeen: event.shiftKey,
-            otherKeyPressed: false,
-          };
-        }
-        return;
+  const toggleSettings = () => {
+    setChatOpen(false);
+    setSettingsOpen(current => !current);
+  };
+  const toggleChat = () => {
+    if (!chatOpen && result) setResultRaised(false);
+    setChatOpen(!chatOpen);
+  };
+  const inspectFocused = (handle: string) => {
+    if (objectByHandle.has(handle)) setInspection({ handle });
+  };
+  const runPriority = (command: PriorityShortcutCommand) => {
+    if (command.kind === "pass_or_resolve") {
+      handlePassPriority();
+    } else if (command.kind === "undo_mana") {
+      // Keep the saved v1 binding ID. Only local, unsubmitted selections can be undone.
+      const back = declaring?.secondary;
+      if (abilityTarget.ui) abilityTarget.cancel();
+      else if (casting.activeSource) casting.cancel();
+      else if (back && !back.disabled && (back.label === "Undo" || back.label === "Back")) back.onActivate();
+      else clearTabletopFocus();
+    } else {
+      setPriorityShortcuts(current => applyPriorityShortcut(current, command));
+    }
+  };
+  const onControlKey = (event: KeyboardEventLike) => {
+    if (!tableReady || isGamepadCaptureActive()) return false;
+    if (settingsOpen) {
+      const action = resolveControlKey(matchControls, SETTINGS_ACTIONS, event);
+      if (action === "toggle_settings") {
+        toggleSettings();
+        return true;
       }
-      if (ctrlModifierChordRef.current.ctrlDown) {
-        if (event.key === "Shift") {
-          ctrlModifierChordRef.current.shiftSeen = true;
-          return;
-        }
-        ctrlModifierChordRef.current.otherKeyPressed = true;
-      }
-
-      const command = resolvePriorityShortcut(event, {
-        modalOpen: modalBlockingShortcuts,
-        controls: matchControls,
-      });
-      if (!command) return;
-      if (command.kind === "cancel_yields" && chatOpen) {
-        return;
-      }
-      if (command.kind === "pass_or_resolve") {
-        if (event.key === " " || event.code === "Space") {
-          event.preventDefault();
-        }
-        if (
-          hasPriority &&
-          !source.commandPending &&
-          !passInFlightRef.current &&
-          !declaring &&
-          !activeDecision &&
-          !casting.dividing &&
-          !source.chooseOpening
-        ) {
-          event.preventDefault();
-          handlePassPriority();
-        }
-        return;
-      }
-      if (
-        command.kind === "toggle_smart_yield_eot" ||
-        command.kind === "toggle_hard_yield_eot"
-      ) {
-        event.preventDefault();
-      }
-      setPriorityShortcuts((current) => applyPriorityShortcut(current, command));
-    };
-
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (event.key !== "Control" || !ctrlModifierChordRef.current.ctrlDown) {
-        return;
-      }
-      const chord = ctrlModifierChordRef.current;
-      ctrlModifierChordRef.current = {
-        ctrlDown: false,
-        shiftSeen: false,
-        otherKeyPressed: false,
-      };
-      if (
-        chord.otherKeyPressed ||
-        modalBlockingShortcuts ||
-        event.altKey ||
-        event.metaKey ||
-        isEditableTarget(event.target)
-      ) {
-        return;
-      }
-      const command = resolveControlChordCommand(matchControls, chord.shiftSeen);
-      if (!command) return;
-      setPriorityShortcuts((current) => applyPriorityShortcut(current, command));
-    };
-
-    const onWindowBlur = () => {
-      ctrlModifierChordRef.current = {
-        ctrlDown: false,
-        shiftSeen: false,
-        otherKeyPressed: false,
-      };
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", onWindowBlur);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
-      window.removeEventListener("blur", onWindowBlur);
-    };
-  }, [
-    watching,
-    tableReady,
-    modalBlockingShortcuts,
-    matchControls,
-    chatOpen,
-    hasPriority,
-    source,
-    declaring,
-    activeDecision,
-    casting.dividing,
-    handlePassPriority,
-  ]);
+      return action !== null && navigateMenu(action, toggleSettings);
+    }
+    if (modalBlockingShortcuts || effectiveFreeLook || previewView) return false;
+    const table = resolveControlKey(matchControls, TABLE_ACTIONS, event);
+    if (table === "toggle_settings") toggleSettings();
+    else if (table === "toggle_chat") toggleChat();
+    else if (table === "inspect_focused") return inspectFocusedTabletopCard(inspectFocused);
+    else {
+      if (watching || chatOpen) return false;
+      const command = resolvePriorityShortcut(event, { controls: matchControls });
+      if (!command) return false;
+      runPriority(command);
+    }
+    return true;
+  };
+  // Renders (including timer ticks) must not interrupt a held modifier chord.
+  const keyHandler = useRef(onControlKey);
+  keyHandler.current = onControlKey;
+  useEffect(() => listenForControlKeys(event => keyHandler.current(event)), []);
 
   const camera = useTableCameraHotkeys({
     seats: snapshot.players,
@@ -1334,33 +1260,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
 
   useMatchGamepad({
     viewerSeatId: snapshot.viewerSeatId,
-    disabled: !tableReady || watching || chatOpen,
+    disabled: !tableReady || watching || chatOpen || effectiveFreeLook || !!previewView,
     modalOpen: modalBlockingShortcuts,
-    targetingActive: casting.prompt !== null || declaring !== null,
-    onCancelTargeting: abilityTarget.ui ? abilityTarget.cancel : casting.activeSource ? casting.cancel : undefined,
-    onInspectCard: (handle) => {
-      if (objectByHandle.has(handle)) {
-        setInspection({handle});
-      }
-    },
-    onPriorityCommand: (command) => {
-      if (command.kind === "pass_or_resolve") {
-        if (
-          hasPriority &&
-          !source.commandPending &&
-          !passInFlightRef.current &&
-          !declaring &&
-          !activeDecision &&
-          !casting.dividing &&
-          !source.chooseOpening
-        ) {
-          handlePassPriority();
-        }
-        return;
-      }
-      setPriorityShortcuts((current) => applyPriorityShortcut(current, command));
-    },
-    onToggleSettings: () => setSettingsOpen((current) => !current),
+    settingsOpen,
+    onInspectCard: inspectFocused,
+    onPriorityCommand: runPriority,
+    onToggleSettings: toggleSettings,
+    onToggleChat: toggleChat,
     onCloseOverlay: () => {
       if (conceding === "asking") {
         setConceding("closed");
@@ -1405,16 +1311,26 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
     handlePassPriority();
   }, [autoPass, handlePassPriority, pendingPass, source.commandPending, snapshot.throughEventSequence]);
 
-  const fullControlKey = formatKeyBinding(matchControls.bindings.toggle_full_control.keyboard);
+  const shortcutLabel = (id: "toggle_full_control" | "cancel_yields" | "toggle_smart_yield_eot") => {
+    const binding = matchControls.bindings[id];
+    const pad = controllers[0];
+    const family = matchControls.gamepadGlyphOverride === "auto"
+      ? pad?.family ?? "xbox" : matchControls.gamepadGlyphOverride;
+    return [
+      binding.keyboard && formatKeyBinding(binding.keyboard),
+      pad && binding.gamepad && formatGamepadBinding(binding.gamepad, family),
+    ].filter(Boolean).join(" / ");
+  };
+  const fullControlKey = shortcutLabel("toggle_full_control");
+  const cancelKey = shortcutLabel("cancel_yields");
   const priorityStatusNote = priorityShortcuts.fullControl
-    ? `Full Control (${fullControlKey})`
+    ? fullControlKey ? `Full Control (${fullControlKey})` : "Full Control"
     : priorityShortcuts.holdFullControlOnce
       ? "Full Control (next action)"
-      : priorityShortcuts.yieldMode === "hard_eot"
-        ? "Hard Yield EOT (Esc to cancel)"
-        : priorityShortcuts.yieldMode === "smart_eot"
-          ? "Yield EOT (Esc to cancel)"
-          : null;
+      : priorityShortcuts.yieldMode !== "none"
+        ? (priorityShortcuts.yieldMode === "hard_eot" ? "Hard Yield EOT" : "Yield EOT") +
+          (cancelKey ? ` (${cancelKey} to cancel)` : "")
+        : null;
   // The chat and the band want the same part of a small screen. The chat is
   // the one being used, so the result waits in the turn panel beside it.
   const bandShown = result !== null && resultRaised && !chatOpen;
@@ -1552,11 +1468,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
               className={hud.circleHudAction}
               aria-label="Settings"
               aria-expanded={settingsOpen}
-              onClick={() => {
-                // Settings take the screen; the chat keeps its draft and place.
-                setChatOpen(false);
-                setSettingsOpen(true);
-              }}
+              onClick={toggleSettings}
             >
               <Settings size={ICON} aria-hidden="true" />
             </button>
@@ -1567,11 +1479,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                 unreadChat ? "Table chat, unread messages" : "Table chat"
               }
               aria-expanded={chatOpen}
-              onClick={() => {
-                // Opening the chat lifts the band for good.
-                if (!chatOpen && result) setResultRaised(false);
-                setChatOpen(!chatOpen);
-              }}
+              onClick={toggleChat}
             >
               <Comments size={ICON} aria-hidden="true" />
               {unreadChat && (
@@ -1749,6 +1657,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
                     : null
                 }
                 skipActive={priorityShortcuts.yieldMode !== "none"}
+                skipShortcut={priorityShortcuts.yieldMode !== "none" ? cancelKey : shortcutLabel("toggle_smart_yield_eot")}
                 skipDisabled={Boolean(
                   interrupted ||
                     declaring ||
