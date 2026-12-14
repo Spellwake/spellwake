@@ -4489,6 +4489,18 @@ export class ApplicationApi {
         .array(z.record(z.string(), z.unknown()))
         .optional()
         .default([]),
+      pairings: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
+      podSeats: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
+      myDeck: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
     });
     if (!identifierSchema.safeParse(eventId).success) {
       return Promise.resolve<ApiResponse<z.infer<typeof detailSchema>>>({

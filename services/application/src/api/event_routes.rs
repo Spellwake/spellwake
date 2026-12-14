@@ -319,10 +319,20 @@ pub(super) async fn detail(
                     }
                 }
             }
+            let ev_state = event_row
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("lobby")
+                .to_owned();
+            let participant_filter = if ev_state == "lobby" {
+                "&dropped=eq.false"
+            } else {
+                ""
+            };
             let mut participants = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/event_participant?event_id=eq.{event_id}&dropped=eq.false&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
                 ),
             ) {
                 Ok(v) => v,
@@ -381,6 +391,7 @@ pub(super) async fn detail(
             }
             // Redact other participants' deck_revision_id UUIDs; expose a boolean deck_submitted flag instead.
             let caller_id = actor.account().map(|id| id.to_string());
+            let mut self_deck_revision_id: Option<String> = None;
             if let Some(rows) = participants.as_array_mut() {
                 for row in rows {
                     if let Some(obj) = row.as_object_mut() {
@@ -392,7 +403,13 @@ pub(super) async fn detail(
                             .is_some_and(|v| !v.is_null());
                         obj.insert("deck_submitted".to_owned(), Value::Bool(has_deck));
                         obj.insert("deckSubmitted".to_owned(), Value::Bool(has_deck));
-                        if !is_self {
+                        if is_self {
+                            if let Some(rev) =
+                                obj.get("deck_revision_id").and_then(Value::as_str)
+                            {
+                                self_deck_revision_id = Some(rev.to_owned());
+                            }
+                        } else {
                             obj.insert("deck_revision_id".to_owned(), Value::Null);
                         }
                     }
@@ -443,11 +460,92 @@ pub(super) async fn detail(
             let match_rows = match client.authenticated_table_get(
                 &token,
                 &format!(
-                    "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=1&select=id,state"
+                    "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=200&select=id,state,event_pairing_id,current_game_id,reserved_game_id"
                 ),
             ) {
                 Ok(v) => v,
                 Err(e) => return actor_error(e),
+            };
+            let mut match_by_id: HashMap<String, (String, Option<String>)> = HashMap::new();
+            if let Some(arr) = match_rows.as_array() {
+                for row in arr {
+                    if let Some(mid) = row.get("id").and_then(Value::as_str) {
+                        let st = row
+                            .get("state")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        let game_id = row
+                            .get("current_game_id")
+                            .and_then(Value::as_str)
+                            .or_else(|| row.get("reserved_game_id").and_then(Value::as_str))
+                            .map(str::to_owned);
+                        match_by_id.insert(mid.to_owned(), (st, game_id));
+                    }
+                }
+            }
+            let mut pairings = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_pairing?event_id=eq.{event_id}&order=round_number.asc,table_number.asc&select=id,event_id,round_number,table_number,participant_a_id,participant_b_id,team_a_ref,team_b_ref,is_bye,match_id,state,winner_participant_id,a_game_wins,b_game_wins,is_draw,created_at,completed_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(_) => json!([]),
+            };
+            let mut pod_seats = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_pod_seat?event_id=eq.{event_id}&order=round_number.asc,pod_number.asc,seat_position.asc&select=id,event_id,round_number,pod_number,seat_position,participant_id,match_id,points_awarded,is_final_pod,state,winner_participant_id,is_draw,created_at,completed_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(_) => json!([]),
+            };
+            if let Some(rows) = pairings.as_array_mut() {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut()
+                        && let Some(mid) = obj.get("match_id").and_then(Value::as_str)
+                        && let Some((st, gid)) = match_by_id.get(mid)
+                    {
+                        obj.insert("match_state".to_owned(), Value::String(st.clone()));
+                        obj.insert(
+                            "game_id".to_owned(),
+                            gid.as_ref().map_or(Value::Null, |g| Value::String(g.clone())),
+                        );
+                    }
+                }
+            }
+            if let Some(rows) = pod_seats.as_array_mut() {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut()
+                        && let Some(mid) = obj.get("match_id").and_then(Value::as_str)
+                        && let Some((st, gid)) = match_by_id.get(mid)
+                    {
+                        obj.insert("match_state".to_owned(), Value::String(st.clone()));
+                        obj.insert(
+                            "game_id".to_owned(),
+                            gid.as_ref().map_or(Value::Null, |g| Value::String(g.clone())),
+                        );
+                    }
+                }
+            }
+            enrich_tournament_standings(&mut participants, &pairings, &pod_seats, &ev_state);
+            let my_deck = if matches!(ev_state.as_str(), "running" | "completed")
+                && let Some(ref rev_id) = self_deck_revision_id
+            {
+                client
+                    .authenticated_table_get(
+                        &token,
+                        &format!(
+                            "/rest/v1/deck_entry?revision_id=eq.{rev_id}&section=in.(commander,main,sideboard)&order=section.asc,id.asc&select=id,section,quantity,definition:definition_id(name,mana_cost,mana_value,colors,type_line),printing:printing_id(external_printing_ref,rarity)"
+                        ),
+                    )
+                    .ok()
+                    .filter(|v| v.is_array())
+                    .unwrap_or_else(|| json!([]))
+            } else {
+                json!([])
             };
             let active_match_id = match_rows
                 .as_array()
@@ -474,9 +572,184 @@ pub(super) async fn detail(
                 "prizeSlots": prize_slots,
                 "lentDecks": lent_decks,
                 "messages": messages,
+                "pairings": pairings,
+                "podSeats": pod_seats,
+                "myDeck": my_deck,
             }))
         })
         .await
+}
+
+fn enrich_tournament_standings(
+    participants: &mut Value,
+    pairings: &Value,
+    pod_seats: &Value,
+    ev_state: &str,
+) {
+    let Some(rows) = participants.as_array_mut() else {
+        return;
+    };
+    if !matches!(ev_state, "running" | "completed") || rows.is_empty() {
+        return;
+    }
+    let mut wins: HashMap<String, i64> = HashMap::new();
+    let mut losses: HashMap<String, i64> = HashMap::new();
+    let mut draws: HashMap<String, i64> = HashMap::new();
+    let mut opponents: HashMap<String, Vec<String>> = HashMap::new();
+
+    if let Some(pair_arr) = pairings.as_array() {
+        for p in pair_arr {
+            if p.get("state").and_then(Value::as_str) != Some("completed") {
+                continue;
+            }
+            let pa = p.get("participant_a_id").and_then(Value::as_str);
+            let pb = p.get("participant_b_id").and_then(Value::as_str);
+            let is_bye = p.get("is_bye").and_then(Value::as_bool).unwrap_or(false);
+            let is_draw = p.get("is_draw").and_then(Value::as_bool).unwrap_or(false);
+            let winner = p.get("winner_participant_id").and_then(Value::as_str);
+            if is_bye {
+                if let Some(a) = pa {
+                    *wins.entry(a.to_owned()).or_insert(0) += 1;
+                }
+                continue;
+            }
+            if let (Some(a), Some(b)) = (pa, pb) {
+                opponents
+                    .entry(a.to_owned())
+                    .or_default()
+                    .push(b.to_owned());
+                opponents
+                    .entry(b.to_owned())
+                    .or_default()
+                    .push(a.to_owned());
+                if is_draw {
+                    *draws.entry(a.to_owned()).or_insert(0) += 1;
+                    *draws.entry(b.to_owned()).or_insert(0) += 1;
+                } else if winner == Some(a) {
+                    *wins.entry(a.to_owned()).or_insert(0) += 1;
+                    *losses.entry(b.to_owned()).or_insert(0) += 1;
+                } else if winner == Some(b) {
+                    *wins.entry(b.to_owned()).or_insert(0) += 1;
+                    *losses.entry(a.to_owned()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
+    if let Some(pod_arr) = pod_seats.as_array() {
+        for s in pod_arr {
+            if s.get("state").and_then(Value::as_str) != Some("completed") {
+                continue;
+            }
+            let Some(pid) = s.get("participant_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let is_draw = s.get("is_draw").and_then(Value::as_bool).unwrap_or(false);
+            let winner = s.get("winner_participant_id").and_then(Value::as_str);
+            if is_draw {
+                *draws.entry(pid.to_owned()).or_insert(0) += 1;
+            } else if winner == Some(pid) {
+                *wins.entry(pid.to_owned()).or_insert(0) += 1;
+            } else {
+                *losses.entry(pid.to_owned()).or_insert(0) += 1;
+            }
+        }
+    }
+
+    // Compute per-player MWP (floored at 0.3333 per MTR) for OMW%.
+    let mut mwp_by_id: HashMap<String, f64> = HashMap::new();
+    for row in rows.iter() {
+        if let Some(pid) = row.get("id").and_then(Value::as_str) {
+            let mp = row.get("match_points").and_then(Value::as_i64).unwrap_or(0);
+            let played = row
+                .get("matches_played")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let mwp = if played > 0 {
+                (mp as f64 / (played as f64 * 3.0)).max(1.0 / 3.0)
+            } else {
+                1.0 / 3.0
+            };
+            mwp_by_id.insert(pid.to_owned(), mwp);
+        }
+    }
+
+    struct StandingOrderKey {
+        idx: usize,
+        final_rank: Option<i64>,
+        dropped: bool,
+        match_points: i64,
+        omw_tenths: i64,
+        game_wins: i64,
+        game_losses: i64,
+        seat_index: i64,
+    }
+
+    let mut order_keys: Vec<StandingOrderKey> = Vec::with_capacity(rows.len());
+    for (idx, row) in rows.iter_mut().enumerate() {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        let pid = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let w = *wins.get(&pid).unwrap_or(&0);
+        let l = *losses.get(&pid).unwrap_or(&0);
+        let d = *draws.get(&pid).unwrap_or(&0);
+        let mp = obj.get("match_points").and_then(Value::as_i64).unwrap_or(0);
+        let gw = obj.get("game_wins").and_then(Value::as_i64).unwrap_or(0);
+        let gl = obj.get("game_losses").and_then(Value::as_i64).unwrap_or(0);
+        let seat = obj.get("seat_index").and_then(Value::as_i64).unwrap_or(0);
+        let dropped = obj.get("dropped").and_then(Value::as_bool).unwrap_or(false);
+        let final_rank = obj.get("final_rank").and_then(Value::as_i64);
+        let omw_pct: Option<f64> = opponents.get(&pid).filter(|v| !v.is_empty()).map(|opps| {
+            let sum: f64 = opps
+                .iter()
+                .map(|oid| mwp_by_id.get(oid).copied().unwrap_or(1.0 / 3.0))
+                .sum();
+            ((sum / opps.len() as f64) * 1000.0).round() / 10.0
+        });
+        obj.insert("wins".to_owned(), json!(w));
+        obj.insert("losses".to_owned(), json!(l));
+        obj.insert("draws".to_owned(), json!(d));
+        if let Some(omw) = omw_pct {
+            obj.insert("omw_pct".to_owned(), json!(omw));
+        }
+        let omw_tenths = (omw_pct.unwrap_or(33.3) * 10.0).round() as i64;
+        order_keys.push(StandingOrderKey {
+            idx,
+            final_rank,
+            dropped,
+            match_points: mp,
+            omw_tenths,
+            game_wins: gw,
+            game_losses: gl,
+            seat_index: seat,
+        });
+    }
+
+    order_keys.sort_by(|a, b| match (a.final_rank, b.final_rank) {
+        (Some(ra), Some(rb)) => ra.cmp(&rb),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a
+            .dropped
+            .cmp(&b.dropped)
+            .then_with(|| b.match_points.cmp(&a.match_points))
+            .then_with(|| b.omw_tenths.cmp(&a.omw_tenths))
+            .then_with(|| b.game_wins.cmp(&a.game_wins))
+            .then_with(|| a.game_losses.cmp(&b.game_losses))
+            .then_with(|| a.seat_index.cmp(&b.seat_index)),
+    });
+
+    for (pos, key) in order_keys.iter().enumerate() {
+        if let Some(obj) = rows.get_mut(key.idx).and_then(Value::as_object_mut) {
+            let computed_rank = key.final_rank.unwrap_or((pos + 1) as i64);
+            obj.insert("rank".to_owned(), json!(computed_rank));
+        }
+    }
 }
 
 #[derive(Deserialize, Default)]

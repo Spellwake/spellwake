@@ -59,7 +59,7 @@ struct ApprovedCard {
     _behavior_evidence: EvidenceHash,
 }
 
-/// Returns `true` for all 13 1v1 Constructed formats supported by `AdmissionManifest`.
+/// Returns `true` for all 14 1v1 Constructed formats supported by `AdmissionManifest`.
 pub(super) fn is_1v1_constructed_format(key: &str) -> bool {
     matches!(
         key,
@@ -73,6 +73,7 @@ pub(super) fn is_1v1_constructed_format(key: &str) -> bool {
             | "penny"
             | "oldschool"
             | "pre-fire-modern"
+            | "crucible"
             | "canadian-highlander"
             | "duel"
             | "tlr"
@@ -118,6 +119,59 @@ impl AdmissionManifest {
                 && policy.ai_seats == has_ai.then_some(1))
             .then_some(profile.profile_id)
         })
+    }
+
+    /// Select the bound profile ID and match structure for a non-Commander tournament pairing.
+    pub(crate) fn select_profile_for_event(
+        &self,
+        format_key: &str,
+        mode: PlayMode,
+        competitive: bool,
+        has_ai: bool,
+    ) -> Option<(Uuid, crate::rooms::configuration::MatchStructure)> {
+        let controller_ok = |policy: &TablePolicy| {
+            if has_ai {
+                policy
+                    .controllers
+                    .contains(&crate::match_history::ControllerKind::Ai)
+                    && policy
+                        .controllers
+                        .contains(&crate::match_history::ControllerKind::Human)
+            } else {
+                policy
+                    .controllers
+                    .contains(&crate::match_history::ControllerKind::Human)
+                    && policy.ai_seats.is_none()
+            }
+        };
+        let mut best: Option<(Uuid, crate::rooms::configuration::MatchStructure, u8)> = None;
+        for profile in &self.profiles {
+            if profile.format_key != format_key {
+                continue;
+            }
+            let (structure, rank) = match &profile.table_policy {
+                Some(policy) => {
+                    if policy.mode != mode
+                        || policy.competitive != competitive
+                        || !controller_ok(policy)
+                    {
+                        continue;
+                    }
+                    // Prefer BO3 for competitive 1v1 when bound, otherwise BO1.
+                    let pref = match (competitive, policy.structure) {
+                        (true, crate::rooms::configuration::MatchStructure::Bo3) => 2,
+                        (_, crate::rooms::configuration::MatchStructure::Bo1) => 1,
+                        _ => 0,
+                    };
+                    (policy.structure, pref)
+                }
+                None => (crate::rooms::configuration::MatchStructure::Bo1, 1),
+            };
+            if best.is_none_or(|(_, _, prev)| rank > prev) {
+                best = Some((profile.profile_id, structure, rank));
+            }
+        }
+        best.map(|(id, structure, _)| (id, structure))
     }
 
     /// Prepare `start_room_match` qualification & seat deck inputs for a non-Commander
@@ -758,6 +812,7 @@ mod tests {
             "penny",
             "oldschool",
             "pre-fire-modern",
+            "crucible",
             "canadian-highlander",
             "duel",
             "tlr",
@@ -793,13 +848,13 @@ mod tests {
             let bytes = serde_json::to_vec(doc).unwrap();
             AdmissionManifest::verified(&bytes, digest(&bytes).as_str())
         };
-        assert_eq!(verify(&document).unwrap().profiles.len(), 13);
+        assert_eq!(verify(&document).unwrap().profiles.len(), 14);
         // Open mode must never be marked competitive.
-        document["profiles"][11]["tablePolicy"]["mode"] = json!("open");
+        document["profiles"][12]["tablePolicy"]["mode"] = json!("open");
         assert!(verify(&document).is_err());
         // Duel Commander must strictly be 2-seat 1v1.
-        document["profiles"][11]["tablePolicy"]["mode"] = json!("collection");
-        document["profiles"][11]["seatCapacity"] = json!("4");
+        document["profiles"][12]["tablePolicy"]["mode"] = json!("collection");
+        document["profiles"][12]["seatCapacity"] = json!("4");
         assert!(verify(&document).is_err());
     }
 

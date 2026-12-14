@@ -57,11 +57,18 @@ import {
   totalPrizePoolCoins,
   type CoinPayoutRow,
 } from "./tables-types";
+import {
+  parseHubDeckCards,
+  parseHubPairings,
+  parseHubStandings,
+  resolveHubRoundProgress,
+  type HubPairingRow,
+} from "./tournament-hub-data";
 import * as b from "../builder/builder.css";
 import * as s from "./tournament-hub.css";
 
 type HubStructure = EventTournamentStructure;
-type HubRoundState = "waiting" | "complete";
+type HubRoundState = "paired" | "bye" | "round_done" | "eliminated" | "waiting" | "complete";
 type MainBoardTab = "standings" | "pairings";
 type SidePanelTab = "prizes" | "chat" | "deck";
 type MobileHubPane = "event" | "info";
@@ -75,21 +82,6 @@ type ChatItem = {
   isMine: boolean;
   createdAt: string;
   body: string;
-};
-
-type PairingRow = {
-  id: string;
-  round: number;
-  players: readonly {
-    name: string;
-    isSelf?: boolean;
-    isBot?: boolean;
-    aiTier?: "normal" | "advanced" | null;
-  }[];
-  status: string;
-  /** Index into `players` for finished matches so the winner is unmistakable. */
-  winnerIndex?: number;
-  isSelf?: boolean;
 };
 
 const STRUCTURE_LABELS: Record<HubStructure, string> = {
@@ -318,12 +310,6 @@ export function TournamentHubPage(): ReactElement {
 
   const structure: HubStructure | null = liveTable?.tournamentStructure ?? null;
 
-  const roundState: HubRoundState | null = useMemo(() => {
-    if (liveEventState === "completed") return "complete";
-    if (liveEventState === "running") return "waiting";
-    return null;
-  }, [liveEventState]);
-
   const isCommanderPods = structure === "multiplayer_pods";
   const isSingleElim = structure === "single_elimination";
   const currentRound: number | null =
@@ -339,10 +325,116 @@ export function TournamentHubPage(): ReactElement {
   const [selectedRound, setSelectedRound] = useState<number>(
     () => currentRound ?? 1,
   );
+  const lastSyncedRoundRef = useRef<number | null>(currentRound);
+  useEffect(() => {
+    if (currentRound !== null && currentRound !== lastSyncedRoundRef.current) {
+      lastSyncedRoundRef.current = currentRound;
+      setSelectedRound(currentRound);
+    }
+  }, [currentRound]);
+
+  const rawParticipants = useMemo(
+    () =>
+      Array.isArray(eventDetailQuery.data?.participants)
+        ? (eventDetailQuery.data.participants as Record<string, unknown>[])
+        : [],
+    [eventDetailQuery.data?.participants],
+  );
+  const rawPairings = useMemo(
+    () =>
+      Array.isArray(eventDetailQuery.data?.pairings)
+        ? (eventDetailQuery.data.pairings as Record<string, unknown>[])
+        : [],
+    [eventDetailQuery.data?.pairings],
+  );
+  const rawPodSeats = useMemo(
+    () =>
+      Array.isArray(eventDetailQuery.data?.podSeats)
+        ? (eventDetailQuery.data.podSeats as Record<string, unknown>[])
+        : [],
+    [eventDetailQuery.data?.podSeats],
+  );
+  const rawMyDeck = useMemo(
+    () =>
+      Array.isArray(eventDetailQuery.data?.myDeck)
+        ? (eventDetailQuery.data.myDeck as Record<string, unknown>[])
+        : [],
+    [eventDetailQuery.data?.myDeck],
+  );
+
+  const standings: readonly HubStandingRow[] = useMemo(
+    () => parseHubStandings(rawParticipants, session?.accountId ?? null, dropped),
+    [dropped, rawParticipants, session?.accountId],
+  );
+
+  const allPairings: readonly HubPairingRow[] = useMemo(
+    () =>
+      parseHubPairings({
+        rawParticipants,
+        rawPairings,
+        rawPodSeats,
+        isCommanderPods,
+        selfAccountId: session?.accountId ?? null,
+      }),
+    [isCommanderPods, rawPairings, rawParticipants, rawPodSeats, session?.accountId],
+  );
+
+  const roundProgress = useMemo(
+    () => resolveHubRoundProgress(allPairings, currentRound),
+    [allPairings, currentRound],
+  );
+  const myCurrentPairing = roundProgress.myCurrentPairing;
+
+  const selfStanding = standings.find((row) => row.isSelf) ?? null;
+  const effectiveDropped = dropped || Boolean(selfStanding?.dropped);
+
+  const roundState: HubRoundState | null = useMemo(() => {
+    if (liveEventState === "completed") return "complete";
+    if (liveEventState !== "running") return null;
+    if (myCurrentPairing) {
+      if (myCurrentPairing.isBye) return "bye";
+      if (myCurrentPairing.state === "completed") return "round_done";
+      return "paired";
+    }
+    if (
+      isSingleElim &&
+      currentRound !== null &&
+      currentRound > 1 &&
+      roundProgress.totalCount > 0 &&
+      selfStanding
+    ) {
+      return "eliminated";
+    }
+    return "waiting";
+  }, [
+    currentRound,
+    isSingleElim,
+    liveEventState,
+    myCurrentPairing,
+    roundProgress.totalCount,
+    selfStanding,
+  ]);
+
+  const roundNumbers = useMemo(() => {
+    const set = new Set<number>();
+    for (const p of allPairings) set.add(p.round);
+    if (currentRound !== null && set.size > 0) set.add(currentRound);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [allPairings, currentRound]);
+
+  const activeFilterRound = roundNumbers.includes(selectedRound)
+    ? selectedRound
+    : (currentRound ?? roundNumbers[roundNumbers.length - 1] ?? 1);
+
+  const pairings = useMemo(
+    () => allPairings.filter((p) => p.round === activeFilterRound),
+    [activeFilterRound, allPairings],
+  );
 
   const eventTitle = liveTable?.title?.trim() || "";
 
-  const canLeaveEvent = dropped || roundState === "complete";
+  const canLeaveEvent =
+    effectiveDropped || roundState === "complete" || roundState === "eliminated";
   const isLimitedEvent =
     liveTable?.cardSource === "booster_draft" ||
     liveTable?.cardSource === "cube_draft" ||
@@ -381,36 +473,6 @@ export function TournamentHubPage(): ReactElement {
     }, 1000);
     return () => window.clearInterval(timer);
   }, [canLeaveEvent, clockSeconds === null]);
-
-  const standings: readonly HubStandingRow[] = useMemo(() => {
-    const rawParticipants = Array.isArray(eventDetailQuery.data?.participants)
-      ? (eventDetailQuery.data.participants as Record<string, unknown>[])
-      : [];
-    return rawParticipants.map((raw): HubStandingRow => {
-      const parsed = parseParticipant(raw);
-      const isSelf = Boolean(
-        parsed.isSelf ||
-          (session?.accountId && parsed.accountId === session.accountId),
-      );
-      return {
-        rank: typeof raw.rank === "number" ? raw.rank : null,
-        playerName: parsed.username,
-        isSelf,
-        isBot: parsed.controllerKind === "ai",
-        ...(parsed.aiTier ? { aiTier: parsed.aiTier } : {}),
-        wins: typeof raw.wins === "number" ? raw.wins : null,
-        losses: typeof raw.losses === "number" ? raw.losses : null,
-        draws: typeof raw.draws === "number" ? raw.draws : null,
-        matchPoints:
-          typeof raw.match_points === "number" ? raw.match_points : null,
-        omwPct: typeof raw.omw_pct === "number" ? raw.omw_pct : null,
-        noShows: typeof raw.no_shows === "number" ? raw.no_shows : null,
-        dropped: raw.dropped === true || (isSelf && dropped),
-      };
-    });
-  }, [dropped, eventDetailQuery.data?.participants, session?.accountId]);
-
-  const pairings: readonly PairingRow[] = [];
 
   const prizeRows: readonly CoinPayoutRow[] = useMemo(() => {
     if (!liveTable) return [];
@@ -471,8 +533,9 @@ export function TournamentHubPage(): ReactElement {
     if (el) el.scrollTop = el.scrollHeight;
   }, [chatMessages.length, sideTab]);
 
-  const deckMainCards: readonly EventCard[] = [];
-  const deckSideCards: readonly EventCard[] = [];
+  const parsedMyDeck = useMemo(() => parseHubDeckCards(rawMyDeck), [rawMyDeck]);
+  const deckMainCards: readonly EventCard[] = parsedMyDeck.main;
+  const deckSideCards: readonly EventCard[] = parsedMyDeck.sideboard;
 
   const deckGroups = useMemo(
     () =>
@@ -546,8 +609,6 @@ export function TournamentHubPage(): ReactElement {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [confirmDropOpen, deckEntryById, selectedDeckEntry, sideTab, zoomedCard]);
 
-  const selfStanding = standings.find((row) => row.isSelf) ?? null;
-
   const handleConfirmDrop = async (): Promise<void> => {
     if (!eventId || !services || !session) {
       toast.error("Couldn't drop from event.");
@@ -615,15 +676,44 @@ export function TournamentHubPage(): ReactElement {
     .filter(Boolean)
     .join(" · ");
 
-  const heroTitleText = dropped
+  const heroTitleText = effectiveDropped
     ? "Dropped from Event"
     : roundState === "complete"
       ? "Event Complete"
-      : roundState === "waiting"
-        ? currentRound !== null && totalRounds !== null
-          ? `Waiting for Round ${Math.min(currentRound + 1, totalRounds)}`
-          : "Waiting for Pairings"
-        : "Waiting for Event";
+      : roundState === "eliminated"
+        ? "Eliminated"
+        : roundState === "paired"
+          ? currentRound !== null
+            ? isCommanderPods
+              ? `Round ${currentRound} · Pod ${myCurrentPairing?.tableNumber ?? 1}`
+              : `Round ${currentRound} · Table ${myCurrentPairing?.tableNumber ?? 1}`
+            : "Your Match"
+          : roundState === "bye"
+            ? currentRound !== null
+              ? `Round ${currentRound} · Bye`
+              : "Round Bye"
+            : roundState === "round_done"
+              ? currentRound !== null && totalRounds !== null && currentRound < totalRounds
+                ? `Waiting for Round ${currentRound + 1}`
+                : "Waiting for Round Results"
+              : roundState === "waiting"
+                ? currentRound !== null
+                  ? `Waiting for Round ${currentRound} Pairings`
+                  : "Waiting for Pairings"
+                : "Waiting for Event";
+
+  const myMatchWinnerState = useMemo(() => {
+    if (!myCurrentPairing || myCurrentPairing.state !== "completed") return null;
+    if (myCurrentPairing.isDraw) return "draw" as const;
+    const selfIdx = myCurrentPairing.players.findIndex((p) => p.isSelf);
+    if (selfIdx < 0 || myCurrentPairing.winnerIndex === undefined) return null;
+    return myCurrentPairing.winnerIndex === selfIdx ? ("won" as const) : ("lost" as const);
+  }, [myCurrentPairing]);
+
+  const roundCompletionPct =
+    roundProgress.totalCount > 0
+      ? Math.round((roundProgress.completedCount / roundProgress.totalCount) * 100)
+      : 0;
 
   return (
     <section className={b.page} aria-label="Tournament hub">
@@ -690,11 +780,25 @@ export function TournamentHubPage(): ReactElement {
               <div className={s.heroHead}>
                 <div className={s.heroTitleGroup}>
                   <h2 className={s.heroTitle}>{heroTitleText}</h2>
+                  {!effectiveDropped &&
+                    roundState === "paired" &&
+                    myCurrentPairing && (
+                      <span
+                        className={s.statusPill}
+                        data-tone={
+                          myCurrentPairing.state === "active"
+                            ? "ready"
+                            : "warn"
+                        }
+                      >
+                        {myCurrentPairing.status}
+                      </span>
+                    )}
                 </div>
               </div>
 
               <div className={s.heroBody}>
-                {dropped ? (
+                {effectiveDropped ? (
                   <>
                     <div className={s.heroMatchup}>
                       <span className={s.seatName}>
@@ -726,8 +830,182 @@ export function TournamentHubPage(): ReactElement {
                             ? `Finished #${selfStanding.rank}`
                             : "Event Complete"}
                         </span>
-                        <span className={s.seatSub}>Event has concluded</span>
+                        <span className={s.seatSub}>
+                          {selfStanding?.wins != null && selfStanding.losses != null
+                            ? isCommanderPods
+                              ? `${selfStanding.matchPoints ?? 0} pts · Event concluded`
+                              : `${formatRecord(selfStanding.wins, selfStanding.losses, selfStanding.draws ?? 0)} · Event concluded`
+                            : "Event has concluded"}
+                        </span>
                       </div>
+                    </div>
+                    <div className={s.heroActions}>
+                      <ActionButton
+                        treatment="compact-form"
+                        emphasis="primary"
+                        onClick={() => void navigate(tablesReturnPath)}
+                      >
+                        Return to Tables
+                      </ActionButton>
+                    </div>
+                  </>
+                ) : roundState === "paired" && myCurrentPairing ? (
+                  <>
+                    <div className={s.heroMatchup}>
+                      {isCommanderPods ? (
+                        <div className={s.podSeatGrid}>
+                          {myCurrentPairing.players.map((pl, idx) => (
+                            <div
+                              key={`${pl.participantId}-${idx}`}
+                              className={s.podSeatCard}
+                              data-self={pl.isSelf ? "true" : undefined}
+                            >
+                              <TableSeatAvatar
+                                accountId={
+                                  pl.isSelf ? (session?.accountId ?? null) : null
+                                }
+                                isBot={pl.isBot}
+                                aiTier={pl.aiTier}
+                                diameter={38}
+                              />
+                              <span className={s.playerName}>{pl.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className={s.versusRow}>
+                          {myCurrentPairing.players[0] && (
+                            <div className={s.seatItem}>
+                              <TableSeatAvatar
+                                accountId={
+                                  myCurrentPairing.players[0].isSelf
+                                    ? (session?.accountId ?? null)
+                                    : null
+                                }
+                                isBot={myCurrentPairing.players[0].isBot}
+                                aiTier={myCurrentPairing.players[0].aiTier}
+                                diameter={48}
+                              />
+                              <div className={s.seatMeta}>
+                                <span className={s.seatName}>
+                                  {myCurrentPairing.players[0].name}
+                                </span>
+                                <span className={s.seatSub}>
+                                  {myCurrentPairing.players[0].isSelf
+                                    ? "You"
+                                    : myCurrentPairing.players[0].isBot
+                                      ? "AI Opponent"
+                                      : "Opponent"}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                          <span className={s.vsDivider}>vs</span>
+                          {myCurrentPairing.players[1] && (
+                            <div className={s.seatItem}>
+                              <TableSeatAvatar
+                                accountId={
+                                  myCurrentPairing.players[1].isSelf
+                                    ? (session?.accountId ?? null)
+                                    : null
+                                }
+                                isBot={myCurrentPairing.players[1].isBot}
+                                aiTier={myCurrentPairing.players[1].aiTier}
+                                diameter={48}
+                              />
+                              <div className={s.seatMeta}>
+                                <span className={s.seatName}>
+                                  {myCurrentPairing.players[1].name}
+                                </span>
+                                <span className={s.seatSub}>
+                                  {myCurrentPairing.players[1].isSelf
+                                    ? "You"
+                                    : myCurrentPairing.players[1].isBot
+                                      ? "AI Opponent"
+                                      : "Opponent"}
+                                </span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {!myCurrentPairing.matchId && (
+                        <p className={s.heroHint}>
+                          Preparing your match table automatically…
+                        </p>
+                      )}
+                    </div>
+                    <div className={s.heroActions}>
+                      <ActionButton
+                        treatment="compact-form"
+                        emphasis="primary"
+                        pending={!myCurrentPairing.matchId}
+                        disabled={!myCurrentPairing.matchId}
+                        onClick={() => {
+                          if (!myCurrentPairing.matchId) return;
+                          void navigate(
+                            matchPath(
+                              myCurrentPairing.matchId,
+                              false,
+                              myCurrentPairing.gameId,
+                              null,
+                              eventId ?? null,
+                            ),
+                          );
+                        }}
+                      >
+                        {myCurrentPairing.matchId ? "Join Match" : "Preparing…"}
+                      </ActionButton>
+                    </div>
+                  </>
+                ) : roundState === "bye" ? (
+                  <div className={s.heroMatchup}>
+                    <span className={s.seatName}>Automatic win (2–0)</span>
+                    <p className={s.heroHint}>
+                      You received a bye this round.{" "}
+                      {roundProgress.completedCount} of {roundProgress.totalCount}{" "}
+                      tables finished.
+                    </p>
+                    {roundProgress.totalCount > 0 && (
+                      <div className={s.progressTrack}>
+                        <div
+                          className={s.progressFill}
+                          style={{ width: `${roundCompletionPct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : roundState === "round_done" ? (
+                  <div className={s.heroMatchup}>
+                    <span className={s.seatName}>
+                      {myMatchWinnerState === "won"
+                        ? `You won · ${myCurrentPairing?.status ?? ""}`
+                        : myMatchWinnerState === "lost"
+                          ? `Match lost · ${myCurrentPairing?.status ?? ""}`
+                          : myMatchWinnerState === "draw"
+                            ? `Match drawn · ${myCurrentPairing?.status ?? ""}`
+                            : "Round match complete"}
+                    </span>
+                    <p className={s.heroHint}>
+                      {roundProgress.completedCount} of {roundProgress.totalCount}{" "}
+                      tables finished. Next round begins automatically when all matches conclude.
+                    </p>
+                    {roundProgress.totalCount > 0 && (
+                      <div className={s.progressTrack}>
+                        <div
+                          className={s.progressFill}
+                          style={{ width: `${roundCompletionPct}%` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                ) : roundState === "eliminated" ? (
+                  <>
+                    <div className={s.heroMatchup}>
+                      <span className={s.seatName}>Eliminated from bracket</span>
+                      <p className={s.heroHint}>
+                        You can follow the remaining bracket rounds or return to Tables.
+                      </p>
                     </div>
                     <div className={s.heroActions}>
                       <ActionButton
@@ -782,7 +1060,7 @@ export function TournamentHubPage(): ReactElement {
                     {
                       value: "pairings",
                       label: isSingleElim ? "Bracket" : "Pairings",
-                      ...(isSingleElim ? {} : { count: pairings.length }),
+                      count: pairings.length,
                     },
                   ]}
                 />
@@ -886,32 +1164,40 @@ export function TournamentHubPage(): ReactElement {
                     </div>
                   </>
                 )
-              ) : isSingleElim ? (
+              ) : allPairings.length === 0 ? (
                 <div className={s.prizesWrap}>
                   <StageEmpty>
-                    <EmptyState size="compact" title="Bracket pending" />
-                  </StageEmpty>
-                </div>
-              ) : pairings.length === 0 ? (
-                <div className={s.prizesWrap}>
-                  <StageEmpty>
-                    <EmptyState size="compact" title="No pairings yet" />
+                    <EmptyState
+                      size="compact"
+                      title={isSingleElim ? "Bracket pending" : "No pairings yet"}
+                    />
                   </StageEmpty>
                 </div>
               ) : (
                 <>
                   <div className={s.roundFilterRow} role="group" aria-label="Round">
-                    {[1, 2].map((r) => (
-                      <button
-                        key={r}
-                        type="button"
-                        className={s.roundPill}
-                        aria-pressed={selectedRound === r}
-                        onClick={() => setSelectedRound(r)}
-                      >
-                        Round {r}
-                      </button>
-                    ))}
+                    {roundNumbers.map((r) => {
+                      const roundLabel =
+                        isSingleElim && totalRounds !== null && r === totalRounds
+                          ? "Finals"
+                          : isSingleElim &&
+                              totalRounds !== null &&
+                              totalRounds >= 2 &&
+                              r === totalRounds - 1
+                            ? "Semifinals"
+                            : `Round ${r}`;
+                      return (
+                        <button
+                          key={r}
+                          type="button"
+                          className={s.roundPill}
+                          aria-pressed={activeFilterRound === r}
+                          onClick={() => setSelectedRound(r)}
+                        >
+                          {roundLabel}
+                        </button>
+                      );
+                    })}
                   </div>
                   <div className={s.boardBody}>
                     {pairings.map((p) => {
@@ -1005,9 +1291,11 @@ export function TournamentHubPage(): ReactElement {
                               </>
                             )}
                           </div>
-                          <span className={s.vsDivider}>vs</span>
+                          <span className={s.vsDivider}>
+                            {p.isBye ? "BYE" : "vs"}
+                          </span>
                           <div className={s.pairingPlayerRight}>
-                            {playerB && (
+                            {playerB ? (
                               <>
                                 <TableSeatAvatar
                                   accountId={
@@ -1027,6 +1315,8 @@ export function TournamentHubPage(): ReactElement {
                                   {playerB.name}
                                 </span>
                               </>
+                            ) : (
+                              <span className={s.pairingPlayerName}>—</span>
                             )}
                           </div>
                           <div className={s.pairingStatusWrap}>{statusBadge}</div>
