@@ -2,7 +2,7 @@
   "schema": "spellwake-format-manifest-v2",
   "formatKey": "crucible",
   "name": "Crucible",
-  "tagline": "History, reforged.",
+  "tagline": "Where worlds collide.",
   "deckRules": {
     "minMain": 60,
     "maxSideboard": 15,

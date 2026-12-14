@@ -92,12 +92,12 @@ export function DeckShelfPage({
   );
   const isFiltered = needle !== "" || format !== null;
 
-  const standardFormatId = formats.find(
-    (choice) => choice.name.toLowerCase() === "standard",
+  const commanderFormatId = formats.find(
+    (choice) => choice.name.toLowerCase() === "commander",
   )?.id;
-  /** The format a new deck starts in: the shelf's active filter, otherwise Standard. */
+  /** The format a new deck starts in: the shelf's active filter, otherwise Commander. */
   const newDeckFormat = (): string | undefined =>
-    format?.id ?? standardFormatId ?? formats[0]?.id;
+    format?.id ?? commanderFormatId ?? formats[0]?.id;
 
   function hostTable(deck: PlayProps["deck"]): void {
     const params = new URLSearchParams({

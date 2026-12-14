@@ -95,15 +95,28 @@ export const SET_DISPLAY_NAMES: Record<string, string> = {
   DSK: "Duskmourn: House of Horror",
   BLB: "Bloomburrow",
   OTJ: "Outlaws of Thunder Junction",
+  DFT: "Aetherdrift",
   TDM: "Tarkir: Dragonstorm",
   FIN: "Final Fantasy",
   EOE: "Edge of Eternities",
+  SPM: "Spider-Man",
+  TLA: "Avatar: The Last Airbender",
+  ECL: "Lorwyn Eclipsed",
+  THS: "Theros",
+  BNG: "Born of the Gods",
+  JOU: "Journey into Nyx",
+  LRW: "Lorwyn",
+  MOR: "Morningtide",
+  SHM: "Shadowmoor",
+  EVE: "Eventide",
+  M12: "Magic 2012",
+  AKH: "Amonkhet",
+  HOU: "Hour of Devastation",
   ISD: "Innistrad",
   KTK: "Khans of Tarkir",
   DOM: "Dominaria",
   RAV: "Ravnica: City of Guilds",
   TSP: "Time Spiral",
-  LRW: "Lorwyn",
   "2X2": "Double Masters 2022",
   CMM: "Commander Masters",
   CHAOS: "Chaos Mix",
@@ -143,7 +156,7 @@ type WeeklyScheduleSlot = {
 };
 
 /**
- * Canonical 45-slot weekly Collection Play schedule, mirrored from
+ * Canonical 47-slot weekly Collection Play schedule, mirrored from
  * `app.collection_event_schedule` (`enabled = true`) for demo/offline rendering.
  */
 const COLLECTION_WEEKLY_SCHEDULE: readonly WeeklyScheduleSlot[] = [
@@ -178,18 +191,20 @@ const COLLECTION_WEEKLY_SCHEDULE: readonly WeeklyScheduleSlot[] = [
   { slotKey: "thu-pauper-na", weekday: "friday", utcHour: 1, flightLabel: "Americas Prime", kind: "weekly_swiss", title: "Pauper", formatKey: "pauper", commanderBracket: null, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Pauper Champion" },
   { slotKey: "thu-predh-na", weekday: "friday", utcHour: 2, flightLabel: "Weekly Spotlight", kind: "weekly_swiss", title: "PreDH", formatKey: "predh", commanderBracket: null, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "PreDH Champion" },
   { slotKey: "thu-prefire-na-late", weekday: "friday", utcHour: 3, flightLabel: "Americas Late", kind: "weekly_swiss", title: "Pre-FIRE Modern", formatKey: "pre-fire-modern", commanderBracket: null, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Pre-FIRE Modern Champion" },
-  { slotKey: "fri-draft-apac", weekday: "friday", utcHour: 9, flightLabel: "APAC Prime", kind: "friday_night_draft", title: "Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "play_booster", requiredProductQty: 3, trophyTitle: "Keeper Draft 3-0 Trophy" },
-  { slotKey: "fri-phantom-draft-eu", weekday: "friday", utcHour: 18, flightLabel: "Europe Prime", kind: "friday_night_draft", title: "Phantom Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Phantom Draft 3-0 Trophy" },
+  { slotKey: "fri-draft-apac", weekday: "friday", utcHour: 9, flightLabel: "APAC Prime", kind: "friday_night_draft", title: "Crucible Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: "THS", entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "draft_booster", requiredProductQty: 3, trophyTitle: "Crucible Keeper Draft 3-0 Trophy" },
+  { slotKey: "fri-draft-eu-early", weekday: "friday", utcHour: 17, flightLabel: "Europe Early", kind: "friday_night_draft", title: "Standard Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "play_booster", requiredProductQty: 3, trophyTitle: "Standard Keeper Draft 3-0 Trophy" },
+  { slotKey: "fri-phantom-draft-eu", weekday: "friday", utcHour: 18, flightLabel: "Europe Prime", kind: "friday_night_draft", title: "Crucible Phantom Draft", formatKey: "draft", commanderBracket: null, setCode: "LRW", entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Crucible Phantom Draft 3-0 Trophy" },
   // Saturday UTC (includes Friday night Americas FNM slots)
   { slotKey: "fri-crucible-na", weekday: "saturday", utcHour: 0, flightLabel: "Americas Prime", kind: "weekly_swiss", title: "Crucible", formatKey: "crucible", commanderBracket: null, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Crucible Champion" },
-  { slotKey: "fri-draft-na", weekday: "saturday", utcHour: 1, flightLabel: "Americas Prime", kind: "friday_night_draft", title: "Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "play_booster", requiredProductQty: 3, trophyTitle: "Keeper Draft 3-0 Trophy" },
+  { slotKey: "fri-draft-na", weekday: "saturday", utcHour: 1, flightLabel: "Americas Prime", kind: "friday_night_draft", title: "Crucible Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: "SHM", entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "draft_booster", requiredProductQty: 3, trophyTitle: "Crucible Keeper Draft 3-0 Trophy" },
   { slotKey: "fri-commander-b3-na", weekday: "saturday", utcHour: 2, flightLabel: "Americas Prime", kind: "commander_bracket_showcase", title: "Commander Bracket 3", formatKey: "commander", commanderBracket: 3, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Commander Bracket 3 Champion" },
-  { slotKey: "fri-phantom-draft-late", weekday: "saturday", utcHour: 3, flightLabel: "Americas Late", kind: "friday_night_draft", title: "Phantom Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Phantom Draft 3-0 Trophy" },
-  { slotKey: "fri-draft-west", weekday: "saturday", utcHour: 4, flightLabel: "West Coast Night", kind: "friday_night_draft", title: "Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "play_booster", requiredProductQty: 3, trophyTitle: "Keeper Draft 3-0 Trophy" },
+  { slotKey: "fri-phantom-draft-late", weekday: "saturday", utcHour: 3, flightLabel: "Americas Late", kind: "friday_night_draft", title: "Standard Phantom Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Standard Phantom Draft 3-0 Trophy" },
+  { slotKey: "fri-draft-west", weekday: "saturday", utcHour: 4, flightLabel: "West Coast Night", kind: "friday_night_draft", title: "Standard Keeper Draft", formatKey: "draft", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 200, requiredProductKind: "play_booster", requiredProductQty: 3, trophyTitle: "Standard Keeper Draft 3-0 Trophy" },
   { slotKey: "sat-commander-b3-eu", weekday: "saturday", utcHour: 16, flightLabel: "Europe Prime", kind: "commander_bracket_showcase", title: "Commander Bracket 3", formatKey: "commander", commanderBracket: 3, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Commander Bracket 3 Champion" },
-  { slotKey: "sat-sealed-challenge", weekday: "saturday", utcHour: 17, flightLabel: "Weekend Prime", kind: "sealed_challenge", title: "Keeper Sealed", formatKey: "sealed", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 250, requiredProductKind: "play_booster", requiredProductQty: 6, trophyTitle: "Keeper Sealed Champion" },
+  { slotKey: "sat-sealed-challenge", weekday: "saturday", utcHour: 17, flightLabel: "Weekend Prime", kind: "sealed_challenge", title: "Crucible Keeper Sealed", formatKey: "sealed", commanderBracket: null, setCode: "THS", entryCoins: 600, burnCoins: 0, houseBonusCoins: 250, requiredProductKind: "prerelease_pack", requiredProductQty: 1, trophyTitle: "Crucible Keeper Sealed Champion" },
   { slotKey: "sat-standard-weekend", weekday: "saturday", utcHour: 21, flightLabel: "Weekend Prime", kind: "weekend_major_swiss", title: "Standard", formatKey: "standard", commanderBracket: null, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 250, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Standard Champion" },
   // Sunday UTC (includes Saturday night Americas slots)
+  { slotKey: "sat-standard-sealed", weekday: "sunday", utcHour: 0, flightLabel: "Americas Prime", kind: "sealed_challenge", title: "Standard Keeper Sealed", formatKey: "sealed", commanderBracket: null, setCode: DEFAULT_LIMITED_SET_CODE, entryCoins: 600, burnCoins: 0, houseBonusCoins: 250, requiredProductKind: "prerelease_pack", requiredProductQty: 1, trophyTitle: "Standard Keeper Sealed Champion" },
   { slotKey: "sat-modern-na", weekday: "sunday", utcHour: 1, flightLabel: "Americas Prime", kind: "weekend_major_swiss", title: "Modern", formatKey: "modern", commanderBracket: null, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 250, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Modern Champion" },
   { slotKey: "sat-commander-b4-na", weekday: "sunday", utcHour: 2, flightLabel: "Americas Prime", kind: "commander_bracket_showcase", title: "Commander Bracket 4", formatKey: "commander", commanderBracket: 4, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "Commander Bracket 4 Champion" },
   { slotKey: "sat-commander-b5-west", weekday: "sunday", utcHour: 4, flightLabel: "West Coast Night", kind: "commander_bracket_showcase", title: "cEDH (Bracket 5)", formatKey: "commander", commanderBracket: 5, setCode: null, entryCoins: 500, burnCoins: 0, houseBonusCoins: 150, requiredProductKind: null, requiredProductQty: 0, trophyTitle: "cEDH Bracket 5 Champion" },

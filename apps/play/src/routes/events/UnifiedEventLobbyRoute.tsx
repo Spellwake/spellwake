@@ -1428,6 +1428,10 @@ export function UnifiedEventLobbyRoute({
         ...(payload.ownedPacksToUse > 0
           ? { ownedPacksToUse: payload.ownedPacksToUse }
           : {}),
+        ...(payload.ownedPackMix &&
+        Object.keys(payload.ownedPackMix).length > 0
+          ? { ownedPackMix: payload.ownedPackMix }
+          : {}),
         ...(payload.deckRevisionId
           ? { deckRevisionId: payload.deckRevisionId }
           : {}),

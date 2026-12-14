@@ -18,6 +18,7 @@ import type { LobbyDeckOption } from "../events/TableLobbyView";
 import {
   computeCoinPayoutRows,
   type PayoutModelKind,
+  type TablePackEntry,
   type TableSummary,
 } from "../events/tables-types";
 import {
@@ -26,7 +27,10 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "@spellwake/ui/icons";
-import type { CollectionCalendarOccurrence } from "@spellwake/application-contracts";
+import type {
+  CollectionCalendarOccurrence,
+  CollectionCalendarPackMixEntry,
+} from "@spellwake/application-contracts";
 import {
   EmptyState,
   LoadingShape,
@@ -76,6 +80,7 @@ export type DisplayEvent = {
   setCode: string | null;
   setName: string | null;
   spoilerPackMix: readonly string[] | null;
+  packMix: readonly CollectionCalendarPackMixEntry[] | null;
   flightLabel: string | null;
   commanderBracket: number | null;
   startsAt: string;
@@ -265,7 +270,9 @@ function EventEntryDisplay({
   const setLabel = setDisplayName(event.setCode);
   const packPrefix = hasPacks
     ? compact
-      ? `${event.requiredProductQty}× packs`
+      ? event.requiredProductKind === "prerelease_pack"
+        ? `${event.requiredProductQty}× Prerelease Kit`
+        : `${event.requiredProductQty}× packs`
       : `${event.requiredProductQty}× ${
           setLabel ? `${setLabel} ` : ""
         }${productDisplayName(event.requiredProductKind!, event.requiredProductQty)}`
@@ -362,6 +369,7 @@ function mapServerOccurrence(o: CollectionCalendarOccurrence): DisplayEvent {
     setCode: o.setCode,
     setName: o.setName ?? null,
     spoilerPackMix: o.spoilerPackMix ?? null,
+    packMix: o.packMix ?? null,
     flightLabel: o.flightLabel ?? null,
     commanderBracket: o.commanderBracket ?? null,
     startsAt: o.startsAt,
@@ -1035,12 +1043,20 @@ export function EventsPage(): ReactElement {
       joinTargetSetCode !== "CHAOS" && joinTargetSetCode !== "MYSTERY",
   );
 
+  const joinTargetPackMix = useMemo(() => {
+    const entries = joinTargetEvent?.packMix ?? null;
+    return entries && entries.length > 1 ? entries : null;
+  }, [joinTargetEvent]);
+
   const liveUnitPackQuoteQuery = useQuery({
     queryKey: [
       "event-live-supply-unit-quote",
       owner?.accountId ?? "anon",
       joinTargetSetCode ?? "none",
       joinTargetEvent?.requiredProductKind ?? "none",
+      joinTargetPackMix
+        ? joinTargetPackMix.map((e) => `${e.sealedProductId}:${e.quantity}`).join(",")
+        : "single",
     ],
     enabled: Boolean(
       owner &&
@@ -1052,46 +1068,84 @@ export function EventsPage(): ReactElement {
     queryFn: async ({ signal }) => {
       if (!owner || !services || !joinTargetSetCode) return null;
       const token = await ownerBearer(services, owner);
-      const shopRes = await services.api.supplyShop(
-        token,
-        joinTargetSetCode,
-        signal,
-      );
-      if (shopRes.status !== "success") return null;
-      const pool = shopRes.data.pools[0];
-      if (!pool) return null;
-      const wantedKind = joinTargetEvent?.requiredProductKind ?? "";
-      const product =
-        pool.products.find(
-          (p) =>
-            p.packEquivalentUnits === 1 &&
-            wantedKind.length > 0 &&
-            (p.productLine.toLowerCase().includes(wantedKind.replace("_", " ")) ||
-              p.skuKey.toLowerCase().includes(wantedKind)),
-        ) ??
-        pool.products.find((p) => p.packEquivalentUnits === 1) ??
-        pool.products[0];
-      if (!product) return null;
-      const quoteRes = await services.api.supplyShopQuote(
-        token,
-        pool.poolId,
-        product.id,
-        1,
-        signal,
-      );
-      if (quoteRes.status !== "success" || !quoteRes.data.quote.total) {
-        return null;
+
+      const quoteOne = async (
+        setCode: string,
+        wantedKind: string,
+        exactProductId?: string,
+      ) => {
+        const shopRes = await services.api.supplyShop(token, setCode, signal);
+        if (shopRes.status !== "success") return null;
+        const pool = shopRes.data.pools[0];
+        if (!pool) return null;
+        const isPrerelease = wantedKind === "prerelease_pack";
+        const product =
+          (exactProductId
+            ? pool.products.find((p) => p.id === exactProductId)
+            : undefined) ??
+          (isPrerelease
+            ? pool.products.find(
+                (p) =>
+                  p.productLine === "prerelease_pack" &&
+                  p.title.toLowerCase().includes("prerelease") &&
+                  !p.title.toLowerCase().includes("set of "),
+              ) ??
+              pool.products.find((p) => p.productLine === "prerelease_pack")
+            : pool.products.find(
+                (p) =>
+                  p.packEquivalentUnits === 1 &&
+                  wantedKind.length > 0 &&
+                  (p.productLine.toLowerCase().includes(wantedKind.replace("_", " ")) ||
+                    p.skuKey.toLowerCase().includes(wantedKind)),
+              ) ??
+              pool.products.find((p) => p.packEquivalentUnits === 1)) ??
+          pool.products[0];
+        if (!product) return null;
+        const quoteRes = await services.api.supplyShopQuote(
+          token,
+          pool.poolId,
+          product.id,
+          1,
+          signal,
+        );
+        if (quoteRes.status !== "success" || !quoteRes.data.quote.total) {
+          return null;
+        }
+        const parsed = Number(quoteRes.data.quote.total);
+        return Number.isFinite(parsed) && parsed > 0
+          ? {
+              unitCoins: parsed,
+              productId: product.id,
+              setCode: setCode.toUpperCase(),
+              title: product.title,
+              availableQuantity: Math.max(0, product.availableQuantity),
+              poolId: pool.poolId,
+            }
+          : null;
+      };
+
+      if (joinTargetPackMix && joinTargetPackMix.length > 1) {
+        const quoted = await Promise.all(
+          joinTargetPackMix.map((entry) =>
+            quoteOne(
+              entry.setCode,
+              entry.productLine ?? joinTargetEvent?.requiredProductKind ?? "",
+              entry.sealedProductId,
+            ),
+          ),
+        );
+        if (quoted.some((q) => !q)) return null;
+        const items = quoted.filter(
+          (q): q is NonNullable<typeof q> => q !== null,
+        );
+        return { primary: items[0]!, items };
       }
-      const parsed = Number(quoteRes.data.quote.total);
-      return Number.isFinite(parsed) && parsed > 0
-        ? {
-            unitCoins: parsed,
-            productId: product.id,
-            title: product.title,
-            availableQuantity: Math.max(0, product.availableQuantity),
-            poolId: pool.poolId,
-          }
-        : null;
+
+      const single = await quoteOne(
+        joinTargetSetCode,
+        joinTargetEvent?.requiredProductKind ?? "",
+      );
+      return single ? { primary: single, items: [single] } : null;
     },
   });
 
@@ -1134,8 +1188,25 @@ export function EventsPage(): ReactElement {
 
   const joinTablePacks = useMemo<LimitedPackOption[]>(() => {
     if (!joinTargetEvent || !joinTargetNeedsPacks) return [];
-    const quote = liveUnitPackQuoteQuery.data;
-    if (!quote || !joinTargetSetCode) return [];
+    const quoteData = liveUnitPackQuoteQuery.data;
+    if (!quoteData || !joinTargetSetCode) return [];
+    if (joinTargetPackMix && joinTargetPackMix.length > 1) {
+      return joinTargetPackMix.map((entry, idx) => {
+        const q = quoteData.items[idx] ?? quoteData.primary;
+        return {
+          id: entry.sealedProductId || q.productId,
+          setCode: entry.setCode.toUpperCase(),
+          setName:
+            entry.setName ?? setDisplayName(entry.setCode) ?? entry.setCode,
+          title: entry.title || q.title,
+          unitCoins: q.unitCoins,
+          ownedQuantity: entry.ownedPacks ?? 0,
+          availableQuantity: q.availableQuantity,
+          poolId: q.poolId,
+        };
+      });
+    }
+    const quote = quoteData.primary;
     const setName =
       joinTargetEvent.setName ?? setDisplayName(joinTargetSetCode) ?? joinTargetSetCode;
     return [
@@ -1153,6 +1224,7 @@ export function EventsPage(): ReactElement {
   }, [
     joinTargetEvent,
     joinTargetNeedsPacks,
+    joinTargetPackMix,
     joinTargetSetCode,
     liveUnitPackQuoteQuery.data,
   ]);
@@ -1160,12 +1232,37 @@ export function EventsPage(): ReactElement {
   const joinTableSummary = useMemo<TableSummary | null>(() => {
     if (!joinTargetEvent) return null;
     if (joinTargetNeedsLiveQuote && !liveUnitPackQuoteQuery.data) return null;
+    const quoteData = liveUnitPackQuoteQuery.data;
+    const quotedPackMix: TablePackEntry[] | undefined =
+      joinTargetPackMix && joinTargetPackMix.length > 1 && quoteData
+        ? joinTargetPackMix.map((entry, idx) => {
+            const q = quoteData.items[idx] ?? quoteData.primary;
+            return {
+              sealedProductId: entry.sealedProductId || q.productId,
+              setCode: entry.setCode.toUpperCase(),
+              setName:
+                entry.setName ?? setDisplayName(entry.setCode) ?? entry.setCode,
+              title: entry.title || q.title,
+              quantity: entry.quantity * Math.max(1, joinTargetEvent.maxPlayers ?? 1),
+              perPlayerQuantity: entry.quantity,
+              unitCoins: q.unitCoins,
+              productLine: entry.productLine ?? null,
+              physicalModelKind: null,
+            };
+          })
+        : undefined;
     return displayEventToTableSummary(
       joinTargetEvent,
-      liveUnitPackQuoteQuery.data?.unitCoins ?? 0,
-      liveUnitPackQuoteQuery.data?.productId ?? null,
+      quoteData?.primary.unitCoins ?? 0,
+      quoteData?.primary.productId ?? null,
+      quotedPackMix,
     );
-  }, [joinTargetEvent, joinTargetNeedsLiveQuote, liveUnitPackQuoteQuery.data]);
+  }, [
+    joinTargetEvent,
+    joinTargetNeedsLiveQuote,
+    joinTargetPackMix,
+    liveUnitPackQuoteQuery.data,
+  ]);
 
   const selectedMedia = useEventShowcaseMedia(selectedEvent);
   const selectedArtUrl = selectedMedia.artUrl;
@@ -1203,7 +1300,11 @@ export function EventsPage(): ReactElement {
     ]);
   };
 
-  const joinUnifiedEvent = async (ev: DisplayEvent, packsToUse: number) => {
+  const joinUnifiedEvent = async (
+    ev: DisplayEvent,
+    packsToUse: number,
+    ownedPackMix?: Record<string, number>,
+  ) => {
     if (!owner || !services || !ev.unifiedEventId) return;
     const limited = isLimitedEvent(ev);
     setBusyId(ev.id);
@@ -1211,6 +1312,9 @@ export function EventsPage(): ReactElement {
       const bearer = await ownerBearer(services, owner);
       const res = await services.api.joinEventLobby(bearer, ev.unifiedEventId, {
         ...(limited && packsToUse > 0 ? { ownedPacksToUse: packsToUse } : {}),
+        ...(limited && ownedPackMix && Object.keys(ownedPackMix).length > 0
+          ? { ownedPackMix }
+          : {}),
       });
       if (res.status === "success") {
         setHoldsByEvent((prev) => ({
@@ -1562,7 +1666,11 @@ export function EventsPage(): ReactElement {
         onConfirm={(_table, payload) => {
           if (!joinTargetEvent) return;
           void (joinTargetEvent.unifiedEventId
-            ? joinUnifiedEvent(joinTargetEvent, payload.ownedPacksToUse)
+            ? joinUnifiedEvent(
+                joinTargetEvent,
+                payload.ownedPacksToUse,
+                payload.ownedPackMix,
+              )
             : isLimitedEvent(joinTargetEvent)
               ? enrollLimited(joinTargetEvent)
               : registerSwiss(joinTargetEvent));
@@ -1576,6 +1684,7 @@ function displayEventToTableSummary(
   ev: DisplayEvent,
   unitPackCoins: number,
   requiredSealedProductId: string | null,
+  packMix?: readonly TablePackEntry[],
 ): TableSummary {
   const limited = isLimitedEvent(ev);
   const isSealed =
@@ -1645,6 +1754,7 @@ function displayEventToTableSummary(
       limited && ev.requiredProductQty > 0 ? requiredSealedProductId : null,
     setCode,
     setName,
+    ...(packMix && packMix.length > 0 ? { packMix } : {}),
     ...(limited
       ? {
           limitedOwnership:
@@ -1819,9 +1929,11 @@ export function LeagueEventModal({
                                 .join(" · ");
                             })()
                           : actualSetCode === "MYSTERY"
-                            ? (isSealed ? "Same mystery kit for everyone, revealed at start" : "3 packs from one set, revealed at start")
+                            ? (isSealed ? "Same mystery kit for everyone, revealed at start" : "3 packs from one set or block, revealed at start")
                           : actualSetCode === "CHAOS"
                             ? "3 mixed packs per player"
+                          : selectedEvent.requiredProductKind === "prerelease_pack"
+                            ? `${setName ? `${setName} ` : ""}Prerelease Kit`
                           : setName
                             ? `${hasPackEntry ? `${requiredPacks}× ` : isSealed ? "6× " : "3× "}${setName}`
                             : `${hasPackEntry ? `${requiredPacks}× ` : isSealed ? "6× " : "3× "}packs`}
@@ -1845,7 +1957,14 @@ export function LeagueEventModal({
                     ) : (
                       <span>—</span>
                     )}
-                    {hasPackEntry && <span>+ {requiredPacks}× packs</span>}
+                    {hasPackEntry && (
+                      <span>
+                        +{" "}
+                        {selectedEvent.requiredProductKind === "prerelease_pack"
+                          ? `${requiredPacks}× Prerelease Kit`
+                          : `${requiredPacks}× packs`}
+                      </span>
+                    )}
                   </dd>
                 </div>
               </dl>

@@ -224,7 +224,7 @@ export const tagline = style({
   alignItems: "center",
   gap: ".38em",
   textAlign: "center",
-  fontSize: ".34em",
+  fontSize: ".27em",
   fontStyle: "italic",
   fontWeight: 400,
   lineHeight: 1.33,

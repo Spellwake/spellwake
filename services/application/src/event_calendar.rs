@@ -732,13 +732,27 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             9,
             "APAC Prime",
             ScheduledEventKind::FridayNightDraft,
-            "Keeper Draft",
+            "Crucible Keeper Draft",
             "draft",
             None,
             &keeper_draft_entry,
             6,
             64,
-            "Keeper Draft 3-0 Trophy",
+            "Crucible Keeper Draft 3-0 Trophy",
+        ),
+        slot(
+            "fri-draft-eu-early",
+            CalendarWeekday::Friday,
+            17,
+            "Europe Early",
+            ScheduledEventKind::FridayNightDraft,
+            "Standard Keeper Draft",
+            "draft",
+            None,
+            &keeper_draft_entry,
+            6,
+            64,
+            "Standard Keeper Draft 3-0 Trophy",
         ),
         slot(
             "fri-phantom-draft-eu",
@@ -746,13 +760,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             18,
             "Europe Prime",
             ScheduledEventKind::FridayNightDraft,
-            "Phantom Draft",
+            "Crucible Phantom Draft",
             "draft",
             None,
             &phantom_draft_entry,
             6,
             64,
-            "Phantom Draft 3-0 Trophy",
+            "Crucible Phantom Draft 3-0 Trophy",
         ),
         // Saturday UTC (includes Friday night Americas FNM slots)
         slot(
@@ -775,13 +789,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             1,
             "Americas Prime",
             ScheduledEventKind::FridayNightDraft,
-            "Keeper Draft",
+            "Crucible Keeper Draft",
             "draft",
             None,
             &keeper_draft_entry,
             6,
             64,
-            "Keeper Draft 3-0 Trophy",
+            "Crucible Keeper Draft 3-0 Trophy",
         ),
         slot(
             "fri-commander-b3-na",
@@ -803,13 +817,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             3,
             "Americas Late",
             ScheduledEventKind::FridayNightDraft,
-            "Phantom Draft",
+            "Standard Phantom Draft",
             "draft",
             None,
             &phantom_draft_entry,
             6,
             64,
-            "Phantom Draft 3-0 Trophy",
+            "Standard Phantom Draft 3-0 Trophy",
         ),
         slot(
             "fri-draft-west",
@@ -817,13 +831,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             4,
             "West Coast Night",
             ScheduledEventKind::FridayNightDraft,
-            "Keeper Draft",
+            "Standard Keeper Draft",
             "draft",
             None,
             &keeper_draft_entry,
             6,
             64,
-            "Keeper Draft 3-0 Trophy",
+            "Standard Keeper Draft 3-0 Trophy",
         ),
         slot(
             "sat-commander-b3-eu",
@@ -845,13 +859,13 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             17,
             "Weekend Prime",
             ScheduledEventKind::SealedChallenge,
-            "Keeper Sealed",
+            "Crucible Keeper Sealed",
             "sealed",
             None,
             &sealed_entry,
             4,
             64,
-            "Keeper Sealed Champion",
+            "Crucible Keeper Sealed Champion",
         ),
         slot(
             "sat-standard-weekend",
@@ -868,6 +882,20 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             "Standard Champion",
         ),
         // Sunday UTC (includes Saturday night Americas slots)
+        slot(
+            "sat-standard-sealed",
+            CalendarWeekday::Sunday,
+            0,
+            "Americas Prime",
+            ScheduledEventKind::SealedChallenge,
+            "Standard Keeper Sealed",
+            "sealed",
+            None,
+            &sealed_entry,
+            4,
+            64,
+            "Standard Keeper Sealed Champion",
+        ),
         slot(
             "sat-modern-na",
             CalendarWeekday::Sunday,
@@ -1681,8 +1709,8 @@ mod tests {
         };
 
         let events = materialize_collection_calendar_window(monday_day, 28, Some(&pre));
-        // 4 weeks * 45 weekly slots (180) + 9 prerelease (Fri-Sun 18/20/21 UTC) - 5 overlapping slots = 184.
-        assert_eq!(events.len(), 184);
+        // 4 weeks * 47 weekly slots (188) + 9 prerelease (Fri-Sun 18/20/21 UTC) - 5 overlapping slots = 192.
+        assert_eq!(events.len(), 192);
         assert_eq!(format_unix_day_iso(monday_day), "2026-11-30");
 
         // No two events may have overlapping 30-minute open windows.
@@ -1893,8 +1921,8 @@ mod tests {
             assert!(ev.unix_day >= target_monday && ev.unix_day < target_monday + 7);
         }
 
-        // 45 recurring baseline + 3..=5 bonus wildcards = 48..=50 events.
-        assert!((48..=50).contains(&week.len()));
+        // 47 recurring baseline + 3..=5 bonus wildcards = 50..=52 events.
+        assert!((50..=52).contains(&week.len()));
 
         // Every Limited event has a concrete set code stamped.
         for ev in &week {
@@ -1994,12 +2022,12 @@ mod tests {
             .filter_map(|ev| ev.set_code.as_deref())
             .collect();
 
-        assert_eq!(core_limited_sets.len(), 6);
+        assert_eq!(core_limited_sets.len(), 8);
         let unique: BTreeSet<&str> = core_limited_sets.iter().copied().collect();
         assert_eq!(
             unique.len(),
             core_limited_sets.len(),
-            "expected all 6 weekly core Limited events to use distinct sets, got {core_limited_sets:?}"
+            "expected all 8 weekly core Limited events to use distinct sets, got {core_limited_sets:?}"
         );
     }
 }

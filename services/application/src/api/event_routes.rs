@@ -774,6 +774,8 @@ struct JoinEventBody {
     deck_revision_id: Option<Uuid>,
     #[serde(default)]
     owned_packs_to_use: i16,
+    #[serde(default)]
+    owned_pack_mix: Option<Value>,
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     pool_id: Option<Uuid>,
     #[serde(default)]
@@ -812,6 +814,7 @@ pub(super) async fn join(
                             "p_owned_packs_to_use": input.owned_packs_to_use.max(0),
                             "p_pool_id": input.pool_id,
                             "p_invite_code": input.invite_code,
+                            "p_owned_pack_mix": input.owned_pack_mix,
                         }),
                     )
                 }),

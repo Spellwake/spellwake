@@ -23,10 +23,10 @@ describe("event-calendar", () => {
         endDateIso: "2026-12-03", // Ends when Pre-Prerelease Thursday begins
       },
     );
-    // 4 weeks * 45 weekly slots (180) + 12 prerelease (Thu-Sun 18/20/21 UTC) - 6 overlapping slots + 3 phantom preview = 189
-    expect(events.length).toBe(189);
+    // 4 weeks * 47 weekly slots (188) + 12 prerelease (Thu-Sun 18/20/21 UTC) - 6 overlapping slots + 3 phantom preview = 197
+    expect(events.length).toBe(197);
     const uniqueKeys = new Set(events.map((e) => e.idempotencyKey));
-    expect(uniqueKeys.size).toBe(189);
+    expect(uniqueKeys.size).toBe(197);
 
     // Non-overlapping 30-minute open-window invariant holds across every scheduled pair.
     for (let i = 1; i < events.length; i++) {

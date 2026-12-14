@@ -973,7 +973,7 @@
   },
   {
     "name": "join_event_lobby",
-    "arguments": "p_event_id uuid, p_team_ref text, p_deck_revision_id uuid, p_owned_packs_to_use smallint, p_pool_id uuid, p_invite_code text",
+    "arguments": "p_event_id uuid, p_team_ref text, p_deck_revision_id uuid, p_owned_packs_to_use smallint, p_pool_id uuid, p_invite_code text, p_owned_pack_mix jsonb",
     "roles": [
       "authenticated"
     ]

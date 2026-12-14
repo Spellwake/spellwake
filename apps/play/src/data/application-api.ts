@@ -4616,6 +4616,7 @@ export class ApplicationApi {
       teamRef?: string | null;
       deckRevisionId?: string | null;
       ownedPacksToUse?: number;
+      ownedPackMix?: Record<string, number> | null;
       poolId?: string | null;
       inviteCode?: string | null;
     } = {},

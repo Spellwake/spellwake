@@ -1196,12 +1196,12 @@ export function useConnectedDeckBuilder(
   if (accountGap) return { status: accountGap };
   if (isNewDraft) {
     if (formatGap) return { status: formatGap };
-    const standardFormatId = formats.find(
-      (choice) => choice.name.toLowerCase() === "standard",
+    const commanderFormatId = formats.find(
+      (choice) => choice.name.toLowerCase() === "commander",
     )?.id;
     const initialFormatId =
       formats.find((choice) => choice.id === requestedFormatId)?.id ??
-      standardFormatId ??
+      commanderFormatId ??
       formats[0]?.id;
     if (!initialFormatId || accountDefaults.isPending) return { status: "loading" };
     return {

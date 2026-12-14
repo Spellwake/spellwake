@@ -858,9 +858,13 @@ export function TableLobbyView({
       const byKey = new Map<string, (typeof rawEntries)[number]>();
       for (const entry of table.packMix) {
         const key = entry.sealedProductId || `${entry.setCode}:${entry.title}`;
+        const podQty =
+          entry.perPlayerQuantity != null
+            ? Math.max(1, entry.perPlayerQuantity) * seats
+            : Math.max(1, entry.quantity);
         const existing = byKey.get(key);
         if (existing) {
-          existing.podQuantity += Math.max(1, entry.quantity);
+          existing.podQuantity += podQty;
         } else {
           const { line, model } = resolveModel(
             entry.title,
@@ -872,7 +876,7 @@ export function TableLobbyView({
             setCode: entry.setCode,
             setName: entry.setName ?? entry.title,
             title: entry.title,
-            podQuantity: Math.max(1, entry.quantity),
+            podQuantity: podQty,
             productLine: line,
             modelKind: model,
           };

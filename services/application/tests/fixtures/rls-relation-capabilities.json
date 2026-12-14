@@ -965,7 +965,8 @@
         "anchor_tz",
         "anchor_weekday",
         "anchor_hour",
-        "pod_seeding_mode"
+        "pod_seeding_mode",
+        "set_code_mode"
       ],
       "supabase_auth_admin": []
     }
@@ -1342,6 +1343,22 @@
       "anon": [],
       "authenticated": [],
       "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "crucible_active_set",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "set_code",
+        "updated_at"
+      ],
+      "service_role": [
+        "set_code",
+        "updated_at"
+      ],
       "supabase_auth_admin": []
     }
   },
@@ -2721,6 +2738,26 @@
       "anon": [],
       "authenticated": [],
       "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "limited_block_recipe",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "set_code",
+        "block_name",
+        "draft_pack_codes",
+        "sealed_pack_codes"
+      ],
+      "service_role": [
+        "set_code",
+        "block_name",
+        "draft_pack_codes",
+        "sealed_pack_codes"
+      ],
       "supabase_auth_admin": []
     }
   },

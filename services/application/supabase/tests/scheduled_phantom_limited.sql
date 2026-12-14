@@ -100,11 +100,22 @@ BEGIN
       IF w.format_key='draft' THEN
         IF (SELECT count(*) FROM app.event_draft_pack WHERE event_id=e.id) <> 6 OR
            (SELECT count(*) FROM app.event_draft_pack WHERE event_id=e.id AND awaiting_pick) <> 2 OR
-           (SELECT count(DISTINCT phantom_product_id) FROM app.event_draft_pack WHERE event_id=e.id)
-             <> (CASE WHEN w.set_code_mode='chaos' THEN 6 ELSE 1 END) THEN RAISE EXCEPTION 'wrong draft packs'; END IF;
-        IF w.set_code_mode='mystery' AND EXISTS (SELECT FROM app.event_draft_pack
-          WHERE event_id=e.id AND phantom_product_id IS DISTINCT FROM e.phantom_product_id)
-          THEN RAISE EXCEPTION 'draft product mismatch'; END IF;
+           (w.set_code_mode='chaos' AND (SELECT count(DISTINCT phantom_product_id) FROM app.event_draft_pack WHERE event_id=e.id) <> 6) THEN
+          RAISE EXCEPTION 'wrong draft packs';
+        END IF;
+        IF w.set_code_mode='mystery' AND (
+          EXISTS (
+            SELECT 1 FROM app.event_draft_pack
+            WHERE event_id=e.id AND pack_number=1 AND phantom_product_id IS DISTINCT FROM e.phantom_product_id
+          ) OR EXISTS (
+            SELECT pack_number FROM app.event_draft_pack
+            WHERE event_id=e.id
+            GROUP BY pack_number
+            HAVING count(DISTINCT phantom_product_id) <> 1
+          )
+        ) THEN
+          RAISE EXCEPTION 'draft product mismatch';
+        END IF;
       ELSE
         SELECT * INTO STRICT kit FROM app.phantom_prerelease_kits() WHERE id=e.phantom_product_id;
         IF e.pack_mix_label IS DISTINCT FROM kit.title OR EXISTS (
