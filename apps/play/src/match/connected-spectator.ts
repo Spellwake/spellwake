@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { newestSpectatorFrame } from "./spectator-frame";
 import { useQuery } from "@tanstack/react-query";
 import { matchDetailSchema } from "@spellwake/application-contracts";
@@ -39,10 +39,6 @@ export function useConnectedSpectator(
   );
   const formats = useDeckFormats();
   const read = !!owner && !!services;
-
-  const [revealFor, setRevealFor] = useState<string | null>(null);
-  const mayReveal =
-    serverPolicy.broadcastOverlayEnabled && serverPolicy.revealHandsAfterDelay;
 
   type SpectatorMatchData = {
     detail: ReturnType<typeof matchDetailSchema.parse>;
@@ -94,14 +90,16 @@ export function useConnectedSpectator(
     () => (match.data?.games ?? []).filter((g) => g.contextId !== null),
     [match.data?.games],
   );
-  const disclosure = mayReveal ? revealFor : null;
+  // The server enforces the same rule again when projecting each frame.
+  const showHands = match.data?.detail.match.competitive === false &&
+    serverPolicy.revealHandsAfterDelay;
   const liveView = useQuery({
     queryKey: [
       "spectator-live-view",
       owner?.accountId,
       matchId,
       serverPolicy,
-      disclosure,
+      showHands,
     ],
     enabled: read && playableGames.length > 0,
     refetchInterval: 1000,
@@ -112,7 +110,7 @@ export function useConnectedSpectator(
       const bearer = await ownerBearer(services, owner);
       return newestSpectatorFrame(
         playableGames,
-        disclosure,
+        showHands,
         (gameId, context, reveal) =>
           services.api.spectatorGameView(
             bearer,
@@ -125,7 +123,7 @@ export function useConnectedSpectator(
     },
   });
   // Retain a previously authorized frame only on transport failure. A server refusal
-  // replaces the frame, and changing access, account or hand mode uses a separate key.
+  // replaces the frame, and changing access or account uses a separate key.
   const frame = typeof liveView.data === "object" ? liveView.data : null;
   const gameIndex = playableGames.findIndex(
     (game) => game.id === frame?.gameId,
@@ -198,9 +196,8 @@ export function useConnectedSpectator(
     go: () => undefined,
     nextTurn: () => undefined,
     previousTurn: () => undefined,
-    everyHand: mayReveal ? frame?.revealed === true : null,
-    setEveryHand: (on) => setRevealFor(on && mayReveal ? game.id : null),
-    shuffleProof: null,
+    everyHand: null,
+    setEveryHand: () => undefined,
     notice:
       match.isError || liveView.isError
         ? "Couldn’t refresh live spectator view."

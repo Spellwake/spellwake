@@ -191,9 +191,9 @@ export const winRateFill = style({
 
 const narrow = "history (max-width: 660px)";
 const matchColumns =
-  "96px minmax(0, 1fr) minmax(0, 1.15fr) 60px 108px 90px 86px";
+  "96px minmax(0, 1fr) minmax(0, 1.15fr) 60px 108px 80px 122px";
 const compactMatchColumns =
-  "88px minmax(0, 1fr) minmax(0, 1fr) 72px 84px";
+  "88px minmax(0, 1fr) minmax(0, 1fr) 68px 116px";
 
 export const tableHead = style({
   "@container": {
@@ -411,6 +411,62 @@ export const replayCell = style({
   "@container": { [narrow]: { gridArea: "replay" } },
   display: "flex",
   justifyContent: "flex-end",
+  alignItems: "center",
+  gap: 4,
+});
+
+export const detailsButton = style({
+  display: "grid",
+  placeItems: "center",
+  cursor: "pointer",
+  width: 38,
+  height: 38,
+  flexShrink: 0,
+  border: 0,
+  borderRadius: t.radius.pill,
+  background: "transparent",
+  color: t.ink.muted,
+  selectors: {
+    "&:hover": { background: t.chrome.selected, color: champagne },
+    "&:focus-visible": focus,
+  },
+});
+
+export const details = style({
+  display: "grid",
+  gap: 16,
+  color: t.ink.primary,
+  font: `500 ${t.type.md}/1.35 ${t.font.face}`,
+  overflowWrap: "anywhere",
+});
+export const fact = style({
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: 16,
+  selectors: { [`${details} > &:nth-child(2)`]: { color: t.ink.muted } },
+});
+globalStyle(`${fact} > :last-child`, { textAlign: "right" });
+globalStyle(`${fact} > :first-child`, { minWidth: 0 });
+export const checks = style({ display: "grid", gap: 14 });
+export const verified = style({
+  display: "inline-flex",
+  flexShrink: 0,
+  gap: 6,
+  alignItems: "center",
+  color: t.status.successInk,
+});
+export const failedCheck = style({ color: t.status.dangerInk });
+export const commitment = style({
+  fontSize: t.type.sm,
+  color: t.ink.muted,
+});
+globalStyle(`${commitment} summary`, {
+  cursor: "pointer", display: "inline-flex", alignItems: "center", gap: 8,
+});
+globalStyle(`${commitment}[open] svg`, { transform: "rotate(180deg)" });
+globalStyle(`${commitment} code`, {
+  display: "block", marginTop: 8, userSelect: "text", fontSize: t.type.xs,
 });
 
 export const quietState = style({

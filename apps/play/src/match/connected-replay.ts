@@ -33,7 +33,7 @@ const items = (data: Record<string, unknown>): unknown[] =>
  * A finished match of the account's, replayed. The match names its games
  * and seats; a game's history lists its events, read from the start; and
  * each step's table is read as it is reached, from the player's own seat or,
- * where the game allows it, with every hand shown.
+ * for a completed match, with hands and libraries shown by default.
  */
 export function useConnectedReplay(
   matchId: string,
@@ -116,16 +116,20 @@ export function useConnectedReplay(
   const line = useMemo(() => timeline(history.data ?? []), [history.data]);
 
   const [step, setStep] = useState(0);
-  const [everyHand, setEveryHand] = useState(false);
+  const completed = match.data?.detail.match.state === "completed" &&
+    game?.state === "completed";
+  const [everyHand, setEveryHand] = useState(true);
   const [everyHandOffered, setEveryHandOffered] = useState(true);
   // Reset before rendering a cached game, including when navigating via browser history.
   const [currentGame, setCurrentGame] = useState(game?.id);
   if (game?.id !== currentGame) {
     setCurrentGame(game?.id);
     setStep(0);
-    setEveryHand(false);
+    setEveryHand(true);
     setEveryHandOffered(true);
   }
+  const canReveal = completed && everyHandOffered;
+  const full = canReveal && everyHand;
   const sequence = line.steps[step] ?? null;
 
   const frame = useQuery<PlayerSnapshot | null>({
@@ -134,7 +138,7 @@ export function useConnectedReplay(
       owner?.accountId,
       game?.id,
       sequence,
-      everyHand && everyHandOffered,
+      full,
     ],
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
     staleTime: Infinity,
@@ -143,12 +147,11 @@ export function useConnectedReplay(
       const key = query?.queryKey;
       // Keep the last frame within one game. Never carry a revealed hand into a hidden view.
       return key && key[1] === owner?.accountId && key[2] === game?.id &&
-        (key[4] === false || (everyHand && everyHandOffered)) && sequence !== null ? previous : undefined;
+        (key[4] === false || full) && sequence !== null ? previous : undefined;
     },
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId || !ownSeat || !sequence)
         return null;
-      const full = everyHand && everyHandOffered;
       const request = replayRequest({
         gameId: game.id,
         contextId: game.contextId,
@@ -182,41 +185,6 @@ export function useConnectedReplay(
       ),
     [match.data, ownSeat],
   );
-
-  const isMatchTerminal =
-    match.data?.detail.match.state === "completed" ||
-    match.data?.detail.match.state === "no_contest";
-  const entropyReveal = useQuery({
-    queryKey: [
-      "replay-entropy-reveal",
-      owner?.accountId,
-      game?.id,
-      isMatchTerminal,
-    ],
-    enabled: read && !!game?.id && isMatchTerminal,
-    staleTime: Infinity,
-    retry: 0,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services || !game?.id) return null;
-      const result = await services.api.gameEntropyReveal(
-        await ownerBearer(services, owner),
-        game.id,
-        signal,
-      );
-      if (result.status !== "success") return null;
-      // matchEntropyRevealSchema returns commitment, masterSeed, and optional openingRoll
-      // without per-draw tape records; ReplayPage checks draws.length before displaying tape counts.
-      return {
-        gameId: result.data.gameId,
-        algorithm: result.data.algorithm,
-        seedCommitment: result.data.seedCommitment,
-        masterSeed: result.data.masterSeed,
-        finalEntropyPosition: 0,
-        draws: [] as const,
-        openingRoll: result.data.openingRoll ?? null,
-      };
-    },
-  });
 
   if (gap) return { status: gap };
   if (match.isPending) return { status: "loading" };
@@ -258,9 +226,8 @@ export function useConnectedReplay(
     go: (to) => setStep(Math.max(0, Math.min(last, to))),
     nextTurn: () => setStep((at) => nextTurn(line, at)),
     previousTurn: () => setStep((at) => previousTurn(line, at)),
-    everyHand: everyHandOffered ? everyHand : null,
+    everyHand: canReveal ? full : null,
     setEveryHand,
-    shuffleProof: entropyReveal.data ?? null,
     notice:
       history.isError || frame.isError
         ? "Part of this game couldn’t be read."

@@ -1,18 +1,12 @@
-/**
- * Live Spectator anti-snipe delay buffer (180s..=300s, or 0s only in authorized
- * organizer broadcast mode) and Broadcast / Caster Overlay view-model helpers.
- */
-
+/** The game service supplies the same viewing window to everyone at the match. */
 export const MIN_SPECTATOR_DELAY_SECONDS = 180;
 export const MAX_SPECTATOR_DELAY_SECONDS = 300;
 
 export interface SpectatorWindowPolicy {
   readonly allowSpectators: boolean;
   readonly delaySeconds: number;
-  readonly organizerZeroDelay: boolean;
   readonly revealHandsAfterDelay: boolean;
   readonly broadcastOverlayEnabled: boolean;
-  readonly isOrganizer: boolean;
 }
 
 export interface TimestampedMatchEvent<T = unknown> {
@@ -29,14 +23,10 @@ function safeFiniteInt(n: number): number {
   return Number.isFinite(n) ? Math.trunc(n) : 0;
 }
 
-/**
- * Computes the effective anti-snipe delay in seconds.
- * Non-organizers can NEVER bypass the 180-second minimum delay floor.
- */
 export function resolveEffectiveSpectatorDelaySeconds(
   policy: SpectatorWindowPolicy,
 ): number {
-  if (policy.organizerZeroDelay && policy.isOrganizer) {
+  if (policy.delaySeconds === 0 && policy.revealHandsAfterDelay) {
     return 0;
   }
   const safe = Number.isFinite(policy.delaySeconds)
@@ -57,7 +47,7 @@ export function filterDelayedSpectatorEvents<T>(
   nowMs: number,
   policy: SpectatorWindowPolicy,
 ): readonly TimestampedMatchEvent<T>[] {
-  if (!policy.allowSpectators && !policy.isOrganizer) {
+  if (!policy.allowSpectators) {
     return [];
   }
   if (!Number.isFinite(nowMs)) return [];
@@ -95,23 +85,18 @@ export interface BroadcastOverlayModel {
 }
 
 export function formatSpectatorDelayBadge(policy: SpectatorWindowPolicy): string {
-  if (!policy.allowSpectators && !policy.isOrganizer) {
+  if (!policy.allowSpectators) {
     return "SPECTATING OFF";
   }
   const secs = resolveEffectiveSpectatorDelaySeconds(policy);
   if (secs === 0) {
-    return "ORGANIZER LIVE";
+    return "LIVE";
   }
   const mins = Math.floor(secs / 60);
   const rem = secs % 60;
   return `DELAY ${mins}:${String(rem).padStart(2, "0")}`;
 }
 
-/**
- * Builds the Broadcast / Caster Overlay model. Fails closed when spectating or
- * broadcast overlay is disabled, and strips revealed hand card names whenever
- * `revealHandsAfterDelay` or the caster toggle is false.
- */
 export function buildBroadcastOverlayModel(input: {
   readonly eventTitle: string;
   readonly roundLabel: string;
@@ -121,16 +106,10 @@ export function buildBroadcastOverlayModel(input: {
   readonly stackCount: number;
   readonly policy: SpectatorWindowPolicy;
   readonly seats: readonly BroadcastSeatSummary[];
-  readonly casterShowHandsToggle?: boolean;
 }): BroadcastOverlayModel {
-  const spectatorAllowed =
-    input.policy.allowSpectators || input.policy.isOrganizer;
   const overlayAllowed =
-    spectatorAllowed && input.policy.broadcastOverlayEnabled;
-  const showHands =
-    overlayAllowed &&
-    input.policy.revealHandsAfterDelay &&
-    (input.casterShowHandsToggle ?? true);
+    input.policy.allowSpectators && input.policy.broadcastOverlayEnabled;
+  const showHands = overlayAllowed && input.policy.revealHandsAfterDelay;
 
   if (!overlayAllowed) {
     return {

@@ -15,22 +15,25 @@ describe("spectator feed", () => {
     const requests: string[] = [];
     const frame = await newestSpectatorFrame(
       games,
-      "first",
+      true,
       async (id, _, reveal) => {
         requests.push(id + (reveal ? " shown" : " hidden"));
         return id === "next" ? delayed : success;
       },
     );
-    expect(requests).toEqual(["next hidden", "first shown"]);
-    expect(frame).toEqual({ gameId: "first", snapshot, revealed: true });
+    expect(requests).toEqual(["next shown", "first shown"]);
+    expect(frame).toEqual({ gameId: "first", snapshot });
     expect(
-      await newestSpectatorFrame(games, "first", async () => success),
-    ).toEqual({ gameId: "next", snapshot, revealed: false });
+      await newestSpectatorFrame(games, false, async (_, __, reveal) => {
+        expect(reveal).toBe(false);
+        return success;
+      }),
+    ).toEqual({ gameId: "next", snapshot });
   });
 
   test("a stale observation is retried on the next poll rather than treated as a denial", async () => {
     await expect(
-      newestSpectatorFrame(games, null, async () => ({
+      newestSpectatorFrame(games, false, async () => ({
         status: "fail",
         data: { basis: "stale" },
       })),
@@ -38,19 +41,19 @@ describe("spectator feed", () => {
   });
 
   test("separates the initial delay, refusal and transport failure", async () => {
-    expect(await newestSpectatorFrame(games, null, async () => delayed)).toBe(
+    expect(await newestSpectatorFrame(games, false, async () => delayed)).toBe(
       "waiting",
     );
     let attempts = 0;
     expect(
-      await newestSpectatorFrame(games, null, async () => {
+      await newestSpectatorFrame(games, false, async () => {
         attempts++;
         return { status: "fail", data: { session: "unauthorized" } };
       }),
     ).toBe("denied");
     expect(attempts).toBe(1);
     await expect(
-      newestSpectatorFrame(games, null, async () => ({
+      newestSpectatorFrame(games, false, async () => ({
         status: "error",
         message: "offline",
       })),

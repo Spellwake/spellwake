@@ -2303,6 +2303,9 @@ export class ApplicationApi {
           playerHistoryPageSchema,
           parsed.data,
           signal,
+          undefined,
+          // The service can take over a minute to verify a long game's event page.
+          120_000,
         )
       : Promise.resolve<ApiResponse<z.infer<typeof playerHistoryPageSchema>>>({
           status: "fail",
