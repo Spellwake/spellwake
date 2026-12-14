@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { rawMatchSeats, useViewerSeats, viewerName } from "./use-seat-presentation";
+import { useQuery } from "@tanstack/react-query";
 import {
   matchDetailSchema,
+  type PlayerSnapshot,
   type PlayerVisibleEvent,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
@@ -69,6 +71,7 @@ export function useConnectedReplay(
         throw new Error("Match unavailable.");
       return {
         detail: matchDetailSchema.parse(detail.data),
+        rawSeats: rawMatchSeats(items(seats.data)),
         seats: seatRows(items(seats.data)),
         // Only a finished game with a table can be replayed.
         games: gameRows(items(games.data)).filter(
@@ -79,7 +82,9 @@ export function useConnectedReplay(
       };
     },
   });
-  const game = match.data?.games[gameIndex] ?? null;
+  const presentation = useViewerSeats(matchId, match.data?.rawSeats, match.data?.detail.match.competitive === true);
+  const index = Math.max(0, Math.min(gameIndex, (match.data?.games.length ?? 1) - 1));
+  const game = match.data?.games[index] ?? null;
   const ownSeat = match.data?.detail.ownSeatId ?? null;
 
   const history = useQuery({
@@ -113,11 +118,17 @@ export function useConnectedReplay(
   const [step, setStep] = useState(0);
   const [everyHand, setEveryHand] = useState(false);
   const [everyHandOffered, setEveryHandOffered] = useState(true);
-  // A new game starts from its first step.
-  useEffect(() => setStep(0), [game?.id]);
+  // Reset before rendering a cached game, including when navigating via browser history.
+  const [currentGame, setCurrentGame] = useState(game?.id);
+  if (game?.id !== currentGame) {
+    setCurrentGame(game?.id);
+    setStep(0);
+    setEveryHand(false);
+    setEveryHandOffered(true);
+  }
   const sequence = line.steps[step] ?? null;
 
-  const frame = useQuery({
+  const frame = useQuery<PlayerSnapshot | null>({
     queryKey: [
       "replay-frame",
       owner?.accountId,
@@ -128,7 +139,12 @@ export function useConnectedReplay(
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
     staleTime: Infinity,
     // The table stays on screen while the next step is read.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey;
+      // Keep the last frame within one game. Never carry a revealed hand into a hidden view.
+      return key && key[1] === owner?.accountId && key[2] === game?.id &&
+        (key[4] === false || (everyHand && everyHandOffered)) && sequence !== null ? previous : undefined;
+    },
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId || !ownSeat || !sequence)
         return null;
@@ -161,13 +177,7 @@ export function useConnectedReplay(
       new Map(
         (match.data?.seats ?? []).map((seat) => [
           seat.id,
-          seat.id === ownSeat
-            ? "You"
-            : seat.person?.username
-              ? seat.person.username
-              : seat.controllerKind === "ai"
-                ? "Spellwake Bot"
-                : "",
+          seat.id === ownSeat ? "You" : viewerName(seat),
         ]),
       ),
     [match.data, ownSeat],
@@ -211,7 +221,7 @@ export function useConnectedReplay(
   if (gap) return { status: gap };
   if (match.isPending) return { status: "loading" };
   if (!match.data) return { status: "unavailable" };
-  if (match.data.games.length === 0) return { status: "missing" };
+  if (!ownSeat || match.data.games.length === 0) return { status: "missing" };
   const format =
     (formats.data?.pages ?? [])
       .flatMap((page) => page.items)
@@ -219,13 +229,7 @@ export function useConnectedReplay(
     null;
   const others = match.data.seats
     .filter((seat) => seat.id !== ownSeat)
-    .map((seat) =>
-      seat.person?.username
-        ? seat.person.username
-        : seat.controllerKind === "ai"
-          ? "Spellwake Bot"
-          : "",
-    )
+    .map(viewerName)
     .filter((name) => name.length > 0);
   const last = Math.max(0, line.steps.length - 1);
   const opponentsLabel = opponentsLine(others);
@@ -239,7 +243,11 @@ export function useConnectedReplay(
       id: entry.id,
       label: `Game ${index + 1}`,
     })),
-    gameIndex: Math.min(gameIndex, match.data.games.length - 1),
+    ...presentation,
+    formatName: format ?? "",
+    turnStarts: line.turnStarts,
+    framePending: frame.isPlaceholderData || frame.isPending,
+    gameIndex: index,
     chooseGame,
     seatNames,
     prints,

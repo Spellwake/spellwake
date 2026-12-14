@@ -157,7 +157,7 @@ const PILE_CLEARANCE = LIBRARY_X + SLEEVE_WIDTH / 2 + 0.42;
 export const CARD_RATIO = SLEEVE_HEIGHT / SLEEVE_WIDTH;
 export const PLAYMAT_ASPECT = MAT_WIDTH / MAT_HEIGHT;
 
-type Stage = { width: number; height: number; handRightInset?: number };
+type Stage = { width: number; height: number; handRightInset?: number; handBottomInset?: number };
 
 /** Group centres with smaller gutters first, followed by overlapped edges for packed rows. */
 export function rowCentres(
@@ -627,9 +627,10 @@ function placeHand(
   const outer = fan.position(extras.length ? count + extras.length - 1 : 0);
   const angle = (Math.abs(outer.angle) * Math.PI) / 180;
   const lowerCorner = (Math.sin(angle) + CARD_RATIO * Math.cos(angle)) / 2;
+  // A playback bar shifts the resting fan without switching to the compact phone layout.
   const lift = dock
     ? dock + width * (CARD_RATIO / 2 - HAND_REVEAL + outer.drop + lowerCorner)
-    : 0;
+    : (stage.handBottomInset ?? 0);
   const centre = Math.min(
     available - margin - right * width,
     Math.max(stage.width / 2, margin + left * width),
@@ -872,7 +873,7 @@ export function layoutTable(
     handOrder,
     roomReversed,
     playmats,
-    clearBottom: Math.max(clearBottom, shown ? shown + 3 : 17),
+    clearBottom: Math.max(clearBottom, stage.handBottomInset ?? 0, shown ? shown + 3 : 17),
     focusedSeatId: isOverview ? null : view.seatId,
     tilted: !isOverview,
   };

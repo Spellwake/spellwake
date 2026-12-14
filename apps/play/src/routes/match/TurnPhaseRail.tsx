@@ -17,6 +17,8 @@ import {
 } from "@spellwake/ui/icons";
 import type { PlayerTurn } from "@spellwake/application-contracts";
 import * as s from "./match-hud.css";
+import * as watch from "./replay.css";
+import { PHASE_MAP } from "../../match/phase-map";
 
 interface TrackStep {
   readonly id: string;
@@ -39,6 +41,18 @@ const COMBAT_STEPS: readonly TrackStep[] = [
   { id: "combat-damage", label: "Combat Damage", icon: Burst },
   { id: "end-combat", label: "End Combat", icon: FlagCheckered },
 ];
+
+/** Read-only phase indicator uses the same track and iconography as the action rail. */
+export function TurnSummary({ turn }: { turn: PlayerTurn | null }) {
+  const active = turn?.phase === "combat" ? COMBAT_STEPS.find(item => item.id === turn.step) : null;
+  const Icon = active?.icon ?? NORMAL_PHASES.find(item => item.id === turn?.phase)?.icon ?? Sun;
+  return <div className={watch.phase}>
+    <Icon size={25} aria-hidden />
+    <div><span className={watch.title}>{turn ? "Turn " + turn.number : "Opening"}</span>
+      {turn && <span className={watch.meta}>{active?.label ?? PHASE_MAP[turn.phase].label}</span>}
+    </div>
+  </div>;
+}
 
 export interface RailAction {
   label: string;

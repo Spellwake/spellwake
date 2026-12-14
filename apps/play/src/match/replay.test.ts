@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { previewSnapshot, previewResponses } from "./preview-table";
+import { viewingSnapshot } from "./replay-sources";
+import { browsePile } from "./browsed-pile";
 import type { PlayerVisibleEvent } from "@spellwake/application-contracts";
 import {
   historyQuery,
@@ -115,4 +118,35 @@ describe("a game's steps", () => {
     expect(previousTurn(line, 2)).toBe(0);
     expect(previousTurn(line, 0)).toBe(0);
   });
+});
+
+test("viewing preserves the projected stack and cards without offering game actions", () => {
+  const frame = previewResponses(previewSnapshot());
+  const source = {
+    ...frame,
+    landPlayOffers: ["land"],
+    hasPriorityAction: true,
+    turn: { ...frame.turn!, prioritySeatIds: [frame.viewerSeatId] },
+  };
+  const watch = viewingSnapshot(source);
+  expect(watch.visibleObjects).toBe(source.visibleObjects);
+  expect(watch.stack).toBe(source.stack);
+  expect(watch.stack.length).toBeGreaterThan(0);
+  expect(watch.turn?.prioritySeatIds).toEqual([]);
+  expect(watch.decisions).toEqual([]);
+  expect(watch.castOffers).toEqual([]);
+  expect(watch.landPlayOffers).toEqual([]);
+  expect(watch.hasPriorityAction).toBe(false);
+  expect(source.turn.prioritySeatIds).toEqual([frame.viewerSeatId]);
+});
+
+test("a spectator camera seat is not the viewer's own library", () => {
+  const frame = viewingSnapshot(previewSnapshot());
+  const seatId = frame.viewerSeatId;
+  const pile = { seatId, zone: "library" } as const;
+  const names = new Map([[seatId, "Meridian"]]);
+  expect(browsePile(frame, pile, names).title).toBe("Your library");
+  expect(browsePile(frame, pile, names, undefined, true).title).toContain(
+    "Meridian",
+  );
 });

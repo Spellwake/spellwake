@@ -9,7 +9,6 @@ import type { ActiveSessionResponse } from "@spellwake/application-contracts";
 import { useQuery } from "@tanstack/react-query";
 import { useAtomValue } from "jotai";
 import {
-  cardArtProfileSchema,
   identifierSchema,
   matchDetailSchema,
   gamePageSchema,
@@ -22,13 +21,7 @@ import {
   type PlayerSnapshot,
   type RoomGameHandoff,
 } from "@spellwake/application-contracts";
-import {
-  DEFAULT_UNBADGED_SEAL_ID,
-  resolvePortraitSealId,
-  type RankBadgeInput,
-} from "@spellwake/rank-emblem/spec";
-import { botPortraitForTier } from "../routes/events/TableAvatar";
-import type { Portrait } from "../account/account-sources";
+import { seatAppearanceMap, seatPetIds, useSeatBadges } from "./use-seat-presentation";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
@@ -37,7 +30,6 @@ import {
   acquireCustomArtUrl,
   releaseCustomArtUrl,
 } from "../data/custom-art-cache";
-import { scryfallImage } from "../data/scryfall-images";
 import {
   BAKED_CARD_WIDTH,
   buildCustomCardFrameInput,
@@ -232,13 +224,7 @@ export function useConnectedMatch(
     followed && followed.matchId === arrived?.matchId ? followed : arrived;
 
   const [seatAppearances, setSeatAppearances] = useState<ReadonlyMap<string, AppearanceSelection>>(new Map());
-  const seatPets = useMemo(() => {
-    const pets = new Map<string, string>();
-    for (const [seatId, appearance] of seatAppearances) {
-      if (appearance.petId) pets.set(seatId, appearance.petId);
-    }
-    return pets;
-  }, [seatAppearances]);
+  const seatPets = useMemo(() => seatPetIds(seatAppearances), [seatAppearances]);
   const [snapshot, setSnapshot] = useState<PlayerSnapshot | null>(null);
   const latestSnapshot = useRef<PlayerSnapshot | null>(null);
   const submitting = useRef(false);
@@ -538,9 +524,7 @@ export function useConnectedMatch(
               }
               activity();
               if (frame.kind === "snapshot") {
-                setSeatAppearances(new Map(
-                  frame.presentation.seats.map(({ seatId, appearance }) => [seatId, appearance]),
-                ));
+                setSeatAppearances(seatAppearanceMap(frame.presentation));
                 receiveSnapshot(frame.snapshot);
                 cursorRef.current = frame.cursor;
               }
@@ -681,37 +665,6 @@ export function useConnectedMatch(
     },
   });
 
-  const seatPortraitIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const raw of seatsQuery.data ?? []) {
-      const parsed = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
-      if (parsed.success) ids.add(parsed.data.printingId);
-    }
-    return [...ids].sort();
-  }, [seatsQuery.data]);
-
-  const seatPortraitUrls = useQuery({
-    queryKey: ["match-seat-art", owner?.accountId, seatPortraitIds.join(",")],
-    enabled: !!owner && !!services && seatPortraitIds.length > 0,
-    staleTime: 10 * 60_000,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return new Map<string, string>();
-      const res = await services.api.cardMetadata(
-        await ownerBearer(services, owner),
-        { printingIds: seatPortraitIds },
-        signal,
-      );
-      const map = new Map<string, string>();
-      if (res.status === "success") {
-        for (const p of res.data.printings) {
-          const url = scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
-          if (url) map.set(p.printingId, url);
-        }
-      }
-      return map;
-    },
-  });
-
   const lineup = useTableLineup(target?.matchId ?? latestMatch.data?.matchId ?? explicitMatchId);
   const bots = useMemo(() => {
     const bySeat = new Map<string, { name: string; tier: string | null }>();
@@ -728,71 +681,7 @@ export function useConnectedMatch(
     }
     return bySeat;
   }, [lineup, seatsQuery.data]);
-  const seatBadges = useMemo(() => {
-    const map = new Map<string, { portrait: Portrait | null; sealId: ReturnType<typeof resolvePortraitSealId> }>();
-    const isCompetitive = matchMetaQuery.data?.competitive === true;
-    const parseRank = (val: unknown): RankBadgeInput | null => {
-      if (!val || typeof val !== "object") return null;
-      const obj = val as Record<string, unknown>;
-      if (typeof obj["tier"] !== "string") return null;
-      return {
-        tier: obj["tier"],
-        division: typeof obj["division"] === "number" ? obj["division"] : null,
-        rating:
-          typeof obj["rating"] === "string" || typeof obj["rating"] === "number"
-            ? obj["rating"]
-            : null,
-      };
-    };
-    for (const raw of seatsQuery.data ?? []) {
-      const seatId =
-        typeof raw["seatId"] === "string"
-          ? raw["seatId"]
-          : typeof raw["id"] === "string"
-            ? raw["id"]
-            : null;
-      if (!seatId) continue;
-      if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
-        const tier = bots.get(seatId)?.tier;
-        map.set(seatId, {
-          portrait: botPortraitForTier(tier),
-          sealId: DEFAULT_UNBADGED_SEAL_ID,
-        });
-        continue;
-      }
-      if (raw["controllerKind"] !== "human") continue;
-      const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
-      const artUrl = art.success
-        ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)
-        : null;
-      const portrait: Portrait | null =
-        art.success && artUrl
-          ? {
-              artUrl,
-              crop: {
-                x: art.data.cropX,
-                y: art.data.cropY,
-                scale: art.data.scale,
-              },
-            }
-          : null;
-      const sealId = resolvePortraitSealId({
-        context: isCompetitive ? "competitive" : "casual",
-        selectedBadge:
-          typeof raw["selectedBadge"] === "string" ? raw["selectedBadge"] : null,
-        activePatreonTier:
-          typeof raw["supporterTier"] === "string"
-            ? raw["supporterTier"]
-            : raw["supporter"] === true
-              ? "initiate"
-              : null,
-        highestRank: parseRank(raw["highestRank"]),
-        formatRank: parseRank(raw["formatRank"]),
-      });
-      map.set(seatId, { portrait, sealId });
-    }
-    return map;
-  }, [bots, seatsQuery.data, seatPortraitUrls.data, matchMetaQuery.data?.competitive]);
+  const seatBadges = useSeatBadges(seatsQuery.data, matchMetaQuery.data?.competitive === true, bots);
 
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();

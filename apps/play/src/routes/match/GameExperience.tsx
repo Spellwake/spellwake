@@ -1,0 +1,370 @@
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
+import type {
+  PlayerObject,
+  PlayerSnapshot,
+} from "@spellwake/application-contracts";
+import { ImmersiveFrame } from "../../components/shell/ImmersiveFrame";
+import {
+  browsePile,
+  groupPile,
+  type BrowsedPile,
+} from "../../match/browsed-pile";
+import type { useTableCameraHotkeys } from "../../match/camera-hotkeys";
+import type { ReadyMatch } from "../../match/match-sources";
+import type { TableView } from "../../match/table-model";
+import { CardInspectOverlay } from "./CardInspectOverlay";
+import { FoldedStackBrowser } from "./FoldedStackBrowser";
+import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import { MatchSeatBar, type MatchSeatBarProps } from "./MatchSeatBar";
+import { MatchStack, useStackReading } from "./stack";
+import { CombatLines } from "./combat";
+import { MatchTable } from "./MatchTable";
+import type { TableRoom } from "./RequiredRoom";
+
+/** Camera focus and card inspection belong to the table, independent of who owns priority. */
+export function useGameView(snapshot: PlayerSnapshot, beforePile?: () => void) {
+  const [entryView] = useState<TableView>({
+    kind: "seat",
+    seatId: snapshot.viewerSeatId,
+  });
+  const [view, setView] = useState(entryView);
+  const [previewView, setPreviewView] = useState<TableView | null>(null);
+  const [landing, setLanding] = useState<string | null>(null);
+  const tableView: TableView =
+    previewView ??
+    (view.kind === "overview" ||
+    snapshot.players.some((p) => p.seatId === view.seatId)
+      ? view
+      : { kind: "seat", seatId: snapshot.viewerSeatId });
+  const [inspection, setInspection] = useState<{
+    handle: string;
+    rect?: DOMRect | undefined;
+  } | null>(null);
+  const [pile, setPile] = useState<BrowsedPile | null>(null);
+  // A group or stack belongs to a single frame. Zone browsers follow later revisions.
+  useEffect(() => {
+    setPile((current) => (current && "cards" in current ? null : current));
+  }, [snapshot.throughEventSequence]);
+  const handleCardInspect = (obj: PlayerObject, rect?: DOMRect) =>
+    setInspection({ handle: obj.handle, rect });
+  const openPile = (next: BrowsedPile) => {
+    beforePile?.();
+    setPile(next);
+  };
+  const openZoneCards = (title: string, objects: readonly PlayerObject[]) =>
+    openPile(groupPile(title, objects));
+  return {
+    entryView,
+    view,
+    setView,
+    tableView,
+    previewView,
+    setPreviewView,
+    landing,
+    setLanding,
+    inspection,
+    setInspection,
+    handleCardInspect,
+    pile,
+    setPile,
+    openPile,
+    openZoneCards,
+  };
+}
+
+type TableProps = ComponentProps<typeof MatchTable>;
+type InspectProps = ComponentProps<typeof CardInspectOverlay>;
+type FrameProps = ComponentProps<typeof ImmersiveFrame>;
+
+/** Only the playing route supplies game commands. Observation never fabricates a player source. */
+type PlayBindings = {
+  previewDisabled: boolean;
+  combat: Pick<ComponentProps<typeof CombatLines>, "lines" | "badges">;
+  stack: Pick<
+    ComponentProps<typeof MatchStack>,
+    | "pending"
+    | "targets"
+    | "castOrigin"
+    | "activationPayment"
+    | "locked"
+    | "suspended"
+    | "aside"
+  >;
+  table: Pick<
+    TableProps,
+    | "prepared"
+    | "openingFrame"
+    | "marks"
+    | "castOffers"
+    | "attackers"
+    | "canActivate"
+    | "isPlayable"
+    | "presentingHand"
+    | "handTucked"
+    | "targetingActive"
+    | "hiddenHandHandle"
+    | "pendingLand"
+    | "targetableSeats"
+    | "targetedSeats"
+    | "onTargetSeat"
+    | "cameraCue"
+    | "freeLook"
+    | "onMetrics"
+    | "onSceneHandle"
+    | "onCard"
+    | "onActivatePermanent"
+    | "onCardPlay"
+    | "onHoldingChange"
+    | "onCancelTargeting"
+  >;
+  inspect: Omit<
+    InspectProps,
+    "object" | "fromPile" | "artUrl" | "sourceRect" | "prints" | "onClose"
+  >;
+  seatMarks: MatchSeatBarProps["seatMarks"];
+  gameEnded: boolean;
+  onSeat: (id: string) => boolean | undefined;
+  playerExtras: ReactNode;
+  tableNames: TableProps["seatNames"];
+  tableSnapshot: PlayerSnapshot;
+};
+
+type Props = Pick<
+  FrameProps,
+  "children" | "leading" | "side" | "tray" | "trayHeight"
+> & {
+  source: Pick<
+    ReadyMatch,
+    "seatNames" | "seatBadges" | "seatPets" | "seatAppearances" | "prints"
+  >;
+  snapshot: PlayerSnapshot;
+  room: TableRoom;
+  faceOf: TableProps["faceOf"];
+  view: ReturnType<typeof useGameView>;
+  camera: ReturnType<typeof useTableCameraHotkeys>;
+  cameraDisabled: boolean;
+  hidePlayers?: boolean;
+  ready: boolean;
+  setReady: (ready: boolean) => void;
+  onLeave: () => void;
+  title: string | undefined;
+  subtitle: string;
+  spectating?: boolean;
+  handBottomInset?: number;
+  handRightInset?: number;
+  clearBottom?: number;
+  inspected: PlayerObject | null;
+  pileView: ReturnType<typeof browsePile> | null;
+  play?: PlayBindings;
+};
+
+export function GameExperience({
+  source,
+  snapshot,
+  room,
+  faceOf,
+  view,
+  camera,
+  cameraDisabled,
+  hidePlayers,
+  ready,
+  setReady,
+  onLeave,
+  title,
+  subtitle,
+  spectating,
+  handBottomInset = 0,
+  handRightInset = 0,
+  clearBottom = 0,
+  inspected,
+  pileView,
+  play,
+  leading,
+  side,
+  tray,
+  trayHeight,
+  children,
+}: Props) {
+  const { preferences, request } = room;
+  const { prints, seatNames, seatBadges, seatPets, seatAppearances } = source;
+  const {
+    inspection,
+    pile,
+    handleCardInspect,
+    openPile,
+    tableView,
+    previewView,
+  } = view;
+  const [progress, setProgress] = useState(0.14);
+  useEffect(() => setProgress(0.14), [request.manifestUrl]);
+  const onProgress = useCallback((fraction: number) => {
+    setProgress((current) =>
+      Math.max(current, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
+    );
+  }, []);
+  const reading = useStackReading(snapshot);
+  const inset = Math.max(clearBottom, handBottomInset);
+  const follow = [
+    tableView.kind === "seat" ? tableView.seatId : "table",
+    snapshot.throughEventSequence,
+    inset,
+  ].join(":");
+  const visit = (seatId: string) => camera.visit({ kind: "seat", seatId });
+  return (
+    <>
+      {!play?.table.prepared && (
+        <MatchLoadingScreen
+          ready={ready}
+          viewerLoadProgress={progress}
+          snapshot={snapshot}
+          seatNames={seatNames}
+          seatBadges={seatBadges}
+          title={title}
+          subtitle={subtitle}
+          spectating={spectating}
+        />
+      )}
+      <ImmersiveFrame
+        inert={!ready}
+        leading={leading}
+        playersLabel="Players"
+        players={
+          !hidePlayers && (
+            <>
+              <MatchSeatBar
+                snapshot={snapshot}
+                seatNames={seatNames}
+                seatBadges={seatBadges}
+                spectating={!!spectating}
+                tableView={tableView}
+                landing={view.landing}
+                onPreview={view.setPreviewView}
+                previewDisabled={play?.previewDisabled ?? cameraDisabled}
+                seatMarks={play?.seatMarks ?? reading.seatMarks}
+                gameEnded={play?.gameEnded ?? false}
+                onToggleOverview={camera.toggleOverview}
+                onActivateSeat={(id) => {
+                  if (!play?.onSeat(id)) visit(id);
+                }}
+              />
+              {play?.playerExtras}
+            </>
+          )
+        }
+        trailing={<MatchGlobalTrailing onLeaveTable={onLeave} />}
+        side={side}
+        tray={tray}
+        trayHeight={trayHeight}
+      >
+        <MatchTable
+          snapshot={play?.tableSnapshot ?? snapshot}
+          spectating={!!spectating}
+          view={tableView}
+          seatNames={play?.tableNames ?? seatNames}
+          seatBadges={seatBadges}
+          seatPets={seatPets}
+          seatAppearances={seatAppearances}
+          faceOf={faceOf}
+          prints={prints}
+          onChangeView={camera.visit}
+          onLanding={view.setLanding}
+          onSelectSeat={visit}
+          onGroup={view.openZoneCards}
+          quickCamera={Boolean(previewView)}
+          cameraDisabled={cameraDisabled || Boolean(previewView)}
+          clearBottom={clearBottom}
+          handRightInset={handRightInset}
+          handBottomInset={handBottomInset}
+          graphicsQuality={preferences.graphicsQuality}
+          cameraAngle={preferences.cameraAngle}
+          fastMode={preferences.spikeFastMode}
+          roomRequest={request}
+          onRoomFailure={room.onFailure}
+          onReadyChange={setReady}
+          onLoadProgress={onProgress}
+          onCardInspect={handleCardInspect}
+          onPile={(zone, seatId, back) => openPile({ zone, seatId, back })}
+          {...(play?.table ?? {
+            onCard: (obj: PlayerObject, _zone: string, rect: DOMRect) =>
+              handleCardInspect(obj, rect),
+          })}
+          marks={play?.table.marks ?? reading.marks}
+        />
+        {play && <CombatLines {...play.combat} follow={follow} />}
+        <MatchStack
+          snapshot={snapshot}
+          seatNames={seatNames}
+          faceOf={faceOf}
+          selectedId={reading.selectedId}
+          onSelect={reading.select}
+          onInspectStack={() => {
+            const objects = new Map(
+              snapshot.visibleObjects.map((o) => [o.handle, o]),
+            );
+            const cards = [...snapshot.stack].reverse().map((entry) => {
+              const controller = seatNames.get(entry.controllerSeatId);
+              return {
+                id: entry.handle,
+                object: entry.sourceObject
+                  ? (objects.get(entry.sourceObject) ?? null)
+                  : null,
+                faceUp: true,
+                fallbackTitle: entry.label,
+                fallbackSubtitle: controller
+                  ? controller + " \u00b7 Stack"
+                  : "Stack",
+              };
+            });
+            if (cards.length) openPile({ title: "Stack", cards });
+          }}
+          fastMode={preferences.spikeFastMode}
+          follow={follow}
+          clearBottom={inset}
+          {...play?.stack}
+        />
+        {children}
+      </ImmersiveFrame>
+      <CardInspectOverlay
+        object={inspected}
+        sourceRect={inspection?.rect}
+        prints={prints}
+        fromPile={Boolean(pileView)}
+        artUrl={inspected ? faceOf(inspected) : undefined}
+        {...(play?.inspect ?? {
+          hasPriority: false,
+          commandPending: false,
+          onActivateAbility: () => undefined,
+        })}
+        onClose={() => view.setInspection(null)}
+      />
+      <FoldedStackBrowser
+        open={pileView !== null}
+        title={pileView?.title ?? "Zone"}
+        cards={pileView?.cards ?? []}
+        shared={pileView?.shared}
+        onChangeZone={(zone) => {
+          if (pileView?.shared)
+            openPile({ zone, seatId: pileView.shared.seatId });
+        }}
+        faceOf={faceOf}
+        inspecting={Boolean(inspected)}
+        prints={prints}
+        appearances={seatAppearances}
+        appearance={
+          pile && "zone" in pile ? seatAppearances?.get(pile.seatId) : undefined
+        }
+        libraryBack={pile && "zone" in pile ? pile.back : undefined}
+        reducedMotion={preferences.spikeFastMode}
+        onSelectCard={handleCardInspect}
+        onClose={() => view.setPile(null)}
+      />
+    </>
+  );
+}

@@ -101,7 +101,7 @@ export function StandingsRoute(): ReactElement {
 /** Which game of the match is replayed, from the address. */
 function useReplayGame(): [number, (index: number) => void] {
   const [game, setGame] = useQueryState("game", parseAsString);
-  const index = Math.max(0, (Number(game) || 1) - 1);
+  const index = Number.isSafeInteger(Number(game)) ? Math.max(0, Number(game) - 1) : 0;
   return [index, (next) => void setGame(String(next + 1))];
 }
 

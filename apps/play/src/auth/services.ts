@@ -1,6 +1,7 @@
 /** Public client configuration only. SDK persistence is separate from demo state. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApplicationApi } from "../data/application-api";
+import { matchAppearanceClient } from "../data/match-appearances";
 import { matchSideboardClient } from "../data/match-sideboard";
 import { rankedQueueTimingClient } from "../data/ranked-queue-timing";
 import { openingThrowClient } from "../data/opening-throw";
@@ -13,6 +14,7 @@ import { createSessionFetch } from "./session-recovery";
 export type ApplicationServices = {
   auth: SupabaseClient["auth"];
   api: ApplicationApi;
+  matchAppearances?: ReturnType<typeof matchAppearanceClient>;
   matchSideboard: ReturnType<typeof matchSideboardClient>;
   rankedQueueTiming: ReturnType<typeof rankedQueueTimingClient>;
   openingThrow?: ReturnType<typeof openingThrowClient>;
@@ -82,6 +84,7 @@ export function createApplicationServices(
     services: {
       auth: client.auth,
       api,
+      matchAppearances: matchAppearanceClient(client),
       matchSideboard: matchSideboardClient(client),
       rankedQueueTiming: rankedQueueTimingClient(client),
       openingThrow: openingThrowClient(client),
