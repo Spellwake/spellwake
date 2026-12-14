@@ -1,5 +1,5 @@
 //! Lowering for Stage 2 Lane 6: deterministic digital-native `wave5` effects and strictly
-//! isolated Tabletop Honor System primitives (`docs/tabletop-honor-system-primitives.md`).
+//! isolated Tabletop Honor System primitives.
 //!
 //! # Integrity Guardrails
 //! - Black-border base-format cards (`card.required_by_base_formats == true`) MUST NEVER emit
