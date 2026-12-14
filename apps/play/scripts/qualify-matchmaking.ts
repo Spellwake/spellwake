@@ -5,7 +5,7 @@
  * in-memory stand-in Auth and Application API room/invitation endpoints.
  *
  * Covers 6 scenarios across desktop (1440x900) and mobile (390x844):
- * 1. Create room from deck, auto-select deck, toggle Ready -> countdown, and Close lobby cleanly.
+ * 1. Create a table from Decks, verify auto-selection, start the countdown and cancel.
  * 2. Copy invite link issues one invitation with token strictly in the URL fragment (#invite=).
  * 3. Invalid invitation token shows "Lobby unavailable" without seating the viewer.
  * 4. Valid invitation token seats the viewer (2/2), loads host Mira, and clears #invite from URL.
@@ -146,6 +146,12 @@ await withPlayE2eRuntime(
       ]);
       const outcomes = new Map<string, unknown>();
 
+      // Creating a table from Decks now goes through unified events. Invitation
+      // links below still exercise the room API.
+      const eventId = makeUuid(760);
+      const eventPath = `/v1/events/${eventId}`;
+      let deckRevisionId: string | null = null;
+      let countdownEndsAt: string | null = null;
       const answer = (
         method: string,
         url: URL,
@@ -216,6 +222,62 @@ await withPlayE2eRuntime(
             ],
             nextCursor: null,
           });
+        }
+        if (method === "POST" && path === "/v1/events") {
+          return apiSuccess({ eventId });
+        }
+        if (method === "GET" && path === eventPath) {
+          return apiSuccess({
+            event: {
+              id: eventId,
+              title: "Goblins table",
+              state: "lobby",
+              host_account_id: ACCOUNT,
+              origin: "player",
+              play_mode: "collection",
+              card_source: "constructed",
+              tournament_structure: "single_match",
+              format_id: STANDARD.id,
+              table_profile_revision_id: PROFILE,
+              target_seats: 2,
+              filled_seats: 2,
+              countdown_ends_at: countdownEndsAt,
+            },
+            participants: [
+              {
+                id: makeUuid(761),
+                seat_index: 0,
+                account_id: ACCOUNT,
+                username: "Host",
+                is_self: true,
+                deck_revision_id: deckRevisionId,
+                is_ready: !!countdownEndsAt,
+              },
+              {
+                id: makeUuid(762),
+                seat_index: 1,
+                account_id: MIRA,
+                username: "Mira",
+                deck_revision_id: makeUuid(763),
+                is_ready: true,
+              },
+            ],
+            prizeSlots: [],
+          });
+        }
+        if (method === "POST" && path === `${eventPath}/deck`) {
+          deckRevisionId = String(command["deckRevisionId"]);
+          return apiSuccess({ eventId, deckRevisionId });
+        }
+        if (method === "POST" && path === `${eventPath}/ready`) {
+          const isReady = command["ready"] === true;
+          countdownEndsAt = isReady
+            ? new Date(Date.now() + 15000).toISOString()
+            : null;
+          return apiSuccess({ eventId, isReady, countdownEndsAt });
+        }
+        if (method === "POST" && path === `${eventPath}/cancel`) {
+          return apiSuccess({ eventId });
         }
         if (method === "GET" && path === "/v1/table-profiles") {
           return apiSuccess({
@@ -335,7 +397,9 @@ await withPlayE2eRuntime(
               return apiSuccess({ resourceId: room.id, slotId: mine.id });
             }
             if (
-              !invitations.get(room.id)?.includes(String(command["token"] ?? ""))
+              !invitations
+                .get(room.id)
+                ?.includes(String(command["token"] ?? ""))
             ) {
               return apiFail({ invitation: "unavailable" });
             }
@@ -372,7 +436,10 @@ await withPlayE2eRuntime(
               teams: [],
             });
           }
-          if (method === "POST" && (action === "ready" || action === "unready")) {
+          if (
+            method === "POST" &&
+            (action === "ready" || action === "unready")
+          ) {
             if (command["expectedRevision"] !== String(room.revision)) {
               return apiFail({ revision: "conflict" });
             }
@@ -416,57 +483,52 @@ await withPlayE2eRuntime(
     };
 
     await runtime.runCheck(
-      "Create table opens a room with the selected deck, Ready enters countdown, and Back closes the lobby",
+      "Create table selects the deck, Ready starts the countdown, and Cancel closes the event",
       async () => {
-        await withLobbyScenario({}, async ({ page, sent, rooms }) => {
+        await withLobbyScenario({}, async ({ page, sent }) => {
           await page.goto(`${runtime.origin}/collection/decks`);
           await page.getByRole("button", { name: "Play Goblins" }).click();
           await page
             .getByRole("dialog", { name: "Play Goblins" })
             .getByRole("button", { name: "Create table", exact: true })
             .click();
-          await page.waitForURL(/\/collection\/lobby\?.*room=/);
           await page
-            .getByRole("button", { name: /^Your deck: Goblins/ })
-            .waitFor();
-          await page.getByText("Mira", { exact: true }).waitFor();
-
-          const commands = sent("/v1/rooms/commands");
-          const create = commands[0];
-          const chose = commands.find((b) => b["kind"] === "select_deck")?.[
-            "command"
-          ] as Record<string, unknown> | undefined;
-          const roomId = String(chose?.["roomId"] ?? "");
-
-          await page.getByRole("button", { name: "Ready", exact: true }).click();
-          await page.getByText(/^Starting in \d+ seconds$/).waitFor();
-          const [ready] = sent(`/v1/rooms/${roomId}/ready`);
-
-          await page.getByRole("button", { name: "Back" }).click();
-          const confirm = page.getByRole("dialog", { name: "Close lobby?" });
-          await confirm
-            .getByRole("button", { name: "Close lobby", exact: true })
+            .getByRole("dialog", { name: "Create table", exact: true })
+            .getByRole("button", { name: "Create table", exact: true })
             .click();
-          await page.waitForURL(/\/collection\/decks$/);
-
-          const leaves = sent("/v1/rooms/commands").filter(
-            (b) => b["kind"] === "leave",
+          const path = `/v1/events/${makeUuid(760)}`;
+          await page.waitForURL(`**/events/${makeUuid(760)}`);
+          await page.getByText("Mira", { exact: true }).first().waitFor();
+          await page
+            .getByRole("button", { name: "Ready", exact: true })
+            .click();
+          await page
+            .getByText(/^Starting in \d+/)
+            .first()
+            .waitFor();
+          assertCondition(
+            sent("/v1/events")[0]?.["formatId"] === STANDARD.id,
+            "Expected Standard event",
           );
           assertCondition(
-            create?.["kind"] === "create",
-            "Expected room create command",
-          );
-          assertCondition(
-            chose?.["deckRevisionId"] === GOBLINS_REV,
+            sent(`${path}/deck`)[0]?.["deckRevisionId"] === GOBLINS_REV,
             "Expected auto-selected Goblins deck revision",
           );
           assertCondition(
-            ready?.["expectedRevision"] === "2",
-            "Expected ready command at revision 2",
+            sent(`${path}/ready`)[0]?.["ready"] === true,
+            "Expected ready command",
           );
+
+          await page
+            .getByRole("button", { name: "Cancel", exact: true })
+            .click();
+          await page
+            .getByRole("button", { name: "Cancel table", exact: true })
+            .click();
+          await page.waitForURL(/\/collection\/tables$/);
           assertCondition(
-            leaves.length === 1 && rooms.get(roomId)?.state === "closed",
-            "Expected lobby close command to mark room closed",
+            sent(`${path}/cancel`).length === 1,
+            "Expected one host cancellation",
           );
         });
       },
@@ -532,9 +594,7 @@ await withPlayE2eRuntime(
             "Expected one join attempt with rejected token",
           );
           assertCondition(
-            !rooms
-              .get(FRIEND_ROOM)
-              ?.slots.some((s) => s.accountId === ACCOUNT),
+            !rooms.get(FRIEND_ROOM)?.slots.some((s) => s.accountId === ACCOUNT),
             "Rejected invite must not seat viewer",
           );
         });
