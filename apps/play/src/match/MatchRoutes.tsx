@@ -8,9 +8,15 @@ function ConnectedMatch(): ReactElement {
   const navigate = useNavigate();
   const { gameId } = useParams();
   const [params] = useSearchParams();
+  const returnEventId = params.get("event");
   const leave = useCallback(
-    () => void navigate("/collection/decks"),
-    [navigate],
+    () =>
+      void navigate(
+        returnEventId
+          ? `/events/${encodeURIComponent(returnEventId)}/hub`
+          : "/collection/decks",
+      ),
+    [navigate, returnEventId],
   );
   const source = useConnectedMatch(
     {

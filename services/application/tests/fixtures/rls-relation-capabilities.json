@@ -2053,7 +2053,11 @@
         "winner_participant_id",
         "winner_team_ref",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "a_game_wins",
+        "b_game_wins",
+        "is_draw",
+        "backing_room_id"
       ],
       "service_role": [
         "id",
@@ -2073,7 +2077,11 @@
         "winner_participant_id",
         "winner_team_ref",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "a_game_wins",
+        "b_game_wins",
+        "is_draw",
+        "backing_room_id"
       ],
       "supabase_auth_admin": []
     }
@@ -2153,7 +2161,12 @@
         "points_awarded",
         "is_final_pod",
         "checked_in_at",
-        "created_at"
+        "created_at",
+        "state",
+        "backing_room_id",
+        "winner_participant_id",
+        "is_draw",
+        "completed_at"
       ],
       "service_role": [
         "id",
@@ -2166,7 +2179,12 @@
         "points_awarded",
         "is_final_pod",
         "checked_in_at",
-        "created_at"
+        "created_at",
+        "state",
+        "backing_room_id",
+        "winner_participant_id",
+        "is_draw",
+        "completed_at"
       ],
       "supabase_auth_admin": []
     }
@@ -4035,7 +4053,8 @@
         "target_bracket",
         "bracket_intent_notes",
         "launch_event_id",
-        "scheduled_event_id"
+        "scheduled_event_id",
+        "tournament_event_id"
       ],
       "service_role": [
         "id",
@@ -4060,7 +4079,8 @@
         "target_bracket",
         "bracket_intent_notes",
         "launch_event_id",
-        "scheduled_event_id"
+        "scheduled_event_id",
+        "tournament_event_id"
       ],
       "supabase_auth_admin": []
     }

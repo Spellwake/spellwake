@@ -9,10 +9,13 @@ use crate::{
     ApiResponse,
     amount::Amount,
     backend::{BackendClient, BackendConfig},
+    decks::PlayMode,
     native_game::{
         AdmissionManifest, CommanderRelease, NativeGameRuntime, NativeHostOwner,
         open_commander_game_with_runtime, open_qualified_game_with_runtime,
+        preparation_source::NativePreparationRepository,
     },
+    rooms::configuration::MatchStructure,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -80,12 +83,59 @@ struct HandoffDelivery {
     status: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PendingEventPairingItem {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    event_id: Uuid,
+    #[serde(default)]
+    pairing_id: Option<Uuid>,
+    #[serde(default)]
+    pod_number: Option<i16>,
+    round_number: i16,
+    format_key: String,
+    play_mode: String,
+    origin: String,
+    is_ranked: bool,
+    #[serde(default)]
+    has_ai: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingEventPairingPage {
+    items: Vec<PendingEventPairingItem>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "phase"
+)]
+enum TournamentPairingRoom {
+    Preparing,
+    AllAi,
+    Completed,
+    Ready { room_id: Uuid, revision: Amount },
+    Reserved { match_id: Uuid, game_id: Uuid },
+    Active { match_id: Uuid, game_id: Uuid },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TournamentReservation {
+    resource_id: Uuid,
+    game_id: Uuid,
+}
+
 /// Summary of one synchronous lifecycle reconciliation tick.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct NativeLifecycleTickSummary {
     pub countdowns_started: usize,
     pub games_opened: usize,
     pub handoffs_delivered: usize,
+    pub tournament_matches_launched: usize,
     pub scheduled_swept: bool,
 }
 
@@ -123,7 +173,10 @@ impl NativeLifecycleSupervisor {
         summary.handoffs_delivered = self.sweep_pending_handoffs(&backend);
         if run_scheduled_sweep {
             summary.scheduled_swept = self.sweep_scheduled_events(&backend);
+        } else if summary.handoffs_delivered > 0 {
+            let _ = backend.rpc::<Value>("sweep_tournament_lifecycle", &json!({}));
         }
+        summary.tournament_matches_launched = self.sweep_tournament_matches(&backend);
         summary
     }
 
@@ -317,6 +370,292 @@ impl NativeLifecycleSupervisor {
                 false
             }
         }
+    }
+
+    fn sweep_tournament_matches(&self, backend: &BackendClient) -> usize {
+        let Some(runtime) = &self.config.native_views else {
+            return 0;
+        };
+        let page: PendingEventPairingPage = match backend.rpc(
+            "read_pending_event_pairings_to_launch",
+            &json!({ "p_limit": PAGE_LIMIT }),
+        ) {
+            Ok(page) => page,
+            Err(err) => {
+                tracing::warn!(?err, "read_pending_event_pairings_to_launch unavailable");
+                return 0;
+            }
+        };
+        let mut launched = 0usize;
+        for item in page.items {
+            if self.launch_tournament_pairing(backend, runtime, &item) {
+                launched += 1;
+            }
+        }
+        launched
+    }
+
+    fn launch_tournament_pairing(
+        &self,
+        backend: &BackendClient,
+        runtime: &NativeGameRuntime,
+        item: &PendingEventPairingItem,
+    ) -> bool {
+        if item.format_key == "commander" {
+            let Some(manifest) = &self.config.commander_admission else {
+                return false;
+            };
+            let is_ranked_scheduled = item.origin == "system_scheduled"
+                && item.play_mode == "collection"
+                && item.is_ranked
+                && !item.has_ai;
+            let profile_arg: Option<Uuid> = if is_ranked_scheduled {
+                None
+            } else {
+                Some(manifest.profile_id)
+            };
+            let provision: ApiResponse<TournamentPairingRoom> = match backend.rpc(
+                "provision_event_pairing_room",
+                &json!({
+                    "p_event_id": item.event_id,
+                    "p_pairing_id": item.pairing_id,
+                    "p_pod_number": item.pod_number,
+                    "p_profile_id": profile_arg,
+                    "p_legality": manifest.legality_revision_id,
+                    "p_release": manifest.release_id,
+                    "p_structure": "bo1",
+                }),
+            ) {
+                Ok(v) => v,
+                Err(err) => {
+                    tracing::warn!(event_id = %item.event_id, ?err, "provision_event_pairing_room (commander) failed");
+                    return false;
+                }
+            };
+            let room = match provision {
+                ApiResponse::Success { data } => data,
+                other => {
+                    tracing::debug!(event_id = %item.event_id, ?other, "commander pairing provision skipped");
+                    return false;
+                }
+            };
+            let (match_id, game_id) = match room {
+                TournamentPairingRoom::Preparing
+                | TournamentPairingRoom::AllAi
+                | TournamentPairingRoom::Completed => return false,
+                TournamentPairingRoom::Active { match_id, game_id }
+                | TournamentPairingRoom::Reserved { match_id, game_id } => (match_id, game_id),
+                TournamentPairingRoom::Ready { room_id, revision } => {
+                    let repo = NativePreparationRepository::new(backend.clone());
+                    let Ok(Some(observation)) = repo.room(
+                        room_id,
+                        &revision,
+                        manifest.release_id,
+                        manifest.legality_revision_id,
+                    ) else {
+                        return false;
+                    };
+                    let Some((qualification, inputs)) =
+                        runtime.prepare_commander_event_start(manifest, &observation)
+                    else {
+                        tracing::warn!(event_id = %item.event_id, %room_id, "prepare_commander_event_start rejected pairing");
+                        return false;
+                    };
+                    let started: ApiResponse<TournamentReservation> = match backend.rpc(
+                        "start_room_match",
+                        &json!({
+                            "p_room": room_id,
+                            "p_expected": revision.to_string(),
+                            "p_release": manifest.release_id,
+                            "p_legality": manifest.legality_revision_id,
+                            "p_qualification": qualification,
+                            "p_inputs": inputs,
+                            "p_request": Uuid::new_v4(),
+                        }),
+                    ) {
+                        Ok(v) => v,
+                        Err(err) => {
+                            tracing::warn!(event_id = %item.event_id, %room_id, ?err, "start_room_match (commander pairing) failed");
+                            return false;
+                        }
+                    };
+                    match started {
+                        ApiResponse::Success { data } => (data.resource_id, data.game_id),
+                        other => {
+                            tracing::warn!(event_id = %item.event_id, %room_id, ?other, "start_room_match rejected commander pairing");
+                            return false;
+                        }
+                    }
+                }
+            };
+            let finalized: ApiResponse<Value> = match backend.rpc(
+                "finalize_event_pairing_match",
+                &json!({
+                    "p_event_id": item.event_id,
+                    "p_match_id": match_id,
+                    "p_game_id": game_id,
+                    "p_pairing_id": item.pairing_id,
+                    "p_pod_number": item.pod_number,
+                }),
+            ) {
+                Ok(v) => v,
+                Err(err) => {
+                    tracing::warn!(event_id = %item.event_id, %match_id, ?err, "finalize_event_pairing_match failed");
+                    return false;
+                }
+            };
+            if !matches!(finalized, ApiResponse::Success { .. }) {
+                return false;
+            }
+            let _ = open_commander_game_with_runtime(backend.clone(), runtime, manifest, game_id);
+            tracing::info!(
+                event_id = %item.event_id,
+                round = item.round_number,
+                %match_id,
+                %game_id,
+                "launched Commander tournament match"
+            );
+            return true;
+        }
+
+        // Constructed / Limited tournament pairing via AdmissionManifest.
+        let (Some(manifest), Some(owner)) = (&self.config.admission, &self.config.host_owner)
+        else {
+            return false;
+        };
+        let play_mode = if item.play_mode == "collection" {
+            PlayMode::Collection
+        } else {
+            PlayMode::Open
+        };
+        let competitive = item.origin == "system_scheduled"
+            && play_mode == PlayMode::Collection
+            && item.is_ranked
+            && !item.has_ai;
+        let Some((profile_id, structure)) = manifest.select_profile_for_event(
+            &item.format_key,
+            play_mode,
+            competitive,
+            item.has_ai,
+        ) else {
+            tracing::debug!(
+                event_id = %item.event_id,
+                format = %item.format_key,
+                ?play_mode,
+                competitive,
+                has_ai = item.has_ai,
+                "no matching AdmissionManifest profile for tournament pairing"
+            );
+            return false;
+        };
+        let structure_str = match structure {
+            MatchStructure::Bo1 => "bo1",
+            MatchStructure::Bo3 => "bo3",
+        };
+        let provision: ApiResponse<TournamentPairingRoom> = match backend.rpc(
+            "provision_event_pairing_room",
+            &json!({
+                "p_event_id": item.event_id,
+                "p_pairing_id": item.pairing_id,
+                "p_pod_number": item.pod_number,
+                "p_profile_id": profile_id,
+                "p_legality": manifest.legality_revision_id(),
+                "p_release": manifest.release_id(),
+                "p_structure": structure_str,
+            }),
+        ) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(event_id = %item.event_id, ?err, "provision_event_pairing_room failed");
+                return false;
+            }
+        };
+        let room = match provision {
+            ApiResponse::Success { data } => data,
+            other => {
+                tracing::debug!(event_id = %item.event_id, ?other, "pairing provision skipped");
+                return false;
+            }
+        };
+        let (match_id, game_id) = match room {
+            TournamentPairingRoom::Preparing
+            | TournamentPairingRoom::AllAi
+            | TournamentPairingRoom::Completed => return false,
+            TournamentPairingRoom::Active { match_id, game_id }
+            | TournamentPairingRoom::Reserved { match_id, game_id } => (match_id, game_id),
+            TournamentPairingRoom::Ready { room_id, revision } => {
+                let repo = NativePreparationRepository::new(backend.clone());
+                let Ok(Some(observation)) = repo.room(
+                    room_id,
+                    &revision,
+                    manifest.release_id(),
+                    manifest.legality_revision_id(),
+                ) else {
+                    return false;
+                };
+                let Ok(Some((qualification, inputs))) =
+                    manifest.prepare_event_start(&repo, runtime.admission_programs(), &observation)
+                else {
+                    tracing::warn!(event_id = %item.event_id, %room_id, "AdmissionManifest::prepare_event_start rejected pairing");
+                    return false;
+                };
+                let started: ApiResponse<TournamentReservation> = match backend.rpc(
+                    "start_room_match",
+                    &json!({
+                        "p_room": room_id,
+                        "p_expected": revision.to_string(),
+                        "p_release": manifest.release_id(),
+                        "p_legality": manifest.legality_revision_id(),
+                        "p_qualification": qualification,
+                        "p_inputs": inputs,
+                        "p_request": Uuid::new_v4(),
+                    }),
+                ) {
+                    Ok(v) => v,
+                    Err(err) => {
+                        tracing::warn!(event_id = %item.event_id, %room_id, ?err, "start_room_match (pairing) failed");
+                        return false;
+                    }
+                };
+                match started {
+                    ApiResponse::Success { data } => (data.resource_id, data.game_id),
+                    other => {
+                        tracing::warn!(event_id = %item.event_id, %room_id, ?other, "start_room_match rejected pairing");
+                        return false;
+                    }
+                }
+            }
+        };
+        let finalized: ApiResponse<Value> = match backend.rpc(
+            "finalize_event_pairing_match",
+            &json!({
+                "p_event_id": item.event_id,
+                "p_match_id": match_id,
+                "p_game_id": game_id,
+                "p_pairing_id": item.pairing_id,
+                "p_pod_number": item.pod_number,
+            }),
+        ) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::warn!(event_id = %item.event_id, %match_id, ?err, "finalize_event_pairing_match failed");
+                return false;
+            }
+        };
+        if !matches!(finalized, ApiResponse::Success { .. }) {
+            return false;
+        }
+        let _ =
+            open_qualified_game_with_runtime(backend.clone(), runtime, manifest, owner, game_id);
+        tracing::info!(
+            event_id = %item.event_id,
+            round = item.round_number,
+            format = %item.format_key,
+            %match_id,
+            %game_id,
+            "launched tournament match"
+        );
+        true
     }
 
     /// Run the background supervisor loop until `shutdown` signals `true`.

@@ -6,12 +6,14 @@ export function matchPath(
   spectator = false,
   gameId?: string | null,
   contextId?: string | null,
+  eventId?: string | null,
 ): string {
   const id = encodeURIComponent(matchId);
   if (spectator) return `/spectate/${id}`;
   const query = new URLSearchParams({ match: matchId });
   if (gameId) query.set("game", gameId);
   if (contextId) query.set("context", contextId);
+  if (eventId) query.set("event", eventId);
   return `/match?${query.toString()}`;
 }
 
