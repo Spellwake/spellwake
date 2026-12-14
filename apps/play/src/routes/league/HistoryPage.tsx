@@ -88,10 +88,8 @@ const OpponentCell = memo(function OpponentCell({
           if (primary?.playerId) onProfile(primary.playerId);
         }}
       >
-        <Portrait portrait={identity.portrait} sealId={sealId} diameter={38} />
-        <span className={h.opponentName}>
-          {label}
-        </span>
+        <Portrait portrait={identity.portrait} sealId={sealId} diameter={40} />
+        <span className={h.opponentName}>{label}</span>
       </button>
     </span>
   );
@@ -124,7 +122,7 @@ const MatchRow = memo(function MatchRow({
   return (
     <div className={h.row} role="row" data-outcome={match.outcome}>
       <span className={h.resultCell} role="cell">
-        <span className={h.outcomePill} data-outcome={match.outcome}>
+        <span className={h.outcomeText} data-outcome={match.outcome}>
           {OUTCOME_LABEL[match.outcome]}
         </span>
         {match.games && (
@@ -140,13 +138,14 @@ const MatchRow = memo(function MatchRow({
       <OpponentCell match={match} onProfile={onProfile} />
 
       <span className={h.formatDeckCell} role="cell">
-        <span className={h.formatDeckText}>
-          {match.formatName}
-          {match.deckName && (
-            <span className={h.deckSub}>{` · ${match.deckName}`}</span>
-          )}
+        {match.deckName && (
+          <span className={h.deckName} title={match.deckName}>
+            {match.deckName}
+          </span>
+        )}
+        <span className={h.formatLine} data-standalone={!match.deckName}>
+          {match.formatName}{match.ranked && " · Ranked"}
         </span>
-        {match.ranked && <span className={h.rankedTag}>Ranked</span>}
       </span>
 
       <span className={h.durationCell} role="cell">
@@ -164,7 +163,7 @@ const MatchRow = memo(function MatchRow({
             )}
           </>
         ) : (
-          <span className={h.deckSub}>—</span>
+          <span className={h.noRating}>—</span>
         )}
       </span>
 
@@ -766,7 +765,7 @@ export function HistoryPage({
             <div className={h.tableHead} role="row">
               <span role="columnheader">Result</span>
               <span role="columnheader">Opponent</span>
-              <span role="columnheader">Format & Deck</span>
+              <span role="columnheader">Deck & Format</span>
               <span role="columnheader" className={h.hideCompact}>
                 Time
               </span>
