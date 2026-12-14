@@ -103,7 +103,14 @@ test("warms visible cards and custom room maps once and computes missing culling
   hidden.visible = false;
   const scene = new THREE.Scene().add(mesh, hidden);
   const uploads: THREE.Texture[] = [];
-  await prepareSurfaces({ initTexture: (tex) => uploads.push(tex) }, scene, [detail], new AbortController().signal);
+  const warming = prepareSurfaces({ initTexture: (tex) => uploads.push(tex) }, scene, [detail], new AbortController().signal);
+  // On a busy machine each upload and the bounds calculation can yield a frame.
+  for (let i = 1; frames.size && i <= 3; i++) {
+    frames.get(1)?.(i * 16);
+    await Promise.resolve();
+  }
+  expect(frames.size).toBe(0);
+  await warming;
   expect(uploads).toEqual([detail, card]);
   expect(mesh.geometry.boundingSphere).not.toBeNull();
   expect(hidden.geometry.boundingSphere).toBeNull();
