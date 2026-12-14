@@ -11,6 +11,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpRight,
+  ArrowUpRightFromSquare,
   ChevronRight,
   Paintbrush,
   PartyHorn,
@@ -19,6 +20,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { SetBadge } from "../../components/SetBadge";
 import { HeaderFrame, DestinationNav } from "../../components/shell/AppHeader";
 import { credit, creditIcon } from "../../components/shell/backdrop.css";
+import { crucibleCardListUrl } from "../../data/crucible-card-list";
 import {
   useCrucibleManifest,
   type CrucibleManifest,
@@ -650,6 +652,15 @@ export function CrucibleFormatPage(): ReactElement {
             }}
           />
         </div>
+        <a
+          className={s.cardListLink}
+          href={crucibleCardListUrl(manifest)}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="Card List on Scryfall (opens in a new tab)"
+        >
+          Card List <ArrowUpRightFromSquare size="0.85em" aria-hidden="true" />
+        </a>
       </HeaderFrame>
       <div
         className={s.page}

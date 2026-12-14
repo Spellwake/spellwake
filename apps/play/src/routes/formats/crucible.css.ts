@@ -1,4 +1,5 @@
 import { artDrift } from "../../components/shell/backdrop.css";
+import { destinationLink } from "../../components/shell/shell.css";
 import {
   navigationGlass,
   glassEdge,
@@ -48,10 +49,20 @@ export const mobileNav = style({
       display: "block",
       marginLeft: "auto",
       alignSelf: "center",
+      minWidth: 0,
       width: "min(70%,260px)",
     },
   },
 });
+export const cardListLink = style([
+  destinationLink,
+  {
+    gap: t.space.xs,
+    "@media": {
+      [tablet]: { fontSize: t.type.lg, paddingInline: t.space.sm },
+    },
+  },
+]);
 
 const panelInset = "3dvh";
 export const page = style({

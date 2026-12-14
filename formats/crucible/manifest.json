@@ -15,7 +15,7 @@
     "quarterAlignment": "Seasons begin on January 1, April 1, July 1 and October 1 at midnight UTC.",
     "blockLifespanSeasons": 4,
     "coreSetLifespanSeasons": 4,
-    "summary": "Each quarter (after Season 1’s extended launch run through July 1, 2027), one group of sets (~20–30% of the pool) leaves and a new group joins. Each incoming group stays legal for four quarters (one year). You can keep playing a card if it appears in another legal set and isn’t banned."
+    "summary": "Seasons 1 and 2 share the same eight inaugural sets. Starting July 1, 2027, one group of sets rotates out each quarter and a new group joins for a year. A card stays legal if it appears in another legal set and isn’t banned."
   },
   "seasons": [
     {
@@ -23,13 +23,18 @@
       "seasonLabel": "Season 1 · Inaugural",
       "effectiveAt": "2026-12-13T00:00:00Z",
       "endsAt": "2027-07-01T00:00:00Z",
+      "continuation": {
+        "seasonId": "2027-q2",
+        "seasonLabel": "Season 2 · Inaugural",
+        "effectiveAt": "2027-04-01T00:00:00Z"
+      },
       "status": "scheduled",
       "blocks": [
         {
           "slot": "block-a",
           "name": "Theros Block",
           "era": "2013–2014",
-          "rotatesOutLabel": "Season 3 · Q4 2027 (Oct 1, 2027)",
+          "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
           "rotatesOutAt": "2027-10-01T00:00:00Z",
           "sets": [
             { "code": "THS", "name": "Theros", "releasedAt": "2013-09-27" },
@@ -41,7 +46,7 @@
           "slot": "block-b",
           "name": "Lorwyn Block",
           "era": "2007–2008",
-          "rotatesOutLabel": "Season 4 · Q1 2028 (Jan 1, 2028)",
+          "rotatesOutLabel": "Season 5 · Q1 2028 (Jan 1, 2028)",
           "rotatesOutAt": "2028-01-01T00:00:00Z",
           "sets": [
             { "code": "LRW", "name": "Lorwyn", "releasedAt": "2007-10-12" },
@@ -52,7 +57,7 @@
           "slot": "block-c",
           "name": "Shadowmoor Block",
           "era": "2008",
-          "rotatesOutLabel": "Season 2 · Q3 2027 (Jul 1, 2027)",
+          "rotatesOutLabel": "Season 3 · Q3 2027 (Jul 1, 2027)",
           "rotatesOutAt": "2027-07-01T00:00:00Z",
           "sets": [
             { "code": "SHM", "name": "Shadowmoor", "releasedAt": "2008-05-02" },
@@ -63,7 +68,7 @@
           "slot": "core",
           "name": "Magic 2012",
           "era": "2011",
-          "rotatesOutLabel": "Season 5 · Q2 2028 (Apr 1, 2028)",
+          "rotatesOutLabel": "Season 6 · Q2 2028 (Apr 1, 2028)",
           "rotatesOutAt": "2028-04-01T00:00:00Z",
           "sets": [
             { "code": "M12", "name": "Magic 2012", "releasedAt": "2011-07-15" }
@@ -123,11 +128,11 @@
           }
         ]
       },
-      "notes": "Extended inaugural 8-set launch season running through July 1, 2027 (skipping April rotation so players have a full launch window) before regular quarterly rotations begin."
+      "notes": "Season 2 begins April 1, 2027 with the same sets. The first rotation is July 1, 2027."
     },
     {
       "seasonId": "2027-q3",
-      "seasonLabel": "Season 2 · Q3 2027",
+      "seasonLabel": "Season 3 · Q3 2027",
       "effectiveAt": "2027-07-01T00:00:00Z",
       "endsAt": "2027-10-01T00:00:00Z",
       "status": "to_be_announced",
@@ -136,7 +141,7 @@
           "slot": "block-a",
           "name": "Theros Block",
           "era": "2013–2014",
-          "rotatesOutLabel": "Season 3 · Q4 2027 (Oct 1, 2027)",
+          "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
           "rotatesOutAt": "2027-10-01T00:00:00Z",
           "sets": [
             { "code": "THS", "name": "Theros", "releasedAt": "2013-09-27" },
@@ -148,7 +153,7 @@
           "slot": "block-b",
           "name": "Lorwyn Block",
           "era": "2007–2008",
-          "rotatesOutLabel": "Season 4 · Q1 2028 (Jan 1, 2028)",
+          "rotatesOutLabel": "Season 5 · Q1 2028 (Jan 1, 2028)",
           "rotatesOutAt": "2028-01-01T00:00:00Z",
           "sets": [
             { "code": "LRW", "name": "Lorwyn", "releasedAt": "2007-10-12" },
@@ -159,7 +164,7 @@
           "slot": "core",
           "name": "Magic 2012",
           "era": "2011",
-          "rotatesOutLabel": "Season 5 · Q2 2028 (Apr 1, 2028)",
+          "rotatesOutLabel": "Season 6 · Q2 2028 (Apr 1, 2028)",
           "rotatesOutAt": "2028-04-01T00:00:00Z",
           "sets": [
             { "code": "M12", "name": "Magic 2012", "releasedAt": "2011-07-15" }
@@ -179,7 +184,7 @@
             "cardName": "Nykthos, Shrine to Nyx",
             "printingId": "834b27a0-dfd7-4f96-8cde-cacac4b24acc",
             "priority": "critical",
-            "reason": "Carries forward on watchlist as Shadowmoor hybrid pips rotate out and the incoming Season 2 block enters."
+            "reason": "Carries forward on watchlist as Shadowmoor hybrid pips rotate out and the incoming Season 3 block enters."
           },
           {
             "cardName": "Heritage Druid",
@@ -191,7 +196,7 @@
             "cardName": "Bitterblossom",
             "printingId": "8145fed6-6b51-420a-84cf-4ea5e0aa1883",
             "priority": "critical",
-            "reason": "Carries forward on the watchlist while Lorwyn Block (LRW, MOR) remains legal in Season 2."
+            "reason": "Carries forward on the watchlist while Lorwyn Block (LRW, MOR) remains legal in Season 3."
           },
           {
             "cardName": "Garruk Wildspeaker",

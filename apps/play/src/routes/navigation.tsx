@@ -121,13 +121,23 @@ export function destinationFor(pathname: string): Destination | undefined {
   return destinations.find((destination) => destination.id === head);
 }
 
-/** Browser tab title for a pathname (`Spellwake – <Section>`). */
-export function pageTitleFor(pathname: string): string {
+/** Public pages keep their own titles while protected routes show the entry screen. */
+export function pageTitleFor(pathname: string, isEntering = false): string {
   const segments = pathname.split("/").filter(Boolean);
   const [first, second, third] = segments;
 
+  if (first?.toLowerCase() === "crucible") {
+    return "Crucible \u2013 Where worlds collide.";
+  }
+
   let section: string | null = null;
-  if (first === "match") {
+  if (first === "sign-up") {
+    section = "Sign Up";
+  } else if (first === "onboarding" || first === "username") {
+    section = "Onboarding";
+  } else if (first === "sign-in" || isEntering) {
+    section = "Sign In";
+  } else if (first === "match") {
     section = "Game";
   } else if (first === "spectate") {
     section = "Spectate";
@@ -141,14 +151,6 @@ export function pageTitleFor(pathname: string): string {
     if (third === "draft") section = "Draft";
     else if (third === "deckbuild") section = "Deckbuild";
     else section = "Event";
-  } else if (first === "crucible") {
-    section = "Crucible";
-  } else if (first === "sign-in") {
-    section = "Sign In";
-  } else if (first === "sign-up") {
-    section = "Sign Up";
-  } else if (first === "onboarding" || first === "username") {
-    section = "Onboarding";
   } else {
     section = destinationFor(pathname)?.label ?? null;
   }

@@ -119,6 +119,15 @@ pub struct CrucibleWatchlist {
     pub entries: Vec<CrucibleWatchlistEntry>,
 }
 
+/// A new quarter sharing its predecessor's card pool and live rulings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CrucibleSeasonContinuation {
+    pub season_id: String,
+    pub season_label: String,
+    pub effective_at: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CrucibleSeasonEntry {
@@ -126,6 +135,8 @@ pub struct CrucibleSeasonEntry {
     pub season_label: String,
     pub effective_at: String,
     pub ends_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continuation: Option<CrucibleSeasonContinuation>,
     pub status: String,
     pub blocks: Vec<CrucibleBlock>,
     pub banlist: CrucibleBanlist,
@@ -323,7 +334,9 @@ fn read_manifest(path: &std::path::Path) -> std::io::Result<CrucibleSourceManife
         || source.seasons.iter().any(|season| {
             !matches!(
                 (parse_utc(&season.effective_at), parse_utc(&season.ends_at)),
-                (Some(start), Some(end)) if start < end
+                (Some(start), Some(end)) if start < end && season.continuation.as_ref().is_none_or(|next| {
+                    parse_utc(&next.effective_at).is_some_and(|at| start < at && at < end)
+                })
             )
         })
         || source
@@ -525,9 +538,7 @@ pub fn apply_published_overlays(
                             let target_idx = update
                                 .season_id
                                 .as_deref()
-                                .and_then(|sid| {
-                                    merged.seasons.iter().position(|s| s.season_id == sid)
-                                })
+                                .and_then(|sid| season_index_by_id(&merged.seasons, sid))
                                 .unwrap_or_else(|| active_season_index(&merged.seasons, eff_time));
                             if let Some(season) = merged.seasons.get_mut(target_idx) {
                                 let remove_set: BTreeSet<String> = update
@@ -578,9 +589,7 @@ pub fn apply_published_overlays(
                             let target_idx = update
                                 .season_id
                                 .as_deref()
-                                .and_then(|sid| {
-                                    merged.seasons.iter().position(|s| s.season_id == sid)
-                                })
+                                .and_then(|sid| season_index_by_id(&merged.seasons, sid))
                                 .unwrap_or_else(|| active_season_index(&merged.seasons, eff_time));
                             if let Some(season) = merged.seasons.get_mut(target_idx) {
                                 let remove_set: BTreeSet<String> = update
@@ -684,6 +693,16 @@ fn block_identity(block: &CrucibleBlock) -> (String, Vec<String>) {
     (block.name.to_ascii_lowercase(), codes)
 }
 
+fn season_index_by_id(seasons: &[CrucibleSeasonEntry], id: &str) -> Option<usize> {
+    seasons.iter().position(|season| {
+        season.season_id == id
+            || season
+                .continuation
+                .as_ref()
+                .is_some_and(|next| next.season_id == id)
+    })
+}
+
 fn active_season_index(seasons: &[CrucibleSeasonEntry], now: DateTime<Utc>) -> usize {
     let mut chosen = 0usize;
     for (idx, season) in seasons.iter().enumerate() {
@@ -707,6 +726,17 @@ pub fn resolve_public_manifest_from(
 ) -> CruciblePublicManifest {
     let active_idx = active_season_index(&src.seasons, now);
     let active = &src.seasons[active_idx];
+    // A continuation changes the season identity without queuing a set rotation.
+    let (season_id, season_label, effective_at) = match &active.continuation {
+        Some(next) if parse_utc(&next.effective_at).is_some_and(|at| at <= now) => {
+            (&next.season_id, &next.season_label, &next.effective_at)
+        }
+        _ => (
+            &active.season_id,
+            &active.season_label,
+            &active.effective_at,
+        ),
+    };
     let active_set_codes = block_set_codes(&active.blocks);
     let active_banlist = active.banlist.clone();
     let active_ban_names: BTreeSet<String> = active_banlist
@@ -848,9 +878,9 @@ pub fn resolve_public_manifest_from(
             quarter_alignment: src.rotation_policy.quarter_alignment.clone(),
             block_lifespan_seasons: src.rotation_policy.block_lifespan_seasons,
             core_set_lifespan_seasons: src.rotation_policy.core_set_lifespan_seasons,
-            season_id: active.season_id.clone(),
-            season_label: active.season_label.clone(),
-            effective_at: active.effective_at.clone(),
+            season_id: season_id.clone(),
+            season_label: season_label.clone(),
+            effective_at: effective_at.clone(),
             next_rotation_at,
             summary: src.rotation_policy.summary.clone(),
         },
@@ -1070,21 +1100,38 @@ mod tests {
     }
 
     #[test]
+    fn april_changes_season_without_rotating_the_inaugural_pool() {
+        let src = source_manifest();
+        let march = resolve_public_manifest_from(src, parse_utc("2027-03-31T23:59:59Z").unwrap());
+        let april = resolve_public_manifest_from(src, parse_utc("2027-04-01T00:00:00Z").unwrap());
+        assert_eq!(march.rotation.season_label, "Season 1 · Inaugural");
+        assert_eq!(april.rotation.season_label, "Season 2 · Inaugural");
+        assert_eq!(april.rotation.season_id, "2027-q2");
+        assert_eq!(april.rotation.effective_at, "2027-04-01T00:00:00Z");
+        assert_eq!(april.active_blocks, march.active_blocks);
+        assert_eq!(april.rotation_queue, march.rotation_queue);
+        assert_eq!(april.rotation_queue[0].season_label, "Season 3 · Q3 2027");
+        for manifest in [march, april] {
+            assert_eq!(manifest.rotation.next_rotation_at, "2027-07-01T00:00:00Z");
+        }
+    }
+
+    #[test]
     fn queued_scheduled_season_activates_automatically_at_quarter_rollover_and_tba_fails_closed() {
         let mut custom = source_manifest().clone();
-        // While Season 2 is `to_be_announced`, crossing 2027-07-01 holds Season 1 safely.
+        // While Season 3 is `to_be_announced`, crossing 2027-07-01 holds Season 2 safely.
         let after_q3 = parse_utc("2027-07-02T00:00:00Z").unwrap();
         let held = resolve_public_manifest_from(&custom, after_q3);
-        assert_eq!(held.rotation.season_id, "2027-q1");
+        assert_eq!(held.rotation.season_id, "2027-q2");
 
-        // Once Season 2 is finalized (`scheduled`) with an incoming block + preemptive ban + watchlist,
-        // crossing 2027-07-01 activates Season 2 automatically.
+        // Once Season 3 is finalized (`scheduled`) with an incoming block + preemptive ban + watchlist,
+        // crossing 2027-07-01 activates Season 3 automatically.
         custom.seasons[1].status = "scheduled".to_owned();
         custom.seasons[1].blocks.push(CrucibleBlock {
             slot: "block-c".to_owned(),
             name: "Innistrad Block".to_owned(),
             era: "2011–2012".to_owned(),
-            rotates_out_label: "Season 6 · Q3 2028 (Jul 1, 2028)".to_owned(),
+            rotates_out_label: "Season 7 · Q3 2028 (Jul 1, 2028)".to_owned(),
             rotates_out_at: parse_utc("2028-07-01T00:00:00Z"),
             sets: vec![
                 CrucibleSetRef {
@@ -1116,7 +1163,7 @@ mod tests {
 
         let before_q3 = parse_utc("2027-06-15T00:00:00Z").unwrap();
         let preview = resolve_public_manifest_from(&custom, before_q3);
-        assert_eq!(preview.rotation.season_id, "2027-q1");
+        assert_eq!(preview.rotation.season_id, "2027-q2");
         assert_eq!(
             preview.rotation_queue[0].incoming_set_codes,
             vec!["ISD", "DKA"]
@@ -1253,7 +1300,15 @@ mod tests {
 
         // At publish_at == effective_at: WotC-style same-day atomic drop!
         let at_drop = parse_utc("2027-02-02T15:00:00Z").unwrap();
-        let m_after = resolve_public_manifest_with_overlays(base, &[ban_overlay], at_drop);
+        let overlays = &[ban_overlay];
+        let m_after = resolve_public_manifest_with_overlays(base, overlays, at_drop);
+        let april = resolve_public_manifest_with_overlays(
+            base,
+            overlays,
+            parse_utc("2027-04-01T00:00:00Z").unwrap(),
+        );
+        assert_eq!(april.banlist, m_after.banlist);
+        assert_eq!(april.watchlist, m_after.watchlist);
         assert_eq!(m_after.banlist.revision, "crucible-2027-02-02-br");
         assert!(
             m_after
@@ -1276,13 +1331,13 @@ mod tests {
     #[test]
     fn scheduled_season_reveal_overlay_publishes_queue_and_activates_on_quarter_day() {
         let base = source_manifest();
-        let mut s2 = base.seasons[1].clone();
-        s2.status = "scheduled".to_owned();
-        s2.blocks.push(CrucibleBlock {
+        let mut s3 = base.seasons[1].clone();
+        s3.status = "scheduled".to_owned();
+        s3.blocks.push(CrucibleBlock {
             slot: "block-c".to_owned(),
             name: "Example Block".to_owned(),
             era: "2010".to_owned(),
-            rotates_out_label: "Season 6 · Q3 2028 (Jul 1, 2028)".to_owned(),
+            rotates_out_label: "Season 7 · Q3 2028 (Jul 1, 2028)".to_owned(),
             rotates_out_at: parse_utc("2028-07-01T00:00:00Z"),
             sets: vec![
                 CrucibleSetRef {
@@ -1301,17 +1356,17 @@ mod tests {
         let reveal_overlay = CruciblePublishedReleaseOverlay {
             release_key: "crucible-2027-q3-reveal".to_owned(),
             kind: "season_reveal".to_owned(),
-            title: "Season 2 Reveal: Example Block".to_owned(),
+            title: "Season 3 Reveal: Example Block".to_owned(),
             summary: "Example Set One and Example Set Two enter Crucible on July 1, 2027."
                 .to_owned(),
             printing_id: None,
-            publish_at: "2027-04-01T15:00:00Z".to_owned(),
+            publish_at: "2027-04-08T00:00:00Z".to_owned(),
             effective_at: "2027-07-01T00:00:00Z".to_owned(),
-            payload: serde_json::json!({ "season": s2 }),
+            payload: serde_json::json!({ "season": s3 }),
         };
 
-        // Before reveal: Season 2 stays TBA and the incoming block is hidden.
-        let before_reveal = parse_utc("2027-04-01T14:59:59Z").unwrap();
+        // Before reveal: Season 3 stays TBA and the incoming block is hidden.
+        let before_reveal = parse_utc("2027-04-07T23:59:59Z").unwrap();
         let m0 = resolve_public_manifest_with_overlays(
             base,
             std::slice::from_ref(&reveal_overlay),
@@ -1320,19 +1375,19 @@ mod tests {
         assert_eq!(m0.rotation_queue[0].status, "to_be_announced");
         assert!(m0.rotation_queue[0].incoming_set_codes.is_empty());
 
-        // On reveal day: Season 1 still active, Season 2 now scheduled with EX1/EX2 in queue!
-        let on_reveal = parse_utc("2027-04-01T15:00:00Z").unwrap();
+        // On reveal day: Season 2 still active, Season 3 now scheduled with EX1/EX2 in queue!
+        let on_reveal = parse_utc("2027-04-08T00:00:00Z").unwrap();
         let m1 = resolve_public_manifest_with_overlays(
             base,
             std::slice::from_ref(&reveal_overlay),
             on_reveal,
         );
-        assert_eq!(m1.rotation.season_id, "2027-q1");
+        assert_eq!(m1.rotation.season_id, "2027-q2");
         assert_eq!(m1.rotation_queue[0].status, "scheduled");
         assert_eq!(m1.rotation_queue[0].incoming_set_codes, vec!["EX1", "EX2"]);
         assert_eq!(m1.announcements[0].id, "crucible-2027-q3-reveal");
 
-        // On quarter activation: Season 2 activates automatically!
+        // On quarter activation: Season 3 activates automatically!
         let on_rotate = parse_utc("2027-07-01T00:00:00Z").unwrap();
         let m2 = resolve_public_manifest_with_overlays(base, &[reveal_overlay], on_rotate);
         assert_eq!(m2.rotation.season_id, "2027-q3");

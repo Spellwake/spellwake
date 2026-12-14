@@ -43,10 +43,14 @@ const crucibleWatchlistSchema = z.object({
   entries: z.array(crucibleWatchlistEntrySchema).default([]),
 });
 
-const crucibleSeasonEntrySchema = z.object({
+const crucibleSeasonIdentitySchema = z.object({
   seasonId: z.string(),
   seasonLabel: z.string(),
   effectiveAt: z.string(),
+});
+
+const crucibleSeasonEntrySchema = crucibleSeasonIdentitySchema.extend({
+  continuation: crucibleSeasonIdentitySchema.optional(),
   endsAt: z.string(),
   status: z.string(),
   blocks: z.array(crucibleBlockSchema),
@@ -211,6 +215,11 @@ function resolveSourceManifest(
     }
   }
   const active = src.seasons[activeIdx]!;
+  // A new season can share the same sets and rulings until the next rotation.
+  const season =
+    active.continuation && Date.parse(active.continuation.effectiveAt) <= nowMs
+      ? active.continuation
+      : active;
   const activeBanlist = {
     revision: active.banlist.revision,
     effectiveAt: active.banlist.effectiveAt,
@@ -314,9 +323,9 @@ function resolveSourceManifest(
       quarterAlignment: src.rotationPolicy.quarterAlignment,
       blockLifespanSeasons: src.rotationPolicy.blockLifespanSeasons,
       coreSetLifespanSeasons: src.rotationPolicy.coreSetLifespanSeasons,
-      seasonId: active.seasonId,
-      seasonLabel: active.seasonLabel,
-      effectiveAt: active.effectiveAt,
+      seasonId: season.seasonId,
+      seasonLabel: season.seasonLabel,
+      effectiveAt: season.effectiveAt,
       nextRotationAt: rotationQueue[0]?.effectiveAt ?? active.endsAt,
       summary: src.rotationPolicy.summary,
     },

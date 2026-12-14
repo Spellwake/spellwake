@@ -245,7 +245,7 @@ BEGIN
     RAISE EXCEPTION 'phantom_seat_view missing for Crucible Phantom Draft';
   END IF;
 
-  -- 7. Season 2 rotation automatically syncs `app.crucible_active_set`
+  -- 7. Season 3 rotation automatically syncs `app.crucible_active_set`
   PERFORM app.publish_crucible_legality(
     'test:crucible-2027-q3',
     ARRAY['THS','BNG','JOU','LRW','MOR','M12','AKH','HOU'],

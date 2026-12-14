@@ -18,7 +18,7 @@
 | **Crucible Season 1** (*THS + LRW/SHM + M12*) | **8 sets** | **1,677 legal (0 banned)** | Dead center of Golden-Age Peak |
 | Modern 3-Year Standard (2023+) | 12–18 sets | ~3,000–4,200+ | Often feels like Pioneer Lite |
 
-Aim for **6–8 sets (~1,300–1,850 unique cards)** per season across **4 staggered rotation units** (~20–30% turnover per quarter; 12-month / 4-quarter lifespan per incoming unit). Season 1 runs as an extended inaugural launch window through **July 1, 2027** before regular quarterly rotations begin (`Jul 1`, `Oct 1`, `Jan 1`, `Apr 1`).
+Aim for **6–8 sets (~1,300–1,850 unique cards)** per season across **4 staggered rotation units** (~20–30% turnover per quarter; 12-month / 4-quarter lifespan per incoming unit). Seasons 1 and 2 share the inaugural pool. Season 1 includes the December launch and Q1 2027. The `continuation` in the same manifest entry advances the season ID, label, and start date on April 1. It preserves the active sets, bans, and watchlist. `endsAt` applies to the shared pool, so `rotationQueue` and `nextRotationAt` point to Season 3 on July 1, 2027.
 
 ---
 
@@ -28,21 +28,23 @@ Crucible aligns with Spellwake's UTC calendar quarters (`Jan 1`, `Apr 1`, `Jul 1
 
 1. Open `formats/crucible/manifest.json` and edit (or append to) the `"seasons"` array in chronological order.
 2. Keep `status` as `"to_be_announced"` while planning—if a quarter date arrives while a season is still `"to_be_announced"`, the resolver **fails closed** and holds the current season active.
-3. Once you finalize the incoming block, its Day-0 preemptive bans (`banlist`), and its Day-0 preemptive watchlist (`watchlist`), set `"status": "scheduled"` and add an announcement in `"announcements"`:
+3. For public changes, set `"status": "scheduled"` and add an announcement in `"announcements"`. Keep embargoed releases in the private queue until revealed.
+
+This example uses a hypothetical Season 3 rotation.
 
 ```json
 {
-  "seasonId": "2027-q2",
-  "seasonLabel": "Season 2 · Q2 2027",
-  "effectiveAt": "2027-04-01T00:00:00Z",
-  "endsAt": "2027-07-01T00:00:00Z",
+  "seasonId": "2027-q3",
+  "seasonLabel": "Season 3 · Q3 2027",
+  "effectiveAt": "2027-07-01T00:00:00Z",
+  "endsAt": "2027-10-01T00:00:00Z",
   "status": "scheduled",
   "blocks": [
     {
       "slot": "block-a",
       "name": "Theros Block",
       "era": "2013–2014",
-      "rotatesOutLabel": "Season 3 · Q3 2027 (Jul 1, 2027)",
+      "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
       "sets": [
         { "code": "THS", "name": "Theros", "releasedAt": "2013-09-27" },
         { "code": "BNG", "name": "Born of the Gods", "releasedAt": "2014-02-07" },
@@ -51,9 +53,20 @@ Crucible aligns with Spellwake's UTC calendar quarters (`Jan 1`, `Apr 1`, `Jul 1
     },
     {
       "slot": "block-b",
+      "name": "Lorwyn Block",
+      "era": "2007–2008",
+      "rotatesOutLabel": "Season 5 · Q1 2028 (Jan 1, 2028)",
+      "sets": [
+        { "code": "LRW", "name": "Lorwyn", "releasedAt": "2007-10-12" },
+        { "code": "MOR", "name": "Morningtide", "releasedAt": "2008-02-01" }
+      ]
+    },
+    {
+      "slot": "block-c",
       "name": "Innistrad Block",
       "era": "2011–2012",
-      "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
+      "rotatesOutLabel": "Season 7 · Q3 2028 (Jul 1, 2028)",
+      "rotatesOutAt": "2028-07-01T00:00:00Z",
       "sets": [
         { "code": "ISD", "name": "Innistrad", "releasedAt": "2011-09-30" },
         { "code": "DKA", "name": "Dark Ascension", "releasedAt": "2012-02-03" },
@@ -64,15 +77,15 @@ Crucible aligns with Spellwake's UTC calendar quarters (`Jan 1`, `Apr 1`, `Jul 1
       "slot": "core",
       "name": "Magic 2012",
       "era": "2011",
-      "rotatesOutLabel": "Season 3 · Q3 2027 (Jul 1, 2027)",
+      "rotatesOutLabel": "Season 6 · Q2 2028 (Apr 1, 2028)",
       "sets": [
         { "code": "M12", "name": "Magic 2012", "releasedAt": "2011-07-15" }
       ]
     }
   ],
   "banlist": {
-    "revision": "crucible-2027-q2-v1",
-    "effectiveAt": "2027-04-01T00:00:00Z",
+    "revision": "crucible-2027-q3-v1",
+    "effectiveAt": "2027-07-01T00:00:00Z",
     "entries": [
       {
         "cardName": "Example Preemptive Ban",
@@ -81,8 +94,8 @@ Crucible aligns with Spellwake's UTC calendar quarters (`Jan 1`, `Apr 1`, `Jul 1
     ]
   },
   "watchlist": {
-    "revision": "crucible-2027-q2-watchlist-v1",
-    "effectiveAt": "2027-04-01T00:00:00Z",
+    "revision": "crucible-2027-q3-watchlist-v1",
+    "effectiveAt": "2027-07-01T00:00:00Z",
     "entries": [
       {
         "cardName": "Example Preemptive Watchlist Card",
@@ -91,7 +104,7 @@ Crucible aligns with Spellwake's UTC calendar quarters (`Jan 1`, `Apr 1`, `Jul 1
       }
     ]
   },
-  "notes": "Shadowmoor Block rotates out; Innistrad rotates in alongside Theros, Lorwyn, and Magic 2012."
+  "notes": "Innistrad replaces Shadowmoor alongside Theros, Lorwyn, and Magic 2012."
 }
 ```
 
