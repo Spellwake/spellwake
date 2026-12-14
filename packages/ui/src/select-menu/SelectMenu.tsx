@@ -60,6 +60,8 @@ export interface SelectMenuProps {
   searchPlaceholder?: string;
   /** Message shown when `options` is empty (defaults to "None found"). */
   emptyMessage?: string;
+  /** Gap in pixels between the trigger and dropdown popup (defaults to 5). */
+  menuOffset?: number;
 }
 
 function SearchableSelectMenu({
@@ -76,6 +78,7 @@ function SearchableSelectMenu({
   defaultOpen = false,
   searchPlaceholder = "Search…",
   emptyMessage = "None found",
+  menuOffset = 5,
 }: SelectMenuProps) {
   const listboxId = useId();
   const [open, setOpen] = useState(defaultOpen);
@@ -115,7 +118,7 @@ function SearchableSelectMenu({
     strategy: "fixed",
     whileElementsMounted: autoUpdate,
     middleware: [
-      offset(5),
+      offset(menuOffset),
       flip({ padding: 10, boundary: viewportBoundary }),
       shift({ padding: 10, boundary: viewportBoundary }),
       floatingSize({
@@ -243,6 +246,7 @@ function SearchableSelectMenu({
         data-variant={variant === "toolbar" ? "toolbar" : undefined}
         data-size={isCompact ? "compact" : undefined}
         data-state={open ? "open" : "closed"}
+        data-placeholder={!selectedOption ? "" : undefined}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
@@ -528,6 +532,7 @@ function PlainSelectMenu({
   searchable: _searchable,
   searchPlaceholder: _searchPlaceholder,
   emptyMessage: _emptyMessage,
+  menuOffset = 5,
   ...props
 }: SelectMenuProps) {
   const selectedOption = options.find((option) => option.value === props.value);
@@ -595,7 +600,7 @@ function PlainSelectMenu({
         <Select.Content
           position="popper"
           align="start"
-          sideOffset={5}
+          sideOffset={menuOffset}
           collisionPadding={10}
           collisionBoundary={portalContainer ?? undefined}
           className={s.popup}

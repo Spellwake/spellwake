@@ -103,6 +103,34 @@ export const taskActions = style({
   flexShrink: 0,
   selectors: { [compact]: { gap: "10px" } },
 });
+export const taskUtilities = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  flexShrink: 0,
+  selectors: {
+    '&[data-divided="true"]': {
+      paddingLeft: "26px",
+    },
+    '&[data-divided="true"]::before': {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      top: "50%",
+      height: "46px",
+      width: "1px",
+      transform: "translateY(-50%)",
+      background:
+        "linear-gradient(180deg, transparent 0%, rgba(248, 234, 204, 0.44) 50%, transparent 100%)",
+    },
+    [`${compact}&[data-divided="true"]`]: {
+      paddingLeft: "18px",
+    },
+  },
+});
+globalStyle(`${taskUtilities} > div`, {
+  marginLeft: 0,
+});
 
 /* Immersive frame: the screen is the stage, controls float. --------------- */
 

@@ -39,11 +39,21 @@ export type ThreadEvent =
   | {
       kind: "game";
       id: string;
-      /** Optional room identifier for joining the exact invited lobby. */
+      /** Optional room identifier for joining the exact legacy lobby. */
       roomId?: string;
-      /** "Modern · 2v2" */
+      /** Optional event identifier for joining a table lobby. */
+      eventId?: string;
+      isMine?: boolean;
+      /** Table title or mode detail, e.g. "Commander" or "Modern · 2v2". */
       detail: string;
-      state: "open" | "declined" | "expired";
+      state:
+        | "open"
+        | "joined"
+        | "full"
+        | "started"
+        | "canceled"
+        | "declined"
+        | "expired";
       sentAt: string;
     };
 

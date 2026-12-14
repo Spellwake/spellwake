@@ -1,4 +1,6 @@
 import {
+  Children,
+  useContext,
   useEffect,
   useRef,
   useState,
@@ -7,6 +9,7 @@ import {
 } from "react";
 import { ChevronLeft, Pencil } from "@spellwake/ui/icons";
 import { ActionButton, designPixels } from "@spellwake/ui";
+import { GlobalUtilities, GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import * as s from "./frames.css";
 
 /**
@@ -18,6 +21,7 @@ export function TaskHeader({
   back,
   title,
   onRename,
+  showUtilities = false,
   children,
 }: {
   /** Omit for locked-in event flows where leaving requires an explicit Drop. */
@@ -25,9 +29,13 @@ export function TaskHeader({
   title: string;
   /** Commits a new, non-empty title. Omit for a fixed title. */
   onRename?: (title: string) => void;
+  /** Render the global Messages + Account utility cluster on the right (opt-in, e.g. Tournament Hub). */
+  showUtilities?: boolean;
   /** The task's actions, most important last. */
   children?: ReactNode;
 }): ReactElement {
+  const hasUtilities = showUtilities && useContext(GlobalUtilities) !== null;
+  const hasActions = Children.toArray(children).some(Boolean);
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -85,7 +93,15 @@ export function TaskHeader({
           </button>
         )}
       </div>
-      <div className={s.taskActions}>{children}</div>
+      {hasActions && <div className={s.taskActions}>{children}</div>}
+      {hasUtilities && (
+        <div
+          className={s.taskUtilities}
+          data-divided={hasActions ? "true" : undefined}
+        >
+          <GlobalUtilityCluster />
+        </div>
+      )}
     </header>
   );
 }

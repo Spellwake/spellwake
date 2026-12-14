@@ -145,6 +145,91 @@ export const controls = style({
     },
   },
 });
+export const accessSplit = style({
+  display: "inline-flex",
+  alignItems: "center",
+  height: "44px",
+  borderRadius: radius.pill,
+  border: "1px solid " + glass.border,
+  background: glass.control,
+  backdropFilter: glass.blurControl,
+  WebkitBackdropFilter: glass.blurControl,
+  overflow: "hidden",
+  flexShrink: 0,
+});
+export const accessSplitPart = style({
+  appearance: "none",
+  border: 0,
+  background: "transparent",
+  color: ink.primary,
+  font: "500 " + t.type.md + "/1 " + font.face,
+  height: "100%",
+  paddingInline: "15px",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "7px",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  transition: "background-color 140ms ease, color 140ms ease",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: "rgba(255, 255, 255, 0.08)",
+      color: ink.goldBright,
+    },
+    "&:disabled": {
+      opacity: 0.45,
+      cursor: "default",
+    },
+  },
+});
+export const accessSplitSeam = style({
+  width: "1px",
+  height: "20px",
+  background: glass.border,
+  flexShrink: 0,
+});
+export const visibilityLabel = style({
+  display: "inline-grid",
+  placeItems: "center",
+});
+export const visibilityText = style({
+  gridArea: "1 / 1",
+  selectors: {
+    '&[data-hidden="true"]': {
+      visibility: "hidden",
+    },
+  },
+});
+export const utilities = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  paddingLeft: "26px",
+  flexShrink: 0,
+  selectors: {
+    "&::before": {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      top: "50%",
+      height: "46px",
+      width: "1px",
+      transform: "translateY(-50%)",
+      background:
+        "linear-gradient(180deg, transparent 0%, rgba(248, 234, 204, 0.44) 50%, transparent 100%)",
+    },
+  },
+  "@media": {
+    [narrow]: { paddingLeft: "18px" },
+    [small]: {
+      paddingLeft: 0,
+      selectors: { "&::before": { display: "none" } },
+    },
+  },
+});
+globalStyle(utilities + " > div", {
+  marginLeft: 0,
+});
 export const timer = style({
   selectors: {
     "&&": {
@@ -520,8 +605,24 @@ export const deck = style({
   paddingLeft: "161px",
   minWidth: "278px",
   width: "clamp(320px, 36vw, 510px)",
+  selectors: {
+    '&[data-empty="true"]': {
+      paddingLeft: 0,
+      minWidth: "240px",
+      width: "clamp(240px, 24vw, 340px)",
+    },
+  },
   "@media": {
-    [narrow]: { paddingLeft: "98px", minWidth: "212px" },
+    [narrow]: {
+      paddingLeft: "98px",
+      minWidth: "212px",
+      selectors: {
+        '&[data-empty="true"]': {
+          paddingLeft: 0,
+          minWidth: "200px",
+        },
+      },
+    },
     [small]: { minWidth: 0, width: "min(77vw, 400px)" },
   },
 });
@@ -546,12 +647,22 @@ export const deckStill = style({
 export const deckChoice = style({ minWidth: 0, width: "100%" });
 globalStyle(deckChoice + " button[role=combobox]", {
   font: heading,
-  paddingInline: "8px",
-  background: "transparent",
-  boxShadow: "none",
-  border: 0,
-  minWidth: "119px",
+  paddingInline: "16px 14px",
+  background: "rgba(255, 255, 255, 0.035)",
+  boxShadow: "inset 0 1px 0 rgba(255, 255, 255, 0.05)",
+  border: "1px solid rgba(255, 255, 255, 0.11)",
+  minWidth: "180px",
   maxWidth: "100%",
+  width: "100%",
+  transition: "background-color 140ms ease, border-color 140ms ease",
+});
+globalStyle(deckChoice + " button[role=combobox]:hover:not(:disabled)", {
+  background: "rgba(255, 255, 255, 0.065)",
+  borderColor: "rgba(239, 233, 216, 0.28)",
+});
+globalStyle(deckChoice + ' button[role=combobox][data-state="open"]', {
+  background: "rgba(255, 255, 255, 0.075)",
+  borderColor: "rgba(215, 183, 124, 0.45)",
 });
 globalStyle(deckChoice + " button[role=combobox] [aria-hidden=true]:has(img)", {
   display: "none",
@@ -561,6 +672,10 @@ globalStyle(deckChoice + " button[role=combobox] > span:first-child", {
   color: ink.primary,
   "@media": { [narrow]: { fontSize: type.md } },
 });
+globalStyle(deckChoice + " button[role=combobox][data-placeholder] > span:first-child", {
+  color: ink.secondary,
+  fontWeight: 500,
+});
 // Keep two lines available for commander pairs without moving the action buttons.
 globalStyle(deckChoice + " button[role=combobox] > span:first-child > span:last-child", {
   whiteSpace: "normal !important",
@@ -569,11 +684,11 @@ globalStyle(deckChoice + " button[role=combobox] > span:first-child > span:last-
   display: "-webkit-box",
   WebkitLineClamp: 2,
   WebkitBoxOrient: "vertical",
-  lineHeight: 1.1,
+  lineHeight: 1.15,
 });
 globalStyle(deckChoice + " button[role=combobox][data-variant=toolbar]", {
-  height: "60px",
-  borderRadius: radius.md,
+  height: "57px",
+  borderRadius: radius.lg,
 });
 // Reserve one action slot for all states, including the countdown and Stop.
 export const actions = style({
@@ -788,9 +903,34 @@ export const usageSummary = style({
   marginTop: "5px",
   gap: "10px",
 });
-globalStyle(usageSummary + " > span:last-child", {
+export const usageToggle = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "4px",
   fontSize: type.xs,
   color: ink.goldBright,
+  flexShrink: 0,
+});
+export const usageToggleLabel = style({
+  display: "inline-grid",
+  placeItems: "center start",
+});
+export const usageToggleText = style({
+  gridArea: "1 / 1",
+  selectors: {
+    '&[data-hidden="true"]': {
+      visibility: "hidden",
+    },
+  },
+});
+export const usageChevron = style({
+  flexShrink: 0,
+  transition: "transform 160ms ease",
+  selectors: {
+    '&[data-open="true"]': {
+      transform: "rotate(180deg)",
+    },
+  },
 });
 globalStyle(usageSummary + " [data-empty=true]", {
   color: t.status.warningInk,

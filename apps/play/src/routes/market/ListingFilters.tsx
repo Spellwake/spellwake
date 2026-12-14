@@ -1,5 +1,5 @@
 import { useEffect, useId, useState, type ReactElement } from "react";
-import { SelectMenu, TextField } from "@spellwake/ui";
+import { SelectMenu, SettingSwitch, TextField } from "@spellwake/ui";
 import type { CardQuery } from "../../collection/card-sources";
 import {
   KIND_LABELS,
@@ -89,6 +89,7 @@ export function ListingFilters({
         query={cardQuery}
         facets={showCardFacets ? facets : NO_CARD_FACETS}
         sets={sets}
+        hideUniversesBeyond
         // Card filters never change the sort, which is Listings' own.
         onChange={(next) => onChange(next as Partial<Omit<CardQuery, "sort">>)}
       />
@@ -128,6 +129,27 @@ export function ListingFilters({
           </p>
         )}
       </section>
+      {(showCardFacets ? facets.universesBeyond : NO_CARD_FACETS.universesBeyond) && (
+        <section className={s.facet} aria-labelledby={`${id}-ub`}>
+          <div className={s.facetSwitchRow}>
+            <label
+              className={s.facetSwitchLabel}
+              id={`${id}-ub`}
+              htmlFor={`${id}-ub-switch`}
+            >
+              Universes Beyond
+            </label>
+            <SettingSwitch
+              id={`${id}-ub-switch`}
+              label="Universes Beyond"
+              checked={query.includeUniversesBeyond}
+              onCheckedChange={(includeUniversesBeyond) =>
+                onChange({ includeUniversesBeyond })
+              }
+            />
+          </div>
+        </section>
+      )}
     </>
   );
 }

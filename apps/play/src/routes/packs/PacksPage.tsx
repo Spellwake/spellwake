@@ -286,25 +286,6 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
 
   const filters = ready ? (
     <>
-      <section className={cards.facet} aria-labelledby={`${filterId}-ub`}>
-        <div className={cards.facetSwitchRow}>
-          <label
-            className={cards.facetSwitchLabel}
-            id={`${filterId}-ub`}
-            htmlFor={`${filterId}-ub-switch`}
-          >
-            Universes Beyond
-          </label>
-          <SettingSwitch
-            id={`${filterId}-ub-switch`}
-            label="Universes Beyond"
-            checked={includeUniversesBeyond}
-            onCheckedChange={(ub) =>
-              void setIncludeUniversesBeyond(ub ? null : false)
-            }
-          />
-        </div>
-      </section>
       <section className={cards.facet} aria-labelledby={`${filterId}-category`}>
         <h3 className={cards.facetLabel} id={`${filterId}-category`}>
           Product type
@@ -337,6 +318,25 @@ export function PacksPage({ source }: { source: PacksSource }): ReactElement {
             ]}
             onValueChange={(value) =>
               void setSetName(value === ALL_SETS ? null : value)
+            }
+          />
+        </div>
+      </section>
+      <section className={cards.facet} aria-labelledby={`${filterId}-ub`}>
+        <div className={cards.facetSwitchRow}>
+          <label
+            className={cards.facetSwitchLabel}
+            id={`${filterId}-ub`}
+            htmlFor={`${filterId}-ub-switch`}
+          >
+            Universes Beyond
+          </label>
+          <SettingSwitch
+            id={`${filterId}-ub-switch`}
+            label="Universes Beyond"
+            checked={includeUniversesBeyond}
+            onCheckedChange={(ub) =>
+              void setIncludeUniversesBeyond(ub ? null : false)
             }
           />
         </div>
