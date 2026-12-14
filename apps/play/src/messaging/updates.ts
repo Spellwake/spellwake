@@ -6,7 +6,12 @@ import { z } from "zod";
 
 /** What an update is about, where the app knows; anything else is shown as sent. */
 export type UpdateKind =
-  "trade-offer" | "trade-accepted" | "sold" | "game-invite" | "other";
+  | "trade-offer"
+  | "trade-accepted"
+  | "sold"
+  | "game-invite"
+  | "crucible-update"
+  | "other";
 
 /** One update as the Updates thread shows it. */
 export type Update = {
@@ -28,6 +33,7 @@ const KIND: Record<string, UpdateKind> = {
   trade_offer: "trade-offer",
   trade_accepted: "trade-accepted",
   market_sold: "sold",
+  crucible_update: "crucible-update",
 };
 
 /** A game invitation's line before, or without, its sender's name. */
@@ -130,6 +136,7 @@ export type UpdateTarget =
   | { to: "listings" }
   | { to: "game"; roomId: string }
   | { to: "table"; eventId: string }
+  | { to: "crucible" }
   | null;
 export function targetOf(update: Update): UpdateTarget {
   if (update.kind === "game-invite" && update.eventId)
@@ -139,6 +146,7 @@ export function targetOf(update: Update): UpdateTarget {
   if (update.kind === "trade-offer" || update.kind === "trade-accepted")
     return { to: "trade", tradeId: update.sourceRef };
   if (update.kind === "sold") return { to: "listings" };
+  if (update.kind === "crucible-update") return { to: "crucible" };
   return null;
 }
 

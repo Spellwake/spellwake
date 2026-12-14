@@ -345,6 +345,11 @@ export function useConnectedUpdates(enrichDetails = true): UpdatesSource {
         void navigate("/market/my-market");
         return;
       }
+      if (target.to === "crucible") {
+        dismissIds([update.id]);
+        void navigate("/crucible?tab=updates");
+        return;
+      }
       if (target.to === "table") {
         void navigate(tableInviteLocation({ eventId: target.eventId, inviteCode: null }));
         return;

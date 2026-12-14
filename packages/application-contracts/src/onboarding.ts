@@ -28,6 +28,7 @@ export type OnboardingReferralSource = z.infer<
 export const starterDeckClaimSummarySchema = z.strictObject({
   deckCodes: z.array(z.string()).length(2),
   deckId: identifierSchema.nullable(),
+  crucibleDeckId: identifierSchema.nullable().optional(),
   claimedAt: instantSchema,
 });
 export type StarterDeckClaimSummary = z.infer<
@@ -59,6 +60,8 @@ export const claimStarterDeckResponseSchema = z.strictObject({
   deckCodes: z.array(z.string()).length(2),
   deckId: identifierSchema.nullable(),
   deckName: z.string().nullable(),
+  crucibleDeckId: identifierSchema.nullable().optional(),
+  crucibleDeckName: z.string().nullable().optional(),
   cardsGranted: z.number().int().nonnegative(),
 });
 export type ClaimStarterDeckResponse = z.infer<

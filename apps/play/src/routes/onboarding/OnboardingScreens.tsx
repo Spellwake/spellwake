@@ -17,7 +17,7 @@ import {
 } from "@spellwake/ui/icons";
 import { TextField, useAllowsControlMotion } from "@spellwake/ui";
 import {
-  foundationsStarterDeckName,
+  formatMagicColorCode,
   type FoundationsHalfColor,
   type OnboardingReferralSource,
 } from "@spellwake/application-contracts";
@@ -368,17 +368,17 @@ export function StarterDeckStepScreen({
   );
   const summaryText =
     selectedHalves.length === 2
-      ? `${foundationsStarterDeckName(selectedHalves[0]!.color, selectedHalves[1]!.color)} · 4,500 coins · Welcome milestones`
+      ? `Two ${formatMagicColorCode([selectedHalves[0]!.color, selectedHalves[1]!.color])} decks · 4,500 coins · Welcome milestones`
       : selectedHalves.length === 1
         ? `${selectedHalves[0]!.label} selected · pick your other half`
-        : "60-card Standard deck · 4,500 coins · Welcome milestones";
+        : "Standard and Crucible decks · 4,500 coins · Welcome milestones";
 
   return (
     <>
       <div
         className={s.halfRow}
         role="group"
-        aria-label="Foundations starter halves"
+        aria-label="Starter deck halves"
       >
         {FOUNDATIONS_HALVES.map((half) => {
           const isSelected = selected.includes(half.color);

@@ -128,3 +128,11 @@ export function foundationsStarterDeckName(
 ): string {
   return `${formatMagicColorCode([first, second])} Foundations`;
 }
+
+/** Canonical starter deck name for any 2-color Crucible pair (e.g. `"UB Crucible"`). */
+export function crucibleStarterDeckName(
+  first: MagicColorInput,
+  second: MagicColorInput,
+): string {
+  return `${formatMagicColorCode([first, second])} Crucible`;
+}

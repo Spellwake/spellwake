@@ -441,6 +441,7 @@ const UPDATE_ICON: Record<UpdateKind, ReactElement> = {
   "trade-accepted": <CircleCheck fill="currentColor" stroke="#14120e" strokeWidth={1.8} aria-hidden="true" />,
   sold: <Tag fill="currentColor" strokeWidth={1.6} aria-hidden="true" />,
   "game-invite": <Swords strokeWidth={2.2} aria-hidden="true" />,
+  "crucible-update": <Bell fill="currentColor" strokeWidth={1.6} aria-hidden="true" />,
   other: <Bell fill="currentColor" strokeWidth={1.6} aria-hidden="true" />,
 };
 
@@ -449,6 +450,7 @@ const UPDATE_HINT: Partial<Record<UpdateKind, string>> = {
   "trade-accepted": "Open trade",
   sold: "View listings",
   "game-invite": "Join table",
+  "crucible-update": "View Crucible",
 };
 
 function UpdateRow({

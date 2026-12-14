@@ -41,9 +41,8 @@ const INLINE_SYNC_DOMAINS: &[&str] = &[
     "sealed_msrp",
     "commander_brackets",
     "canlander_points",
-    "crucible_releases",
 ];
-const HEAVY_SYNC_DOMAINS: &[&str] = &["daily_prices", "ai_system_pool"];
+const HEAVY_SYNC_DOMAINS: &[&str] = &["daily_prices", "ai_system_pool", "crucible_releases"];
 
 fn heavy_sync_semaphore() -> &'static Arc<Semaphore> {
     static SEM: OnceLock<Arc<Semaphore>> = OnceLock::new();
@@ -704,19 +703,16 @@ pub(super) async fn upsert_crucible_release(
     let notify_players = parsed.notify_players.unwrap_or(true);
     let is_immediate_drop = publish_utc <= Utc::now();
 
-    state
-        .blocking(move |config| {
-            let Ok(backend_cfg) = config.backend_config() else {
-                return unavailable();
-            };
-            let Ok(backend) = BackendClient::new(
+    let saved_res = state
+        .blocking_value(move |config| {
+            let backend_cfg = config.backend_config().ok()?;
+            let backend = BackendClient::new(
                 backend_cfg,
                 "spellwake-crucible-admin",
                 Duration::from_secs(30),
-            ) else {
-                return unavailable();
-            };
-            let saved = match backend.rpc::<Value>(
+            )
+            .ok()?;
+            match backend.rpc::<Value>(
                 "upsert_crucible_scheduled_release",
                 &json!({
                     "p_release_key": parsed.release_key,
@@ -730,50 +726,48 @@ pub(super) async fn upsert_crucible_release(
                     "p_notify_players": notify_players,
                 }),
             ) {
-                Ok(val) => val,
+                Ok(val) => Some(val),
                 Err(err) => {
                     tracing::error!(error = %err, "upsert_crucible_scheduled_release failed");
-                    return unavailable();
+                    None
                 }
-            };
-
-            if saved.get("status").and_then(Value::as_str) == Some("fail") {
-                return (
-                    StatusCode::CONFLICT,
-                    Json(ApiResponse::<Value>::Fail {
-                        data: saved
-                            .get("data")
-                            .and_then(Value::as_object)
-                            .map(|obj| {
-                                obj.iter()
-                                    .map(|(k, v)| {
-                                        (k.clone(), v.as_str().unwrap_or("invalid").to_owned())
-                                    })
-                                    .collect()
-                            })
-                            .unwrap_or_default(),
-                    }),
-                )
-                    .into_response();
             }
-
-            crate::crucible_format::invalidate_published_overlays();
-            let sync_outcome = if is_immediate_drop {
-                Some(execute_leased_sync_domain(
-                    &backend,
-                    "crucible_releases",
-                    config.commander_admission.as_deref(),
-                ))
-            } else {
-                None
-            };
-
-            success(json!({
-                "release": saved.get("data").cloned().unwrap_or(Value::Null),
-                "sync": sync_outcome,
-            }))
         })
-        .await
+        .await;
+
+    let Ok(Some(saved)) = saved_res else {
+        return unavailable();
+    };
+
+    if saved.get("status").and_then(Value::as_str) == Some("fail") {
+        return (
+            StatusCode::CONFLICT,
+            Json(ApiResponse::<Value>::Fail {
+                data: saved
+                    .get("data")
+                    .and_then(Value::as_object)
+                    .map(|obj| {
+                        obj.iter()
+                            .map(|(k, v)| (k.clone(), v.as_str().unwrap_or("invalid").to_owned()))
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            }),
+        )
+            .into_response();
+    }
+
+    crate::crucible_format::invalidate_published_overlays();
+    let sync_dispatched = if is_immediate_drop {
+        dispatch_bounded_heavy_syncs(state.config.clone(), vec!["crucible_releases".to_owned()])
+    } else {
+        Vec::new()
+    };
+
+    success(json!({
+        "release": saved.get("data").cloned().unwrap_or(Value::Null),
+        "syncDispatched": sync_dispatched,
+    }))
 }
 
 /// `DELETE /v1/internal/crucible/releases/{release_key}`: cancel an unpublished scheduled release.

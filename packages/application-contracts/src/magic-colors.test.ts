@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  crucibleStarterDeckName,
   formatMagicColorCode,
   foundationsStarterDeckName,
   sortFoundationsHalfColors,
@@ -44,5 +45,9 @@ describe("magic-colors canonical WotC pip ordering", () => {
     expect(foundationsStarterDeckName("white", "green")).toBe("GW Foundations");
     expect(foundationsStarterDeckName("white", "red")).toBe("RW Foundations");
     expect(foundationsStarterDeckName("blue", "green")).toBe("GU Foundations");
+    expect(crucibleStarterDeckName("black", "blue")).toBe("UB Crucible");
+    expect(crucibleStarterDeckName("white", "green")).toBe("GW Crucible");
+    expect(crucibleStarterDeckName("white", "red")).toBe("RW Crucible");
+    expect(crucibleStarterDeckName("blue", "green")).toBe("GU Crucible");
   });
 });
