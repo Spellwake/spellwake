@@ -150,6 +150,21 @@ BEGIN
       result:=app.submit_phantom_action(e.id,ARRAY(SELECT (c->>'id')::uuid FROM jsonb_array_elements(app.phantom_seat_view(e.id)->'pool') c LIMIT 23),'{"Island":17}');
       IF result->>'status' IS DISTINCT FROM 'success' OR (SELECT state FROM app.event WHERE id=e.id)<>'running'
         THEN RAISE EXCEPTION 'failed to start %',result; END IF;
+
+      -- System-pool decks have no library owner. Only the registered human can
+      -- rebuild one, after finishing their pairing and before the next round.
+      UPDATE app.event_pairing SET state='completed',winner_participant_id=participant_a_id,completed_at=now()
+        WHERE event_id=e.id AND round_number=1;
+      view_json:=app.read_event_participant_handles(e.id)#>'{data,limitedDeck}';
+      IF view_json->>'revisionId' IS NULL OR
+        (view_json->>'editMinimum')::int IS DISTINCT FROM 40
+        THEN RAISE EXCEPTION 'unexpected phantom editing permission for %',e.title; END IF;
+      result:=app.submit_tournament_deck(e.id,1,(view_json->>'revisionId')::uuid,
+        ARRAY(SELECT (c->>'id')::uuid FROM jsonb_array_elements(view_json->'cards') c
+          WHERE c#>>'{definition,name}' NOT IN ('Island','Plains','Mountain','Swamp','Forest') LIMIT 20),
+        '{"Island":40}','{}');
+      IF result->>'status' IS DISTINCT FROM 'success' OR result#>>'{data,deckRevisionId}'=view_json->>'revisionId'
+        THEN RAISE EXCEPTION 'phantom edit failed %',result; END IF;
       RAISE NOTICE 'verified % % %',w.title,o.play_mode,e.pack_mix_label;
     END LOOP;
   END LOOP;

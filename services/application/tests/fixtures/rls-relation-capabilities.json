@@ -1922,7 +1922,8 @@
         "draft_pick_number",
         "draft_picks_per_pack",
         "draft_pick_mode",
-        "pod_seeding_mode"
+        "pod_seeding_mode",
+        "continuous_construction"
       ],
       "supabase_auth_admin": []
     }

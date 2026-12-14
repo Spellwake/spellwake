@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  limitedRegistration,
   parseHubDeckCards,
   parseHubPairings,
   parseHubStandings,
+  registeredSection,
   resolveHubRoundProgress,
 } from "./tournament-hub-data";
 
@@ -62,13 +64,71 @@ describe("tournament-hub-data", () => {
       "acc-1",
       false,
     );
-    expect(standings.map((r) => [r.rank, r.playerName, r.wins, r.losses, r.omwPct])).toEqual([
+    expect(
+      standings.map((r) => [r.rank, r.playerName, r.wins, r.losses, r.omwPct]),
+    ).toEqual([
       [1, "Alice", 2, 0, 66.7],
       [2, "Bob", 1, 1, 50],
       [3, "AI Bot 1", 0, 2, 33.3],
     ]);
     expect(standings[0]?.isSelf).toBe(true);
+    expect(standings[0]?.accountId).toBe("acc-1");
     expect(standings[2]?.isBot).toBe(true);
+  });
+
+  test("only offers editing for the authorized Limited round", () => {
+    const limitedDeck = {
+      name: "Draft deck",
+      round: 2,
+      revisionId: "21ceaf5b-5af6-4665-8e15-89aa4355b171",
+      editMinimum: 40,
+    };
+    const event = {
+      state: "running",
+      current_round: 2,
+      total_rounds: 3,
+      card_source: "sealed_deck",
+      limitedDeck,
+    };
+    expect(limitedRegistration(event)).toEqual(limitedDeck);
+    for (const override of [
+      { state: "completed" },
+      { current_round: 3 },
+      { total_rounds: 2 },
+      { limitedDeck: { ...limitedDeck, editMinimum: null } },
+    ]) {
+      expect(
+        limitedRegistration({ ...event, ...override })?.editMinimum,
+      ).toBeNull();
+    }
+    for (const override of [
+      { card_source: "constructed" },
+      { card_source: undefined },
+      { limitedDeck: { ...limitedDeck, revisionId: "" } },
+    ]) {
+      expect(limitedRegistration({ ...event, ...override })).toBeNull();
+    }
+  });
+
+  test("preserves copy IDs and separates unlimited basics from the pool in each section", () => {
+    const cards = parseHubDeckCards([
+      { id: "a", quantity: 2, definition: { name: "Spell" } },
+      { id: "b", quantity: 13, definition: { name: "Island" } },
+      { id: "c", section: "sideboard", definition: { name: "Spell" } },
+      { id: "d", section: "sideboard", definition: { name: "Forest" } },
+      {
+        id: "e",
+        section: "sideboard",
+        definition: { name: "Snow-Covered Island" },
+      },
+    ]);
+    const main = registeredSection(cards.main);
+    const side = registeredSection(cards.sideboard);
+    expect(main.pool.map((c) => c.id)).toEqual(["a:0", "a:1"]);
+    expect(side.pool.map((c) => c.id)).toEqual(["c:0", "e:0"]);
+    expect(main.basics.U).toBe(13);
+    expect(side.basics.G).toBe(1);
+    expect(side.basics.U).toBe(0);
   });
 
   test("parses 1v1 pairings including active matches, completed scores, and byes", () => {
@@ -217,7 +277,11 @@ describe("tournament-hub-data", () => {
       matchId: "m-pod-1",
       gameId: "g-pod-1",
     });
-    expect(pods[0]?.players.map((p) => p.name)).toEqual(["Alice", "Bob", "AI Bot 1"]);
+    expect(pods[0]?.players.map((p) => p.name)).toEqual([
+      "Alice",
+      "Bob",
+      "AI Bot 1",
+    ]);
   });
 
   test("parses submitted deck commander, mainboard, and sideboard entries", () => {
@@ -249,7 +313,10 @@ describe("tournament-hub-data", () => {
           colors: ["R"],
           type_line: "Instant",
         },
-        printing: { image_ref: "https://example.test/bolt.png", rarity: "common" },
+        printing: {
+          image_ref: "https://example.test/bolt.png",
+          rarity: "common",
+        },
       },
       {
         id: "e2",
@@ -272,7 +339,9 @@ describe("tournament-hub-data", () => {
       color: "M",
       rarity: "mythic",
     });
-    expect(deck.main[0]?.faceUrl).toContain("d0d33d52-3d28-4635-b985-51e126289259");
+    expect(deck.main[0]?.faceUrl).toContain(
+      "d0d33d52-3d28-4635-b985-51e126289259",
+    );
     expect(deck.main[1]).toMatchObject({
       name: "Lightning Bolt",
       cost: ["R"],

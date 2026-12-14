@@ -51,6 +51,11 @@ DECLARE
   v_ev_state text;
   v_round smallint;
   v_rank1 uuid;
+  entry_id uuid;
+  edited uuid;
+  land uuid;
+  spell uuid;
+  test_set uuid;
 BEGIN
   -- -------------------------------------------------------------------------
   -- 1. Privilege lockdown checks
@@ -459,6 +464,72 @@ BEGIN
     RAISE EXCEPTION 'Expected drop forfeit to complete event with ep1 winning, got state=% rank1=%', v_ev_state, v_rank1;
   END IF;
 
+  -- A finished table can rebuild its registered pool until the round advances.
+  IF has_function_privilege('anon','app.submit_tournament_deck(uuid,integer,uuid,uuid[],jsonb,jsonb)','EXECUTE')
+    OR NOT has_function_privilege('authenticated','app.submit_tournament_deck(uuid,integer,uuid,uuid[],jsonb,jsonb)','EXECUTE')
+    THEN RAISE EXCEPTION 'Unexpected tournament deck permissions'; END IF;
+  INSERT INTO app.card_set(external_set_ref,name,code,set_type,released_at)
+    VALUES(gen_random_uuid()::text,'Tournament test','TST','expansion','2026-01-01') RETURNING id INTO test_set;
+  WITH card AS (INSERT INTO app.card_definition(oracle_ref,name) VALUES(gen_random_uuid()::text,'Island') RETURNING id)
+    INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish)
+      SELECT id,test_set,gen_random_uuid()::text,'common','nonfoil' FROM card RETURNING id INTO land;
+  WITH card AS (INSERT INTO app.card_definition(oracle_ref,name) VALUES(gen_random_uuid()::text,'Test spell') RETURNING id)
+    INSERT INTO app.printing(definition_id,set_id,external_printing_ref,rarity,finish)
+      SELECT id,test_set,gen_random_uuid()::text,'common','nonfoil' FROM card RETURNING id INTO spell;
+  INSERT INTO app.deck_revision(deck_id,revision_number,created_at) VALUES(v_open_deck2,2,now()) RETURNING id INTO v_open_rev2;
+  INSERT INTO app.deck_entry(revision_id,section,definition_id,printing_id,quantity)
+    SELECT v_open_rev2,'main',definition_id,id,39 FROM app.printing WHERE id=land;
+  INSERT INTO app.deck_entry(revision_id,section,definition_id,printing_id,quantity)
+    SELECT v_open_rev2,'main',definition_id,id,2 FROM app.printing WHERE id=spell RETURNING id INTO entry_id;
+  UPDATE app.deck_revision SET sealed_at=now() WHERE id=v_open_rev2;
+  INSERT INTO app.event(origin,host_account_id,play_mode,visibility,title,card_source,tournament_structure,
+    table_profile_revision_id,format_id,limited_ownership,pack_funding_mode,target_seats,min_seats,total_rounds,state)
+    VALUES('player',v_a1,'open','open','Continuous construction','booster_draft','swiss',v_duel_profile,
+      v_draft_fmt,'open_free','none',4,4,2,'lobby') RETURNING id INTO v_ev;
+  INSERT INTO app.event_participant(event_id,seat_index,controller_kind,account_id,deck_revision_id,is_ready)
+    VALUES(v_ev,1,'human',v_a2,v_open_rev2,true) RETURNING id INTO v_ep2;
+  INSERT INTO app.event_participant(event_id,seat_index,controller_kind,account_id,is_ready)
+    VALUES(v_ev,0,'human',v_a1,true),(v_ev,2,'human',v_a3,true),(v_ev,3,'human',v_a4,true);
+  INSERT INTO app.event_card_pool(event_id,participant_id,printing_id,card_definition_id,quantity,source_kind)
+    SELECT v_ev,v_ep2,id,definition_id,2,'draft' FROM app.printing WHERE id=spell;
+  UPDATE app.event SET state='running',current_round=1 WHERE id=v_ev;
+  IF app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id],'{"Island":39}','{}')->>'status'<>'fail'
+    THEN RAISE EXCEPTION 'Live match allowed editing'; END IF;
+  UPDATE app.event_pairing SET state='completed',completed_at=now(),winner_participant_id=v_ep2
+    WHERE event_id=v_ev AND v_ep2 IN (participant_a_id,participant_b_id);
+  v_res:=app.read_event_participant_handles(v_ev)#>'{data,limitedDeck}';
+  IF (v_res->>'editMinimum')::int IS DISTINCT FROM 40 OR jsonb_array_length(v_res->'cards')<>2
+    THEN RAISE EXCEPTION 'Missing editable deck %',v_res; END IF;
+  IF app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id],'{}','{}')->>'status'<>'fail'
+    OR app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id,entry_id,entry_id],'{"Island":39}','{}')->>'status'<>'fail'
+    OR app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[gen_random_uuid()],'{"Island":39}','{}')->>'status'<>'fail'
+    OR app.submit_tournament_deck(v_ev,2,v_open_rev2,ARRAY[entry_id],'{"Island":39}','{}')->>'status'<>'fail'
+    THEN RAISE EXCEPTION 'Invalid edit accepted'; END IF;
+  UPDATE app.event SET continuous_construction=false WHERE id=v_ev;
+  IF app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id],'{"Island":39}','{}')->>'status'<>'fail'
+    THEN RAISE EXCEPTION 'Locked registration allowed editing'; END IF;
+  UPDATE app.event SET continuous_construction=true WHERE id=v_ev;
+  PERFORM test_fixture.seed_auth_authority(v_sub3, gen_random_uuid());
+  PERFORM set_config('request.jwt.claims',test_fixture.claims_for_subject(v_sub3)::text,true);
+  IF app.read_event_participant_handles(v_ev)#>>'{data,limitedDeck,revisionId}' IS NOT NULL
+    OR app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id],'{"Island":39}','{}')->>'status' IS DISTINCT FROM 'fail'
+    THEN RAISE EXCEPTION 'Another player could read or change the registered deck'; END IF;
+  PERFORM set_config('request.jwt.claims',test_fixture.claims_for_subject(v_sub2)::text,true);
+  v_res:=app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id],'{"Island":39}','{}');
+  edited:=(v_res#>>'{data,deckRevisionId}')::uuid;
+  IF edited IS NULL OR edited=v_open_rev2 OR NOT EXISTS(SELECT FROM app.event_participant
+    WHERE id=v_ep2 AND deck_revision_id=edited) OR NOT EXISTS(SELECT FROM app.deck_entry
+    WHERE revision_id=edited AND section='sideboard' AND printing_id=spell AND quantity=1)
+    OR app.submit_tournament_deck(v_ev,1,v_open_rev2,ARRAY[entry_id],'{"Island":39}','{}')->>'status'<>'fail'
+    THEN RAISE EXCEPTION 'Save or stale revision guard failed %',v_res; END IF;
+  UPDATE app.event_pairing SET state='completed',completed_at=now(),winner_participant_id=participant_a_id
+    WHERE event_id=v_ev AND state<>'completed';
+  PERFORM app.advance_or_finalize_event(v_ev);
+  v_res:=app.read_event_participant_handles(v_ev)#>'{data,limitedDeck}';
+  IF (v_res->>'round')::int IS DISTINCT FROM 2 OR (v_res->>'revisionId')::uuid IS DISTINCT FROM edited
+    OR v_res->>'editMinimum' IS NOT NULL
+    OR app.submit_tournament_deck(v_ev,1,edited,'{}','{"Island":40}','{}')->>'status' IS DISTINCT FROM 'fail'
+    THEN RAISE EXCEPTION 'Round advancement did not retain and lock the new list %',v_res; END IF;
   RAISE NOTICE 'ALL tournament_pairings_lifecycle assertions PASSED!';
 END $test$;
 ROLLBACK;

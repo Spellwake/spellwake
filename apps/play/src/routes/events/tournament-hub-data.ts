@@ -1,5 +1,12 @@
-import { scryfallImage } from "../../data/scryfall-images";
-import type { EventCard, HubStandingRow, LimitedColor, CardRarity } from "./event-types";
+import { z } from "zod";
+import { eventCardSourceSchema } from "@spellwake/application-contracts";
+import { scryfallImage, toArtCropUrl } from "../../data/scryfall-images";
+import type {
+  EventCard,
+  HubStandingRow,
+  LimitedColor,
+  CardRarity,
+} from "./event-types";
 import { parseParticipant } from "./tables-types";
 
 export interface HubPairingPlayer {
@@ -118,6 +125,8 @@ export function parseHubStandings(
       parsed.isSelf || (selfAccountId && parsed.accountId === selfAccountId),
     );
     return {
+      participantId: parsed.id,
+      accountId: parsed.accountId,
       rank: asNumber(raw.rank) ?? asNumber(raw.final_rank),
       playerName: parsed.username,
       isSelf,
@@ -162,7 +171,8 @@ export function parseHubPairings(args: {
     const result: HubPairingRow[] = [];
     for (const [key, seats] of grouped.entries()) {
       const sorted = [...seats].sort(
-        (a, b) => (asNumber(a.seat_position) ?? 0) - (asNumber(b.seat_position) ?? 0),
+        (a, b) =>
+          (asNumber(a.seat_position) ?? 0) - (asNumber(b.seat_position) ?? 0),
       );
       const first = sorted[0];
       if (!first) continue;
@@ -189,7 +199,8 @@ export function parseHubPairings(args: {
       const winnerIdx = winnerPid
         ? players.findIndex((p) => p.participantId === winnerPid)
         : -1;
-      const winnerName = winnerIdx >= 0 ? (players[winnerIdx]?.name ?? null) : null;
+      const winnerName =
+        winnerIdx >= 0 ? (players[winnerIdx]?.name ?? null) : null;
       result.push({
         id: `pod-${key}`,
         round,
@@ -283,7 +294,9 @@ export function parseHubPairings(args: {
           aGameWins,
           bGameWins,
           winnerName:
-            winnerIndex !== undefined ? (players[winnerIndex]?.name ?? null) : null,
+            winnerIndex !== undefined
+              ? (players[winnerIndex]?.name ?? null)
+              : null,
         }),
         matchId,
         gameId,
@@ -389,8 +402,49 @@ export function parseHubDeckCards(
         oracleText: "",
         rarity: normalizeRarity(printing?.rarity),
         faceUrl,
+        artUrl: faceUrl ? toArtCropUrl(faceUrl) : null,
       });
     }
   }
   return { main, sideboard };
+}
+
+const limitedDeckSchema = z.object({
+  name: z.string(),
+  round: z.number().int().positive(),
+  revisionId: z.string().uuid(),
+  editMinimum: z.number().int().positive().nullable(),
+});
+
+/** The server checks the seat, pool and completed pairing. Fail closed if
+ * the event advanced between reading those facts and reading its summary. */
+export function limitedRegistration(event: Record<string, unknown> | null) {
+  const data = limitedDeckSchema.safeParse(event?.limitedDeck).data;
+  const source = eventCardSourceSchema.safeParse(event?.card_source).data;
+  if (!data || !event || !source || source === "constructed") return null;
+  const editable =
+    event.state === "running" &&
+    event.current_round === data.round &&
+    typeof event.total_rounds === "number" &&
+    data.round < event.total_rounds;
+  return { ...data, editMinimum: editable ? data.editMinimum : null };
+}
+
+const landSymbols = new Map<string, "W" | "U" | "B" | "R" | "G">([
+  ["Plains", "W"],
+  ["Island", "U"],
+  ["Swamp", "B"],
+  ["Mountain", "R"],
+  ["Forest", "G"],
+]);
+
+export function registeredSection(cards: readonly EventCard[]) {
+  const basics = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  const pool: EventCard[] = [];
+  for (const card of cards) {
+    const symbol = landSymbols.get(card.name);
+    if (symbol) basics[symbol]++;
+    else pool.push(card);
+  }
+  return { basics, pool };
 }
