@@ -587,7 +587,7 @@ impl EffectWindow {
                     let Some(source_names) = source.names.as_ref() else {
                         return false;
                     };
-                    stickers.iter().any(|sticker| {
+                    stickers.iter().any(|(sticker, _)| {
                         let Some(sticker_first) = sticker
                             .chars()
                             .find(char::is_ascii_alphabetic)

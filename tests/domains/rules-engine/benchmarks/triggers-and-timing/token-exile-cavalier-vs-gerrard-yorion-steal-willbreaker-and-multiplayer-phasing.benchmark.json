@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/token-exile-cavalier-vs-gerrard-yorion-steal-willbreaker-and-multiplayer-phasing",
   "title": "Token dies triggers (Cavalier 'if you do' vs Gerrard 'and'), Yorion delayed trigger stolen via Return the Favor, Willbreaker + unpaid Yasova, two Opposition Agents, and multiplayer phasing",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

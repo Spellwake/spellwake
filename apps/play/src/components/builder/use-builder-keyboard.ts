@@ -74,8 +74,7 @@ export function focusBuilderEntry(
 }
 
 /**
- * Global "/" shortcut that switches to the search pane (on compact layouts)
- * and focuses/selects the card search input.
+ * The menu controls route the configured keyboard or controller action to the active builder.
  */
 export function useBuilderSlashShortcut({
   searchWrapRef,
@@ -88,20 +87,7 @@ export function useBuilderSlashShortcut({
   onFocusRef.current = onFocusSearch;
 
   useEffect(() => {
-    const onGlobalKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) {
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === "INPUT" ||
-          target.tagName === "TEXTAREA" ||
-          target.tagName === "SELECT" ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
+    const onGlobalKey = (event: Event) => {
       event.preventDefault();
       onFocusRef.current();
       const input =
@@ -109,8 +95,8 @@ export function useBuilderSlashShortcut({
       input?.focus();
       input?.select();
     };
-    window.addEventListener("keydown", onGlobalKey);
-    return () => window.removeEventListener("keydown", onGlobalKey);
+    window.addEventListener("spellwake:focus-builder-search", onGlobalKey);
+    return () => window.removeEventListener("spellwake:focus-builder-search", onGlobalKey);
   }, [searchWrapRef]);
 }
 

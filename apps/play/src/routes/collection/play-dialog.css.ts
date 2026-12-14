@@ -1,126 +1,148 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
-import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
+import { cssEase, motionLanguage as m } from "../../lib/motion";
+import {
+  controlTokens as t,
+  splitStageTokens as stage,
+} from "@spellwake/ui/tokens";
+import { TOUCH_TARGET } from "../../components/shell/glass.css";
 
-/** The two ways to play a deck, and the search that follows one of them. */
-export const choices = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "12px",
-});
-export const choice = style({
-  appearance: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "18px",
-  minHeight: "88px",
-  padding: "14px 18px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.fieldEdge}`,
-  background: t.color.field,
-  font: "inherit",
-  color: t.color.ink,
-  textAlign: "left",
-  cursor: "pointer",
+const narrow = "(max-width: 600px)";
+const short = "(min-width: 601px) and (max-height: 470px)";
+const focus = { outline: `2px solid ${t.color.focus}`, outlineOffset: "2px" };
+
+export const dialog = style({
   selectors: {
-    "&:disabled": { cursor: "default", opacity: 0.55 },
-    "&:hover:not(:disabled)": { borderColor: t.color.goldEdge },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+    "&&": { background: stage.shellBg, borderColor: stage.shellBorder },
+    '&&[data-presentation="dialog"]': {
+      width: "min(900px, 92vw)",
+      minWidth: 0,
+      borderRadius: stage.shellRadius,
+      boxShadow: stage.shellShadow,
     },
   },
 });
-export const choiceIcon = style({
-  flexShrink: 0,
-  width: "30px",
-  height: "30px",
-  color: t.color.gold,
+globalStyle(`${dialog} > [data-dialog-body]`, {
+  padding: 0,
+  overflowY: "auto",
 });
-export const choiceText = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-  minWidth: 0,
+export const split = style({
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 41fr) minmax(0, 59fr)",
+  "@media": { [narrow]: { gridTemplateColumns: "minmax(0, 1fr)" } },
 });
-export const choiceTitle = style({ fontSize: t.font.small, lineHeight: 1.2 });
-export const choiceHint = style({
-  fontSize: t.font.hint,
-  lineHeight: 1.25,
-  color: t.color.muted,
-});
-
-export const options = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "18px",
-});
-// The shared chips are sized for a pointer. On a touch screen each is a fingertip tall.
-globalStyle(`${options} label > span`, {
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
-
-/** A named setting with its switch at the end of the row. */
-export const setting = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: "16px",
-  color: t.color.ink,
-});
-export const settingText = style({
-  display: "flex",
-  flexDirection: "column",
-  gap: "4px",
-  minWidth: 0,
-});
-
-/** Why the last step did not happen. */
-export const failure = style({
-  margin: 0,
-  fontSize: t.font.hint,
-  lineHeight: 1.25,
-  color: t.color.gold,
-});
-
-export const searching = style({
+export const showcase = style({
+  position: "relative",
+  isolation: "isolate",
+  background: stage.showcaseFallbackBg,
+  borderRight: `1px solid ${stage.paneDivider}`,
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "18px",
-  padding: "18px 0 8px",
+  justifyContent: "center",
+  padding: "20px 12px",
+  overflow: "hidden",
+  "@media": {
+    [short]: { padding: "12px 16px" },
+    [narrow]: {
+      padding: "16px",
+      borderRight: 0,
+      borderBottom: `1px solid ${stage.paneDivider}`,
+    },
+  },
 });
-export const line = style({
-  margin: 0,
-  fontSize: t.font.small,
-  color: t.color.ink,
+const revealBox = keyframes({
+  from: { transform: "translateY(14px) scale(.88) rotate(-4deg)" },
+  to: { transform: "none" },
 });
-export const elapsed = style({
-  fontVariantNumeric: "tabular-nums",
-  color: t.color.muted,
-});
-const breathe = keyframes({
-  "0%, 100%": { transform: "scale(0.82)", opacity: 0.55 },
-  "50%": { transform: "scale(1)", opacity: 1 },
-});
-/** A ring that breathes while the search runs and holds full once a match is found. */
-export const pulse = style({
-  width: "54px",
-  height: "54px",
-  borderRadius: "50%",
-  border: `2px solid ${t.color.gold}`,
-  boxShadow: `0 0 22px ${t.color.goldEdge}`,
+export const box = style({
+  position: "relative",
+  width: "100%",
+  height: "306px",
+  objectFit: "contain",
   selectors: {
-    '&[data-found="true"]': { background: t.color.goldEdge },
+    [`${split}[data-motion="true"] &`]: {
+      animation: `${revealBox} ${m.duration.scene}s ${cssEase(m.ease.arrive)}`,
+    },
   },
   "@media": {
-    [standardMotion]: {
-      selectors: {
-        '&[data-found="false"]': {
-          animation: `${breathe} 1.8s ease-in-out infinite`,
-        },
-      },
+    [narrow]: { height: "min(22dvh, 194px)" },
+    [short]: { height: "min(58dvh, 220px)" },
+  },
+});
+export const heading = style({
+  paddingInlineEnd: "36px",
+  "@media": { [narrow]: { paddingInlineEnd: 0 } },
+});
+export const title = style({
+  color: t.ink.primary,
+  font: `600 ${t.type.hero}/1.2 ${t.font.display}`,
+  overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
+  overflow: "hidden",
+  "@media": {
+    [narrow]: { fontSize: t.type.display },
+    [short]: { fontSize: t.type.xl, WebkitLineClamp: 1 },
+  },
+});
+export const detail = style({
+  color: t.ink.secondary,
+  marginTop: "6px",
+  font: `400 ${t.type.md}/1.35 ${t.font.face}`,
+});
+export const controls = style({
+  background: stage.controlsBg,
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "center",
+  gap: "24px",
+  padding: "32px 36px 22px",
+  minWidth: 0,
+  "@media": {
+    [narrow]: { padding: "20px 22px", gap: "18px" },
+    [short]: { padding: "8px 24px", gap: "8px" },
+  },
+});
+export const rankName = style({
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
+  color: t.ink.primary,
+});
+export const rank = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "12px",
+  marginInlineStart: "-10px",
+});
+export const actions = style({ display: "grid", gap: "8px" });
+export const primary = style({
+  selectors: {
+    "&&": {
+      width: "100%",
+      height: "56px",
+      borderRadius: t.radius.pill,
+      font: `600 ${t.type.xl}/1.2 ${t.font.display}`,
     },
   },
 });
+export const create = style({
+  appearance: "none",
+  justifySelf: "center",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  background: "transparent",
+  border: 0,
+  borderRadius: t.radius.pill,
+  minHeight: TOUCH_TARGET,
+  padding: "0 18px",
+  font: `500 ${t.type.lg}/1.2 ${t.font.display}`,
+  color: t.ink.primary,
+  cursor: "pointer",
+  selectors: {
+    "&:focus-visible": focus,
+    "&:enabled:hover": { background: t.chrome.hover },
+    "&:disabled": { cursor: "default", color: t.ink.muted },
+  },
+});
+export const plus = style({ width: "1em", height: "1em" });

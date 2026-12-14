@@ -870,9 +870,7 @@ impl EffectWindow {
                         if *combat_only && batch.kind() != DamageKind::Combat {
                             continue;
                         }
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?;
+                        let opponents = self.opponents_of(controller)?;
                         let excluded = BTreeSet::new();
                         for component in batch
                             .components()
@@ -1065,9 +1063,7 @@ impl EffectWindow {
                     }
                     _ => {}
                 }
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 let excluded = BTreeSet::new();
                 for component in batch
                     .components()
@@ -1086,6 +1082,17 @@ impl EffectWindow {
                         op,
                         crate::characteristics::StaticDamageOp::PreventAndFollowup {
                             mode: crate::characteristics::DamagePreventMode::NoneReflect,
+                            ..
+                        } | crate::characteristics::StaticDamageOp::PreventAndFollowup {
+                            followup: crate::characteristics::DamagePreventFollowup::InlineBody(_)
+                                | crate::characteristics::DamagePreventFollowup::PutCountersOnRecipient {
+                                    per_prevented: false,
+                                    ..
+                                }
+                                | crate::characteristics::DamagePreventFollowup::RemoveCountersFromSource {
+                                    per_prevented: false,
+                                    ..
+                                },
                             ..
                         }
                     ) && !component.can_prevent_damage()
@@ -1229,9 +1236,7 @@ impl EffectWindow {
             if !doubles && !halves && enchanted.is_none() {
                 continue;
             }
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), controller)?;
+            let opponents = self.opponents_of(controller)?;
             for component in batch
                 .components()
                 .filter(|component| component.remaining().is_positive())
@@ -1291,9 +1296,7 @@ impl EffectWindow {
                         if *combat_only && batch.kind() != DamageKind::Combat {
                             continue;
                         }
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), controller)?;
+                        let opponents = self.opponents_of(controller)?;
                         let excluded = BTreeSet::new();
                         for component in batch
                             .components()
@@ -1477,9 +1480,7 @@ impl EffectWindow {
                         },
                         _ => {}
                     }
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     for component in batch
                         .components()
                         .filter(|component| component.remaining().is_positive())
@@ -1497,6 +1498,17 @@ impl EffectWindow {
                             op,
                             crate::characteristics::StaticDamageOp::PreventAndFollowup {
                                 mode: crate::characteristics::DamagePreventMode::NoneReflect,
+                                ..
+                            } | crate::characteristics::StaticDamageOp::PreventAndFollowup {
+                                followup: crate::characteristics::DamagePreventFollowup::InlineBody(_)
+                                    | crate::characteristics::DamagePreventFollowup::PutCountersOnRecipient {
+                                        per_prevented: false,
+                                        ..
+                                    }
+                                    | crate::characteristics::DamagePreventFollowup::RemoveCountersFromSource {
+                                        per_prevented: false,
+                                        ..
+                                    },
                                 ..
                             }
                         ) && !component.can_prevent_damage()
@@ -1720,9 +1732,7 @@ impl EffectWindow {
                     } else {
                         None
                     };
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     for component in batch
                         .components()
                         .filter(|component| component.remaining().is_positive())
@@ -1853,9 +1863,7 @@ impl EffectWindow {
                     {
                         continue;
                     }
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), controller)?;
+                    let opponents = self.opponents_of(controller)?;
                     for component in batch
                         .components()
                         .filter(|component| component.remaining().is_positive())
@@ -2842,7 +2850,10 @@ impl EffectWindow {
                         };
                         let is_none_reflect =
                             matches!(mode, crate::characteristics::DamagePreventMode::NoneReflect);
-                        let allocations = if is_none_reflect {
+                        // CR 615.12: When damage cannot be prevented, the prevention effect still
+                        // applies with 0 damage prevented so its additional effect (e.g. mill) happens.
+                        let unpreventable_followup = !component.can_prevent_damage();
+                        let allocations = if is_none_reflect || unpreventable_followup {
                             work.batch
                                 .consume_non_preventing_application(application, &eligible)?;
                             Vec::new()
@@ -2851,7 +2862,7 @@ impl EffectWindow {
                         };
                         let actual_prevented = Self::allocations_total(&allocations);
                         prevented_total = prevented_total.plus(&actual_prevented);
-                        let prevented = if is_none_reflect {
+                        let prevented = if is_none_reflect || unpreventable_followup {
                             rem.clone()
                         } else {
                             actual_prevented
@@ -3627,7 +3638,10 @@ impl EffectWindow {
                         };
                         let is_none_reflect =
                             matches!(mode, crate::characteristics::DamagePreventMode::NoneReflect);
-                        let allocations = if is_none_reflect {
+                        // CR 615.12: When damage cannot be prevented, the prevention effect still
+                        // applies with 0 damage prevented so its additional effect (e.g. mill) happens.
+                        let unpreventable_followup = !component.can_prevent_damage();
+                        let allocations = if is_none_reflect || unpreventable_followup {
                             work.batch
                                 .consume_non_preventing_application(application, &eligible)?;
                             Vec::new()
@@ -3636,7 +3650,7 @@ impl EffectWindow {
                         };
                         let actual_prevented = Self::allocations_total(&allocations);
                         prevented_total = prevented_total.plus(&actual_prevented);
-                        let prevented = if is_none_reflect {
+                        let prevented = if is_none_reflect || unpreventable_followup {
                             rem.clone()
                         } else {
                             actual_prevented

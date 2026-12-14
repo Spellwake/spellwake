@@ -16,6 +16,7 @@ import {
   LogOut,
   Patreon,
   ReceiptText,
+  Settings,
   ShieldAlert,
 } from "@spellwake/ui/icons";
 import {
@@ -41,6 +42,7 @@ import type {
 } from "../../account/account-sources";
 import { Portrait } from "../../account/Portrait";
 import { useDefaultPortraitArt } from "../../account/default-portrait";
+import { MatchControlsPanel } from "../match/MatchControlsPanel";
 import { ArtworkPane } from "./ArtworkPane";
 import { DangerPane } from "./DangerPane";
 import { useCommand, useNotice } from "./operation";
@@ -56,7 +58,7 @@ export const ACCOUNT_SECTIONS = [
 export type AccountSection = (typeof ACCOUNT_SECTIONS)[number];
 
 type Ready = Extract<AccountSettingsSource, { status: "ready" }>;
-type RightView = "overview" | "artwork" | "purchases" | "danger" | "requested";
+type RightView = "controls" | "overview" | "artwork" | "purchases" | "danger" | "requested";
 
 type FrameOption = {
   readonly value: BadgeChoice;
@@ -271,6 +273,7 @@ function OverviewPane({
   effectiveBadge,
   isSavingBadge,
   onSelectBadge,
+  onOpenControls,
   onOpenPurchases,
   onOpenDanger,
   onSignOut,
@@ -282,6 +285,7 @@ function OverviewPane({
   effectiveBadge: BadgeChoice;
   isSavingBadge: boolean;
   onSelectBadge: (next: BadgeChoice) => void;
+  onOpenControls: () => void;
   onOpenPurchases: () => void;
   onOpenDanger: () => void;
   onSignOut?: (() => void) | null;
@@ -409,6 +413,16 @@ function OverviewPane({
             </button>
           </div>
 
+          <button type="button" className={s.interactiveRow} onClick={onOpenControls}>
+            <span className={s.rowLeft}>
+              <span className={s.rowIcon} aria-hidden="true">
+                <Settings size={20} strokeWidth={1.7} />
+              </span>
+              <span className={s.rowTitle}>Controls</span>
+            </span>
+            <ChevronRight aria-hidden="true" size={18} strokeWidth={1.8} className={s.chevronIcon} />
+          </button>
+
           <button
             type="button"
             className={s.interactiveRow}
@@ -497,6 +511,7 @@ export function AccountSettingsDialog({
   const notice = useNotice();
   useToastFeedback(notice.items);
   const badgeCommand = useCommand();
+  const [isControlsOpen, setIsControlsOpen] = useState(false);
   const [isArtworkOpen, setIsArtworkOpen] = useState(false);
   const [previewPortrait, setPreviewPortrait] = useState<PortraitData | null>(
     null,
@@ -517,6 +532,7 @@ export function AccountSettingsDialog({
   useEffect(() => {
     if (section === "billing" || section === "account" || isDeleting) {
       setIsArtworkOpen(false);
+      setIsControlsOpen(false);
     }
   }, [section, isDeleting]);
 
@@ -528,7 +544,7 @@ export function AccountSettingsDialog({
         ? "purchases"
         : section === "account"
           ? "danger"
-          : "overview";
+          : isControlsOpen ? "controls" : "overview";
 
   const hasEarnedRank =
     ready?.badges?.highestRank !== null &&
@@ -564,6 +580,7 @@ export function AccountSettingsDialog({
   const openArtwork = useCallback((): void => {
     if (!canEditPicture) return;
     if (section !== "profile") onSectionChange("profile");
+    setIsControlsOpen(false);
     setIsArtworkOpen(true);
   }, [canEditPicture, section, onSectionChange]);
 
@@ -644,6 +661,19 @@ export function AccountSettingsDialog({
         clear={clear}
       />
     );
+  } else if (activeView === "controls") {
+    rightContent = (
+      <>
+        <header className={s.viewHeader}>
+          <button type="button" className={s.backButton} aria-label="Back to account"
+            onClick={() => setIsControlsOpen(false)}>
+            <ChevronLeft aria-hidden="true" size={18} strokeWidth={1.8} />
+          </button>
+          <h3 className={s.viewTitle}>Controls</h3>
+        </header>
+        <MatchControlsPanel active standalone />
+      </>
+    );
   } else if (activeView === "purchases") {
     rightContent = (
       <PurchasesPane
@@ -670,6 +700,7 @@ export function AccountSettingsDialog({
         effectiveBadge={effectiveBadge}
         isSavingBadge={badgeCommand.isBusy}
         onSelectBadge={handleSelectBadge}
+        onOpenControls={() => setIsControlsOpen(true)}
         onOpenPurchases={() => {
           setIsArtworkOpen(false);
           onSectionChange("billing");
@@ -745,7 +776,7 @@ export function AccountSettingsDialog({
               <div className={s.restrictionBadge}>
                 <span>Trade Restricted</span>
                 <span className={s.restrictionDot} aria-hidden="true" />
-                <span>New Account</span>
+                <span>New account</span>
               </div>
             </div>
           )}

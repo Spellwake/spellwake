@@ -1,0 +1,354 @@
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { DecisionConnection } from "./decision-connection";
+import { ActionButton, OriginalCardFace } from "@spellwake/ui";
+import { Check, Minus, Plus } from "@spellwake/ui/icons";
+import { manaSymbolDataUrl } from "@spellwake/card-renderer/mana-symbols";
+import { manaSymbols } from "../../match/seat-counters";
+import * as s from "./decision-stage.css";
+
+export type StageChoice = {
+  id: string;
+  label: string;
+  cost?: ReactNode;
+  disabled?: boolean;
+  unavailableReason?: string | undefined;
+};
+
+type StageProps = {
+  title: string;
+  face?:
+    | {
+        name: string;
+        rulesText?: string | undefined;
+        src?: string | null | undefined;
+      }
+    | null
+    | undefined;
+  choices: readonly StageChoice[];
+  selected?: readonly string[];
+  focusId?: string | null | undefined;
+  pending?: boolean;
+  onChoose: (id: string) => void;
+  onRemove?: ((id: string) => void) | undefined;
+  onBack?: (() => void) | undefined;
+  onCancel?: (() => void) | undefined;
+  next?:
+    | { enabled: boolean; onActivate: () => void; label?: string }
+    | null
+    | undefined;
+};
+
+export type ChoiceFace = NonNullable<StageProps["face"]>;
+
+type WorkspaceProps = Pick<
+  StageProps,
+  "title" | "face" | "pending" | "onCancel" | "onBack" | "focusId"
+> & {
+  children: ReactNode;
+  wide?: boolean;
+  many?: boolean;
+  enabled: boolean;
+  onConfirm: () => void;
+  confirmLabel?: string;
+  label?: string;
+};
+
+/** Preserve input focus, draft and scroll while the live table is read-only. */
+export function DecisionWorkspace({
+  title,
+  face,
+  pending = false,
+  onCancel,
+  onBack,
+  focusId,
+  children,
+  wide = false,
+  many = false,
+  enabled,
+  onConfirm,
+  confirmLabel = "Confirm",
+  label,
+}: WorkspaceProps) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const connection = useContext(DecisionConnection);
+  const lastControl = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
+  const initialFocus = useRef(focusId);
+  const [peeking, setPeeking] = useState(false);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    node.showModal();
+    const buttons = node.querySelectorAll<HTMLButtonElement>(
+      "button[data-choice]:enabled",
+    );
+    const initial = Array.from(buttons).find(
+      (button) => button.dataset.choice === initialFocus.current,
+    );
+    if (initial) initial.focus();
+    else if (!(document.activeElement instanceof HTMLInputElement))
+      buttons[0]?.focus();
+    return () => node.close();
+  }, []);
+
+  useLayoutEffect(() => {
+    if (
+      !peeking &&
+      lastControl.current?.isConnected &&
+      !lastControl.current.disabled
+    )
+      lastControl.current.focus({ preventScroll: true });
+  }, [peeking]);
+
+  const cancel = () => {
+    if (peeking) setPeeking(false);
+    else if (!pending) (onBack ?? onCancel)?.();
+  };
+
+  const hasCard = !wide && !!face?.src;
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={peeking ? "View battlefield" : (label ?? title)}
+      data-decision-stage="true"
+      className={s.stage}
+      data-peeking={peeking}
+      onCancel={(event) => {
+        event.preventDefault();
+        cancel();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <div
+        className={s.content}
+        aria-hidden={peeking}
+        inert={peeking}
+        onFocusCapture={(event) => {
+          if (
+            event.target instanceof HTMLButtonElement ||
+            event.target instanceof HTMLInputElement
+          )
+            lastControl.current = event.target;
+        }}
+      >
+        <h1 className={s.heading} data-long={title.length > 28}>
+          {title}
+        </h1>
+        <div
+          className={s.comparison}
+          data-has-card={hasCard}
+          data-many={many}
+          data-wide={wide}
+        >
+          {hasCard && face?.src && (
+            <div className={s.card}>
+              <OriginalCardFace
+                image={{
+                  src: face.src,
+                  name: face.name,
+                  width: 488,
+                  height: 680,
+                }}
+              />
+            </div>
+          )}
+          {wide ? (
+            children
+          ) : (
+            <div className={s.scroll}>
+              {!hasCard && face?.name && (
+                <p className={s.sourceName}>{face.name}</p>
+              )}
+              {children}
+            </div>
+          )}
+        </div>
+        <div className={s.actions}>
+          {onBack && (
+            <ActionButton
+              className={s.cancel}
+              disabled={pending}
+              onClick={onBack}
+            >
+              Back
+            </ActionButton>
+          )}
+          {onCancel && (
+            <ActionButton
+              className={s.cancel}
+              disabled={pending}
+              onClick={onCancel}
+            >
+              Cancel
+            </ActionButton>
+          )}
+          {connection === "ended" ? (
+            <ActionButton className={s.next} onClick={() => window.location.reload()}>
+              Reconnect
+            </ActionButton>
+          ) : (
+            <ActionButton
+              className={s.next}
+              disabled={!enabled || pending || connection !== "live"}
+              onClick={onConfirm}
+            >
+              {connection === "reconnecting" ? "Reconnecting…" : confirmLabel}
+            </ActionButton>
+          )}
+        </div>
+      </div>
+      <ActionButton
+        treatment="compact-form"
+        className={s.peek}
+        onClick={() => setPeeking((value) => !value)}
+      >
+        {peeking ? "Return to choice" : "View battlefield"}
+      </ActionButton>
+    </dialog>
+  );
+}
+
+/** Render only the mana glyphs present in the approved runtime set. */
+export function RulesText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\{[^{}]+\})/g).map((part, index) => {
+        const mana = Object.values(manaSymbols).find(
+          (m) => part.toUpperCase() === "{" + m.symbol + "}",
+        );
+        const symbol =
+          !mana && part.startsWith("{") ? manaSymbolDataUrl(part) : null;
+        return symbol ? (
+          <img
+            key={index}
+            className={s.mana}
+            src={symbol}
+            alt={
+              part === "{T}"
+                ? "Tap"
+                : part === "{Q}"
+                  ? "Untap"
+                  : /^\{\d+\}$/.test(part)
+                    ? `${part.slice(1, -1)} generic mana`
+                    : part.slice(1, -1)
+            }
+          />
+        ) : mana ? (
+          <img
+            key={index}
+            className={s.mana}
+            src={"/mana-symbols/" + mana.symbol + ".svg"}
+            alt={mana.label}
+          />
+        ) : (
+          part
+        );
+      })}
+    </>
+  );
+}
+
+/** Single picks stay editable until confirmation, just like multiple picks. */
+export function DecisionStage({
+  title,
+  face,
+  choices,
+  selected = [],
+  focusId,
+  pending = false,
+  onChoose,
+  onRemove,
+  onBack,
+  onCancel,
+  next,
+}: StageProps) {
+  const [single, setSingle] = useState(selected[0]);
+  const picked = next ? selected : single != null ? [single] : [];
+  const current = choices.find(
+    (choice) =>
+      choice.id === single && !choice.disabled && !choice.unavailableReason,
+  );
+  const labels = new Map(choices.map(({ id, label }) => [id, label]));
+  return (
+    <DecisionWorkspace
+      title={title}
+      face={face}
+      pending={pending}
+      onBack={onBack}
+      onCancel={onCancel}
+      focusId={focusId}
+      many={choices.length >= 4}
+      enabled={next?.enabled ?? !!current}
+      onConfirm={() => {
+        if (next) next.onActivate();
+        else if (current) onChoose(current.id);
+      }}
+    >
+      {choices.map(({ id, label, cost, disabled, unavailableReason }) => {
+        const count = picked.filter((pick) => pick === id).length;
+        const inactive = pending || disabled || !!unavailableReason;
+        return (
+          <div
+            className={s.option}
+            key={id}
+            data-picked={count > 0}
+            data-repeat={!!onRemove}
+          >
+            <button
+              type="button"
+              data-choice={id}
+              className={s.effect}
+              disabled={inactive}
+              aria-pressed={!onRemove ? count > 0 : undefined}
+              onClick={() => (next ? onChoose(id) : setSingle(id))}
+            >
+              <span>
+                {cost != null && (
+                  <>
+                    <strong>{cost}</strong>:{" "}
+                  </>
+                )}
+                <RulesText text={label} />
+                {unavailableReason && (
+                  <small className={s.reason}>{unavailableReason}</small>
+                )}
+              </span>
+              {!onRemove && <Check aria-hidden="true" />}
+            </button>
+            {onRemove && (
+              <div className={s.stepper}>
+                <button
+                  type="button"
+                  data-choice={id}
+                  aria-label={`One fewer: ${label}`}
+                  disabled={pending || !count}
+                  onClick={() => onRemove(id)}
+                >
+                  <Minus />
+                </button>
+                <span>{count}</span>
+                <button
+                  type="button"
+                  aria-label={`One more: ${label}`}
+                  disabled={inactive}
+                  onClick={() => onChoose(id)}
+                >
+                  <Plus />
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      {onRemove && (
+        <ol className={s.order} aria-label="Selected modes" aria-live="polite">
+          {selected.map((id, index) => (
+            <li key={index}>
+              <span aria-hidden="true">{index + 1}</span>
+              {labels.get(id)}
+            </li>
+          ))}
+        </ol>
+      )}
+    </DecisionWorkspace>
+  );
+}

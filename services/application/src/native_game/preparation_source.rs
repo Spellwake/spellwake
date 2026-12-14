@@ -3,7 +3,7 @@
 use crate::{
     ApiResponse,
     amount::Amount,
-    backend::{BackendClient, BackendConfig, BackendError},
+    backend::{BackendClient, BackendConfig, BackendError, RpcDiagnosticError},
     decks::{DeckSection, PlayMode},
     match_history::ControllerKind,
     provider_json::ObjectResponse,
@@ -23,8 +23,23 @@ pub use between::{
 };
 pub use reserved::{NativeReservedGameMetadata, NativeReservedGameSource, NativeReservedSeat};
 
+/// Safe redacted internal classification for preparation-source failures.
+/// Never carries deck contents, tokens, seeds, or raw payload text.
+enum PreparationFailureKind {
+    Invalid(&'static str),
+    Backend(BackendError),
+    Rpc {
+        rpc: &'static str,
+        detail: RpcDiagnosticError,
+    },
+    UnexpectedFail {
+        rpc: &'static str,
+        fields: usize,
+    },
+}
+
 /// Safe preparation-boundary failure with private transport/codec causes retained.
-pub struct NativePreparationError(Option<BackendError>);
+pub struct NativePreparationError(PreparationFailureKind);
 impl fmt::Display for NativePreparationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("native preparation source is unavailable or inconsistent")
@@ -32,19 +47,48 @@ impl fmt::Display for NativePreparationError {
 }
 impl fmt::Debug for NativePreparationError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
+        match &self.0 {
+            PreparationFailureKind::Invalid(reason) => f
+                .debug_struct("NativePreparationError")
+                .field("kind", &"invalid")
+                .field("reason", reason)
+                .finish(),
+            PreparationFailureKind::Backend(err) => f
+                .debug_struct("NativePreparationError")
+                .field("kind", &"backend")
+                .field("error", err)
+                .finish(),
+            PreparationFailureKind::Rpc { rpc, detail } => f
+                .debug_struct("NativePreparationError")
+                .field("kind", &"rpc")
+                .field("rpc", rpc)
+                .field("tag", &detail.safe_tag())
+                .finish(),
+            PreparationFailureKind::UnexpectedFail { rpc, fields } => f
+                .debug_struct("NativePreparationError")
+                .field("kind", &"unexpected_fail")
+                .field("rpc", rpc)
+                .field("fields", fields)
+                .finish(),
+        }
     }
 }
 impl Error for NativePreparationError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.0.as_ref().map(|error| error as &(dyn Error + 'static))
+        match &self.0 {
+            PreparationFailureKind::Backend(error) => Some(error as &(dyn Error + 'static)),
+            _ => None,
+        }
     }
 }
 fn invalid() -> NativePreparationError {
-    NativePreparationError(None)
+    NativePreparationError(PreparationFailureKind::Invalid("invariant"))
+}
+fn invalid_reason(reason: &'static str) -> NativePreparationError {
+    NativePreparationError(PreparationFailureKind::Invalid(reason))
 }
 fn backend(error: BackendError) -> NativePreparationError {
-    NativePreparationError(Some(error))
+    NativePreparationError(PreparationFailureKind::Backend(error))
 }
 
 /// Exact printing identity copied with a sealed selected entry, not latest art.
@@ -366,8 +410,13 @@ impl NativePreparationRepository {
     ) -> Result<Option<T>, NativePreparationError> {
         let response: ObjectResponse<T> = self
             .backend
-            .rpc_bounded(name, &payload, MAX_PREPARATION_SOURCE_BYTES)
-            .map_err(backend)?;
+            .rpc_bounded_diagnostic(name, &payload, MAX_PREPARATION_SOURCE_BYTES)
+            .map_err(|err| {
+                NativePreparationError(PreparationFailureKind::Rpc {
+                    rpc: name,
+                    detail: err,
+                })
+            })?;
         match response.0 {
             ApiResponse::Success { data } => Ok(Some(data)),
             ApiResponse::Fail { data }
@@ -378,7 +427,13 @@ impl NativePreparationRepository {
             {
                 Ok(None)
             }
-            _ => Err(invalid()),
+            ApiResponse::Fail { data } => Err(NativePreparationError(
+                PreparationFailureKind::UnexpectedFail {
+                    rpc: name,
+                    fields: data.len(),
+                },
+            )),
+            ApiResponse::Error { .. } => Err(invalid_reason("api_error_response")),
         }
     }
     /// Read trusted server configuration.
@@ -411,9 +466,9 @@ impl NativePreparationRepository {
             )
             .map_err(backend)?;
         let [row]: [crate::account::FormatSummary; 1] =
-            serde_json::from_slice(&bytes).map_err(|_| invalid())?;
+            serde_json::from_slice(&bytes).map_err(|_| invalid_reason("format_decode"))?;
         if row.id != format {
-            return Err(invalid());
+            return Err(invalid_reason("format_id_mismatch"));
         }
         Ok(row.key)
     }
@@ -431,7 +486,7 @@ impl NativePreparationRepository {
         legality: Uuid,
     ) -> Result<Option<NativeRoomSource>, NativePreparationError> {
         if [room, release, legality].iter().any(Uuid::is_nil) {
-            return Err(invalid());
+            return Err(invalid_reason("nil_room_scope"));
         }
         let record: Option<RoomRecord> = self.record(
             "read_native_room_source",
@@ -443,7 +498,7 @@ impl NativePreparationRepository {
                 if record.valid(room, basis, release, legality) {
                     Ok(NativeRoomSource { record })
                 } else {
-                    Err(invalid())
+                    Err(invalid_reason("room_record_invariant"))
                 }
             })
             .transpose()

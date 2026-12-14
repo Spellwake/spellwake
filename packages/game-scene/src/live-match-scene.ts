@@ -1,4 +1,17 @@
+import { loadSleeveFilm, type SleeveFilm, type SleeveFilmKind } from "spellwake-renderer-benchmark/sleeve-film";
+import { isCardBackPrint } from "./card-back-prints";
+import { TableAtmosphere } from "./table-atmosphere";
+import { CardLayers } from "./card-layers";
+import { OpeningRoll, type OpeningDie, type OpeningGesture, type OpeningGrip } from "./opening-roll";
+import { playmatDataMaps } from "./playmat-data-maps";
+import { drainUploads, hasPendingPrograms, preparePrograms, prepareSurfaces } from "./first-table-frame";
+import { handPreviewY } from "./hand-preview";
+import { tableShadowUpdates } from "./table-shadows";
+import { ROOM_SCALE } from "./room-table";
+import { loadWick } from "./wick";
 import { seatPets } from "./seat-pets";
+import { seatDice } from "./seat-dice";
+import { alignedRowDepth, dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
 /**
  * Live Three.js 3D match tabletop & baked room renderer connected to accepted PlayerSnapshot layouts.
  *
@@ -7,51 +20,64 @@ import { seatPets } from "./seat-pets";
  * screenshot capture without permanent `preserveDrawingBuffer` GPU overhead.
  */
 import * as THREE from "three";
+import { attachTableFoil, type TablePrint } from "@spellwake/booster-pack/table-foil";
 import {
-  cleanCardCornerWedges,
   cleanThreeTextureCorners,
 } from "@spellwake/stage-3d";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { advanceFlame, cardLight, createLightGeometry, usesFlame } from "./playable-rim";
+import { libraryBackStage } from "./library-back";
+import { createExileMarker } from "./exile-marker";
 import {
   CARD_HEIGHT,
   CARD_THICKNESS_SCALE,
   CARD_WIDTH,
   createCardSilhouette,
   createCardStockGeometry,
-  createDeckLayerGeometry,
+  createDeckStackBandGeometry,
   createMappedFaceGeometry,
   createRimGeometry,
   createSoftSleeveGeometries,
   SLEEVE_HEIGHT,
   SLEEVE_WIDTH,
 } from "spellwake-renderer-benchmark/card-geometry";
+import {
+  createPlaymatBackingMaterial,
+  createPlaymatGeometry,
+  type PlaymatGeometry,
+} from "spellwake-renderer-benchmark/playmat-geometry";
 import { createSceneLifecycle } from "spellwake-renderer-benchmark/scene-lifecycle";
 import {
+  attachPlaymatFinish,
+  positionPlaymatLibrary,
+  type PlaymatFinish,
+  bakedPlaymatMaterial,
   createPlaymatThreeTexture,
   resolvePlaymat,
   resolvePlaymatPbrProfile,
+  type PlaymatEdgeStyle,
   type PlaymatPbrEdgeFamily,
   type PlaymatPbrProfile,
   type PlaymatPbrSurfaceFamily,
-  type PlaymatSpec,
 } from "spellwake-renderer-benchmark/playmats";
 import type { PlaymatEffectSelection } from "spellwake-renderer-benchmark/playmat-effects";
 import {
   cardWearTierSpec,
   createCardWearProfile,
-  createCardWearTextures,
+  applyWear,
+  configureWearMap,
+  createWearCardGeometry,
   createNestedSleeveStackPlate,
   createSleeveWearProfile,
-  createSleeveWearTextures,
+  filmWear,
   createWornSleeveGeometries,
   normalizeWearSeed,
-  patchCardFaceMaterial,
-  patchSleeveBackMaterial,
-  patchSleeveFrontMaterial,
+  paperWear,
+  wearMapUrl,
   sleeveWearTierSpec,
-  type CardWearUniforms,
-  type SleeveWearUniforms,
+  type WearStock,
+  type WearSurface,
   type WearEffectSelection,
 } from "spellwake-renderer-benchmark/wear-effects";
 import {
@@ -64,7 +90,6 @@ import {
 import {
   dirnameUrl,
   joinAssetUrl,
-  PROCEDURAL_FELT_ROOM_ID,
   type SceneResult,
 } from "./room-manifest";
 import { loadBakedRoom, type LoadedRoomInstance } from "./room-loader";
@@ -73,16 +98,23 @@ import { SceneVfxManager, type SceneEffectEvent } from "./vfx";
 import {
   PATREON_SLEEVE_CONFIGS,
   PREMIUM_SLEEVE_CONFIGS,
+  applyCardBackPrint,
+  applyCollectorPbr,
+  createSeamlessRigidToploaderGroup,
   isPatreonTierSlug,
+  applyOpaqueSleeve,
+  sleeveFilmKind,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
 } from "./cosmetic-sleeve-3d";
+import { specialtyFinish, specialtyMaterial } from "./specialty-sleeve";
 import {
   TabletopPropsRig,
   type TabletopDeckBoxColor,
   type TabletopDiceStyle,
 } from "./tabletop-props";
 import {
+  seatLanes,
   SeatSeals3DRig,
   type LiveSceneSeatSeal,
   type LiveSealGemAttachment,
@@ -95,6 +127,7 @@ export type LiveCardRim =
   | "teal"
   | "eligible"
   | "command"
+  | "exile"
   | "copper"
   | "ivory"
   | "gold";
@@ -107,9 +140,17 @@ export type LiveCardFallback = {
 };
 
 export type LiveSceneCard = {
-  /** Stable identity across views so cards glide smoothly instead of respawning. */
+  /** Current view's handle, also used for projection and hit testing. */
   key: string;
-  kind: "card" | "back" | "library" | "graveyard";
+  /** Presentation-only continuity for known faces when a view rotates handles. */
+  visualIdentity?: string | undefined;
+  /** Entry point of a spell resolving from the stack, relative to the viewport. */
+  arrival?: { x: number; y: number } | undefined;
+  kind: "card" | "back" | "library" | "graveyard" | "exile";
+  /** Only compress the local depth of cards in crowded battlefield rows. */
+  thickness?: number | undefined;
+  /** Back-row permanents share the piles' projected centerline. */
+  rearRow?: boolean | undefined;
   zone: "battlefield" | "hand" | "pile";
   /** Center X in stage CSS pixels from left. */
   x: number;
@@ -123,22 +164,38 @@ export type LiveSceneCard = {
   order: number;
   /** Pile depth for 3D library/graveyard stacks. */
   count?: number | undefined;
-  /** The server-selected sleeve or uncovered card back for this seat. */
-  backSpec?: CosmeticSleeve3DSpec | null | undefined;
+  /** A projected pile can have a hidden top face independent of its size. */
+  faceDown?: boolean | undefined;
+  /** The accepted deck travels with the owner even after control changes. */
+  deck?: {
+    sleeve: CosmeticSleeve3DSpec | null;
+    back: CosmeticSleeve3DSpec | null;
+    /** The actual print beneath a torn opaque sleeve. */
+    printedBack?: CosmeticSleeve3DSpec | null | undefined;
+    finish: "matte" | "smooth";
+    viewer: boolean;
+    cardEffect?: WearEffectSelection | undefined;
+    sleeveEffect?: WearEffectSelection | undefined;
+  } | undefined;
   /** Dynamic card face image URL from catalogue/Scryfall, loaded on demand. */
   faceUrl?: string | undefined;
   /** Text fallback when faceUrl is absent or unavailable. */
   fallback?: LiveCardFallback | undefined;
   /** Active interaction highlight rim rendered directly in 3D. */
   rim?: LiveCardRim | null | undefined;
-  /** True when the card printing has a foil finish (renders live iridescent shimmer). */
-  foil?: boolean | undefined;
+  /** A persistent zone glow, independent of whether the player may act. */
+  sourceZone?: "command" | "exile" | undefined;
+  /** Treatment of the actual visible printing, independent of card type. */
+  print?: TablePrint | undefined;
 };
 
 export type LiveScenePlaymat = {
   seatId: string;
+  diceId?: string | undefined;
   /** Omitted by legacy views. Null explicitly selects the standard seat mat. */
   playmatId?: string | null | undefined;
+  /** Optional per-seat playmat effect (overrides viewer default when supplied). */
+  playmatEffect?: PlaymatEffectSelection | undefined;
   /** Center X in stage CSS pixels. */
   x: number;
   /** Center Y in stage CSS pixels. */
@@ -159,15 +216,6 @@ export type LiveDraggedCard = {
   velocityX: number;
   /** True once dragged past the play/cast threshold over the battlefield. */
   overPlayZone: boolean;
-};
-
-export type LiveTargetingFocus = {
-  /** True while dragging a spell over the table, targeting, or declaring combat. */
-  active: boolean;
-  /** Pointer X in stage CSS pixels (camera gently glances toward where you aim). */
-  pointerX: number;
-  /** Pointer Y in stage CSS pixels. */
-  pointerY: number;
 };
 
 export type CameraEventCue =
@@ -202,8 +250,7 @@ export type LiveCameraSnapshot = {
 };
 
 export type LiveMatchCosmeticsUpdate = {
-  sleeveUrl?: string | undefined;
-  sleeveFallbackUrl?: string | undefined;
+  backSpec?: CosmeticSleeve3DSpec | null | undefined;
   sleeveFinish?: "matte" | "smooth" | undefined;
   sleeveSpec?: CosmeticSleeve3DSpec | null | undefined;
   playmatId?: string | null | undefined;
@@ -219,15 +266,26 @@ export type LiveMatchSceneState = {
   cards: readonly LiveSceneCard[];
   /** Physical 3D playmat bounds on the tabletop aligned with each visible seat. */
   playmats?: readonly LiveScenePlaymat[] | undefined;
+  /** View the same room from a seat on the other side of the table. */
+  roomReversed?: boolean | undefined;
   /** Physical 3D portrait seals resting on the tabletop for each player seat. */
   seatSeals?: readonly LiveSceneSeatSeal[] | undefined;
   seatPets?: ReadonlyMap<string, string> | undefined;
   /** The seat whose physical playmat the camera pans/zooms onto (null in whole-table overview). */
   focusedSeatId?: string | null | undefined;
+  /** Include opponents in the tilted home view before the first local play. */
+  openingFrame?: boolean;
   /** Currently grabbed hand card tracking the pointer in real time. */
   draggedCard?: LiveDraggedCard | null | undefined;
-  /** Dynamic targeting/combat camera pull-back & glance that springs back when released. */
-  targetingFocus?: LiveTargetingFocus | null | undefined;
+  /** Explicit drag of the board in CSS pixels. Hovering never moves the camera. */
+  cameraDrag?: CameraDrag | null | undefined;
+  /** Reserved HUD and hand space in stage CSS pixels. */
+  clearTop?: number | undefined;
+  clearBottom?: number | undefined;
+  /** Space occupied by the action rail beside the local hand. */
+  handRightInset?: number | undefined;
+  /** Shorter, lower flight when holding a seat button to peek. */
+  quickCamera?: boolean | undefined;
   /** Active gameplay event cue for camera choreography. */
   cameraCue?: CameraEventCue | undefined;
   /** Optional DEV-mode live camera framing overrides. */
@@ -276,16 +334,16 @@ export type SceneScreenshotResult = {
 
 export type RoomMountRequest = {
   roomId: string;
-  manifestUrl?: string | undefined;
+  manifestUrl: string;
   dracoPath?: string | undefined;
   texturesBaseUrl?: string | undefined;
 };
 
 export type LiveMatchSceneOptions = {
-  /** Sleeve image URL. Remote textures must allow cross-origin access. */
-  sleeveUrl: string;
-  /** Use this texture if the selected sleeve cannot be loaded. */
-  sleeveFallbackUrl?: string;
+  /** For hosts with a required room, skip the disposable studio preview. */
+  waitForRoom?: boolean;
+  magicBackUrl: string;
+  backSpec: CosmeticSleeve3DSpec | null;
   /** Optional equipped Card Effect (defaults to Near Mint / bypassed). */
   cardEffect?: WearEffectSelection | undefined;
   /** Optional equipped Sleeve Effect (defaults to Near Mint / bypassed). */
@@ -298,7 +356,7 @@ export type LiveMatchSceneOptions = {
   playmatId?: string | null | undefined;
   /** Optional equipped Playmat Effect (Clean = zero overhead / bypassed). */
   playmatEffect?: PlaymatEffectSelection | undefined;
-  /** Base URL prefix where raster playmat artwork (`playmats/<slug>.jpg`) and 3D props live. */
+  /** Base URL prefix where raster playmat artwork (`playmats/<slug>.webp`) and 3D props live. */
   playmatAssetBaseUrl?: string | undefined;
   /** Optional mana colors for the viewer's unified 3D leather deck box. */
   deckBoxColors?: readonly TabletopDeckBoxColor[] | undefined;
@@ -328,6 +386,11 @@ export type LiveMatchSceneHandle = {
   setCosmetics(next: LiveMatchCosmeticsUpdate): void;
   setRoom(request: RoomMountRequest): Promise<SceneResult<{ roomId: string }>>;
   triggerEffect(event: SceneEffectEvent): boolean;
+  /** Prepare equipped d20s, supply a callback to play, or pass null to clear.
+   * A callback on clear runs after the camera reaches the gameplay layout. */
+  setOpeningRoll(dice: readonly OpeningDie[] | null, onSettled?: () => void,
+    onReady?: (grip: OpeningGrip) => void, onDeal?: () => void): void;
+  openingGesture(gesture: OpeningGesture): boolean;
   /** Roll the real 3D polyhedral d20 seated beside the viewer's playmat. */
   rollDice(seedValue?: number): number;
   /** Roll any die from the player's equipped 3D polyhedral set (d4, d6, d8, d10, d12, d20). */
@@ -336,62 +399,30 @@ export type LiveMatchSceneHandle = {
   flipCoin(forced?: "heads" | "tails"): "heads" | "tails";
   /** Inspect current camera framing state (used by DEV camera inspector). */
   getCameraState(): LiveCameraSnapshot;
+  /** Pick a playmat at a stage-local CSS coordinate using the rendered pose. */
+  seatAt(x: number, y: number): string | null;
   captureScreenshot(
     options?: SceneScreenshotOptions,
   ): SceneResult<SceneScreenshotResult>;
   getCardWorldPosition(key: string): { x: number; z: number } | null;
+  libraryBack(seatId: string): string | undefined;
+  openingBack(seatId: string): Promise<string | undefined>;
+  prepareFace(url: string): void;
   dispose(): void;
   readonly disposed: boolean;
 };
 
-const FOV_DEG = 36;
+const FOV_DEG = 24;
 const WORLD_TABLE_HEIGHT = 32;
 const HAND_DEPTH = 3.2;
-const PITCH_OVERVIEW = 0.08;
-// Refined Option 3 high-angle Arena pitch (~74 deg down from horizontal) so far-side cards stay large and clear.
-const PITCH_SEAT_CLASSIC = 0.28;
-const PITCH_SEAT_ROOM = 0.44;
 const MAX_STACK_PLATES = 56;
-const STACK_LAYER_STEP = 0.022 * CARD_THICKNESS_SCALE;
-
-/** Approved Spellwake procedural playmats assigned per seat (all rendered at uniform 24"×14" size). */
-const APPROVED_SEAT_PLAYMAT_SLUGS = [
-  "obsidian-and-brass",
-  "slate-filigree",
-  "verdant-leylines",
-  "archivists-vellum",
-  "astral-compass",
-  "crimson-sanctum",
-] as const;
-
-function createApprovedSeatPlaymat(
-  seatIndex: number,
-  isViewer: boolean,
-  deckPlaymat: ReturnType<typeof resolvePlaymat>,
-  playmatAssetBaseUrl: string | undefined,
-  playmatEffect: PlaymatEffectSelection | undefined,
-  onReady?: () => void,
-): {
-  spec: PlaymatSpec;
-  texture: THREE.Texture;
-  metallicTexture?: THREE.CanvasTexture;
-  cancel: () => void;
-} {
-  const fallbackSlug =
-    APPROVED_SEAT_PLAYMAT_SLUGS[
-      Math.abs(seatIndex) % APPROVED_SEAT_PLAYMAT_SLUGS.length
-    ]!;
-  const spec =
-    deckPlaymat ?? resolvePlaymat(fallbackSlug)!;
-  const built = createPlaymatThreeTexture(spec, {
-    ...(playmatAssetBaseUrl ? { assetBaseUrl: playmatAssetBaseUrl } : {}),
-    ...(isViewer && playmatEffect && playmatEffect.id !== "clean"
-      ? { effect: playmatEffect }
-      : {}),
-    ...(onReady ? { onReady } : {}),
-  });
-  return { spec, ...built };
-}
+const MAX_VISUAL_STACK_BANDS = 10;
+const MAX_WORN_STACK_PLATES = 16;
+const BOARD_Y = 0.175;
+const faceOffset = (faceDown: boolean) => (faceDown ? -0.0265 : 0.015) * CARD_THICKNESS_SCALE;
+// Keep the top of a full deck clear of the far mat's stitched edge while
+// preserving the height change as the library thins.
+const STACK_LAYER_STEP = 0.0095 * CARD_THICKNESS_SCALE;
 
 /**
  * Inject live metallic gold/silver/copper foil glints onto Brand playmats and
@@ -505,13 +536,13 @@ function compositePlaymatEdgeCanvas(
 }
 
 const RIM_COLORS: Record<LiveCardRim, number> = {
-  playable: 0x7fe9e0,
+  playable: 0x55caff,
   offered: 0x7fe9e0,
   teal: 0x7fe9e0,
   eligible: 0xf4ead2,
-  command: 0xdcb47e,
-  // Unified luminous Spellwake teal-blue across both spell targeting and combat.
-  copper: 0x5ec7c4,
+  command: 0xffd587,
+  exile: 0xd1aaff,
+  copper: 0xff7946,
   ivory: 0x9cd8d4,
   gold: 0xe7cf9f,
 };
@@ -537,7 +568,7 @@ export function stageToTableWorld(
   return {
     x: (px / safeW - 0.5) * worldW,
     z: (py / safeH - 0.5) * WORLD_TABLE_HEIGHT,
-    scale: (cardWidthPx / safeH) * (WORLD_TABLE_HEIGHT / CARD_WIDTH),
+    scale: (cardWidthPx / safeH) * (WORLD_TABLE_HEIGHT / SLEEVE_WIDTH),
   };
 }
 
@@ -558,7 +589,7 @@ export function stageToHandLocal(
   return {
     x: (px / safeW - 0.5) * handW,
     y: (0.5 - py / safeH) * handH,
-    scale: (cardWidthPx / safeH) * (handH / CARD_WIDTH),
+    scale: (cardWidthPx / safeH) * (handH / SLEEVE_WIDTH),
   };
 }
 
@@ -583,7 +614,7 @@ export function cardTargetQuaternion(
   _scratchTurn.setFromAxisAngle(AXIS_Z, THREE.MathUtils.degToRad(-rotateDeg));
   const out = new THREE.Quaternion().setFromAxisAngle(
     AXIS_X,
-    zone === "hand" ? -0.08 : -Math.PI / 2,
+    zone === "hand" ? 0 : -Math.PI / 2,
   );
   return out.multiply(_scratchTurn).multiply(_scratchFlip);
 }
@@ -601,47 +632,6 @@ function stackJitter(index: number): { dx: number; dz: number; rot: number } {
   };
 }
 
-/** Procedural woven obsidian-charcoal cloth fallback texture (zero external raster dependency). */
-function createFeltTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(
-      size * 0.5,
-      size * 0.42,
-      size * 0.04,
-      size * 0.5,
-      size * 0.5,
-      size * 0.72,
-    );
-    gradient.addColorStop(0, "#1e2128");
-    gradient.addColorStop(0.52, "#16181e");
-    gradient.addColorStop(1, "#101217");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-
-    const image = ctx.getImageData(0, 0, size, size);
-    const data = image.data;
-    let seed = 7319;
-    for (let i = 0; i < data.length; i += 4) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const noise = ((seed >>> 24) / 255 - 0.5) * 10;
-      data[i] = Math.min(255, Math.max(0, (data[i] ?? 0) + noise));
-      data[i + 1] = Math.min(255, Math.max(0, (data[i + 1] ?? 0) + noise));
-      data[i + 2] = Math.min(255, Math.max(0, (data[i + 2] ?? 0) + noise));
-    }
-    ctx.putImageData(image, 0, 0);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.ClampToEdgeWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  return texture;
-}
-
 /** Programmatic card-face fallback texture when no printing image is available. */
 function createFallbackCardTexture(
   fallback: LiveCardFallback,
@@ -652,7 +642,38 @@ function createFallbackCardTexture(
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (ctx) {
+  if (ctx && /\btoken\b/i.test(fallback.typeLine ?? "") && !fallback.rulesText?.trim()) {
+    // Unprinted tokens have no scan. Use the public name and stats as the
+    // face so identical combatants remain readable at tabletop scale.
+    const enamel = ctx.createRadialGradient(200, 220, 0, 200, 250, 360);
+    enamel.addColorStop(0, "#46403a");
+    enamel.addColorStop(0.64, "#272122");
+    enamel.addColorStop(1, "#100e11");
+    ctx.fillStyle = enamel;
+    ctx.fillRect(0, 0, width, height);
+    const brass = ctx.createLinearGradient(0, 0, width, height);
+    brass.addColorStop(0, "#ab7848");
+    brass.addColorStop(0.48, "#ffe6ad");
+    brass.addColorStop(1, "#966237");
+    ctx.strokeStyle = brass;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(17, 17, width - 34, height - 34);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(28, 28, width - 56, height - 56);
+    ctx.beginPath();
+    ctx.arc(200, 282, 122, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#fff3da";
+    ctx.font = "bold 56px Georgia, serif";
+    ctx.fillText(fallback.name.replace(/ Token$/i, ""), 200, 96, 310);
+    ctx.font = "bold 82px Georgia, serif";
+    ctx.fillText(fallback.stats ?? "Token", 200, 281, 206);
+    ctx.fillStyle = brass;
+    ctx.font = "600 32px system-ui, sans-serif";
+    ctx.fillText("TOKEN", 200, 470);
+  } else if (ctx) {
     ctx.fillStyle = "#0b0d11";
     ctx.fillRect(0, 0, width, height);
     const grad = ctx.createLinearGradient(0, 14, 0, height - 14);
@@ -703,33 +724,46 @@ function createFallbackCardTexture(
   return texture;
 }
 
+function applyCardScale({ group, currentScale, thickness }: CardActor) {
+  group.scale.set(currentScale, currentScale, currentScale * thickness);
+}
+
 type CardActor = {
   key: string;
   zone: LiveSceneCard["zone"];
   group: THREE.Group;
-  backMesh: THREE.Mesh;
+  surfaceId: string;
+  layers: THREE.Mesh[];
+  backLayer: THREE.Mesh | null;
+  backingLayer: THREE.Mesh | null;
+  frontFilmLayer: THREE.Mesh | null;
   faceMesh: THREE.Mesh;
-  faceMaterial: THREE.MeshPhysicalMaterial;
+  faceMaterial: THREE.MeshStandardMaterial;
   rimMesh: THREE.Mesh;
-  rimMaterial: THREE.MeshBasicMaterial;
+  sourceGlow: THREE.Mesh;
+  raised: boolean;
+  hoverAge: number;
   stackMesh: THREE.InstancedMesh | null;
   stackCount: number;
   stackFaceDown: boolean;
   faceSourceKey: string;
+  releaseFoil?: (() => void) | undefined;
   targetPosition: THREE.Vector3;
   posVel: THREE.Vector3;
   targetQuaternion: THREE.Quaternion;
   targetScale: number;
   currentScale: number;
+  thickness: number;
   faceDown: boolean;
-  baseRotateDeg: number;
   cardWidth: number;
   cardHeight: number;
   initialized: boolean;
+  /** Cached board resting Y without hover lift so hover-only updates stay O(1). */
+  baseBoardY: number;
 };
 
 /**
- * Mount the live Three.js 3D match tabletop & optional baked Cycles room onto `canvas`.
+ * Mount the live Three.js 3D match tabletop & required baked Cycles room onto `canvas`.
  * Rendering is strictly on-demand: once camera, cards, hover lift, VFX, and textures
  * settle, the animation loop pauses until the next state update, room load, or orbit input.
  */
@@ -771,7 +805,13 @@ export function mountLiveMatchScene(
     powerPreference: "high-performance",
   });
   renderer.debug.checkShaderErrors = false;
-  renderer.setPixelRatio(activeProfile.effectivePixelRatio);
+  // Three's setPixelRatio also resizes the drawing buffer, even at the
+  // current ratio. Avoid reallocating it when the room finishes loading.
+  function syncPixelRatio() {
+    if (renderer.getPixelRatio() !== activeProfile.effectivePixelRatio)
+      renderer.setPixelRatio(activeProfile.effectivePixelRatio);
+  }
+  syncPixelRatio();
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping =
     THREE.AgXToneMapping ?? THREE.ACESFilmicToneMapping;
@@ -782,18 +822,30 @@ export function mountLiveMatchScene(
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x0c0a08);
 
-  // Studio fallback environment reflection when no 3D room probe is active.
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const roomEnv = new RoomEnvironment();
-  const studioEnvTarget = pmrem.fromScene(roomEnv, 0.04);
-  scene.environment = studioEnvTarget.texture;
+  // Generating the studio probe renders an entire scene. Baked rooms have
+  // their own probe and never need that first pass behind the loading screen.
+  let waitingForRoom = options.waitForRoom === true;
+  let studioEnvTarget: THREE.WebGLRenderTarget | undefined;
+  function studioTexture() {
+    if (!studioEnvTarget) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      try {
+        studioEnvTarget = pmrem.fromScene(roomEnv, 0.04);
+      } finally {
+        roomEnv.dispose();
+        pmrem.dispose();
+      }
+    }
+    return studioEnvTarget.texture;
+  }
+  scene.environment = waitingForRoom ? null : studioTexture();
   scene.environmentIntensity = 0.34;
-  roomEnv.dispose();
-  pmrem.dispose();
 
-  // Keep near plane at 1.5 (safely closer than HAND_DEPTH = 3.2) and far at 260
-  // for 3x higher 24-bit depth buffer precision across high-altitude Overview framing.
-  const camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 1.5, 260);
+  // A tall, narrow overview can put the far edge hundreds of units away.
+  // Preserve the near plane for the screen-anchored hand at HAND_DEPTH.
+  const camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 1.5, 1024);
+  // Cards continue naturally behind the HUD, including the far-side hand.
   const handGroup = new THREE.Group();
   camera.add(handGroup);
   scene.add(camera);
@@ -807,15 +859,18 @@ export function mountLiveMatchScene(
   orbitControls.minDistance = 8;
   orbitControls.maxDistance = 150;
 
+  const atmosphere = new TableAtmosphere();
   const boardGroup = new THREE.Group();
   scene.add(boardGroup);
 
   const roomContainer = new THREE.Group();
   roomContainer.name = "spellwake-room-container";
+  roomContainer.scale.setScalar(ROOM_SCALE);
+  roomContainer.updateMatrixWorld(true);
   scene.add(roomContainer);
 
   const vfx = new SceneVfxManager();
-  scene.add(vfx.group);
+  boardGroup.add(vfx.group);
 
   // Studio tabletop lighting tuned so card art and rules text stay crisp without washout.
   const hemiLight = new THREE.HemisphereLight(0xfff7e7, 0x1c2028, 0.85);
@@ -834,6 +889,23 @@ export function mountLiveMatchScene(
   keyLight.shadow.bias = -0.0003;
   keyLight.shadow.normalBias = 0.02;
   keyLight.shadow.radius = 2.5;
+  const cardLayers = new CardLayers(new Set([handGroup]));
+  // Static room geometry and transient additive VFX never cast board shadows.
+  const updateShadow = tableShadowUpdates(
+    scene,
+    new Set<THREE.Object3D>([camera, roomContainer, vfx.group]),
+  );
+  let boardShadowCheckNeeded = true;
+  let handOnlySync = false;
+  let forceProject = true;
+  keyLight.shadow.autoUpdate = false;
+  scene.onBeforeRender = () => {
+    cardLayers.sync(handOnlySync ? handGroup : undefined);
+    if (boardShadowCheckNeeded && keyLight.castShadow) {
+      if (updateShadow()) keyLight.shadow.needsUpdate = true;
+      boardShadowCheckNeeded = false;
+    }
+  };
   scene.add(keyLight);
 
   const fillLight = new THREE.DirectionalLight(0xc8dcf0, 0.32);
@@ -852,313 +924,154 @@ export function mountLiveMatchScene(
   shadowCatcher.visible = false;
   scene.add(shadowCatcher);
 
-  // Procedural micro-detail PBR normal/roughness set (< 3 ms, zero network assets) for
-  // tactile Near Mint matte sleeves, stacked deck ridges, beveled neoprene bases, and felt.
   const microDetail = createTabletopMicroDetailSet();
-  ownTex(microDetail.matteSleeveNormal);
-  ownTex(microDetail.matteSleeveRoughness);
   ownTex(microDetail.deckStackEdgeNormal);
   ownTex(microDetail.neopreneRubberNormal);
-  ownTex(microDetail.feltWeaveNormal);
-
-  // Procedural felt tabletop surface (zero-asset fallback when no 3D room is loaded).
-  const feltTexture = ownTex(createFeltTexture());
-  const tableGeo = ownGeo(new THREE.PlaneGeometry(180, 120));
-  const tableMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      map: feltTexture,
-      normalMap: microDetail.feltWeaveNormal,
-      normalScale: new THREE.Vector2(0.14, 0.14),
-      roughness: 0.94,
-      metalness: 0.0,
-    }),
-  );
-  const tableMesh = new THREE.Mesh(tableGeo, tableMat);
-  tableMesh.rotation.x = -Math.PI / 2;
-  tableMesh.position.y = 0;
-  tableMesh.receiveShadow = true;
-  // Keep fallback surface hidden until the initial room request resolves so it never flashes before a 3D room loads.
-  tableMesh.visible = false;
-  scene.add(tableMesh);
 
   // Equipped playmat spec & cosmetics (mutable so `setCosmetics` updates in place without tearing down WebGL).
   let equippedPlaymat = resolvePlaymat(options.playmatId);
   let activePlaymatEffect = options.playmatEffect;
   let activePlaymatAssetBaseUrl = options.playmatAssetBaseUrl;
-  let activeSleeveUrl = options.sleeveUrl;
-  let activeSleeveFallbackUrl = options.sleeveFallbackUrl;
+  let activeBackSpec = options.backSpec;
   let activeSleeveFinish: "matte" | "smooth" = options.sleeveFinish ?? "matte";
   let activeSleeveSpec: CosmeticSleeve3DSpec | null = options.sleeveSpec ?? null;
   let playmatCosmeticVersion = 0;
 
-  // Resolve equipped Card Effect and Sleeve Effect (Near Mint bypasses wear cleanly).
-  const cardSpec = cardWearTierSpec(options.cardEffect?.tier ?? "nm");
-  const sleeveSpec = sleeveWearTierSpec(options.sleeveEffect?.tier ?? "nm");
-  const hasCardWear = cardSpec.wear > 0.001 || cardSpec.bend > 0.001;
-  const hasSleeveWear =
-    sleeveSpec.cornerBend > 0.001 ||
-    sleeveSpec.grimeHaze > 0.001 ||
-    sleeveSpec.lipWave > 0.001;
-  const cardWearSeed = normalizeWearSeed(
-    options.cardEffect?.seed,
-    cardSpec.defaultSeed || 456,
-  );
-  const sleeveWearSeed = normalizeWearSeed(
-    options.sleeveEffect?.seed,
-    sleeveSpec.defaultSeed || 523,
-  );
-  const effectiveStackLayerStep =
-    STACK_LAYER_STEP * (1 + (hasSleeveWear ? sleeveSpec.lipWave * 0.22 : 0));
-
   const cardShape = createCardSilhouette();
   const faceGeo = ownGeo(
-    createMappedFaceGeometry(cardShape, CARD_WIDTH, CARD_HEIGHT),
+    createMappedFaceGeometry(cardShape, CARD_WIDTH, CARD_HEIGHT, 6),
   );
-  const stockGeo = ownGeo(createCardStockGeometry(cardShape));
-  const sleeveGeos = createSoftSleeveGeometries();
+  const bareBackGeo = ownGeo(
+    faceGeo
+      .clone()
+      .rotateY(Math.PI)
+      .translate(0, 0, -0.0096 * CARD_THICKNESS_SCALE),
+  );
+  const stockGeo = ownGeo(createCardStockGeometry(cardShape, "table"));
+  const sleeveGeos = createSoftSleeveGeometries("table");
+  sleeveGeos.backFace.rotateY(Math.PI);
+  sleeveGeos.backFace.translate(0, 0, -0.0265 * CARD_THICKNESS_SCALE);
+  sleeveGeos.frontFilm.translate(0, 0, 0.024 * CARD_THICKNESS_SCALE);
   ownGeo(sleeveGeos.backFace);
   ownGeo(sleeveGeos.stock);
   ownGeo(sleeveGeos.seam);
   ownGeo(sleeveGeos.frontFilm);
-  const rimGeo = ownGeo(createRimGeometry(0.085));
-  const commandRimGeo = ownGeo(createRimGeometry(0.045));
-
-  const sleeveWearProfile = hasSleeveWear
-    ? createSleeveWearProfile(sleeveWearSeed)
-    : null;
-  const wornBoardSleeveGeos = sleeveWearProfile
-    ? createWornSleeveGeometries(
-        sleeveWearProfile,
-        sleeveSpec.cornerBend,
-        sleeveSpec.lipWave,
-        false,
-      )
-    : null;
-  const wornDeckSleeveGeos = sleeveWearProfile
-    ? createWornSleeveGeometries(
-        sleeveWearProfile,
-        sleeveSpec.cornerBend,
-        sleeveSpec.lipWave,
-        true,
-      )
-    : null;
-  if (wornBoardSleeveGeos) {
-    ownGeo(wornBoardSleeveGeos.frontFilm);
-    ownGeo(wornBoardSleeveGeos.backFace);
-    ownGeo(wornBoardSleeveGeos.seam);
+  const deckBandGeo = ownGeo(createDeckStackBandGeometry(5));
+  const rimGeo = ownGeo(createRimGeometry(0.056, 6));
+  const sourceRimGeo = ownGeo(createLightGeometry(6));
+  const sharedRimMaterials = Object.fromEntries(
+    (Object.entries(RIM_COLORS) as Array<[LiveCardRim, number]>).map(
+      ([rimKey, hex]) => [
+        rimKey,
+        ownMat(
+          new THREE.MeshBasicMaterial({
+            color: hex,
+            depthWrite: false,
+            transparent: true,
+            opacity: 0.92,
+            side: THREE.DoubleSide,
+            toneMapped: false,
+          }),
+        ),
+      ],
+    ),
+  ) as Record<LiveCardRim, THREE.MeshBasicMaterial>;
+  function makeLight(mode: Parameters<typeof cardLight>[0]) {
+    const light = cardLight(mode);
+    ownTex(light.map);
+    ownMat(light.material);
+    return light;
   }
-  if (wornDeckSleeveGeos) {
-    ownGeo(wornDeckSleeveGeos.frontFilm);
-    ownGeo(wornDeckSleeveGeos.backFace);
-    ownGeo(wornDeckSleeveGeos.seam);
-  }
-  const deckLayerGeo = ownGeo(
-    sleeveWearProfile
-      ? createNestedSleeveStackPlate(
-          sleeveWearProfile,
-          sleeveSpec.cornerBend,
-          sleeveSpec.lipWave,
-        )
-      : createDeckLayerGeometry(),
-  );
-
-  const cardWearPack = hasCardWear
-    ? createCardWearTextures(createCardWearProfile(cardWearSeed), false)
-    : null;
-  if (cardWearPack) {
-    ownTex(cardWearPack.maskTex);
-    ownTex(cardWearPack.normalTex);
-  }
-  const cardWearUniforms: CardWearUniforms | null = cardWearPack
-    ? {
-        wearAmount: { value: cardSpec.wear },
-        bendAmount: { value: Math.min(cardSpec.bend, 0.14) },
-        wearMask: { value: cardWearPack.maskTex },
-      }
-    : null;
-
-  const sleeveWearFrontPack = sleeveWearProfile
-    ? createSleeveWearTextures(sleeveWearProfile, false)
-    : null;
-  const sleeveWearBackPack = sleeveWearProfile
-    ? createSleeveWearTextures(sleeveWearProfile, true)
-    : null;
-  if (sleeveWearFrontPack) {
-    ownTex(sleeveWearFrontPack.maskTex);
-    ownTex(sleeveWearFrontPack.normalTex);
-  }
-  if (sleeveWearBackPack) {
-    ownTex(sleeveWearBackPack.maskTex);
-    ownTex(sleeveWearBackPack.normalTex);
-  }
-  const sleeveWearUniforms: SleeveWearUniforms | null =
-    sleeveWearFrontPack && sleeveWearBackPack
-      ? {
-          bend: { value: sleeveSpec.cornerBend },
-          grime: { value: sleeveSpec.grimeHaze },
-          maskFront: { value: sleeveWearFrontPack.maskTex },
-          maskBack: { value: sleeveWearBackPack.maskTex },
-        }
-      : null;
-
-  const stockMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      color: hasCardWear
-        ? new THREE.Color(
-            0.55 + cardSpec.wear * 0.14,
-            0.54 + cardSpec.wear * 0.08,
-            0.49 + cardSpec.wear * 0.01,
-          )
-        : 0x8c8a7d,
-      roughness: 0.92,
-    }),
-  );
-  const useMatteSleeveGrain = (options.sleeveFinish ?? "matte") === "matte";
-  const sleeveTintHex = resolveSleeveTintHex(options.sleeveSpec ?? null);
-  const sleeveStockMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      color: sleeveTintHex,
-      roughness: useMatteSleeveGrain ? 0.68 : 0.42,
-      normalMap: useMatteSleeveGrain ? microDetail.matteSleeveNormal : null,
-      normalScale: new THREE.Vector2(0.14, 0.14),
-    }),
-  );
-  const sleeveSeamColor = new THREE.Color(sleeveTintHex).multiplyScalar(1.1);
-  if (hasSleeveWear) {
-    sleeveSeamColor.lerp(
-      new THREE.Color(0x4a525c),
-      sleeveSpec.grimeHaze * 0.25,
-    );
-  }
-  const sleeveSeamMat = ownMat(
-    new THREE.MeshPhysicalMaterial({
-      color: sleeveSeamColor,
-      roughness: 0.52,
-      specularIntensity: 0.35,
-      side: THREE.DoubleSide,
-    }),
-  );
-  const sleeveFrontMat = ownMat(
-    new THREE.MeshPhysicalMaterial({
-      color: hasSleeveWear ? 0xf4f8ff : 0xffffff,
-      transparent: true,
-      opacity: hasSleeveWear ? 0.04 : 0.035,
-      roughness: hasSleeveWear ? 0.1 : 0.22,
-      clearcoat: hasSleeveWear ? 0.85 : 0.22,
-      clearcoatRoughness: hasSleeveWear ? 0.1 : 0.24,
-      depthWrite: false,
-    }),
-  );
-  if (sleeveWearUniforms && sleeveWearFrontPack) {
-    patchSleeveFrontMaterial(
-      sleeveFrontMat,
-      sleeveWearUniforms,
-      sleeveWearFrontPack.normalTex,
-      sleeveSpec.cornerBend,
-      sleeveSpec.grimeHaze,
-    );
-  }
-  const deckLayerColor = new THREE.Color(0x202c3f);
-  if (hasSleeveWear) {
-    deckLayerColor.lerp(new THREE.Color(0x3a434f), sleeveSpec.grimeHaze * 0.45);
-  }
-  const deckLayerMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      color: deckLayerColor,
-      roughness: 0.72,
-      normalMap: microDetail.deckStackEdgeNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-    }),
-  );
+  const commandGlow = makeLight("command").material;
+  const exileGlow = makeLight("exile").material;
+  const staticLight = makeLight("light").material;
+  const selectedLight = ownMat(commandGlow.clone());
+  selectedLight.color.setRGB(1.9, 0.72, 0.22);
+  let flameLight: ReturnType<typeof cardLight> | undefined;
+  let animateRims = false;
+  let rimTimer: number | undefined;
 
   const textureLoader = new THREE.TextureLoader();
   textureLoader.setCrossOrigin("anonymous");
   const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-
-  const applyMatteBackGrain = !sleeveWearUniforms && useMatteSleeveGrain;
-  const sleeveBackMat = ownMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0x192538,
-      roughness: sleeveWearUniforms ? 0.58 : useMatteSleeveGrain ? 0.64 : 0.34,
-      normalMap: applyMatteBackGrain ? microDetail.matteSleeveNormal : null,
-      normalScale: new THREE.Vector2(0.09, 0.09),
-      roughnessMap: applyMatteBackGrain ? microDetail.matteSleeveRoughness : null,
-      clearcoat: useMatteSleeveGrain ? 0.12 : 0.28,
-      clearcoatRoughness: useMatteSleeveGrain ? 0.45 : 0.18,
-      specularIntensity: 0.3,
-      envMapIntensity: 0.28,
-    }),
-  );
-  if (sleeveWearUniforms && sleeveWearBackPack) {
-    patchSleeveBackMaterial(
-      sleeveBackMat,
-      sleeveWearUniforms,
-      sleeveWearBackPack.normalTex,
-      sleeveSpec.cornerBend,
-      sleeveSpec.grimeHaze,
-    );
-  }
+  const acquireDataMap = playmatDataMaps(renderer, maxAnisotropy);
 
   let dirty = true;
+  // Server snapshots, art and cosmetic models can arrive after room load.
+  // Coalesce changes into one link pass, never one per card or animation tick.
+  let materialsChanged = false;
+  let linkingMaterials = false;
   let rafId = 0;
   let lastTick = 0;
-  let currentPitch = PITCH_SEAT_CLASSIC;
-  let targetPitch = PITCH_SEAT_CLASSIC;
-  let currentDistScale = 1.04;
-  let targetDistScale = 1.04;
-  let currentLookX = 0;
-  let targetLookX = 0;
-  let camLookXVel = 0;
-  let currentLookZ = 0;
-  let targetLookZ = 0;
-  let camLookZVel = 0;
-  let currentYaw = 0;
-  let targetYaw = 0;
-  // Always-on edge-resistance peek + Vaul-style discrete seat detent snapping during targeting.
-  let detentSeatId: string | null = null;
-  let lastExplicitFocusedSeatId: string | null = null;
-  let edgeDwellDir: string | null = null;
-  let edgeDwellSec = 0;
-  let snapCooldownSec = 0;
-  let edgePeekActive = false;
-  let targetingActiveNow = false;
-  let targetingSideDir = 1;
-  let targetingPointerNorm = { x: 0, y: 0 };
-  let detentMats: Array<{ seatId: string; cx: number; cz: number; mh: number }> = [];
+  let cameraPose: TablePose = { x:0, z:0, distance:tableCameraDistance(), pitch:0.45, overview:false };
+  let destination: TablePose | null = null;
+  let glide: Glide | null = null;
+  let dragOrigin: TablePose | null = null;
+  let matPoses: readonly SeatPlaymatWorldPose[] = [];
   let currentStage = { width: 0, height: 0 };
   let reducedMotion = false;
   let fastMode = false;
   let activeCameraCue: CameraEventCue = "idle";
   let activeFovDeg = FOV_DEG;
-  let currentFovDeg = FOV_DEG;
-  let targetFovDeg = FOV_DEG;
-  let cardinalFacingDeg = 0;
   let shakeAge = 0;
   let shakeDuration = 0;
   let shakeStrength = 0;
   let latestState: LiveMatchSceneState | null = null;
+  let openingRoll: OpeningRoll | null = null;
+  let reveal: {
+    roll: OpeningRoll | null;
+    phase: "prepare" | "ready" | "moving";
+    onRevealed: () => void;
+    onDeal: (() => void) | undefined;
+    backs?: { actor: CardActor; pile: CardActor; slot: number }[];
+  } | null = null;
   let loadedRoom: LoadedRoomInstance | null = null;
+  let roomStartedAt = 0;
   let roomLoadAbort: AbortController | null = null;
-  let activeRoomId: string = PROCEDURAL_FELT_ROOM_ID;
-  let roomLoading = false;
-  let hasResolvedInitialRoom = false;
-  let hasSnappedInitialCamera = false;
   let pendingPlaymatLoads = 0;
+  let reportedPlaymatsReady = false;
+  function reportPlaymatsReady(): void {
+    if (pendingPlaymatLoads || reportedPlaymatsReady || lifetime.disposed) return;
+    reportedPlaymatsReady = true;
+    options.onPlaymatsReady?.();
+  }
 
   // Real approved 3D tabletop props (Unified Leather Deck Box + Polyhedral d20 + d2 Coin).
   const tabletopProps = new TabletopPropsRig({
     assetBaseUrl: activePlaymatAssetBaseUrl ?? "/",
     deckBoxColors: options.deckBoxColors,
     diceStyle: options.diceStyle ?? "cream",
-    onUpdate: () => scheduleRender(),
+    onMount: root => atmosphere.attachGroup(root),
+    onUpdate: () => {
+      materialsChanged = true;
+      boardShadowCheckNeeded = true;
+      scheduleRender();
+    },
   });
   boardGroup.add(tabletopProps.group);
+  const diceSets = seatDice(
+    boardGroup, canvas, camera, scheduleRender,
+    () => !openingRoll && !reveal && !waitingForRoom && !freeLookEnabled &&
+      !latestState?.draggedCard && !latestState?.cameraDrag,
+    () => fastMode,
+    root => atmosphere.attachGroup(root),
+  );
+  function syncDice(roll?: OpeningRoll | null) {
+    if (!loadedRoom || !latestState || openingRoll) return;
+    if (diceSets.sync(matPoses, latestState.playmats ?? [], loadedRoom.roomId,
+      !!latestState.roomReversed, roll)) materialsChanged = true;
+  }
   const companions = seatPets(
-    scene,
+    boardGroup,
     canvas,
     camera,
     activePlaymatAssetBaseUrl ?? "/",
-    scheduleRender,
+    () => {
+      materialsChanged = true;
+      boardShadowCheckNeeded = true;
+      scheduleRender();
+    },
+    root => atmosphere.attachGroup(root),
   );
 
   // Real 3D portrait seals resting directly on the walnut tabletop (zero pedestals/auras).
@@ -1166,11 +1079,17 @@ export function mountLiveMatchScene(
     ? new SeatSeals3DRig({
         glbBaseUrl: options.sealGlbBaseUrl,
         buildGems: options.buildSealGems,
-        onDirty: () => scheduleRender(),
+        onDirty: () => {
+          if (seatSealsRig) atmosphere.attachGroup(seatSealsRig.group);
+          materialsChanged = true;
+          boardShadowCheckNeeded = true;
+          forceProject = true;
+          scheduleRender();
+        },
       })
     : null;
   if (seatSealsRig) {
-    scene.add(seatSealsRig.group);
+    boardGroup.add(seatSealsRig.group);
   }
 
   // Lightweight smoothed telemetry counters
@@ -1182,58 +1101,26 @@ export function mountLiveMatchScene(
   const urlPending = new Map<string, Promise<THREE.Texture | null>>();
   const fallbackTextures = new Map<string, THREE.Texture>();
   const actors = new Map<string, CardActor>();
+  const markerGeometry = new THREE.PlaneGeometry(1, 1);
+  const exileMarkers = new Map<string, ReturnType<typeof createExileMarker>>();
   const seatPlaymatGroup = new THREE.Group();
   seatPlaymatGroup.name = "spellwake-seat-playmats";
-  scene.add(seatPlaymatGroup);
+  boardGroup.add(seatPlaymatGroup);
   const PLAYMAT_UNIT_W = 24 / 14;
   const PLAYMAT_UNIT_H = 1;
-  const PLAYMAT_CORNER_R = 0.036;
-  const seatMatShape = new THREE.Shape();
-  {
-    const hx = PLAYMAT_UNIT_W / 2;
-    const hy = PLAYMAT_UNIT_H / 2;
-    const r = PLAYMAT_CORNER_R;
-    seatMatShape.moveTo(-hx + r, -hy);
-    seatMatShape.lineTo(hx - r, -hy);
-    seatMatShape.quadraticCurveTo(hx, -hy, hx, -hy + r);
-    seatMatShape.lineTo(hx, hy - r);
-    seatMatShape.quadraticCurveTo(hx, hy, hx - r, hy);
-    seatMatShape.lineTo(-hx + r, hy);
-    seatMatShape.quadraticCurveTo(-hx, hy, -hx, hy - r);
-    seatMatShape.lineTo(-hx, -hy + r);
-    seatMatShape.quadraticCurveTo(-hx, -hy, -hx + r, -hy);
+  // Preserve the contact plane used by the cards, pets and seat props.
+  const seatShapes = new Map<PlaymatEdgeStyle["kind"], PlaymatGeometry>();
+  function seatShape(kind: PlaymatEdgeStyle["kind"]): PlaymatGeometry {
+    const cached = seatShapes.get(kind);
+    if (cached) return cached;
+    const shape = createPlaymatGeometry(PLAYMAT_UNIT_W, PLAYMAT_UNIT_H, 0.076, kind);
+    ownGeo(shape.face);
+    ownGeo(shape.backing);
+    seatShapes.set(kind, shape);
+    return shape;
   }
-  const seatMatTopGeo = ownGeo(
-    createMappedFaceGeometry(seatMatShape, PLAYMAT_UNIT_W, PLAYMAT_UNIT_H),
-  );
-  const seatMatUv = seatMatTopGeo.getAttribute("uv");
-  if (seatMatUv) {
-    seatMatTopGeo.setAttribute(
-      "uv2",
-      new THREE.BufferAttribute(new Float32Array(seatMatUv.array), 2),
-    );
-  }
-  const seatMatBaseGeo = ownGeo(
-    new THREE.ExtrudeGeometry(seatMatShape, {
-      depth: 0.06,
-      bevelEnabled: true,
-      bevelThickness: 0.012,
-      bevelSize: 0.004,
-      bevelSegments: 3,
-      curveSegments: 12,
-    }),
-  );
   const seatMatBaseMat = ownMat(
-    new THREE.MeshStandardMaterial({
-      color: 0x0e1116,
-      roughness: 0.92,
-      metalness: 0.02,
-      normalMap: microDetail.neopreneRubberNormal,
-      normalScale: new THREE.Vector2(0.32, 0.32),
-      polygonOffset: true,
-      polygonOffsetFactor: 4,
-      polygonOffsetUnits: 4,
-    }),
+    createPlaymatBackingMaterial(microDetail.neopreneRubberNormal),
   );
   const playmatGlintTime = { value: 0 };
   const playmatPbrLoader = new THREE.TextureLoader();
@@ -1246,7 +1133,7 @@ export function mountLiveMatchScene(
       normalMap: THREE.Texture | null;
       roughnessMap: THREE.Texture | null;
       aoMap: THREE.Texture | null;
-    }>
+    } | null>
   >();
 
   const loadPlaymatImage = (url: string): Promise<HTMLImageElement | null> => {
@@ -1290,7 +1177,7 @@ export function mountLiveMatchScene(
     normalMap: THREE.Texture | null;
     roughnessMap: THREE.Texture | null;
     aoMap: THREE.Texture | null;
-  }> => {
+  } | null> => {
     const key = `${baseUrl}|${surface}|${edge ?? "none"}`;
     const existing = playmatCompositeCache.get(key);
     if (existing) return existing;
@@ -1319,21 +1206,10 @@ export function mountLiveMatchScene(
         loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_roughness.png`),
         loadPlaymatImage(`${baseUrl}materials/playmats/${edge}_ao.png`),
       ]);
-      if (lifetime.disposed || !sNorm || !sRough || !sAo || !eNorm || !eRough || !eAo) {
-        return {
-          normalMap: loadPlaymatDirectTex(
-            `${baseUrl}materials/playmats/${surface}_normal.png`,
-            false,
-          ),
-          roughnessMap: loadPlaymatDirectTex(
-            `${baseUrl}materials/playmats/${surface}_roughness.png`,
-            false,
-          ),
-          aoMap: loadPlaymatDirectTex(
-            `${baseUrl}materials/playmats/${surface}_ao.png`,
-            false,
-          ),
-        };
+      if (lifetime.disposed) return null;
+      if (!sNorm || !sRough || !sAo || !eNorm || !eRough || !eAo) {
+        console.error("Missing playmat maps", surface, edge);
+        return null;
       }
       const makeLinearCanvasTex = (c: HTMLCanvasElement): THREE.Texture => {
         const t = ownTex(new THREE.CanvasTexture(c));
@@ -1369,12 +1245,32 @@ export function mountLiveMatchScene(
       seatIndex: number;
       isViewer: boolean;
       playmatId: string | null | undefined;
+      playmatEffectId: string | undefined;
+      playmatEffectSeed: number | undefined;
+      finish: PlaymatFinish | undefined;
       cosmeticVersion: number;
     }
   >();
 
+  function removeSeatPlaymat(seatId: string): void {
+    const entry = seatPlaymats.get(seatId);
+    if (!entry) return;
+    seatPlaymats.delete(seatId);
+    entry.cancel();
+    entry.group.removeFromParent();
+    ownedMaterials.delete(entry.mat);
+    entry.mat.dispose();
+    ownedTextures.delete(entry.tex);
+    entry.tex.dispose();
+    if (entry.metallicTex) {
+      ownedTextures.delete(entry.metallicTex);
+      entry.metallicTex.dispose();
+    }
+  }
+
   function scheduleRender(): void {
     if (lifetime.disposed) return;
+    window.clearTimeout(rimTimer);
     dirty = true;
     if (rafId !== 0) return;
     lastTick = performance.now();
@@ -1387,14 +1283,23 @@ export function mountLiveMatchScene(
     }
   });
 
+  function syncAtmosphere() {
+    atmosphere.sync(
+      activeLightingMode === "baked" ? loadedRoom?.roomId : undefined,
+      matPoses,
+      latestState?.roomReversed,
+    );
+  }
+
   function syncEnvironmentAndLighting(): void {
+    syncAtmosphere();
+    keyLight.shadow.needsUpdate = true;
     const hasRoom = loadedRoom !== null;
     const isBaked = activeLightingMode === "baked";
 
-    tableMesh.visible = !hasRoom && !roomLoading && hasResolvedInitialRoom;
     shadowCatcher.visible = hasRoom && isBaked && activeProfile.shadowsEnabled;
 
-    renderer.setPixelRatio(activeProfile.effectivePixelRatio);
+    syncPixelRatio();
     renderer.shadowMap.enabled = activeProfile.shadowsEnabled;
     keyLight.castShadow = activeProfile.shadowsEnabled;
     if (
@@ -1411,10 +1316,10 @@ export function mountLiveMatchScene(
 
     if (hasRoom && loadedRoom) {
       scene.environment =
-        isBaked && loadedRoom.envTexture
+        isBaked
           ? loadedRoom.envTexture
-          : studioEnvTarget.texture;
-      scene.environmentRotation.set(0, loadedRoom.envRotationY, 0);
+          : studioTexture();
+      scene.environmentRotation.set(0, loadedRoom.envRotationY + roomContainer.rotation.y, 0);
       scene.environmentIntensity = isBaked ? 0.65 : 0.4;
       hemiLight.visible = !isBaked;
       fillLight.visible = !isBaked;
@@ -1426,7 +1331,7 @@ export function mountLiveMatchScene(
       loadedRoom.applySettings(activeProfile, activeLightingMode);
       loadedRoom.alignChairsToSeatCount(activeSeatCount);
     } else {
-      scene.environment = studioEnvTarget.texture;
+      scene.environment = waitingForRoom ? null : studioTexture();
       scene.environmentRotation.set(0, 0, 0);
       scene.environmentIntensity = activeProfile.quality === "potato" ? 0 : 0.34;
       hemiLight.visible = true;
@@ -1441,12 +1346,6 @@ export function mountLiveMatchScene(
       reducedMotion,
     });
   }
-
-  // Rasterize the sleeve onto a HiDPI canvas texture.
-  const sleeveImg = new Image();
-  sleeveImg.crossOrigin = "anonymous";
-  let cancelSleevePaint: (() => void) | null = null;
-  let activeSleeveBackTex: THREE.Texture | null = null;
 
   function resolveSleeveTintHex(spec: CosmeticSleeve3DSpec | null): number {
     if (!spec) return 0x182233;
@@ -1476,34 +1375,204 @@ export function mountLiveMatchScene(
     }
   }
 
-  function applySleeveAppearance(): void {
-    cancelSleevePaint?.();
-    cancelSleevePaint = null;
-    sleeveImg.onload = null;
-    sleeveImg.onerror = null;
+  let holderTemplate: THREE.Group | null = null;
+  const collectorLight = { uTime: { value: 0 } };
+  const panelLoader = new THREE.TextureLoader(new THREE.LoadingManager(
+    () => scheduleRender(),
+    undefined,
+    (url) => console.error("Unable to load sleeve texture", url),
+  ));
 
-    const spec = activeSleeveSpec;
-    const isMatte = activeSleeveFinish === "matte";
-    const tintHex = resolveSleeveTintHex(spec);
-    const fk = spec?.finishKind;
+  // Each match owns one texture pair per equipped finish, across all seats and wear seeds.
+  const films = new Map<SleeveFilmKind, SleeveFilm>();
+  function filmFor(kind: SleeveFilmKind) {
+    const cached = films.get(kind);
+    if (cached) return cached;
+    const film = loadSleeveFilm(kind, (url) => ownTex(panelLoader.load(url)));
+    films.set(kind, film);
+    return film;
+  }
 
-    sleeveStockMat.color.setHex(tintHex);
-    sleeveStockMat.roughness = isMatte ? 0.68 : 0.36;
-    sleeveStockMat.normalMap = isMatte ? microDetail.matteSleeveNormal : null;
-    sleeveStockMat.needsUpdate = true;
+  const wearMaps = new Map<WearStock, THREE.Texture>();
+  function wearMap(stock: WearStock) {
+    const cached = wearMaps.get(stock);
+    if (cached) return cached;
+    const texture = ownTex(configureWearMap(panelLoader.load(wearMapUrl(stock))));
+    wearMaps.set(stock, texture);
+    return texture;
+  }
 
-    const nextSeamColor = new THREE.Color(tintHex).multiplyScalar(1.1);
+  // Share the expensive textures and material programs within a deck.
+  function createDeckSurface(deck: LiveSceneCard["deck"]) {
+    const viewer = deck?.viewer ?? true;
+    const holder = deck ? deck.sleeve : activeSleeveSpec;
+    const bare = holder === null;
+    const spec = deck ? deck.back : activeBackSpec;
+    const isToploader = holder?.finishKind === "clear-rigid-toploader";
+    const finish = deck?.finish ?? activeSleeveFinish;
+    // Resolve equipped Card Effect and Sleeve Effect (Near Mint bypasses wear cleanly).
+    const resolvedCardEffect =
+      deck?.cardEffect ?? (viewer ? options.cardEffect : undefined);
+    const resolvedSleeveEffect =
+      deck?.sleeveEffect ?? (viewer ? options.sleeveEffect : undefined);
+    const cardSpec = cardWearTierSpec(resolvedCardEffect?.tier ?? "nm");
+    const sleeveSpec = sleeveWearTierSpec(
+      !bare ? (resolvedSleeveEffect?.tier ?? "nm") : "nm",
+    );
+    const hasCardWear = cardSpec.wear > 0.001 || cardSpec.bend > 0.001;
+    const hasSleeveWear =
+      sleeveSpec.cornerBend > 0.001 ||
+      sleeveSpec.grimeHaze > 0.001 ||
+      sleeveSpec.lipWave > 0.001;
+    const cardWearSeed = normalizeWearSeed(
+      resolvedCardEffect?.seed,
+      cardSpec.defaultSeed || 456,
+    );
+    const sleeveWearSeed = normalizeWearSeed(
+      resolvedSleeveEffect?.seed,
+      sleeveSpec.defaultSeed || 523,
+    );
+    const effectiveStackLayerStep =
+      STACK_LAYER_STEP * (1 + (hasSleeveWear ? sleeveSpec.lipWave * 0.22 : 0));
+
+    const sleeveWearProfile = hasSleeveWear
+      ? createSleeveWearProfile(sleeveWearSeed)
+      : null;
+    const wornBoardSleeveGeos = sleeveWearProfile
+      ? createWornSleeveGeometries(
+          sleeveWearProfile,
+          sleeveSpec.cornerBend,
+          sleeveSpec.lipWave,
+          false,
+        )
+      : null;
+    const wornDeckSleeveGeos = sleeveWearProfile
+      ? createWornSleeveGeometries(
+          sleeveWearProfile,
+          sleeveSpec.cornerBend,
+          sleeveSpec.lipWave,
+          true,
+        )
+      : null;
+    if (wornBoardSleeveGeos) {
+      ownGeo(wornBoardSleeveGeos.frontFilm);
+      ownGeo(wornBoardSleeveGeos.backFace);
+      ownGeo(wornBoardSleeveGeos.seam);
+    }
+    if (wornDeckSleeveGeos) {
+      ownGeo(wornDeckSleeveGeos.frontFilm);
+      ownGeo(wornDeckSleeveGeos.backFace);
+      ownGeo(wornDeckSleeveGeos.seam);
+    }
+    const isBandStack = !sleeveWearProfile;
+    const deckLayerGeo = sleeveWearProfile
+      ? ownGeo(
+          createNestedSleeveStackPlate(
+            sleeveWearProfile,
+            sleeveSpec.cornerBend,
+            sleeveSpec.lipWave,
+          ),
+        )
+      : deckBandGeo;
+
+    const cardProfile = hasCardWear ? createCardWearProfile(cardWearSeed) : null;
+    const cardWear = cardProfile ? paperWear(wearMap("paper"), cardProfile, cardSpec) : null;
+    const sleeveWear = sleeveWearProfile
+      ? filmWear(wearMap("film"), sleeveWearProfile, sleeveSpec)
+      : null;
+    // The table compresses the physical curl to keep adjacent cards stackable.
+    // The surface still gets the full crease depth at every grade.
+    const folded = bare && cardProfile && cardSpec.bend
+      ? createWearCardGeometry(cardProfile, cardSpec.bend * 0.06, 0.0096 * CARD_THICKNESS_SCALE, true)
+      : null;
+    if (folded) {
+      ownGeo(folded.front);
+      ownGeo(folded.back);
+      if (folded.edge) ownGeo(folded.edge);
+    }
+
+    const stockMat = ownMat(
+      new THREE.MeshStandardMaterial({
+        color: hasCardWear
+          ? new THREE.Color(
+              0.55 + cardSpec.wear * 0.14,
+              0.54 + cardSpec.wear * 0.08,
+              0.49 + cardSpec.wear * 0.01,
+            )
+          : 0x8c8a7d,
+        roughness: 0.92,
+      }),
+    );
+    const kind = sleeveFilmKind(holder);
+    const isMatte = kind ? kind === "matte" : finish === "matte";
+    const sleeveTintHex = resolveSleeveTintHex(holder);
+    const sleeveStockMat = ownMat(
+      new THREE.MeshStandardMaterial({
+        color: sleeveTintHex,
+        roughness: isMatte ? 0.68 : 0.36,
+        normalMap: kind ? filmFor(kind).normal : null,
+        normalScale: new THREE.Vector2().setScalar(isMatte ? 0.14 : 0.05),
+      }),
+    );
+    const sleeveSeamColor = new THREE.Color(sleeveTintHex).multiplyScalar(1.1);
     if (hasSleeveWear) {
-      nextSeamColor.lerp(
+      sleeveSeamColor.lerp(
         new THREE.Color(0x4a525c),
         sleeveSpec.grimeHaze * 0.25,
       );
     }
-    sleeveSeamMat.color.copy(nextSeamColor);
-    sleeveSeamMat.roughness = isMatte ? 0.54 : 0.22;
-    sleeveSeamMat.needsUpdate = true;
+    const sleeveSeamMat = ownMat(
+      new THREE.MeshPhysicalMaterial({
+        color: sleeveSeamColor,
+        roughness: isMatte ? 0.54 : 0.22,
+        specularIntensity: 0.35,
+        side: THREE.DoubleSide,
+      }),
+    );
+    const sleeveFrontMat = ownMat(
+      new THREE.MeshPhysicalMaterial({
+        color: hasSleeveWear ? 0xf4f8ff : 0xffffff,
+        transparent: true,
+        opacity: hasSleeveWear ? 0.04 : 0.035,
+        roughness: hasSleeveWear ? 0.1 : 0.22,
+        clearcoat: hasSleeveWear ? 0.85 : 0.22,
+        clearcoatRoughness: hasSleeveWear ? 0.1 : 0.24,
+        depthWrite: false,
+      }),
+    );
+    if (sleeveWear) applyWear(sleeveFrontMat, sleeveWear, false);
+    const deckLayerColor = new THREE.Color(bare ? 0x8c8a7d : sleeveTintHex);
+    if (hasSleeveWear) {
+      deckLayerColor.lerp(
+        new THREE.Color(0x3a434f),
+        sleeveSpec.grimeHaze * 0.45,
+      );
+    }
+    const deckLayerMat = ownMat(
+      new THREE.MeshStandardMaterial({
+        color: deckLayerColor,
+        roughness: 0.72,
+        normalMap: microDetail.deckStackEdgeNormal,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+      }),
+    );
 
-    const allowMatteBack = !sleeveWearUniforms && isMatte;
+    // The printed back is only 0.0003 units above the opaque sleeve stock.
+    // Separate the surfaces by depth-buffer steps even at full-table distance.
+    const printedBackDepth = {
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -4,
+    };
+    const sleeveBackMat = ownMat(
+      new THREE.MeshPhysicalMaterial({
+        ...printedBackDepth,
+        color: 0x192538,
+        specularIntensity: 0.3,
+      }),
+    );
+    const fk = spec?.finishKind;
+    if (!bare) deckLayerMat.color.setHex(sleeveTintHex);
     const premiumCfg =
       fk === "premium-pbr" && spec?.premiumSlug
         ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
@@ -1528,9 +1597,8 @@ export function mountLiveMatchScene(
       !isMatte ||
       (premiumCfg !== null && !premiumCfg.isMatte) ||
       (patreonCfg !== null && !patreonCfg.isMatte);
-    const isToploader = fk === "clear-rigid-toploader";
 
-    sleeveBackMat.roughness = sleeveWearUniforms
+    sleeveBackMat.roughness = sleeveWear
       ? 0.58
       : isMetallic
         ? 0.28
@@ -1538,12 +1606,6 @@ export function mountLiveMatchScene(
           ? 0.16
           : 0.64;
     sleeveBackMat.metalness = isMetallic ? 0.45 : isHolo ? 0.35 : 0.02;
-    sleeveBackMat.normalMap = allowMatteBack
-      ? microDetail.matteSleeveNormal
-      : null;
-    sleeveBackMat.roughnessMap = allowMatteBack
-      ? microDetail.matteSleeveRoughness
-      : null;
     sleeveBackMat.clearcoat = isToploader
       ? 1.0
       : isGloss || isHolo
@@ -1563,131 +1625,147 @@ export function mountLiveMatchScene(
       : hasSleeveWear
         ? 0.85
         : 0.28;
-    sleeveFrontMat.opacity = isToploader ? 0.14 : hasSleeveWear ? 0.04 : 0.035;
+    sleeveFrontMat.opacity = isToploader
+      ? 0.14
+      : hasSleeveWear
+        ? 0.04
+        : 0.035;
     sleeveFrontMat.color.setHex(
       isToploader ? 0xeef6ff : hasSleeveWear ? 0xf4f8ff : 0xffffff,
     );
     sleeveFrontMat.needsUpdate = true;
 
-    const assignBackTex = (tex: THREE.Texture): void => {
-      if (activeSleeveBackTex && activeSleeveBackTex !== tex) {
-        ownedTextures.delete(activeSleeveBackTex);
-        activeSleeveBackTex.dispose();
-      }
-      activeSleeveBackTex = tex;
-      sleeveBackMat.color.setHex(0xffffff);
-      sleeveBackMat.map = tex;
-      sleeveBackMat.needsUpdate = true;
-      scheduleRender();
-    };
-
-    if (spec && spec.finishKind !== "clear-rigid-toploader") {
-      const specCanvas = document.createElement("canvas");
-      specCanvas.width = 600;
-      specCanvas.height = 840;
-      const specCtx = specCanvas.getContext("2d");
-      if (specCtx) {
-        const tex = ownTex(new THREE.CanvasTexture(specCanvas));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = maxAnisotropy;
-        cancelSleevePaint = paintCosmeticSleeve2D(
-          specCtx,
-          specCanvas.width,
-          specCanvas.height,
-          spec,
-          {
-            magicBackUrl: activeSleeveFallbackUrl,
+    // The visible reverse and the physical sleeve are independent for clear holders.
+    // Keep the wear shader and its uniforms scoped to this deck.
+    const cancelPaints: Array<() => void> = [];
+    function reverseMaterial(
+      spec: CosmeticSleeve3DSpec | null,
+      sleeveBackMat: THREE.MeshPhysicalMaterial,
+      wear: WearSurface | null,
+    ) {
+      let reverse: THREE.Material = sleeveBackMat;
+      const filmKind = sleeveFilmKind(spec);
+      const pressed = specialtyFinish(spec?.premiumSlug);
+      const collector = spec?.defaultBackStyle === "spellwake-gilded-store"
+        ? "spellwake_gilded_flagship"
+        : spec?.premiumSlug;
+      if (!spec) {
+        sleeveBackMat.visible = false;
+      } else if (filmKind) {
+        sleeveBackMat.iridescence = 0;
+        applyOpaqueSleeve(sleeveBackMat, spec, filmFor(filmKind), ownTex, collectorLight);
+      } else if (pressed) {
+        const load = (url: string) => {
+          const texture = ownTex(panelLoader.load(url));
+          texture.anisotropy = maxAnisotropy;
+          return texture;
+        };
+        reverse = ownMat(specialtyMaterial(
+          pressed.mode,
+          load(pressed.path + ".svg"),
+          load(pressed.path + ".png"),
+          wear,
+        ));
+        Object.assign(reverse, printedBackDepth);
+      } else if (isCardBackPrint(spec.defaultBackStyle)) {
+        applyCardBackPrint(sleeveBackMat, spec.defaultBackStyle, panelLoader, ownTex);
+      } else if (collector) {
+        const material = ownMat(new THREE.MeshPhysicalMaterial(printedBackDepth));
+        applyCollectorPbr(material, collector, panelLoader, ownTex, collectorLight);
+        reverse = material;
+      } else {
+        const panel = document.createElement("canvas");
+        panel.width = 600;
+        panel.height = 840;
+        const ctx = panel.getContext("2d");
+        if (ctx) {
+          const texture = ownTex(new THREE.CanvasTexture(panel));
+          texture.colorSpace = THREE.SRGBColorSpace;
+          texture.anisotropy = maxAnisotropy;
+          sleeveBackMat.color.setHex(0xffffff);
+          sleeveBackMat.map = texture;
+          cancelPaints.push(paintCosmeticSleeve2D(ctx, panel.width, panel.height, spec, {
+            magicBackUrl: options.magicBackUrl,
             onReady: () => {
               if (lifetime.disposed) return;
-              tex.needsUpdate = true;
+              texture.needsUpdate = true;
               scheduleRender();
             },
-          },
-        );
-        tex.needsUpdate = true;
-        assignBackTex(tex);
+          }));
+        }
       }
-    } else {
-      sleeveImg.onload = () => {
-        if (lifetime.disposed) return;
-        const svgCanvas = document.createElement("canvas");
-        svgCanvas.width = 600;
-        svgCanvas.height = 840;
-        const ctx = svgCanvas.getContext("2d", { willReadFrequently: true });
-        if (!ctx) return;
-        ctx.drawImage(sleeveImg, 0, 0, svgCanvas.width, svgCanvas.height);
-        cleanCardCornerWedges(ctx, svgCanvas.width, svgCanvas.height);
-        const tex = ownTex(new THREE.CanvasTexture(svgCanvas));
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = maxAnisotropy;
-        tex.needsUpdate = true;
-        assignBackTex(tex);
-      };
-      let currentUrl = activeSleeveUrl;
-      sleeveImg.onerror = () => {
-        if (lifetime.disposed) return;
-        if (activeSleeveFallbackUrl && activeSleeveFallbackUrl !== currentUrl) {
-          console.warn(
-            "Unable to load sleeve texture, using default sleeve",
-            currentUrl,
-          );
-          currentUrl = activeSleeveFallbackUrl;
-          sleeveImg.src = currentUrl;
-          return;
-        }
-        if (!lifetime.disposed) {
-          console.warn(
-            "Unable to load sleeve texture, using solid fallback",
-            currentUrl,
-          );
-        }
-      };
-      sleeveImg.src = currentUrl;
+      if (wear && reverse instanceof THREE.MeshPhysicalMaterial) applyWear(reverse, wear, true);
+      return reverse;
     }
+
+    const print = reverseMaterial(spec, sleeveBackMat, bare || isToploader ? cardWear : sleeveWear);
+    let reverse = print;
+    let backing: THREE.Material | null = null;
+    if (isToploader && sleeveWear) {
+      const clearFilm = ownMat(new THREE.MeshPhysicalMaterial({
+        transparent: true, depthWrite: false, roughness: 0.1, clearcoat: 0.85,
+      }));
+      applyWear(clearFilm, sleeveWear, true);
+      reverse = clearFilm;
+      backing = print;
+    } else if (!bare && !isToploader && sleeveSpec.id === "unplayable" && deck?.printedBack) {
+      backing = reverseMaterial(
+        deck.printedBack,
+        ownMat(new THREE.MeshPhysicalMaterial({ roughness: 0.38 })),
+        cardWear,
+      );
+    }
+    // Leave the printed face and its transparent front film in neutral light.
+    for (const layer of [stockMat, sleeveSeamMat, sleeveStockMat, print, backing]) {
+      if (layer) atmosphere.attach(layer, true);
+    }
+    atmosphere.attach(deckLayerMat);
+    return {
+      bare,
+      isToploader,
+      stockMat,
+      sleeveSeamMat,
+      sleeveStockMat,
+      sleeveBackMat: reverse,
+      sleeveFrontMat,
+      wornDeckSleeveGeos,
+      wornBoardSleeveGeos,
+      isBandStack,
+      deckLayerGeo,
+      deckLayerMat,
+      folded,
+      cardWear,
+      backing,
+      hasCardWear,
+      hasSleeveWear,
+      sleeveSpec,
+      effectiveStackLayerStep,
+      cancel: () => cancelPaints.forEach((cancel) => cancel()),
+    };
   }
-
-  applySleeveAppearance();
-
-  // Each distinct resolved back gets one paint job across libraries and
-  // concealed hands. Never paint another seat with the viewer's cosmetics.
-  const backMaterials = new Map<string, {
-    material: THREE.MeshPhysicalMaterial;
-    cancel: () => void;
-  }>();
-  function backMaterial(spec: CosmeticSleeve3DSpec | null | undefined) {
-    if (!spec || spec.id === activeSleeveSpec?.id) return sleeveBackMat;
-    const cached = backMaterials.get(spec.id);
-    if (cached) return cached.material;
-    const panel = document.createElement("canvas");
-    panel.width = 600;
-    panel.height = 840;
-    const ctx = panel.getContext("2d");
-    if (!ctx) return sleeveBackMat;
-    const texture = ownTex(new THREE.CanvasTexture(panel));
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.anisotropy = maxAnisotropy;
-    const matte = spec.finishKind.endsWith("matte");
-    const material = ownMat(new THREE.MeshPhysicalMaterial({
-      map: texture,
-      roughness: matte ? 0.64 : 0.34,
-      normalMap: matte ? microDetail.matteSleeveNormal : null,
-      normalScale: new THREE.Vector2(0.09, 0.09),
-      clearcoat: matte ? 0.12 : 0.28,
-      specularIntensity: 0.3,
-      envMapIntensity: 0.28,
-    }));
-    const cancel = paintCosmeticSleeve2D(ctx, panel.width, panel.height, spec, {
-      magicBackUrl: activeSleeveFallbackUrl,
-      onReady: () => {
-        if (lifetime.disposed) return;
-        texture.needsUpdate = true;
-        scheduleRender();
-      },
-    });
-    backMaterials.set(spec.id, { material, cancel });
-    return material;
+  type DeckSurface = ReturnType<typeof createDeckSurface>;
+  const deckSurfaces = new Map<string, DeckSurface>();
+  function surfaceFor(deck: LiveSceneCard["deck"]) {
+    const id = deck
+      ? [
+          deck.viewer,
+          deck.sleeve?.id,
+          deck.back?.id,
+          deck.printedBack?.id,
+          deck.finish,
+          deck.cardEffect?.tier,
+          deck.cardEffect?.seed,
+          deck.sleeveEffect?.tier,
+          deck.sleeveEffect?.seed,
+        ].join("|")
+      : ["default", activeSleeveSpec?.id, activeBackSpec?.id, activeSleeveFinish].join("|");
+    let surface = deckSurfaces.get(id);
+    if (!surface) {
+      surface = createDeckSurface(deck);
+      deckSurfaces.set(id, surface);
+    }
+    return { id, surface };
   }
-
   const MAX_URL_TEXTURES = 240;
   const MAX_FALLBACK_TEXTURES = 120;
 
@@ -1728,17 +1806,33 @@ export function mountLiveMatchScene(
     url: string,
     actor: CardActor,
     sourceKey: string,
+    print: TablePrint | undefined,
   ): void {
+    const bind = (texture: THREE.Texture | null): void => {
+      if (
+        !texture || lifetime.disposed || actors.get(actor.key) !== actor ||
+        actor.faceSourceKey !== sourceKey || actor.faceMaterial.map === texture
+      ) return;
+      actor.faceMaterial.map = texture;
+      materialsChanged = true;
+      actor.faceMaterial.color.setHex(0xffffff);
+      actor.faceMaterial.needsUpdate = true;
+      if (print && print.finish !== "nonfoil") {
+        actor.releaseFoil = attachTableFoil(actor.faceMaterial, texture, print, scheduleRender);
+      }
+      scheduleRender();
+    };
     const cached = urlTextures.get(url);
     if (cached) {
       urlTextures.delete(url);
       urlTextures.set(url, cached);
-      actor.faceMaterial.map = cached;
-      actor.faceMaterial.color.setHex(0xffffff);
-      actor.faceMaterial.needsUpdate = true;
-      scheduleRender();
+      bind(cached);
       return;
     }
+    void loadFaceTexture(url).then(bind);
+  }
+
+  function loadFaceTexture(url: string) {
     let promise = urlPending.get(url);
     if (!promise) {
       promise = textureLoader
@@ -1756,124 +1850,173 @@ export function mountLiveMatchScene(
           urlTextures.set(url, tex);
           return tex;
         })
-        .catch(() => {
-          // Clear failed loads so transient CDN blips can retry on subsequent requests.
-          urlPending.delete(url);
+        .catch((error: unknown) => {
+          if (!lifetime.disposed) console.error("Card face failed to load", error);
           return null;
-        });
+        })
+        .finally(() => urlPending.delete(url));
       urlPending.set(url, promise);
     }
-    void promise.then((tex) => {
-      if (lifetime.disposed || !tex || actor.faceSourceKey !== sourceKey)
-        return;
-      actor.faceMaterial.map = tex;
-      actor.faceMaterial.color.setHex(0xffffff);
-      actor.faceMaterial.needsUpdate = true;
-      scheduleRender();
-    });
+    return promise;
   }
 
-  function createActor(card: LiveSceneCard): CardActor {
-    const group = new THREE.Group();
+  function disposeActor(actor: CardActor) {
+    actor.group.removeFromParent();
+    if (actor.stackMesh) {
+      actor.stackMesh.dispose();
+      actor.stackMesh = null;
+    }
+    actor.releaseFoil?.();
+    ownedMaterials.delete(actor.faceMaterial);
+    actor.faceMaterial.dispose();
+  }
 
-    const stockMesh = new THREE.Mesh(stockGeo, stockMat);
-    stockMesh.castShadow = card.zone !== "hand";
-    stockMesh.receiveShadow = card.zone !== "hand";
-    group.add(stockMesh);
+  function createActor(
+    card: LiveSceneCard,
+    surfaceId: string,
+    surface: DeckSurface,
+  ): CardActor {
+    const {
+      bare,
+      stockMat,
+      sleeveSeamMat,
+      sleeveStockMat,
+      sleeveBackMat,
+      sleeveFrontMat,
+      wornDeckSleeveGeos,
+      wornBoardSleeveGeos,
+      folded,
+      cardWear,
+      backing,
+      hasCardWear,
+      hasSleeveWear,
+    } = surface;
+    const group = new THREE.Group();
+    const layers: THREE.Mesh[] = [];
+    let backLayer: THREE.Mesh;
+    let frontFilmLayer: THREE.Mesh | null = null;
 
     const activeWornSleeve =
       card.kind === "library" ? wornDeckSleeveGeos : wornBoardSleeveGeos;
-    let sleeveBackMesh: THREE.Mesh;
-    if (activeWornSleeve) {
+    if (bare) {
+      const stockMesh = new THREE.Mesh(folded?.edge ?? stockGeo, stockMat);
+      stockMesh.castShadow = card.zone !== "hand";
+      stockMesh.receiveShadow = card.zone !== "hand";
+      layers.push(stockMesh);
+
+      const printedBack = new THREE.Mesh(folded?.back ?? bareBackGeo, sleeveBackMat);
+      layers.push(printedBack);
+      backLayer = printedBack;
+    } else if (activeWornSleeve) {
       const sleeveSeamMesh = new THREE.Mesh(
         activeWornSleeve.seam,
         sleeveSeamMat,
       );
-      sleeveSeamMesh.castShadow = card.zone !== "hand";
-      group.add(sleeveSeamMesh);
+      layers.push(sleeveSeamMesh);
 
-      sleeveBackMesh = new THREE.Mesh(
+      const sleeveBackMesh = new THREE.Mesh(
         activeWornSleeve.backFace,
         sleeveBackMat,
       );
       sleeveBackMesh.castShadow = card.zone !== "hand";
       sleeveBackMesh.receiveShadow = card.zone !== "hand";
-      group.add(sleeveBackMesh);
+      layers.push(sleeveBackMesh);
+      backLayer = sleeveBackMesh;
     } else {
       const sleeveStockMesh = new THREE.Mesh(sleeveGeos.stock, sleeveStockMat);
       sleeveStockMesh.castShadow = card.zone !== "hand";
-      group.add(sleeveStockMesh);
+      sleeveStockMesh.receiveShadow = card.zone !== "hand";
+      layers.push(sleeveStockMesh);
 
       const sleeveSeamMesh = new THREE.Mesh(sleeveGeos.seam, sleeveSeamMat);
-      group.add(sleeveSeamMesh);
+      layers.push(sleeveSeamMesh);
 
-      sleeveBackMesh = new THREE.Mesh(sleeveGeos.backFace, sleeveBackMat);
-      sleeveBackMesh.rotation.y = Math.PI;
-      sleeveBackMesh.position.z = -0.0265 * CARD_THICKNESS_SCALE;
-      group.add(sleeveBackMesh);
+      const sleeveBackMesh = new THREE.Mesh(sleeveGeos.backFace, sleeveBackMat);
+      layers.push(sleeveBackMesh);
+      backLayer = sleeveBackMesh;
     }
 
-    const faceMaterial = ownMat(
-      new THREE.MeshPhysicalMaterial({
-        color: 0xd8d0be,
-        roughness: hasCardWear ? 0.48 : 0.78,
-        metalness: 0,
-        specularIntensity: hasCardWear ? 0.24 : 0.1,
-        clearcoat: hasCardWear ? 0.1 : 0.02,
-        clearcoatRoughness: hasCardWear ? 0.34 : 0.6,
-        envMapIntensity: hasCardWear ? 0.3 : 0.12,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
+    const backingLayer = backing ? new THREE.Mesh(bareBackGeo, backing) : null;
+    if (backingLayer) layers.push(backingLayer);
+
+    if (surface.isToploader) {
+      holderTemplate ??= createSeamlessRigidToploaderGroup(ownGeo, ownMat);
+      const holder = holderTemplate.clone();
+      holder.scale.set(1.03, 1.03, CARD_THICKNESS_SCALE);
+      group.add(holder);
+    }
+
+    // Use MeshStandardMaterial for clean Near Mint faces (matching the subtle clear
+    // sleeve sheen in roughness/envMap) and upgrade to MeshPhysicalMaterial when
+    // card wear is active.
+    const needsSleeveFilm = !bare && (hasSleeveWear || surface.isToploader);
+    const faceMaterial: THREE.MeshStandardMaterial = ownMat(
+      hasCardWear
+        ? new THREE.MeshPhysicalMaterial({
+            color: 0xd8d0be,
+            roughness: 0.48,
+            metalness: 0,
+            specularIntensity: 0.24,
+            clearcoat: 0.1,
+            clearcoatRoughness: 0.34,
+            envMapIntensity: 0.3,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          })
+        : new THREE.MeshStandardMaterial({
+            color: 0xd8d0be,
+            roughness: !bare && !needsSleeveFilm ? 0.66 : 0.78,
+            metalness: 0,
+            envMapIntensity: !bare && !needsSleeveFilm ? 0.2 : 0.12,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+            polygonOffsetUnits: -2,
+          }),
     );
-    if (cardWearUniforms && cardWearPack) {
-      patchCardFaceMaterial(
-        faceMaterial,
-        cardWearUniforms,
-        cardWearPack.normalTex,
-        cardSpec.wear,
-        Math.min(cardSpec.bend, 0.14),
-      );
+    if (cardWear && faceMaterial instanceof THREE.MeshPhysicalMaterial) {
+      applyWear(faceMaterial, cardWear, false);
     }
-    const faceMesh = new THREE.Mesh(faceGeo, faceMaterial);
-    faceMesh.position.z = 0.0096 * CARD_THICKNESS_SCALE;
+    const faceMesh = new THREE.Mesh(folded?.front ?? faceGeo, faceMaterial);
+    if (!folded) faceMesh.position.z = 0.0096 * CARD_THICKNESS_SCALE;
     group.add(faceMesh);
 
-    const frontFilmMesh = new THREE.Mesh(
-      activeWornSleeve ? activeWornSleeve.frontFilm : sleeveGeos.frontFilm,
-      sleeveFrontMat,
-    );
-    if (activeWornSleeve) {
-      frontFilmMesh.renderOrder = 3;
-    } else {
-      frontFilmMesh.position.z = 0.024 * CARD_THICKNESS_SCALE;
+    if (needsSleeveFilm) {
+      const frontFilmMesh = new THREE.Mesh(
+        activeWornSleeve ? activeWornSleeve.frontFilm : sleeveGeos.frontFilm,
+        sleeveFrontMat,
+      );
+      if (activeWornSleeve) {
+        frontFilmMesh.renderOrder = 3;
+      }
+      layers.push(frontFilmMesh);
+      frontFilmLayer = frontFilmMesh;
     }
-    group.add(frontFilmMesh);
 
-    const rimMaterial = ownMat(
-      new THREE.MeshBasicMaterial({
-        color: RIM_COLORS.playable,
-        transparent: true,
-        opacity: 0.92,
-        side: THREE.DoubleSide,
-        toneMapped: false,
-      }),
-    );
-    const rimMesh = new THREE.Mesh(rimGeo, rimMaterial);
+    const rimMesh = new THREE.Mesh(rimGeo, sharedRimMaterials.playable);
     rimMesh.position.z = -0.022 * CARD_THICKNESS_SCALE;
     rimMesh.visible = false;
+    rimMesh.renderOrder = 2;
     group.add(rimMesh);
-
+    const sourceGlow = new THREE.Mesh(sourceRimGeo, commandGlow);
+    sourceGlow.position.z = rimMesh.position.z;
+    sourceGlow.visible = false;
+    group.add(sourceGlow);
     return {
+      layers,
+      backLayer,
+      backingLayer,
+      frontFilmLayer,
+      sourceGlow,
       key: card.key,
       zone: card.zone,
       group,
-      backMesh: sleeveBackMesh,
+      surfaceId,
       faceMesh,
       faceMaterial,
       rimMesh,
-      rimMaterial,
+      raised: false,
+      hoverAge: 1,
       stackMesh: null,
       stackCount: 0,
       stackFaceDown: false,
@@ -1883,26 +2026,37 @@ export function mountLiveMatchScene(
       targetQuaternion: new THREE.Quaternion(),
       targetScale: 1,
       currentScale: 1,
+      thickness: 1,
       faceDown: card.kind === "back" || card.kind === "library",
-      baseRotateDeg: card.rotateDeg,
       cardWidth: SLEEVE_WIDTH,
       cardHeight: SLEEVE_HEIGHT,
       initialized: false,
+      baseBoardY: BOARD_Y,
     };
   }
 
-  function syncStack(actor: CardActor, card: LiveSceneCard): void {
+  function syncStack(
+    actor: CardActor,
+    card: LiveSceneCard,
+    surface: DeckSurface,
+  ): void {
+    const {
+      isBandStack,
+      deckLayerGeo,
+      deckLayerMat,
+      effectiveStackLayerStep,
+      hasSleeveWear,
+      sleeveSpec,
+    } = surface;
     const desiredPlates =
       (card.kind === "library" || card.kind === "graveyard") &&
       (card.count ?? 1) > 1
         ? Math.min(Math.max(0, (card.count ?? 1) - 1), MAX_STACK_PLATES)
         : 0;
-    const faceDown = card.kind === "back" || card.kind === "library";
+    const faceDown = actor.faceDown;
     if (desiredPlates === actor.stackCount && faceDown === actor.stackFaceDown)
       return;
 
-    const directionChanged = faceDown !== actor.stackFaceDown;
-    const prevCount = actor.stackCount;
     actor.stackCount = desiredPlates;
     actor.stackFaceDown = faceDown;
 
@@ -1914,63 +2068,237 @@ export function mountLiveMatchScene(
       return;
     }
 
+    const maxVisual = isBandStack
+      ? MAX_VISUAL_STACK_BANDS
+      : MAX_WORN_STACK_PLATES;
+    const visualCount = Math.min(desiredPlates, maxVisual);
     let inst = actor.stackMesh;
-    const newlyCreated = !inst;
     if (!inst) {
-      inst = new THREE.InstancedMesh(
-        deckLayerGeo,
-        deckLayerMat,
-        MAX_STACK_PLATES,
-      );
+      inst = new THREE.InstancedMesh(deckLayerGeo, deckLayerMat, maxVisual);
+      if (surface.bare)
+        inst.scale.set(
+          CARD_WIDTH / SLEEVE_WIDTH,
+          CARD_HEIGHT / SLEEVE_HEIGHT,
+          1,
+        );
       inst.castShadow = true;
       inst.receiveShadow = true;
       actor.group.add(inst);
       actor.stackMesh = inst;
     }
     inst.visible = true;
-    inst.count = desiredPlates;
+    inst.count = visualCount;
 
-    const startIndex = newlyCreated || directionChanged ? 0 : prevCount;
-    if (startIndex < desiredPlates) {
-      const stackDir = faceDown ? 1 : -1;
-      const jitterScale = hasSleeveWear ? 1 + sleeveSpec.cornerBend * 1.15 : 1;
-      for (let i = startIndex; i < desiredPlates; i++) {
-        const j = stackJitter(i);
-        _stackDummy.position.set(
-          j.dx * jitterScale,
-          j.dz * jitterScale,
-          stackDir * ((i + 1) * effectiveStackLayerStep + 0.024),
-        );
-        _stackDummy.rotation.set(0, 0, j.rot * jitterScale);
-        _stackDummy.updateMatrix();
-        inst.setMatrixAt(i, _stackDummy.matrix);
+    const stackDir = faceDown ? 1 : -1;
+    const jitterScale = hasSleeveWear ? 1 + sleeveSpec.cornerBend * 1.15 : 1;
+    const totalHeight = desiredPlates * effectiveStackLayerStep;
+    const stepH = totalHeight / visualCount;
+    const bandScaleZ = isBandStack ? stepH * 1.04 : 1;
+    for (let i = 0; i < visualCount; i++) {
+      const j = stackJitter(i);
+      const zOffset = isBandStack
+        ? (i + 0.5) * stepH
+        : (i + 1) * stepH;
+      _stackDummy.position.set(
+        j.dx * jitterScale,
+        j.dz * jitterScale,
+        stackDir * (zOffset + 0.024),
+      );
+      _stackDummy.rotation.set(0, 0, j.rot * jitterScale);
+      _stackDummy.scale.set(1, 1, bandScaleZ);
+      _stackDummy.updateMatrix();
+      inst.setMatrixAt(i, _stackDummy.matrix);
+    }
+    _stackDummy.scale.set(1, 1, 1);
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+  }
+
+  // Keep the resting row in mat space. Camera movement adjusts the 3D meshes
+  // and their projected hit areas together, without restarting card motion.
+  const rearFaces: {
+    rowZ: number; faceY: number; halfDepth: number;
+    position: THREE.Vector3; target?: THREE.Vector3;
+  }[] = [];
+  function alignRearFaces(pose: TablePose | null) {
+    for (const face of rearFaces) {
+      const z = pose
+        ? alignedRowDepth(pose, face.rowZ, BOARD_Y, face.faceY, face.halfDepth)
+        : face.rowZ;
+      if (face.target) {
+        if (face.target.z === z) continue;
+        face.position.z += z - face.target.z;
+        face.target.z = z;
+        handOnlySync = false;
+        boardShadowCheckNeeded = true;
+      } else {
+        face.position.z = z;
       }
-      inst.instanceMatrix.needsUpdate = true;
     }
   }
 
-  function updateCameraTransform(
-    pitch: number,
-    distScale: number,
-    lookX: number,
-    lookZ: number,
-    yaw = 0,
-    shakeX = 0,
-    shakeY = 0,
-  ): void {
-    const dist = tableCameraDistance(activeFovDeg) * distScale;
-    const horiz = dist * Math.sin(pitch);
+  function applyCamera(pose: TablePose, shakeX = 0, shakeY = 0): void {
     camera.position.set(
-      lookX + horiz * Math.sin(yaw) + shakeX,
-      dist * Math.cos(pitch) + shakeY,
-      lookZ + horiz * Math.cos(yaw),
+      pose.x + shakeX,
+      pose.distance * Math.cos(pose.pitch) + shakeY,
+      pose.z + pose.distance * Math.sin(pose.pitch),
     );
     camera.up.set(0, 1, 0);
-    camera.lookAt(lookX + shakeX * 0.35, 0, lookZ);
+    camera.lookAt(pose.x + shakeX * 0.35, 0, pose.z);
     camera.updateMatrixWorld(true);
   }
 
+  // Input updates often arrive while a glide is running. Only a new frame
+  // destination can restart the flight. A grab interrupts it at the visible pose.
+  function syncCamera(state: LiveMatchSceneState, cut: boolean): void {
+    const next = openingRoll
+      ? openingRoll.frame(currentStage.width, currentStage.height, activeFovDeg)
+      : frameTable(matPoses, state, activeFovDeg);
+    const prior = destination;
+    destination = next;
+    if (openingRoll || cut || reducedMotion || !prior) {
+      glide = dragOrigin = null;
+      cameraPose = next;
+    } else if (state.cameraDrag && state.tilted) {
+      glide = null;
+      dragOrigin ??= cameraPose;
+      cameraPose = dragTable(
+        dragOrigin,
+        matPoses,
+        currentStage,
+        activeFovDeg,
+        state.cameraDrag,
+      );
+    } else if (
+      dragOrigin ||
+      next.overview !== prior.overview ||
+      next.x !== prior.x ||
+      next.z !== prior.z ||
+      next.distance !== prior.distance ||
+      next.pitch !== prior.pitch
+    ) {
+      const quick = fastMode || Boolean(state.quickCamera);
+      glide = planGlide(cameraPose, next, performance.now(), quick);
+      dragOrigin = null;
+    }
+    if (!freeLookEnabled) applyCamera(cameraPose);
+  }
+
+  function seatAt(x: number, y: number): string | null {
+    if (freeLookEnabled || lifetime.disposed || !currentStage.height)
+      return null;
+    const point = tablePoint(cameraPose, currentStage, activeFovDeg, x, y);
+    return (
+      matPoses.find(
+        (mat) =>
+          Math.abs(point.x - mat.cx) <= mat.mw / 2 &&
+          Math.abs(point.z - mat.cz) <= mat.mh / 2,
+      )?.seatId ?? null
+    );
+  }
+  let lastChairTargetKey = "";
+  let lastHandCount = 0;
+  const lastHandIndexByKey = new Map<string, number>();
+  const lastCardsByKey = new Map<string, LiveSceneCard>();
+
+  function applyHandRestPose(
+    actor: CardActor,
+    card: LiveSceneCard,
+    handIdx: number,
+    handCount: number,
+    state: LiveMatchSceneState,
+    isHovered: boolean,
+  ): void {
+    const { width, height } = state.stage;
+    // Derive each layer at its own depth so outer cards do not drift
+    // horizontally as the fan grows or the camera visits another board.
+    const depth =
+      HAND_DEPTH -
+      (isHovered
+        ? 0.48
+        : handIdx * Math.min(0.008, 0.4 / Math.max(1, handCount)));
+    // Keep preview text readable even when the resting hand is compressed.
+    // The face fills about 41% of a landscape view, including its bottom edge.
+    const handRight = width - (state.handRightInset ?? 0);
+    const widthPx = isHovered
+      ? Math.min(
+          Math.max(card.width * 1.65, width * 0.245),
+          height * 0.295,
+          Math.max(1, handRight - 36),
+        )
+      : card.width;
+    const centerX = isHovered
+      ? THREE.MathUtils.clamp(
+          card.x,
+          widthPx / 2 + 18,
+          handRight - widthPx / 2 - 18,
+        )
+      : card.x;
+    const heightPx = (widthPx * SLEEVE_HEIGHT) / SLEEVE_WIDTH;
+    const centerY = isHovered
+      ? handPreviewY(
+          centerX,
+          Math.min(card.y - (widthPx - card.width) * 0.74, height - heightPx / 2 - 18),
+          widthPx,
+          heightPx,
+          projectedSeats.values(),
+          state.clearTop ?? 0,
+        )
+      : card.y;
+    const mapped = stageToHandLocal(
+      centerX,
+      centerY,
+      widthPx,
+      state.stage,
+      activeFovDeg,
+      depth,
+    );
+    actor.targetPosition.set(mapped.x, mapped.y, -depth);
+    actor.targetScale = mapped.scale;
+    actor.targetQuaternion.copy(
+      cardTargetQuaternion(
+        "hand",
+        actor.faceDown,
+        isHovered ? card.rotateDeg * 0.12 : card.rotateDeg,
+      ),
+    );
+  }
+
+  function isHoverOnlyUpdate(
+    prev: LiveMatchSceneState | null,
+    next: LiveMatchSceneState,
+  ): boolean {
+    if (!prev || prev.draggedCard || next.draggedCard) return false;
+    return (
+      prev.cards === next.cards &&
+      prev.playmats === next.playmats &&
+      prev.seatSeals === next.seatSeals &&
+      prev.seatPets === next.seatPets &&
+      prev.stage.width === next.stage.width &&
+      prev.stage.height === next.stage.height &&
+      prev.tilted === next.tilted &&
+      prev.roomReversed === next.roomReversed &&
+      prev.focusedSeatId === next.focusedSeatId &&
+      prev.openingFrame === next.openingFrame &&
+      prev.cameraDrag === next.cameraDrag &&
+      prev.clearTop === next.clearTop &&
+      prev.clearBottom === next.clearBottom &&
+      prev.handRightInset === next.handRightInset &&
+      prev.quickCamera === next.quickCamera &&
+      prev.cameraCue === next.cameraCue &&
+      prev.cameraTuning === next.cameraTuning &&
+      prev.reducedMotion === next.reducedMotion &&
+      prev.fastMode === next.fastMode &&
+      prev.seatCount === next.seatCount &&
+      prev.graphicsQuality === next.graphicsQuality &&
+      prev.cameraAngle === next.cameraAngle &&
+      prev.freeLook === next.freeLook &&
+      prev.lightingMode === next.lightingMode
+    );
+  }
+
   function applyState(state: LiveMatchSceneState): void {
+    const prevState = latestState;
     latestState = state;
     reducedMotion = state.reducedMotion;
     fastMode = Boolean(state.fastMode);
@@ -1978,10 +2306,64 @@ export function mountLiveMatchScene(
     const { width, height } = state.stage;
     if (width <= 0 || height <= 0) return;
 
+    if (isHoverOnlyUpdate(prevState, state)) {
+      const prevHovered = prevState?.hoveredKey ?? null;
+      const nextHovered = state.hoveredKey;
+      if (prevHovered === nextHovered) return;
+      for (const key of [prevHovered, nextHovered]) {
+        if (!key) continue;
+        const actor = actors.get(key);
+        const card = lastCardsByKey.get(key);
+        if (!actor || !card) continue;
+        const isHovered = nextHovered === key;
+        if (actor.raised !== isHovered) {
+          actor.raised = isHovered;
+          actor.hoverAge = 0;
+        }
+        if (card.zone === "hand") {
+          applyHandRestPose(
+            actor,
+            card,
+            lastHandIndexByKey.get(key) ?? 0,
+            lastHandCount,
+            state,
+            isHovered,
+          );
+        } else {
+          const empty = card.zone === "pile" && card.count === 0;
+          actor.targetPosition.y =
+            actor.baseBoardY + (isHovered && !empty ? 0.16 : 0);
+          boardShadowCheckNeeded = true;
+        }
+        if (reducedMotion) {
+          actor.posVel.set(0, 0, 0);
+          actor.group.position.copy(actor.targetPosition);
+          actor.group.quaternion.copy(actor.targetQuaternion);
+          actor.currentScale = actor.targetScale;
+          applyCardScale(actor);
+        }
+      }
+      forceProject = true;
+      scheduleRender();
+      return;
+    }
+
+    boardShadowCheckNeeded = true;
+    forceProject = true;
+
     const nextQuality = state.graphicsQuality ?? "high";
     const nextLighting = state.lightingMode ?? "baked";
     const nextAngle = state.cameraAngle ?? "classic";
     const nextSeatCount = state.seatCount ?? 2;
+    const roomYaw = state.roomReversed ? Math.PI : 0;
+    loadedRoom?.setReversed(Boolean(state.roomReversed));
+    if (roomContainer.rotation.y !== roomYaw) {
+      roomContainer.rotation.y = roomYaw;
+      roomContainer.updateMatrixWorld(true);
+      if (loadedRoom && activeLightingMode === "baked") {
+        scene.environmentRotation.y = loadedRoom.envRotationY + roomYaw;
+      }
+    }
     const nextFreeLook = Boolean(state.freeLook);
     const nextFov = THREE.MathUtils.clamp(
       state.cameraTuning?.fovDeg ?? FOV_DEG,
@@ -2016,291 +2398,27 @@ export function mountLiveMatchScene(
     if (nextFreeLook !== freeLookEnabled) {
       freeLookEnabled = nextFreeLook;
       orbitControls.enabled = freeLookEnabled;
-      handGroup.visible = !freeLookEnabled;
+      handGroup.visible = !freeLookEnabled && !openingRoll;
       if (freeLookEnabled) {
         orbitControls.target.set(0, 0, 0);
         orbitControls.update();
       }
     }
 
-    const fovChanged = Math.abs(nextFov - activeFovDeg) > 0.05;
-    if (
-      width !== currentStage.width ||
-      height !== currentStage.height ||
-      fovChanged
-    ) {
+    const resized =
+      width !== currentStage.width || height !== currentStage.height;
+    const fovChanged = nextFov !== activeFovDeg;
+    if (resized || fovChanged) {
       currentStage = { width, height };
       activeFovDeg = nextFov;
-      renderer.setSize(width, height, false);
+      if (resized) {
+        const size = renderer.getSize(new THREE.Vector2());
+        if (size.x !== width || size.y !== height) renderer.setSize(width, height, false);
+      }
+      camera.fov = activeFovDeg;
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
     }
-
-    const seatPitch =
-      activeCameraAngle === "room" && loadedRoom
-        ? PITCH_SEAT_ROOM
-        : PITCH_SEAT_CLASSIC;
-    const focusedMat =
-      (state.focusedSeatId
-        ? state.playmats?.find((m) => m.seatId === state.focusedSeatId)
-        : null) ??
-      state.playmats?.[0] ??
-      null;
-    const safeWForCam = Math.max(1, width);
-    const safeHForCam = Math.max(1, height);
-    const worldWForCam = WORLD_TABLE_HEIGHT * (safeWForCam / safeHForCam);
-    const focusedMatW = focusedMat
-      ? (focusedMat.width / safeWForCam) * worldWForCam
-      : 21;
-    const focusedMatH = focusedMat
-      ? (focusedMat.height / safeHForCam) * WORLD_TABLE_HEIGHT
-      : 12.25;
-    const focusedMatCx = focusedMat
-      ? (focusedMat.x / safeWForCam - 0.5) * worldWForCam
-      : 0;
-    const focusedMatCz = focusedMat
-      ? (focusedMat.y / safeHForCam - 0.5) * WORLD_TABLE_HEIGHT
-      : 6.6;
-    const baseCamDist = tableCameraDistance(activeFovDeg);
-    const halfFovTan = Math.tan(THREE.MathUtils.degToRad(activeFovDeg) * 0.5);
-    const duel = state.tilted && state.playmats?.length === 2;
-    const distForMatH = (focusedMatH / 0.76) / (2 * halfFovTan);
-    const distForMatW =
-      (focusedMatW / 0.92) / (2 * halfFovTan * Math.max(0.5, camera.aspect));
-    const singleSeatDistScale = THREE.MathUtils.clamp(
-      Math.max(distForMatH, distForMatW) / baseCamDist,
-      0.42,
-      0.92,
-    );
-
-    // Compute exact 3D world bounding box across ALL playmats for full-proportion Overview & 1v1 Dual framing
-    // and populate the discrete seat detent table for Vaul-style pull-to-snap targeting.
-    let minMatX = Infinity;
-    let maxMatX = -Infinity;
-    let minMatZ = Infinity;
-    let maxMatZ = -Infinity;
-    detentMats = [];
-    for (const matSpec of state.playmats ?? []) {
-      const mcx = (matSpec.x / safeWForCam - 0.5) * worldWForCam;
-      const mcz = (matSpec.y / safeHForCam - 0.5) * WORLD_TABLE_HEIGHT;
-      const mmw = (matSpec.width / safeWForCam) * worldWForCam;
-      const mmh = (matSpec.height / safeHForCam) * WORLD_TABLE_HEIGHT;
-      detentMats.push({ seatId: matSpec.seatId, cx: mcx, cz: mcz, mh: mmh });
-      minMatX = Math.min(minMatX, mcx - mmw / 2);
-      maxMatX = Math.max(maxMatX, mcx + mmw / 2);
-      minMatZ = Math.min(minMatZ, mcz - mmh / 2);
-      maxMatZ = Math.max(maxMatZ, mcz + mmh / 2);
-    }
-    const hasOverviewBounds =
-      Number.isFinite(minMatX) &&
-      Number.isFinite(maxMatX) &&
-      Number.isFinite(minMatZ) &&
-      Number.isFinite(maxMatZ);
-    const overviewBoundsW = hasOverviewBounds ? Math.max(12, maxMatX - minMatX) : 44;
-    const overviewBoundsH = hasOverviewBounds ? Math.max(12, maxMatZ - minMatZ) : 24;
-    const overviewCenterX = hasOverviewBounds ? (minMatX + maxMatX) / 2 : 0;
-    const overviewCenterZ = hasOverviewBounds ? (minMatZ + maxMatZ) / 2 : 0;
-
-    // Fit the four playable lanes between the header and the hand. Only
-    // Overview needs to include the outer edges, chairs and portrait seals.
-    const shortLandscape = width > height && height <= 500;
-    const duelScale = Math.max(
-      focusedMatH / (shortLandscape ? 0.48 : 0.63),
-      focusedMatW / (camera.aspect * 0.815),
-    ) / WORLD_TABLE_HEIGHT;
-    const seatedMatDistScale = duel ? duelScale : singleSeatDistScale;
-    const overviewPitchBase = THREE.MathUtils.clamp(
-      PITCH_OVERVIEW + (state.cameraTuning?.pitchOffsetRad ?? 0),
-      0.02,
-      0.45,
-    );
-    const overviewTuneDist = state.cameraTuning?.distScaleMult ?? 1;
-    // Natural crisp bird's-eye framing of the ENTIRE dining table + all playmats + chairs
-    // (ceiling & chandeliers automatically cut away above head height in Overview).
-    const overviewFovDeg = Math.max(activeFovDeg, 42);
-    const overviewHalfTan = Math.tan(THREE.MathUtils.degToRad(overviewFovDeg) * 0.5);
-    const overviewDistW =
-      (overviewBoundsW / 0.84) /
-      (2 * overviewHalfTan * Math.max(0.5, camera.aspect));
-    const overviewDistH = (overviewBoundsH / 0.68) / (2 * overviewHalfTan);
-    const overviewDistScale = THREE.MathUtils.clamp(
-      (Math.max(overviewDistW, overviewDistH) * overviewTuneDist) / baseCamDist,
-      0.88,
-      2.1,
-    );
-
-    // Event-driven camera choreography offsets (subtle, grounded, readable, never disorienting)
-    let cuePitchDelta = 0;
-    let cueDistMult = 1;
-    let cueLookX = 0;
-    let cueLookZ = 0;
-    if (!reducedMotion && state.tilted) {
-      switch (activeCameraCue) {
-        case "mulligan":
-          cuePitchDelta = -0.05;
-          cueDistMult = 0.94;
-          cueLookZ = 1.05;
-          break;
-        case "stack":
-          cuePitchDelta = -0.025;
-          cueDistMult = 1.05;
-          cueLookX = -1.35;
-          break;
-        case "combat-attackers":
-        case "combat-blockers":
-          cuePitchDelta = -0.065;
-          cueDistMult = 1.07;
-          cueLookZ = -2.25;
-          break;
-        case "damage":
-          cuePitchDelta = -0.05;
-          cueDistMult = 1.03;
-          cueLookZ = -1.6;
-          break;
-        case "inspect":
-          cueDistMult = 0.97;
-          break;
-        case "victory":
-        case "defeat":
-          cuePitchDelta = 0.08;
-          cueDistMult = 1.18;
-          cueLookZ = -1.4;
-          break;
-        default:
-          break;
-      }
-    }
-
-    const tune = state.cameraTuning;
-    const tunePitch = tune?.pitchOffsetRad ?? 0;
-    const tuneDist = tune?.distScaleMult ?? 1;
-    const tuneLookX = tune?.lookXOffset ?? 0;
-    const tuneLookZ = tune?.lookZOffset ?? 0;
-
-    const targeting = state.targetingFocus;
-    const hasEdgePointer = Boolean(state.tilted && targeting && !duel);
-    const targetingActive = Boolean(state.tilted && targeting?.active && !duel);
-    const desiredYaw = 0;
-    const sideDir = 1;
-    const restingLookX = duel ? overviewCenterX : focusedMatCx;
-    const restingLookZ = duel
-      ? overviewCenterZ + focusedMatH * (shortLandscape ? 0 : focusedMat?.isViewer ? 0.105 : -0.015)
-      : focusedMatCz < -0.5
-        ? focusedMatCz - focusedMatH * 0.1
-        : focusedMatCz + focusedMatH * 0.03;
-    const explicitSeatChanged =
-      (state.focusedSeatId ?? null) !== lastExplicitFocusedSeatId;
-    lastExplicitFocusedSeatId = state.focusedSeatId ?? null;
-    if (hasEdgePointer && targeting) {
-      if (explicitSeatChanged) {
-        detentSeatId = state.focusedSeatId ?? focusedMat?.seatId ?? null;
-        edgeDwellDir = null;
-        edgeDwellSec = 0;
-        snapCooldownSec = 0;
-      } else if (targetingActive && !targetingActiveNow) {
-        detentSeatId = detentSeatId ?? state.focusedSeatId ?? focusedMat?.seatId ?? null;
-        edgeDwellDir = null;
-        edgeDwellSec = 0;
-        snapCooldownSec = 0;
-      } else if (!targetingActive) {
-        // When no cast, combat declaration, or stack spell is active, return calmly to your focused seat.
-        detentSeatId = state.focusedSeatId ?? focusedMat?.seatId ?? null;
-        edgeDwellDir = null;
-        edgeDwellSec = 0;
-        snapCooldownSec = 0;
-      }
-      edgePeekActive = true;
-      targetingActiveNow = targetingActive;
-      targetingSideDir = sideDir;
-      targetingPointerNorm = {
-        x: THREE.MathUtils.clamp(targeting.pointerX / safeWForCam - 0.5, -0.5, 0.5),
-        y: THREE.MathUtils.clamp(targeting.pointerY / safeHForCam - 0.5, -0.5, 0.5),
-      };
-      targetPitch = THREE.MathUtils.clamp(
-        seatPitch + (targetingActive ? 0 : cuePitchDelta) + tunePitch,
-        0.02,
-        1.05,
-      );
-      targetDistScale =
-        seatedMatDistScale * (targetingActive ? 1 : cueDistMult) * tuneDist;
-      targetFovDeg = activeFovDeg;
-      targetYaw = desiredYaw;
-      const activeDetent =
-        detentMats.find((m) => m.seatId === detentSeatId) ??
-        detentMats.find((m) => m.seatId === state.focusedSeatId) ??
-        null;
-      targetLookX =
-        (activeDetent ? activeDetent.cx : restingLookX) +
-        (targetingActive ? 0 : sideDir * cueLookX) +
-        tuneLookX;
-      targetLookZ =
-        (activeDetent
-          ? activeDetent.cz + sideDir * activeDetent.mh * 0.02
-          : restingLookZ) +
-        (targetingActive ? 0 : sideDir * cueLookZ) +
-        tuneLookZ;
-    } else if (state.tilted) {
-      edgePeekActive = false;
-      targetingActiveNow = false;
-      detentSeatId = null;
-      edgeDwellDir = null;
-      edgeDwellSec = 0;
-      snapCooldownSec = 0;
-      // Resting seated view zoomed squarely onto the focused seat's physical playmat from their chair.
-      targetPitch = THREE.MathUtils.clamp(
-        seatPitch + cuePitchDelta + tunePitch,
-        0.02,
-        1.05,
-      );
-      targetDistScale = seatedMatDistScale * cueDistMult * tuneDist;
-      targetFovDeg = activeFovDeg;
-      targetYaw = desiredYaw;
-      targetLookX = restingLookX + sideDir * cueLookX + tuneLookX;
-      targetLookZ = restingLookZ + sideDir * cueLookZ + tuneLookZ;
-    } else {
-      edgePeekActive = false;
-      targetingActiveNow = false;
-      detentSeatId = null;
-      edgeDwellDir = null;
-      edgeDwellSec = 0;
-      snapCooldownSec = 0;
-      // Table Overview: camera stays strictly below the room ceiling & chandelier,
-      // smoothly widening FOV so every full-size 24"x14" playmat fills the table cleanly.
-      targetPitch = overviewPitchBase;
-      targetDistScale = overviewDistScale;
-      targetFovDeg = overviewFovDeg;
-      targetYaw = 0;
-      targetLookX = overviewCenterX + tuneLookX;
-      targetLookZ = overviewCenterZ + 1.8 + tuneLookZ;
-    }
-    if (reducedMotion && !freeLookEnabled) {
-      currentPitch = targetPitch;
-      currentDistScale = targetDistScale;
-      currentFovDeg = targetFovDeg;
-      currentLookX = targetLookX;
-      currentLookZ = targetLookZ;
-      currentYaw = targetYaw;
-    }
-    if (!freeLookEnabled) {
-      if (Math.abs(camera.fov - currentFovDeg) > 0.02) {
-        camera.fov = currentFovDeg;
-        camera.updateProjectionMatrix();
-      }
-      const handFovScale =
-        Math.tan(THREE.MathUtils.degToRad(currentFovDeg) * 0.5) /
-        Math.tan(THREE.MathUtils.degToRad(FOV_DEG) * 0.5);
-      // Scale only X and Y (keeping Z fixed at -HAND_DEPTH) so hand cards stay 100%
-      // identical in screen size and position across seated view and Overview!
-      handGroup.scale.set(handFovScale, handFovScale, 1);
-      updateCameraTransform(
-        currentPitch,
-        currentDistScale,
-        currentLookX,
-        currentLookZ,
-        currentYaw,
-      );
-    }
-
     // Sync physical 3D playmats resting cleanly on the walnut tabletop for every visible seat.
     const activePlaymats = new Set<string>();
     const playmatChairTargets: Array<{ worldX: number; worldZ: number }> = [];
@@ -2311,27 +2429,45 @@ export function mountLiveMatchScene(
     let viewerMatBounds: { cx: number; cz: number; halfW: number; halfH: number } | null =
       null;
     for (const matSpec of state.playmats ?? []) {
+      // Seat layout, companions and labels are independent of owning a playmat.
+      const cx = (matSpec.x / safeW - 0.5) * worldW;
+      const cz = (matSpec.y / safeH - 0.5) * WORLD_TABLE_HEIGHT;
+      const mw = (matSpec.width / safeW) * worldW;
+      const mh = (matSpec.height / safeH) * WORLD_TABLE_HEIGHT;
+      playmatChairTargets.push({ worldX: cx, worldZ: cz });
+      seatPlaymatWorldPoses.push({
+        seatId: matSpec.seatId,
+        cx,
+        cz,
+        mw,
+        mh,
+        isViewer: matSpec.isViewer,
+      });
+      if (matSpec.isViewer) {
+        viewerMatBounds = { cx, cz, halfW: mw / 2, halfH: mh / 2 };
+      }
+      const resolvedSpec = matSpec.playmatId === undefined && matSpec.isViewer
+        ? equippedPlaymat
+        : resolvePlaymat(matSpec.playmatId);
+      if (!resolvedSpec) continue;
       activePlaymats.add(matSpec.seatId);
+      const effectivePlaymatEffect =
+        matSpec.playmatEffect ??
+        (matSpec.isViewer ? activePlaymatEffect : undefined);
       let entry = seatPlaymats.get(matSpec.seatId);
       if (
         !entry ||
         entry.seatIndex !== matSpec.seatIndex ||
         entry.playmatId !== matSpec.playmatId ||
         entry.isViewer !== matSpec.isViewer ||
+        entry.playmatEffectId !== effectivePlaymatEffect?.id ||
+        entry.playmatEffectSeed !== effectivePlaymatEffect?.seed ||
         (matSpec.isViewer && entry.cosmeticVersion !== playmatCosmeticVersion)
       ) {
-        if (entry) {
-          entry.cancel();
-          entry.group.removeFromParent();
-          ownedMaterials.delete(entry.mat);
-          entry.mat.dispose();
-          ownedTextures.delete(entry.tex);
-          entry.tex.dispose();
-          if (entry.metallicTex) {
-            ownedTextures.delete(entry.metallicTex);
-            entry.metallicTex.dispose();
-          }
-        }
+        if (entry) removeSeatPlaymat(matSpec.seatId);
+        const group = new THREE.Group();
+        group.visible = false;
+        reportedPlaymatsReady = false;
         let settled = false;
         pendingPlaymatLoads += 1;
         const finishPlaymatLoad = (shouldRender: boolean): void => {
@@ -2339,31 +2475,48 @@ export function mountLiveMatchScene(
           settled = true;
           pendingPlaymatLoads = Math.max(0, pendingPlaymatLoads - 1);
           if (shouldRender && !lifetime.disposed) {
+            materialsChanged = true;
             scheduleRender();
           }
-          if (pendingPlaymatLoads === 0 && !lifetime.disposed) {
-            options.onPlaymatsReady?.();
-          }
+          // Wait for sibling seats to register even when the compositor is synchronous.
+          if (pendingPlaymatLoads === 0) queueMicrotask(reportPlaymatsReady);
         };
         const {
-          spec: resolvedSpec,
           texture: rawTex,
+          finish,
+          maps: bakedMaps,
           metallicTexture: rawMetallicTex,
           cancel: cancelArt,
-        } = createApprovedSeatPlaymat(
-          matSpec.seatIndex,
-          matSpec.isViewer,
-          matSpec.playmatId === undefined
-            ? (matSpec.isViewer ? equippedPlaymat : null)
-            : resolvePlaymat(matSpec.playmatId),
-          activePlaymatAssetBaseUrl,
-          activePlaymatEffect,
-          () => finishPlaymatLoad(true),
-        );
+        } = createPlaymatThreeTexture(resolvedSpec, {
+          acquireDataMap,
+          assetBaseUrl: activePlaymatAssetBaseUrl ?? "/",
+          effect:
+            effectivePlaymatEffect && effectivePlaymatEffect.id !== "clean"
+              ? effectivePlaymatEffect
+              : undefined,
+          onReady: () => {
+            // The compositor can finish inline, before the textures are
+            // assigned. Upload the print while the result is still held.
+            queueMicrotask(() => {
+              if (settled || lifetime.disposed) return;
+              if (openingRoll) {
+                renderer.initTexture(rawTex);
+                if (rawMetallicTex) renderer.initTexture(rawMetallicTex);
+              }
+              group.visible = true;
+              finishPlaymatLoad(true);
+            });
+          },
+          onError: (error) => {
+            console.error(error);
+            finishPlaymatLoad(false);
+          },
+        });
         let pbrCancelled = false;
         const cancel = (): void => {
           pbrCancelled = true;
           cancelArt();
+          releaseFinish?.();
           finishPlaymatLoad(false);
         };
         const tex = ownTex(rawTex);
@@ -2378,52 +2531,21 @@ export function mountLiveMatchScene(
           ? (activePlaymatAssetBaseUrl ?? "/")
           : `${activePlaymatAssetBaseUrl}/`;
 
-        const isHeroMarble = pbrProfile.heroSlug === "obsidian_and_gold_marble";
         const mat = ownMat(
           new THREE.MeshPhysicalMaterial({
-            map: isHeroMarble
-              ? loadPlaymatDirectTex(
-                  `${assetBase}materials/playmats/obsidian_and_gold_marble_albedo.png`,
-                  true,
-                )
-              : tex,
-            normalScale: new THREE.Vector2(
-              pbrProfile.normalScale,
-              pbrProfile.normalScale,
-            ),
-            roughness: 1.0,
-            metalness: isHeroMarble || metallicTex ? 1.0 : 0.0,
-            ...(isHeroMarble
-              ? {
-                  normalMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_normal.png`,
-                    false,
-                  ),
-                  metalnessMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_metallic.png`,
-                    false,
-                  ),
-                  roughnessMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_roughness.png`,
-                    false,
-                  ),
-                  aoMap: loadPlaymatDirectTex(
-                    `${assetBase}materials/playmats/obsidian_and_gold_marble_ao.png`,
-                    false,
-                  ),
-                }
-              : metallicTex
-                ? { metalnessMap: metallicTex }
-                : {}),
-            aoMapIntensity: pbrProfile.aoMapIntensity,
-            clearcoat: pbrProfile.clearcoat,
-            clearcoatRoughness: pbrProfile.clearcoatRoughness,
-            sheen: pbrProfile.sheen,
-            sheenRoughness: 0.45,
-            sheenColor: new THREE.Color(pbrProfile.sheenColor),
-            polygonOffset: true,
-            polygonOffsetFactor: 2,
-            polygonOffsetUnits: 2,
+            map: tex,
+            ...(bakedMaps ? bakedPlaymatMaterial(resolvedSpec, pbrProfile, bakedMaps) : {
+              normalScale: new THREE.Vector2(pbrProfile.normalScale, pbrProfile.normalScale),
+              roughness: 1,
+              metalness: metallicTex ? 1 : 0,
+              metalnessMap: metallicTex ?? null,
+              aoMapIntensity: pbrProfile.aoMapIntensity,
+              clearcoat: pbrProfile.clearcoat,
+              clearcoatRoughness: pbrProfile.clearcoatRoughness,
+              sheen: pbrProfile.sheen,
+              sheenRoughness: 0.45,
+              sheenColor: new THREE.Color(pbrProfile.sheenColor),
+            }),
           }),
         );
         if (pbrProfile.hasFoilGlint) {
@@ -2434,32 +2556,33 @@ export function mountLiveMatchScene(
             resolvedSpec.slug,
           );
         }
-        if (!isHeroMarble) {
+        if (!bakedMaps) {
           void resolvePlaymatPbrMaps(
             pbrProfile.surface,
             pbrProfile.edge,
             assetBase,
           ).then((maps) => {
-            if (pbrCancelled || lifetime.disposed) return;
+            if (!maps || pbrCancelled || lifetime.disposed) return;
             mat.normalMap = maps.normalMap;
             mat.roughnessMap = maps.roughnessMap;
             mat.aoMap = maps.aoMap;
             mat.needsUpdate = true;
+            materialsChanged = true;
             scheduleRender();
           });
         }
-        // True physical 3D rounded-corner neoprene playmat: beveled rubber base + UV-mapped rounded top.
-        const group = new THREE.Group();
-        const baseMesh = new THREE.Mesh(seatMatBaseGeo, seatMatBaseMat);
+        const { face, backing } = seatShape(resolvedSpec.edge.kind);
+        const baseMesh = new THREE.Mesh(backing, seatMatBaseMat);
         baseMesh.rotation.x = -Math.PI / 2;
-        baseMesh.position.y = 0.002;
         baseMesh.castShadow = true;
         baseMesh.receiveShadow = true;
-        const topMesh = new THREE.Mesh(seatMatTopGeo, mat);
+        const topMesh = new THREE.Mesh(face, mat);
         topMesh.rotation.x = -Math.PI / 2;
-        topMesh.position.y = 0.076;
+        topMesh.castShadow = false;
         topMesh.receiveShadow = true;
         group.add(baseMesh, topMesh);
+        const releaseFinish = attachPlaymatFinish(finish, group, baseMesh, topMesh);
+        atmosphere.attachGroup(group);
         seatPlaymatGroup.add(group);
         entry = {
           group,
@@ -2470,34 +2593,30 @@ export function mountLiveMatchScene(
           seatIndex: matSpec.seatIndex,
           isViewer: matSpec.isViewer,
           playmatId: matSpec.playmatId,
+          playmatEffectId: effectivePlaymatEffect?.id,
+          playmatEffectSeed: effectivePlaymatEffect?.seed,
+          finish,
           cosmeticVersion: playmatCosmeticVersion,
         };
         seatPlaymats.set(matSpec.seatId, entry);
       }
-      const cx = (matSpec.x / safeW - 0.5) * worldW;
-      const cz = (matSpec.y / safeH - 0.5) * WORLD_TABLE_HEIGHT;
-      const mw = (matSpec.width / safeW) * worldW;
-      const mh = (matSpec.height / safeH) * WORLD_TABLE_HEIGHT;
+      if (entry.finish?.id === "lgs_grime") {
+        const library = state.cards.find(
+          (card) => card.kind === "library" && card.key === matSpec.seatId + ":library",
+        );
+        positionPlaymatLibrary(entry.finish, matSpec, library);
+      }
       entry.group.position.set(cx, 0.002, cz);
       entry.group.scale.set(
         Math.max(0.5, mw) / PLAYMAT_UNIT_W,
         1,
         Math.max(0.5, mh) / PLAYMAT_UNIT_H,
       );
-      entry.group.visible = true;
-      playmatChairTargets.push({ worldX: cx, worldZ: cz });
-      seatPlaymatWorldPoses.push({
-        seatId: matSpec.seatId,
-        cx,
-        cz,
-        mw,
-        mh,
-        isViewer: matSpec.isViewer,
-      });
-      if (matSpec.isViewer) {
-        viewerMatBounds = { cx, cz, halfW: mw / 2, halfH: mh / 2 };
-      }
     }
+    matPoses = seatPlaymatWorldPoses;
+    syncAtmosphere();
+    syncDice();
+    syncCamera(state, resized || fovChanged);
     companions.sync(seatPlaymatWorldPoses, state.seatPets);
     if (seatSealsRig) {
       seatSealsRig.sync(
@@ -2507,7 +2626,15 @@ export function mountLiveMatchScene(
       );
     }
     if (loadedRoom && playmatChairTargets.length > 0) {
-      loadedRoom.alignChairsToPlaymats(playmatChairTargets);
+      const chairKey =
+        (state.roomReversed ? "R:" : "N:") +
+        playmatChairTargets
+          .map((t) => `${Math.round(t.worldX * 100)},${Math.round(t.worldZ * 100)}`)
+          .join("|");
+      if (chairKey !== lastChairTargetKey) {
+        lastChairTargetKey = chairKey;
+        loadedRoom.alignChairsToPlaymats(playmatChairTargets);
+      }
     }
     if (viewerMatBounds) {
       tabletopProps.alignToViewerPlaymat(
@@ -2520,15 +2647,47 @@ export function mountLiveMatchScene(
     } else {
       tabletopProps.alignToViewerPlaymat(0, 0, 10, 6, false);
     }
-    for (const [seatId, entry] of seatPlaymats) {
-      if (activePlaymats.has(seatId)) continue;
-      entry.group.visible = false;
+    for (const seatId of seatPlaymats.keys()) {
+      if (!activePlaymats.has(seatId)) removeSeatPlaymat(seatId);
     }
+    // The opening roll reserves the room before the gameplay layout arrives.
+    if (state.playmats?.length || state.cards.length) reportPlaymatsReady();
 
     const activeKeys = new Set<string>();
-    const handCards = state.cards.filter((c) => c.zone === "hand");
-    const handIndexByKey = new Map<string, number>();
-    handCards.forEach((c, idx) => handIndexByKey.set(c.key, idx));
+    rearFaces.length = 0;
+    const flame = usesFlame(activeQuality, reducedMotion);
+    animateRims = false;
+    // Reuse only an unambiguous visible face in its existing zone. Never
+    // correlate concealed cards, and never send a rendering ID to the engine.
+    const oldFaces = new Map<string, string | null>();
+    const newFaces = new Map<string, string | null>();
+    for (const card of lastCardsByKey.values()) {
+      const id = card.visualIdentity;
+      if (id) oldFaces.set(id, oldFaces.has(id) ? null : card.key);
+    }
+    for (const card of state.cards) {
+      const id = card.visualIdentity;
+      if (id) newFaces.set(id, newFaces.has(id) ? null : card.key);
+    }
+    for (const [id, key] of newFaces) {
+      const old = oldFaces.get(id);
+      if (!old || !key || old === key || actors.has(key)) continue;
+      const retained = actors.get(old);
+      if (!retained) continue;
+      actors.delete(old);
+      retained.key = key;
+      actors.set(key, retained);
+    }
+    lastHandIndexByKey.clear();
+    lastCardsByKey.clear();
+    let handCount = 0;
+    for (const card of state.cards) {
+      lastCardsByKey.set(card.key, card);
+      if (card.zone === "hand") {
+        lastHandIndexByKey.set(card.key, handCount++);
+      }
+    }
+    lastHandCount = handCount;
     const dragged = state.draggedCard ?? null;
     // Track placed battlefield card bounds so overlapping cards shingle cleanly above each other.
     const placedTableRects: Array<{
@@ -2538,117 +2697,153 @@ export function mountLiveMatchScene(
       maxZ: number;
       topY: number;
     }> = [];
+    let layersDirty = false;
 
     for (const card of state.cards) {
+      if (card.kind === "exile") {
+        if (!card.count) continue;
+        activeKeys.add(card.key);
+        let marker = exileMarkers.get(card.key);
+        if (!marker) {
+          marker = createExileMarker(markerGeometry);
+          boardGroup.add(marker);
+          exileMarkers.set(card.key, marker);
+        }
+        const pose = stageToTableWorld(card.x, card.y, card.width, state.stage);
+        marker.position.set(pose.x, 0.1, pose.z);
+        rearFaces.push({
+          position: marker.position, rowZ: pose.z, faceY: marker.position.y,
+          halfDepth: SLEEVE_WIDTH * pose.scale / 2,
+        });
+        marker.quaternion.copy(cardTargetQuaternion("pile", false, card.rotateDeg));
+        marker.scale.set(SLEEVE_WIDTH * pose.scale, SLEEVE_HEIGHT * pose.scale, 1);
+        continue;
+      }
       activeKeys.add(card.key);
+      const { id, surface } = surfaceFor(card.deck);
       let actor = actors.get(card.key);
-      if (!actor) {
-        actor = createActor(card);
+      if (!actor || actor.surfaceId !== id) {
+        if (actor) disposeActor(actor);
+        actor = createActor(card, id, surface);
         actors.set(card.key, actor);
+        layersDirty = true;
       }
 
       const desiredParent = card.zone === "hand" ? handGroup : boardGroup;
+      actor.thickness = card.thickness ?? 1;
+      applyCardScale(actor);
       if (actor.group.parent !== desiredParent) {
         desiredParent.add(actor.group);
         actor.zone = card.zone;
         actor.initialized = false;
+        layersDirty = true;
       }
 
-      const faceDown = card.kind === "back" || card.kind === "library";
+      const empty = card.zone === "pile" && card.count === 0;
+      // Keep the projection for picking, but an empty zone casts no shadow,
+      // shows no sleeve or outline, and contributes no physical stack height.
+      if (actor.group.visible !== !empty) {
+        actor.group.visible = !empty;
+        layersDirty = true;
+      }
+      const faceDown =
+        card.kind === "back" || card.kind === "library" || Boolean(card.faceDown);
       actor.faceDown = faceDown;
-      actor.backMesh.material = backMaterial(card.backSpec);
       actor.faceMesh.visible = !faceDown;
+      const showBack = faceDown;
+      if (actor.backLayer && actor.backLayer.visible !== showBack) {
+        actor.backLayer.visible = showBack;
+        if (actor.backingLayer) actor.backingLayer.visible = showBack;
+        layersDirty = true;
+      }
+      if (actor.frontFilmLayer && actor.frontFilmLayer.visible !== !faceDown) {
+        actor.frontFilmLayer.visible = !faceDown;
+        layersDirty = true;
+      }
 
-      if (!faceDown) {
-        const wantFoil = Boolean(card.foil);
-        const targetIridescence = wantFoil ? 0.85 : 0;
-        if (actor.faceMaterial.iridescence !== targetIridescence) {
-          actor.faceMaterial.iridescence = targetIridescence;
-          actor.faceMaterial.iridescenceIOR = 1.42;
-          actor.faceMaterial.iridescenceThicknessRange = [180, 540];
-          actor.faceMaterial.clearcoat = wantFoil ? 0.92 : 0.14;
-          actor.faceMaterial.clearcoatRoughness = wantFoil ? 0.12 : 0.42;
-          actor.faceMaterial.metalness = wantFoil ? 0.22 : 0.0;
-          actor.faceMaterial.needsUpdate = true;
-        }
-        const nextSourceKey = card.faceUrl
-          ? `url:${card.faceUrl}`
-          : `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`;
-        if (actor.faceSourceKey !== nextSourceKey) {
-          actor.faceSourceKey = nextSourceKey;
-          if (card.fallback) {
-            actor.faceMaterial.map = fallbackTextureFor(card.fallback);
-            actor.faceMaterial.color.setHex(0xffffff);
-            actor.faceMaterial.needsUpdate = true;
-          }
-          if (card.faceUrl) {
-            requestFaceTexture(card.faceUrl, actor, nextSourceKey);
-          }
+      // The same pile can reveal successive copies of one scan with different finishes.
+      const nextSourceKey = faceDown || empty ? "" : card.faceUrl
+        ? [
+            card.faceUrl,
+            card.print?.finish,
+            card.print?.originalFrame,
+            card.print?.neonColor,
+            card.print?.patternKind,
+            card.print?.borderColor,
+          ].join("|")
+        : `text:${card.fallback?.name ?? ""}:${card.fallback?.stats ?? ""}`;
+      if (actor.faceSourceKey !== nextSourceKey) {
+        materialsChanged = true;
+        actor.releaseFoil?.();
+        actor.releaseFoil = undefined;
+        actor.faceSourceKey = nextSourceKey;
+        actor.faceMaterial.map = !faceDown && !empty && !card.faceUrl && card.fallback
+          ? fallbackTextureFor(card.fallback)
+          : null;
+        actor.faceMaterial.color.setHex(actor.faceMaterial.map ? 0xffffff : 0xd8d0be);
+        actor.faceMaterial.needsUpdate = true;
+        if (!faceDown && !empty && card.faceUrl) {
+          requestFaceTexture(card.faceUrl, actor, nextSourceKey, card.print);
         }
       }
 
       const isDragged = dragged !== null && dragged.key === card.key;
-      const commandEdge = card.rim === "command" && !isDragged;
-      actor.rimMesh.geometry = commandEdge ? commandRimGeo : rimGeo;
-      actor.rimMaterial.opacity = commandEdge ? 0.7 : 0.92;
-      if (isDragged && dragged.overPlayZone) {
-        actor.rimMaterial.color.setHex(RIM_COLORS.teal);
-        actor.rimMesh.visible = true;
-      } else if (card.rim) {
-        actor.rimMaterial.color.setHex(RIM_COLORS[card.rim]);
-        actor.rimMesh.visible = true;
-      } else {
-        actor.rimMesh.visible = false;
+      // A gold or violet halo identifies the source even when a second,
+      // crisp blue edge advertises a legal play.
+      actor.sourceGlow.visible = Boolean(card.sourceZone);
+      actor.sourceGlow.material = card.sourceZone === "exile" ? exileGlow : commandGlow;
+      const rim = isDragged && dragged.overPlayZone ? "gold" : card.rim;
+      actor.rimMesh.visible = !!rim && rim !== card.sourceZone;
+      const playable = rim === "playable";
+      actor.rimMesh.geometry = playable || rim === "gold" || rim === "teal" ? sourceRimGeo : rimGeo;
+      if (playable && flame) {
+        flameLight ??= makeLight("flame");
+        actor.rimMesh.material = flameLight.material;
+        animateRims = true;
+      } else if (rim === "gold") {
+        actor.rimMesh.material = selectedLight;
+      } else if (playable || rim === "teal") {
+        actor.rimMesh.material = staticLight;
+      } else if (rim) {
+        actor.rimMesh.material = sharedRimMaterials[rim];
       }
 
-      syncStack(actor, card);
+      syncStack(actor, card, surface);
 
       const isHovered = !isDragged && state.hoveredKey === card.key;
+      if (actor.raised !== isHovered) {
+        actor.raised = isHovered;
+        actor.hoverAge = 0;
+      }
       if (card.zone === "hand") {
         if (isDragged) {
           const mapped = stageToHandLocal(
             dragged.x,
             dragged.y,
-            card.width,
+            Math.min(
+              Math.max(card.width * 1.45, state.stage.width * 0.18),
+              state.stage.height * 0.25,
+              state.stage.width * 0.45,
+            ),
             state.stage,
-            FOV_DEG,
-            HAND_DEPTH,
+            activeFovDeg,
+            HAND_DEPTH - 0.36,
           );
-          const tiltZ = THREE.MathUtils.clamp(-dragged.velocityX * 0.45, -16, 16);
+          const tiltZ = reducedMotion ? 0 : THREE.MathUtils.clamp(-dragged.velocityX * 0.24, -9, 9);
           const baseQuat = cardTargetQuaternion("hand", faceDown, tiltZ);
           if (dragged.overPlayZone) {
             const forwardPitch = new THREE.Quaternion().setFromAxisAngle(
               new THREE.Vector3(1, 0, 0),
-              -0.34,
+              -0.12,
             );
             baseQuat.multiply(forwardPitch);
           }
           actor.targetPosition.set(mapped.x, mapped.y, -HAND_DEPTH + 0.36);
-          actor.targetScale = mapped.scale * (dragged.overPlayZone ? 1.06 : 1.14);
+          actor.targetScale = mapped.scale;
           actor.targetQuaternion.copy(baseQuat);
         } else {
-          const mapped = stageToHandLocal(
-            card.x,
-            card.y,
-            card.width,
-            state.stage,
-            FOV_DEG,
-            HAND_DEPTH,
-          );
-          const handIdx = handIndexByKey.get(card.key) ?? 0;
-          const liftY = isHovered ? CARD_HEIGHT * mapped.scale * 0.3 : 0;
-          const liftZ = isHovered ? 0.18 : 0;
-          const scaleMult = isHovered ? 1.14 : 1;
-          const rotDeg = isHovered ? card.rotateDeg * 0.12 : card.rotateDeg;
-          actor.targetPosition.set(
-            mapped.x,
-            mapped.y + liftY,
-            -HAND_DEPTH + handIdx * 0.008 + liftZ,
-          );
-          actor.targetScale = mapped.scale * scaleMult;
-          actor.targetQuaternion.copy(
-            cardTargetQuaternion("hand", faceDown, rotDeg),
-          );
+          const handIdx = lastHandIndexByKey.get(card.key) ?? 0;
+          applyHandRestPose(actor, card, handIdx, handCount, state, isHovered);
         }
       } else {
         const mapped = stageToTableWorld(
@@ -2658,8 +2853,8 @@ export function mountLiveMatchScene(
           state.stage,
         );
         const stackHeight =
-          actor.stackCount * effectiveStackLayerStep * mapped.scale;
-        const hoverLift = isHovered ? 0.16 : 0;
+          actor.stackCount * surface.effectiveStackLayerStep * mapped.scale;
+        const hoverLift = isHovered && !empty ? 0.16 : 0;
         const tapped = Math.abs(card.rotateDeg % 180) > 45;
         const halfW = ((tapped ? SLEEVE_HEIGHT : SLEEVE_WIDTH) * mapped.scale) / 2;
         const halfH = ((tapped ? SLEEVE_WIDTH : SLEEVE_HEIGHT) * mapped.scale) / 2;
@@ -2667,7 +2862,7 @@ export function mountLiveMatchScene(
         const maxX = mapped.x + halfW;
         const minZ = mapped.z - halfH;
         const maxZ = mapped.z + halfH;
-        let baseY = 0.175;
+        let baseY = BOARD_Y;
         for (const prior of placedTableRects) {
           if (
             maxX > prior.minX &&
@@ -2678,46 +2873,67 @@ export function mountLiveMatchScene(
             baseY = Math.max(baseY, prior.topY);
           }
         }
-        const shingleStep = 0.068 * mapped.scale;
-        const layerY = baseY + stackHeight + hoverLift;
-        placedTableRects.push({
-          minX,
-          maxX,
-          minZ,
-          maxZ,
-          topY: baseY + stackHeight + shingleStep,
-        });
+        const shingleStep = 0.068 * mapped.scale * actor.thickness;
+        actor.baseBoardY = baseY + stackHeight;
+        const layerY = actor.baseBoardY + hoverLift;
+        if (!empty)
+          placedTableRects.push({
+            minX,
+            maxX,
+            minZ,
+            maxZ,
+            topY: baseY + stackHeight + shingleStep,
+          });
         actor.targetPosition.set(mapped.x, layerY, mapped.z);
+        if (card.zone === "pile" || card.rearRow) {
+          const faceY = actor.baseBoardY + Math.abs(faceOffset(faceDown)) * mapped.scale * actor.thickness;
+          rearFaces.push({
+            position: actor.group.position, target: actor.targetPosition,
+            rowZ: mapped.z, faceY, halfDepth: halfH,
+          });
+          if (!freeLookEnabled) {
+            actor.targetPosition.z = alignedRowDepth(cameraPose, mapped.z, BOARD_Y, faceY, halfH);
+          }
+        }
         actor.targetScale = mapped.scale;
-        actor.baseRotateDeg = card.rotateDeg;
-        // Snap tabletop cards cleanly to the nearest N/E/W/S cardinal facing toward the camera.
-        const viewRotateDeg = card.rotateDeg + cardinalFacingDeg;
         actor.targetQuaternion.copy(
-          cardTargetQuaternion(card.zone, faceDown, viewRotateDeg),
+          cardTargetQuaternion(card.zone, faceDown, card.rotateDeg),
         );
       }
 
-      if (!actor.initialized || reducedMotion) {
+      // A viewport change reprojects the whole fan in one frame. Springing
+      // between two coordinate systems leaves the outer cards offscreen.
+      if (!actor.initialized || reducedMotion || resized || fovChanged) {
+        const arriving = !actor.initialized && card.arrival && !reducedMotion && !resized && !fovChanged;
+        actor.posVel.set(0, 0, 0);
         actor.group.position.copy(actor.targetPosition);
         actor.group.quaternion.copy(actor.targetQuaternion);
         actor.currentScale = actor.targetScale;
-        actor.group.scale.setScalar(actor.currentScale);
+        if (arriving && card.arrival) {
+          const entry = stageToTableWorld(card.arrival.x, card.arrival.y, card.width, state.stage);
+          actor.group.position.set(entry.x, actor.baseBoardY + 1.8, entry.z);
+          actor.currentScale *= 1.35;
+        }
+        applyCardScale(actor);
         actor.initialized = true;
       }
     }
 
+    for (const [key, marker] of exileMarkers) {
+      if (activeKeys.has(key)) continue;
+      marker.removeFromParent();
+      marker.material.dispose();
+      exileMarkers.delete(key);
+    }
     for (const [key, actor] of actors) {
       if (activeKeys.has(key)) continue;
-      actor.group.removeFromParent();
-      if (actor.stackMesh) {
-        actor.stackMesh.dispose();
-        actor.stackMesh = null;
-      }
-      ownedMaterials.delete(actor.faceMaterial);
-      actor.faceMaterial.dispose();
-      ownedMaterials.delete(actor.rimMaterial);
-      actor.rimMaterial.dispose();
+      disposeActor(actor);
       actors.delete(key);
+      layersDirty = true;
+    }
+    if (layersDirty) {
+      materialsChanged = true;
+      cardLayers.rebuild(actors.values());
     }
 
     scheduleRender();
@@ -2737,12 +2953,8 @@ export function mountLiveMatchScene(
     }
     const { width, height } = currentStage;
     const rects = new Map<string, ProjectedCardRect>();
-    for (const [key, actor] of actors) {
-      if (freeLookEnabled && actor.zone === "hand") continue;
-      actor.group.updateWorldMatrix(true, false);
-      const hw = actor.cardWidth / 2;
-      const hh = actor.cardHeight / 2;
-      const z = (actor.faceDown ? -0.0265 : 0.015) * CARD_THICKNESS_SCALE;
+    const project = (key: string, mesh: THREE.Object3D, hw: number, hh: number, z: number) => {
+      if (!mesh.visible) mesh.updateWorldMatrix(true, false);
       corners[0]!.set(-hw, -hh, z);
       corners[1]!.set(hw, -hh, z);
       corners[2]!.set(hw, hh, z);
@@ -2754,7 +2966,7 @@ export function mountLiveMatchScene(
       let maxY = -Infinity;
       let allBehindCamera = true;
       for (const corner of corners) {
-        corner.applyMatrix4(actor.group.matrixWorld).project(camera);
+        corner.applyMatrix4(mesh.matrixWorld).project(camera);
         if (corner.z <= 1.0) allBehindCamera = false;
         const sx = (corner.x * 0.5 + 0.5) * width;
         const sy = (0.5 - corner.y * 0.5) * height;
@@ -2764,8 +2976,10 @@ export function mountLiveMatchScene(
         if (sy > maxY) maxY = sy;
       }
       if (allBehindCamera || !Number.isFinite(minX) || !Number.isFinite(maxX)) {
-        continue;
+        return;
       }
+      minY = Math.max(minY, 0);
+      if (maxY <= minY) return;
       const rectW = Math.max(1, maxX - minX);
       const rectH = Math.max(1, maxY - minY);
       rects.set(key, {
@@ -2776,14 +2990,25 @@ export function mountLiveMatchScene(
         centerX: (minX + maxX) / 2,
         centerY: (minY + maxY) / 2,
       });
+    };
+    for (const [key, actor] of actors) {
+      if (freeLookEnabled && actor.zone === "hand") continue;
+      project(key, actor.group, actor.cardWidth / 2, actor.cardHeight / 2, faceOffset(actor.faceDown));
     }
+    for (const [key, marker] of exileMarkers) project(key, marker, 0.5, 0.5, 0);
+    for (const [key, rect] of projectedSeats) rects.set(key, rect);
+    onProject(rects);
+  }
+
+  // Use the same camera projection for both the HTML badges and the 3D preview.
+  const projectedSeats = new Map<string, ProjectedCardRect>();
+  function projectSeats(): void {
+    const { width, height } = currentStage;
+    projectedSeats.clear();
     const labelPt = corners[0]!;
     const sealEdgePt = corners[1]!;
-    for (const [seatId, entry] of seatPlaymats) {
-      if (!entry.group.visible) continue;
-      const cx = entry.group.position.x;
-      const cz = entry.group.position.z;
-      const mh = entry.group.scale.z * PLAYMAT_UNIT_H;
+    for (const mat of matPoses) {
+      const { seatId } = mat;
       const anchor3d = seatSealsRig?.getAnchor(seatId) ?? null;
 
       if (anchor3d) {
@@ -2799,7 +3024,7 @@ export function mountLiveMatchScene(
           const sx = (labelPt.x * 0.5 + 0.5) * width;
           const sy = (0.5 - labelPt.y * 0.5) * height;
           const ex = (sealEdgePt.x * 0.5 + 0.5) * width;
-          const diamPx = Math.max(36, Math.round(Math.abs(ex - sx) * 2));
+          const diamPx = Math.max(36, Math.abs(ex - sx) * 2);
           const rect = {
             left: sx - diamPx / 2,
             top: sy - diamPx / 2,
@@ -2808,15 +3033,14 @@ export function mountLiveMatchScene(
             centerX: sx,
             centerY: sy,
           };
-          rects.set(`seat-label:${seatId}`, rect);
-          rects.set(`seat-board:${seatId}`, rect);
+          projectedSeats.set(`seat-board:${seatId}`, rect);
         }
         continue;
       }
 
       // Fallback anchor when 3D seals are not mounted (pushed cleanly behind lands/playmat).
-      const pushedZ = cz < 0 ? cz - mh * 0.66 : cz + mh * 0.66;
-      labelPt.set(cx, 0.25, pushedZ).project(camera);
+      const { sealX, z } = seatLanes(mat);
+      labelPt.set(sealX, 0.25, z).project(camera);
       if (
         labelPt.z <= 1.0 &&
         Number.isFinite(labelPt.x) &&
@@ -2832,27 +3056,80 @@ export function mountLiveMatchScene(
           centerX: bx,
           centerY: by,
         };
-        rects.set(`seat-label:${seatId}`, rect);
-        rects.set(`seat-board:${seatId}`, rect);
+        projectedSeats.set(`seat-board:${seatId}`, rect);
       }
     }
-    onProject(rects);
   }
 
   function renderFrame(now: number): void {
     rafId = 0;
-    if (lifetime.disposed) return;
+    if (lifetime.disposed || waitingForRoom || linkingMaterials) return;
+
+    const roomSignal = roomLoadAbort?.signal;
+    if (materialsChanged && roomSignal && !roomSignal.aborted) {
+      materialsChanged = false;
+      renderer.compile(scene, camera);
+      const warmBoard = reveal?.phase === "prepare" ? reveal : null;
+      const behindDice = openingRoll?.settled;
+      if (warmBoard || behindDice || hasPendingPrograms(renderer)) {
+        linkingMaterials = true;
+        const gl = renderer.getContext();
+        const warm = async () => {
+          // The hidden board may link now. Wait for queued uploads without
+          // blocking the browser on a draw or a synchronous uniform lookup.
+          // The reveal pass reflects these programs before the glide starts.
+          if (behindDice) {
+            if ("fenceSync" in gl) await drainUploads(gl, roomSignal);
+            return;
+          }
+          if (warmBoard) {
+            await prepareSurfaces(renderer, scene, [], roomSignal);
+            if ("fenceSync" in gl) await drainUploads(gl, roomSignal);
+            warmBoard.phase = "ready";
+          }
+          await preparePrograms(renderer, roomSignal, gl);
+        };
+        void warm().finally(() => {
+          linkingMaterials = false;
+          scheduleRender();
+        });
+        return;
+      }
+    }
+
+    // Never spend the camera move waiting for a late card shader. Its
+    // first visible frame starts after all initial gameplay materials link.
+    if (reveal && reveal.phase !== "moving") {
+      reveal.phase = "moving";
+      // Only anonymous backs enter from another seat's library. Public
+      // cards, including command-zone shortcuts, retain their own poses.
+      if (glide && !fastMode && !reducedMotion && reveal.onDeal) {
+        reveal.backs = [];
+        for (const actor of actors.values()) {
+          const match = /^(.+):back:(\d+)$/.exec(actor.key);
+          if (!match) continue;
+          const pile = actors.get(match[1] + ":library");
+          if (pile) reveal.backs.push({ actor, pile, slot: Number(match[2]) });
+        }
+      }
+      if (glide) glide = { ...glide, start: now, duration: fastMode ? 300 : 910, logarithmicDistance: true };
+    }
 
     const frameCpuStart = performance.now();
     playmatGlintTime.value = now * 0.001;
+    if (animateRims && flameLight) advanceFlame(flameLight.map, now);
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTick) / 1000));
     lastTick = now;
     const dampSpeed = fastMode ? 21 : 10.5;
     const alpha = reducedMotion ? 1 : 1 - Math.exp(-dampSpeed * dt);
 
     let animating = false;
+    let handMoved = false;
+    let boardMoved = false;
+    let cameraMoved = false;
     if (seatSealsRig?.update(now * 0.001, reducedMotion)) {
       animating = true;
+      boardMoved = true;
     }
 
     let shakeX = 0;
@@ -2864,6 +3141,7 @@ export function mountLiveMatchScene(
       const freq = 42;
       shakeX = Math.sin(shakeAge * freq) * shakeStrength * decay;
       shakeY = Math.cos(shakeAge * freq * 1.37) * shakeStrength * 0.65 * decay;
+      cameraMoved = true;
       if (u < 1) {
         animating = true;
       } else {
@@ -2872,270 +3150,83 @@ export function mountLiveMatchScene(
       }
     }
 
+    if (openingRoll) {
+      if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
+      boardMoved = true;
+      if (destination) {
+        const pose = openingRoll.camera(destination, activeFovDeg);
+        cameraMoved ||= pose !== cameraPose;
+        cameraPose = pose;
+      }
+    }
     if (freeLookEnabled) {
       orbitControls.update();
+      cameraMoved = true;
     } else {
-      // Dedicated calm, steady camera damping across pitch, zoom, yaw, and FOV so
-      // every camera transition feels grounded and unhurried instead of jumpy.
-      const camLerpSpeed = fastMode ? 6.5 : 3.4;
-      const camAlpha = reducedMotion ? 1 : 1 - Math.exp(-camLerpSpeed * dt);
-      if (Math.abs(targetPitch - currentPitch) > 0.0005) {
-        currentPitch = THREE.MathUtils.lerp(currentPitch, targetPitch, camAlpha);
-        animating = true;
-      } else {
-        currentPitch = targetPitch;
+      if (glide) {
+        cameraPose = sampleGlide(glide, now);
+        cameraMoved = true;
+        if (cameraPose === glide.to) glide = null;
+        else animating = true;
       }
-      if (Math.abs(targetDistScale - currentDistScale) > 0.0005) {
-        currentDistScale = THREE.MathUtils.lerp(
-          currentDistScale,
-          targetDistScale,
-          camAlpha,
+      if (cameraMoved || forceProject) {
+        applyCamera(cameraPose, shakeX, shakeY);
+        loadedRoom?.setOverheadCutaway(
+          !!openingRoll || camera.position.y > 26 || latestState?.tilted === false,
         );
-        animating = true;
-      } else {
-        currentDistScale = targetDistScale;
       }
-      // Always-on edge-resistance peek + Vaul-style discrete seat detent snapping during targeting:
-      // - In normal play (`edgePeekActive && !targetingActiveNow`): pushing near an edge
-      //   leans smoothly with tactile resistance toward neighboring seats without swapping boards.
-      // - During targeting (`targetingActiveNow`): the exact same weighted edge resistance builds
-      //   before committing a deliberate, smooth glide-snap to the neighboring seat's board.
-      if (edgePeekActive && detentMats.length > 0) {
-        if (snapCooldownSec > 0) {
-          snapCooldownSec = Math.max(0, snapCooldownSec - dt);
-        }
-        const cur =
-          detentMats.find((m) => m.seatId === detentSeatId) ?? detentMats[0]!;
-        const nx = targetingPointerNorm.x;
-        const ny = targetingPointerNorm.y;
-        // Ergonomic screen edge zones matching the DEV "Edge Pan Zones" overlay:
-        // Left/Right: tighter outer 9% (|nx| > 0.41)
-        // Top: top 22% (ny < -0.28), reaching 100% pull by y = 6% (ny = -0.44) cleanly inside the viewport
-        // Bottom: bottom 16% (ny > 0.34)
-        const dirX = nx < -0.41 ? -1 : nx > 0.41 ? 1 : 0;
-        const dirY = ny < -0.28 ? -1 : ny > 0.34 ? 1 : 0;
-        const pX =
-          dirX !== 0 ? Math.min(1, (Math.abs(nx) - 0.41) / 0.08) : 0;
-        const pY =
-          dirY < 0
-            ? Math.min(1, (-0.28 - ny) / 0.16)
-            : dirY > 0
-              ? Math.min(1, (ny - 0.34) / 0.14)
-              : 0;
-        const worldDx = targetingSideDir * dirX;
-        const worldDz = targetingSideDir * dirY;
-
-        let neighbor: (typeof detentMats)[number] | null = null;
-        if (dirX !== 0 || dirY !== 0) {
-          const others = detentMats.filter((m) => m.seatId !== cur.seatId);
-          if (worldDx !== 0 && worldDz !== 0) {
-            const diag = others.filter(
-              (m) =>
-                (m.cx - cur.cx) * worldDx > 3 && (m.cz - cur.cz) * worldDz > 3,
-            );
-            diag.sort(
-              (a, b) =>
-                Math.hypot(a.cx - cur.cx, a.cz - cur.cz) -
-                Math.hypot(b.cx - cur.cx, b.cz - cur.cz),
-            );
-            neighbor = diag[0] ?? null;
-          }
-          if (!neighbor && worldDx !== 0) {
-            const sameRow = others.filter(
-              (m) =>
-                (m.cx - cur.cx) * worldDx > 3 && Math.abs(m.cz - cur.cz) < 4,
-            );
-            const pool =
-              sameRow.length > 0
-                ? sameRow
-                : others.filter((m) => (m.cx - cur.cx) * worldDx > 3);
-            pool.sort(
-              (a, b) =>
-                Math.hypot(a.cx - cur.cx, a.cz - cur.cz) -
-                Math.hypot(b.cx - cur.cx, b.cz - cur.cz),
-            );
-            neighbor = pool[0] ?? null;
-          }
-          if (!neighbor && worldDz !== 0) {
-            const across = others.filter((m) => (m.cz - cur.cz) * worldDz > 3);
-            across.sort(
-              (a, b) =>
-                Math.abs(a.cx - cur.cx) - Math.abs(b.cx - cur.cx) ||
-                Math.abs(a.cz - cur.cz) - Math.abs(b.cz - cur.cz),
-            );
-            neighbor = across[0] ?? null;
-          }
-        }
-
-        let peekX = 0;
-        let peekZ = 0;
-        if (neighbor) {
-          const p = Math.max(pX, pY);
-          // Quadratic-entry hyperbolic resistance curve: starts whisper-soft at the
-          // edge threshold and builds tactile, unmistakable resistance toward the bezel.
-          const q = p * p;
-          const resist = q / (q + 0.42);
-          peekX = THREE.MathUtils.clamp(
-            (neighbor.cx - cur.cx) * 0.24 * resist,
-            -4.8,
-            4.8,
-          );
-          peekZ = THREE.MathUtils.clamp(
-            (neighbor.cz - cur.cz) * 0.25 * resist,
-            -3.8,
-            3.8,
-          );
-          if (targetingActiveNow) {
-            if (snapCooldownSec <= 0) {
-              const dirKey = `${dirX},${dirY}`;
-              if (edgeDwellDir === dirKey) {
-                edgeDwellSec += dt * (0.45 + p * 0.95);
-              } else {
-                edgeDwellDir = dirKey;
-                edgeDwellSec = dt * 0.5;
-              }
-              animating = true;
-              // Require sustained intentional push against the resistance before snapping.
-              if (edgeDwellSec >= 0.62 || (p > 0.92 && edgeDwellSec >= 0.42)) {
-                detentSeatId = neighbor.seatId;
-                edgeDwellDir = null;
-                edgeDwellSec = 0;
-                snapCooldownSec = 0.72;
-                peekX = 0;
-                peekZ = 0;
-              }
-            } else {
-              animating = true;
-            }
-          }
-        } else {
-          edgeDwellDir = null;
-          edgeDwellSec = 0;
-          if (dirX === 0 && dirY === 0) {
-            snapCooldownSec = Math.min(snapCooldownSec, 0.12);
-          }
-        }
-
-        const activeDetent =
-          detentMats.find((m) => m.seatId === detentSeatId) ?? cur;
-        const tuneX = latestState?.cameraTuning?.lookXOffset ?? 0;
-        const tuneZ = latestState?.cameraTuning?.lookZOffset ?? 0;
-        targetLookX = activeDetent.cx + peekX + tuneX;
-        targetLookZ =
-          activeDetent.cz +
-          targetingSideDir * activeDetent.mh * 0.02 +
-          peekZ +
-          tuneZ;
-      }
-
-      // Second-order critically damped momentum spring for camera pan: slow, steady,
-      // and deeply grounded so every resistance lean and seat transition feels unhurried.
-      if (reducedMotion) {
-        currentLookX = targetLookX;
-        currentLookZ = targetLookZ;
-        camLookXVel = 0;
-        camLookZVel = 0;
-      } else {
-        const camStiff = fastMode ? 38 : 18;
-        const camDamp = fastMode ? 12.8 : 9.0;
-        if (
-          Math.abs(targetLookX - currentLookX) > 0.002 ||
-          Math.abs(camLookXVel) > 0.01
-        ) {
-          const forceX = (targetLookX - currentLookX) * camStiff - camLookXVel * camDamp;
-          camLookXVel += forceX * dt;
-          currentLookX += camLookXVel * dt;
-          animating = true;
-        } else {
-          currentLookX = targetLookX;
-          camLookXVel = 0;
-        }
-        if (
-          Math.abs(targetLookZ - currentLookZ) > 0.002 ||
-          Math.abs(camLookZVel) > 0.01
-        ) {
-          const forceZ = (targetLookZ - currentLookZ) * camStiff - camLookZVel * camDamp;
-          camLookZVel += forceZ * dt;
-          currentLookZ += camLookZVel * dt;
-          animating = true;
-        } else {
-          currentLookZ = targetLookZ;
-          camLookZVel = 0;
-        }
-      }
-      if (Math.abs(targetYaw - currentYaw) > 0.001) {
-        currentYaw = THREE.MathUtils.lerp(currentYaw, targetYaw, camAlpha);
-        animating = true;
-      } else {
-        currentYaw = targetYaw;
-      }
-      if (Math.abs(targetFovDeg - currentFovDeg) > 0.03) {
-        currentFovDeg = THREE.MathUtils.lerp(currentFovDeg, targetFovDeg, camAlpha);
-        animating = true;
-      } else {
-        currentFovDeg = targetFovDeg;
-      }
-      if (Math.abs(camera.fov - currentFovDeg) > 0.02) {
-        camera.fov = currentFovDeg;
-        camera.updateProjectionMatrix();
-      }
-      const handFovScale =
-        Math.tan(THREE.MathUtils.degToRad(currentFovDeg) * 0.5) /
-        Math.tan(THREE.MathUtils.degToRad(FOV_DEG) * 0.5);
-      // Scale only X and Y (keeping Z fixed at -HAND_DEPTH) so hand cards stay 100%
-      // identical in screen size and position across seated view and Overview!
-      handGroup.scale.set(handFovScale, handFovScale, 1);
-      // Instant N/E/W/S cardinal flip whenever the camera crosses a 45-degree quadrant
-      // so tabletop cards snap upright toward the camera instead of visibly spinning.
-      const nextCardinalDeg = Math.round(currentYaw / (Math.PI / 2)) * 90;
-      if (nextCardinalDeg !== cardinalFacingDeg) {
-        cardinalFacingDeg = nextCardinalDeg;
-        for (const actor of actors.values()) {
-          if (actor.zone === "hand") continue;
-          const snapped = cardTargetQuaternion(
-            actor.zone,
-            actor.faceDown,
-            actor.baseRotateDeg + cardinalFacingDeg,
-          );
-          actor.targetQuaternion.copy(snapped);
-          actor.group.quaternion.copy(snapped);
-        }
-      }
-      updateCameraTransform(
-        currentPitch,
-        currentDistScale,
-        currentLookX,
-        currentLookZ,
-        currentYaw,
-        shakeX,
-        shakeY,
-      );
-      loadedRoom?.setOverheadCutaway(
-        camera.position.y > 26 || latestState?.tilted === false,
-      );
     }
 
     const draggedKeyNow = latestState?.draggedCard?.key ?? null;
+    if (cameraMoved || forceProject) {
+      if (!freeLookEnabled) alignRearFaces(cameraPose);
+      projectSeats();
+      const key = latestState?.hoveredKey;
+      if (latestState && key && key !== draggedKeyNow) {
+        const actor = actors.get(key);
+        const card = lastCardsByKey.get(key);
+        if (actor && card?.zone === "hand") {
+          applyHandRestPose(actor, card, lastHandIndexByKey.get(key) ?? 0, lastHandCount, latestState, true);
+        }
+      }
+    }
     const cardStiff = fastMode ? 220 : 120;
     const cardDamp = fastMode ? 29.5 : 21.8;
+    // Keep the hand's scale, rotation and travel together during fast sweeps.
+    const handAlpha = reducedMotion ? 1 : 1 - Math.exp(-(fastMode ? 36 : 24) * dt);
     for (const actor of actors.values()) {
       const isActivelyDragged = draggedKeyNow === actor.key;
-      if (reducedMotion || isActivelyDragged) {
+      const inHand = actor.group.parent === handGroup && !isActivelyDragged;
+      const isHandActor = actor.group.parent === handGroup;
+      let actorMoved = false;
+      let poseAlpha = inHand ? handAlpha : alpha;
+      if (inHand && !reducedMotion && actor.hoverAge < .24) {
+        // Ease into the lift. A brief sweep across the lip should barely
+        // nudge each card. The settled size still matches Arena's reading view.
+        const rate = fastMode ? 48 : 32;
+        const elapsed = actor.hoverAge * rate;
+        const step = Math.min(dt, actor.hoverAge === 0 ? 1 / 60 : dt);
+        poseAlpha = 1 - (1 + rate * step / (1 + elapsed)) * Math.exp(-rate * step);
+        actor.hoverAge += step;
+      }
+      if (reducedMotion || isActivelyDragged || inHand) {
         actor.posVel.set(0, 0, 0);
         if (actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5) {
           actor.group.position.lerp(
             actor.targetPosition,
-            reducedMotion ? 1 : Math.min(1, alpha * 1.4),
+            isActivelyDragged ? Math.min(1, alpha * 1.4) : poseAlpha,
           );
           animating = true;
-        } else {
+          actorMoved = true;
+        } else if (!actor.group.position.equals(actor.targetPosition)) {
           actor.group.position.copy(actor.targetPosition);
+          actorMoved = true;
         }
       } else if (
         actor.group.position.distanceToSquared(actor.targetPosition) > 1e-5 ||
         actor.posVel.lengthSq() > 1e-4
       ) {
-        // Second-order momentum spring so hand hovers and card travel build velocity
+        // Second-order momentum spring so board cards build velocity
         // smoothly from rest and glide cleanly into place without feeling jumpy.
         const ax =
           (actor.targetPosition.x - actor.group.position.x) * cardStiff -
@@ -3153,29 +3244,43 @@ export function mountLiveMatchScene(
         actor.group.position.y += actor.posVel.y * dt;
         actor.group.position.z += actor.posVel.z * dt;
         animating = true;
-      } else {
+        actorMoved = true;
+      } else if (
+        !actor.group.position.equals(actor.targetPosition) ||
+        actor.posVel.lengthSq() > 0
+      ) {
         actor.group.position.copy(actor.targetPosition);
         actor.posVel.set(0, 0, 0);
+        actorMoved = true;
       }
 
       if (actor.group.quaternion.angleTo(actor.targetQuaternion) > 0.001) {
-        actor.group.quaternion.slerp(actor.targetQuaternion, alpha);
+        actor.group.quaternion.slerp(actor.targetQuaternion, poseAlpha);
         animating = true;
-      } else {
+        actorMoved = true;
+      } else if (!actor.group.quaternion.equals(actor.targetQuaternion)) {
         actor.group.quaternion.copy(actor.targetQuaternion);
+        actorMoved = true;
       }
 
       if (Math.abs(actor.targetScale - actor.currentScale) > 0.0005) {
         actor.currentScale = THREE.MathUtils.lerp(
           actor.currentScale,
           actor.targetScale,
-          alpha,
+          poseAlpha,
         );
-        actor.group.scale.setScalar(actor.currentScale);
+        applyCardScale(actor);
         animating = true;
+        actorMoved = true;
       } else if (actor.currentScale !== actor.targetScale) {
         actor.currentScale = actor.targetScale;
-        actor.group.scale.setScalar(actor.currentScale);
+        applyCardScale(actor);
+        actorMoved = true;
+      }
+
+      if (actorMoved) {
+        if (isHandActor) handMoved = true;
+        else boardMoved = true;
       }
     }
 
@@ -3184,15 +3289,62 @@ export function mountLiveMatchScene(
       if (vfx.hasActive) animating = true;
     }
 
+    collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
+    const animateRoom = !reducedMotion && activeProfile.vfxEnabled;
+    for (const [key, marker] of exileMarkers) {
+      marker.material.uniforms.hover!.value = key === latestState?.hoveredKey ? 1 : 0;
+    }
+    loadedRoom?.effects?.beginFrame(animateRoom ? Math.max(0, now - roomStartedAt) * 0.001 : 0);
+    if (reveal) {
+      const progress = glide && !freeLookEnabled ? (now - glide.start) / glide.duration : 1;
+      if (progress >= 0.68 && reveal.onDeal) {
+        reveal.onDeal();
+        reveal.onDeal = undefined;
+      }
+      for (const { actor, pile, slot } of reveal.backs ?? []) {
+        const start = 0.43 + Math.min(slot, 6) * 0.046;
+        const u = THREE.MathUtils.smoothstep(progress, start, start + 0.29);
+        actor.group.position.lerpVectors(pile.targetPosition, actor.targetPosition, u);
+        actor.group.position.y += (1 - u) * (0.12 + slot * 0.012) + 1.7 * Math.sin(Math.PI * u);
+        actor.group.quaternion.slerpQuaternions(pile.targetQuaternion, actor.targetQuaternion, u);
+        actor.posVel.set(0, 0, 0);
+      }
+      if (reveal.roll) {
+        for (const mat of matPoses) {
+          const entry = seatPlaymats.get(mat.seatId);
+          if (entry) entry.group.position.z = reveal.roll.matZ(mat.cz, mat.mh, progress);
+        }
+        diceSets.arrive(progress);
+      }
+      handGroup.position.y = THREE.MathUtils.smoothstep(progress, 0.5, 1) - 1;
+      boardMoved = true;
+    }
+    if (diceSets.update(now, reducedMotion)) {
+      boardMoved = animating = true;
+    }
     if (tabletopProps.hasActive) {
       tabletopProps.step(dt);
+      boardMoved = true;
       if (tabletopProps.hasActive) animating = true;
     }
 
+    if (boardMoved) boardShadowCheckNeeded = true;
+    handOnlySync = handMoved && !boardMoved && !boardShadowCheckNeeded;
+
     if (currentStage.width > 0 && currentStage.height > 0) {
       renderer.render(scene, camera);
-      projectActors();
+      openingRoll?.afterDraw();
+      if (reveal && (!glide || freeLookEnabled)) {
+        const finished = reveal;
+        reveal = null;
+        finished.roll?.dispose();
+        finished.onRevealed();
+      }
+      if (forceProject || cameraMoved || handMoved || boardMoved) {
+        forceProject = false;
+        projectActors();
+      }
     }
 
     if (options.onMetrics) {
@@ -3208,7 +3360,7 @@ export function mountLiveMatchScene(
           cpuMs: Number((metricsCpuSum / Math.max(1, metricsFrameCount)).toFixed(2)),
           drawCalls: renderer.info.render.calls,
           triangles: renderer.info.render.triangles,
-          roomId: activeRoomId,
+          roomId: loadedRoom?.roomId ?? null,
           roomLoaded: loadedRoom !== null,
           glbSizeMB: loadedRoom?.manifest.glbSizeMB ?? null,
           quality: activeQuality,
@@ -3222,6 +3374,9 @@ export function mountLiveMatchScene(
     dirty = false;
     if (animating || dirty) {
       rafId = requestAnimationFrame(renderFrame);
+    } else if (animateRims || (animateRoom && loadedRoom?.effects?.drawn)) {
+      // A still table need not run at the display refresh rate for ambient effects.
+      rimTimer = window.setTimeout(scheduleRender, 46);
     }
   }
 
@@ -3236,54 +3391,17 @@ export function mountLiveMatchScene(
     roomLoadAbort = new AbortController();
     const signal = roomLoadAbort.signal;
 
-    if (
-      request.roomId === PROCEDURAL_FELT_ROOM_ID ||
-      !request.manifestUrl
-    ) {
-      if (loadedRoom) {
-        loadedRoom.dispose();
-        loadedRoom = null;
-      }
-      activeRoomId = PROCEDURAL_FELT_ROOM_ID;
-      roomLoading = false;
-      hasResolvedInitialRoom = true;
-      syncEnvironmentAndLighting();
-      if (!hasSnappedInitialCamera && latestState) {
-        hasSnappedInitialCamera = true;
-        applyState(latestState);
-        currentPitch = targetPitch;
-        currentDistScale = targetDistScale;
-        currentFovDeg = targetFovDeg;
-        currentLookX = targetLookX;
-        currentLookZ = targetLookZ;
-        currentYaw = targetYaw;
-        camera.fov = currentFovDeg;
-        camera.updateProjectionMatrix();
-        updateCameraTransform(
-          currentPitch,
-          currentDistScale,
-          currentLookX,
-          currentLookZ,
-          currentYaw,
-        );
-      }
-      options.onLoadProgress?.(1.0);
-      scheduleRender();
-      return { status: "success", data: { roomId: PROCEDURAL_FELT_ROOM_ID } };
+    if (!request.manifestUrl?.trim()) {
+      return { status: "fail", reason: "Room manifest URL required" };
     }
-
-    if (loadedRoom && loadedRoom.roomId === request.roomId) {
-      roomLoading = false;
-      hasResolvedInitialRoom = true;
+    if (!waitingForRoom && loadedRoom?.roomId === request.roomId) {
       return { status: "success", data: { roomId: request.roomId } };
     }
-
-    roomLoading = true;
-    syncEnvironmentAndLighting();
 
     const result = await loadBakedRoom({
       roomId: request.roomId,
       manifestUrl: request.manifestUrl,
+      loadCandleFlow: () => loadWick(activePlaymatAssetBaseUrl ?? "/"),
       dracoPath:
         request.dracoPath ??
         joinAssetUrl(dirnameUrl(request.manifestUrl), "draco/"),
@@ -3291,9 +3409,8 @@ export function mountLiveMatchScene(
       renderer,
       maxAnisotropy,
       signal,
-      onProgress: options.onLoadProgress,
-      onTextureReady: () => {
-        if (!lifetime.disposed) scheduleRender();
+      onProgress: (fraction) => {
+        if (!signal.aborted && !lifetime.disposed) options.onLoadProgress?.(fraction);
       },
     });
 
@@ -3302,66 +3419,53 @@ export function mountLiveMatchScene(
       return { status: "fail", reason: "Room load superseded" };
     }
 
-    if (result.status === "fail") {
-      roomLoading = false;
-      hasResolvedInitialRoom = true;
-      syncEnvironmentAndLighting();
-      scheduleRender();
-      console.warn(
-        `Unable to load 3D room "${request.roomId}", keeping fallback tabletop:`,
-        result.reason,
-      );
-      return result;
-    }
+    if (result.status === "fail") return result;
 
-    if (loadedRoom) {
-      loadedRoom.dispose();
-    }
+    loadedRoom?.dispose();
     loadedRoom = result.data;
-    activeRoomId = result.data.roomId;
-    roomLoading = false;
-    hasResolvedInitialRoom = true;
+    roomStartedAt = performance.now();
+    lastChairTargetKey = "";
+    boardShadowCheckNeeded = true;
+    forceProject = true;
     roomContainer.add(loadedRoom.root);
     syncEnvironmentAndLighting();
     if (latestState) {
-      applyState(latestState);
-      if (!hasSnappedInitialCamera && !freeLookEnabled) {
-        hasSnappedInitialCamera = true;
-        currentPitch = targetPitch;
-        currentDistScale = targetDistScale;
-        currentFovDeg = targetFovDeg;
-        currentLookX = targetLookX;
-        currentLookZ = targetLookZ;
-        currentYaw = targetYaw;
-        camera.fov = currentFovDeg;
-        camera.updateProjectionMatrix();
-        updateCameraTransform(
-          currentPitch,
-          currentDistScale,
-          currentLookX,
-          currentLookZ,
-          currentYaw,
-        );
-      }
+      const current = latestState;
+      latestState = null;
+      applyState(current);
     }
-    // Pre-compile all custom Cycles lightmap & PBR shaders off-thread via
-    // KHR_parallel_shader_compile so the Spellwake morph loader never freezes
-    // on a synchronous ~800ms shader-compile stall on the first render frame.
     options.onLoadProgress?.(0.92);
-    if (typeof renderer.compileAsync === "function") {
-      try {
-        await renderer.compileAsync(scene, camera);
-      } catch {
-        // Fallback to standard first-frame compilation on drivers without parallel compile.
-      }
+    if (waitingForRoom) {
+      const gl = renderer.getContext();
+      // Start linking during uploads. The room, hand and playmats can all
+      // change shader variants while the previous links are still running.
+      const { detailMaps } = loadedRoom;
+      renderer.compile(scene, camera);
+      await prepareSurfaces(renderer, scene, detailMaps, signal);
+      if ("fenceSync" in gl) await drainUploads(gl, signal);
+      await preparePrograms(renderer, signal, gl, () => {
+        materialsChanged = false;
+        renderer.compile(scene, camera);
+      });
+    } else {
+      await renderer.compileAsync(scene, camera);
     }
     if (lifetime.disposed || signal.aborted) {
       return { status: "fail", reason: "Room load superseded" };
     }
+    const firstDraw = waitingForRoom;
+    waitingForRoom = false;
+    if (firstDraw) {
+      // Draw in the same task as the final material check. Letting another
+      // frame slip in here can attach an unlinked shader before the first draw.
+      cancelAnimationFrame(rafId);
+      renderFrame(performance.now());
+    } else {
+      scheduleRender();
+    }
     options.onLoadProgress?.(1.0);
-    scheduleRender();
 
-    return { status: "success", data: { roomId: activeRoomId } };
+    return { status: "success", data: { roomId: request.roomId } };
   }
 
   function captureScreenshot(
@@ -3376,18 +3480,10 @@ export function mountLiveMatchScene(
     const savedHandVisible = handGroup.visible;
 
     try {
-      if (opts.tiltedOverride !== undefined) {
-        const pitch = opts.tiltedOverride
-          ? activeCameraAngle === "room" && loadedRoom
-            ? PITCH_SEAT_ROOM
-            : PITCH_SEAT_CLASSIC
-          : PITCH_OVERVIEW;
-        updateCameraTransform(
-          pitch,
-          opts.tiltedOverride ? 0.98 : 1.08,
-          currentLookX,
-          currentLookZ,
-        );
+      if (opts.tiltedOverride !== undefined && latestState) {
+        const pose = frameTable(matPoses, { ...latestState, tilted: opts.tiltedOverride }, activeFovDeg);
+        applyCamera(pose);
+        alignRearFaces(pose);
         handGroup.visible = opts.tiltedOverride;
       }
 
@@ -3440,8 +3536,57 @@ export function mountLiveMatchScene(
         camera.quaternion.copy(savedQuat);
         camera.updateMatrixWorld(true);
         handGroup.visible = savedHandVisible;
+        alignRearFaces(freeLookEnabled ? null : cameraPose);
         renderer.render(scene, camera);
       }
+    }
+  }
+
+  function reverseFor(seatId: string) {
+    const actor = actors.get(seatId + ":library");
+    if (!actor || lifetime.disposed) return;
+    const deck = deckSurfaces.get(actor.surfaceId);
+    if (!deck || !deck.sleeveBackMat.visible) return;
+    const back = new THREE.Group();
+    back.quaternion.copy(cardTargetQuaternion("pile", true, 0));
+    for (const part of [...actor.layers, ...actor.group.children]) {
+      if (part instanceof THREE.Mesh &&
+          (part.material === deck.sleeveBackMat || part.material === deck.sleeveSeamMat ||
+           part.material === deck.backing || part.material === deck.sleeveStockMat)) {
+        back.add(part.clone(false));
+      }
+    }
+    return libraryBackStage(renderer, scene, back);
+  }
+
+  async function openingBack(seatId: string) {
+    const signal = roomLoadAbort?.signal;
+    if (!signal || signal.aborted) return;
+    let stage: ReturnType<typeof reverseFor>;
+    try {
+      stage = reverseFor(seatId);
+      if (!stage) return;
+      await stage.prepare(signal);
+      return signal.aborted || lifetime.disposed ? undefined : stage.capture();
+    } catch {
+      // A failed still must not prevent the player from answering a mulligan.
+      if (!signal.aborted && !lifetime.disposed) console.warn("library_back_render_failed");
+      return undefined;
+    } finally {
+      stage?.dispose();
+    }
+  }
+
+  function libraryBack(seatId: string): string | undefined {
+    let stage: ReturnType<typeof reverseFor>;
+    try {
+      stage = reverseFor(seatId);
+      return stage?.capture();
+    } catch {
+      console.warn("library_back_render_failed");
+      return undefined;
+    } finally {
+      stage?.dispose();
     }
   }
 
@@ -3459,7 +3604,14 @@ export function mountLiveMatchScene(
     }
   };
   const onContextRestored = (): void => {
-    if (latestState) applyState(latestState);
+    keyLight.shadow.needsUpdate = true;
+    boardShadowCheckNeeded = true;
+    forceProject = true;
+    if (latestState) {
+      const current = latestState;
+      latestState = null;
+      applyState(current);
+    }
   };
   canvas.addEventListener("webglcontextlost", onContextLost, {
     signal: lifetime.signal,
@@ -3474,11 +3626,17 @@ export function mountLiveMatchScene(
     loadedRoom = null;
     vfx.dispose();
     companions.dispose();
+    for (const marker of exileMarkers.values()) marker.material.dispose();
+    exileMarkers.clear();
+    markerGeometry.dispose();
     tabletopProps.dispose();
+    diceSets.dispose();
+    openingRoll?.dispose();
+    reveal?.roll?.dispose();
     seatSealsRig?.dispose();
     orbitControls.dispose();
-    for (const back of backMaterials.values()) back.cancel();
-    backMaterials.clear();
+    for (const surface of deckSurfaces.values()) surface.cancel?.();
+    deckSurfaces.clear();
     for (const entry of seatPlaymats.values()) {
       entry.cancel();
     }
@@ -3489,23 +3647,22 @@ export function mountLiveMatchScene(
     urlTextures.clear();
     urlPending.clear();
     fallbackTextures.clear();
-    cancelSleevePaint?.();
-    cancelSleevePaint = null;
-    sleeveImg.onload = null;
-    sleeveImg.onerror = null;
+    window.clearTimeout(rimTimer);
     if (rafId !== 0) {
       cancelAnimationFrame(rafId);
       rafId = 0;
     }
     for (const actor of actors.values()) {
+      actor.releaseFoil?.();
       actor.group.removeFromParent();
       if (actor.stackMesh) actor.stackMesh.dispose();
     }
+    cardLayers.dispose();
     actors.clear();
     for (const geo of ownedGeometries) geo.dispose();
     for (const mat of ownedMaterials) mat.dispose();
     for (const tex of ownedTextures) tex.dispose();
-    studioEnvTarget.dispose();
+    studioEnvTarget?.dispose();
     keyLight.shadow.dispose();
     scene.clear();
     renderer.dispose();
@@ -3515,15 +3672,8 @@ export function mountLiveMatchScene(
     if (lifetime.disposed) return;
 
     let sleeveDirty = false;
-    if (next.sleeveUrl !== undefined && next.sleeveUrl !== activeSleeveUrl) {
-      activeSleeveUrl = next.sleeveUrl;
-      sleeveDirty = true;
-    }
-    if (
-      next.sleeveFallbackUrl !== undefined &&
-      next.sleeveFallbackUrl !== activeSleeveFallbackUrl
-    ) {
-      activeSleeveFallbackUrl = next.sleeveFallbackUrl;
+    if (next.backSpec !== undefined && next.backSpec?.id !== activeBackSpec?.id) {
+      activeBackSpec = next.backSpec;
       sleeveDirty = true;
     }
     if (
@@ -3539,9 +3689,6 @@ export function mountLiveMatchScene(
     ) {
       activeSleeveSpec = next.sleeveSpec;
       sleeveDirty = true;
-    }
-    if (sleeveDirty) {
-      applySleeveAppearance();
     }
 
     let playmatDirty = false;
@@ -3567,11 +3714,11 @@ export function mountLiveMatchScene(
         playmatDirty = true;
       }
     }
-    if (playmatDirty) {
-      playmatCosmeticVersion += 1;
-      if (latestState) {
-        applyState(latestState);
-      }
+    if (playmatDirty) playmatCosmeticVersion += 1;
+    if ((playmatDirty || sleeveDirty) && latestState) {
+      const current = latestState;
+      latestState = null;
+      applyState(current);
     }
 
     if (next.deckBoxColors !== undefined) {
@@ -3599,6 +3746,38 @@ export function mountLiveMatchScene(
     },
     setCosmetics,
     setRoom,
+    openingGesture(gesture) {
+      if (!openingRoll?.input(gesture)) return false;
+      scheduleRender();
+      return true;
+    },
+    setOpeningRoll(dice, onSettled, onReady, onDeal) {
+      if (lifetime.disposed) return;
+      if (!dice?.length || !openingRoll?.matches(dice)) {
+        if (!openingRoll && !dice?.length && !onSettled) return;
+        const next = dice?.length ? new OpeningRoll(dice) : null;
+        reveal?.roll?.dispose();
+        reveal = !next && onSettled
+          ? { roll: openingRoll, phase: "prepare", onRevealed: onSettled, onDeal }
+          : null;
+        if (!reveal) openingRoll?.dispose();
+        openingRoll = next;
+        if (next) {
+          atmosphere.attachGroup(next.group);
+          scene.add(next.group);
+        }
+        if (reveal?.roll) syncDice(reveal.roll);
+        // Three compiles hidden groups, so incoming gameplay can link
+        // while the dice remain on an uncluttered stretch of walnut.
+        boardGroup.visible = !next;
+        handGroup.position.y = 0;
+        handGroup.visible = !freeLookEnabled && !next;
+        boardShadowCheckNeeded = forceProject = materialsChanged = true;
+        if (latestState && currentStage.height > 0) syncCamera(latestState, false);
+      }
+      if (onSettled) openingRoll?.play(onSettled, onReady);
+      scheduleRender();
+    },
     triggerEffect(event: SceneEffectEvent): boolean {
       const triggered = vfx.trigger(event);
       if (event.kind === "damage-hit") {
@@ -3643,13 +3822,14 @@ export function mountLiveMatchScene(
       scheduleRender();
       return side;
     },
+    seatAt,
     getCameraState(): LiveCameraSnapshot {
       return {
-        pitchDeg: Number(THREE.MathUtils.radToDeg(currentPitch).toFixed(1)),
-        distScale: Number(currentDistScale.toFixed(3)),
+        pitchDeg: Number(THREE.MathUtils.radToDeg(cameraPose.pitch).toFixed(1)),
+        distScale: Number((cameraPose.distance / tableCameraDistance(activeFovDeg)).toFixed(3)),
         fovDeg: Number(activeFovDeg.toFixed(1)),
-        lookX: Number(currentLookX.toFixed(2)),
-        lookZ: Number(currentLookZ.toFixed(2)),
+        lookX: Number(cameraPose.x.toFixed(2)),
+        lookZ: Number(cameraPose.z.toFixed(2)),
         cue: activeCameraCue,
         angleMode: activeCameraAngle,
         freeLook: freeLookEnabled,
@@ -3657,6 +3837,11 @@ export function mountLiveMatchScene(
     },
     captureScreenshot,
     getCardWorldPosition,
+    libraryBack,
+    openingBack,
+    prepareFace(url) {
+      if (!lifetime.disposed && !urlTextures.has(url)) void loadFaceTexture(url);
+    },
     dispose(): void {
       lifetime.dispose();
     },

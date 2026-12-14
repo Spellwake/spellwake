@@ -3,9 +3,37 @@ import {
   FOIL_FINISH_SPECS,
   FOIL_ONLY_FINISHES,
   layoutRotationStep,
+  originalFoilFrame,
   parseCardTreatment,
   visibleFinishLabel,
 } from "./card-foils";
+
+describe("original portrait foils", () => {
+  test("only traditional foil of the original printing uses the silver frame", () => {
+    for (const code of ["ulg", "ODY", "tor", "jud", "ons", "lgn", "scg"]) {
+      expect(originalFoilFrame("traditional", code)).toBe("add-star");
+    }
+    for (const code of ["usg", "8ed", "mrd", "tsr", "mh2", null]) {
+      expect(originalFoilFrame("traditional", code)).toBeNull();
+    }
+    expect(originalFoilFrame("nonfoil", "ons")).toBeNull();
+    expect(originalFoilFrame("etched", "ons")).toBeNull();
+  });
+
+  test("preserves stars in dedicated foil scans and skips test prints", () => {
+    expect(originalFoilFrame("traditional", "7ed")).toBe("printed-star");
+    expect(originalFoilFrame("traditional", "pls", "normal", "74\u2605")).toBe("printed-star");
+    expect(originalFoilFrame("traditional", "ody", "normal", "171\u2020")).toBeNull();
+  });
+
+  test("never projects portrait windows across a split printing", () => {
+    for (const code of ["inv", "apc"]) {
+      expect(originalFoilFrame("traditional", code, "normal")).toBe("add-star");
+      expect(originalFoilFrame("traditional", code, "split")).toBeNull();
+      expect(originalFoilFrame("traditional", code, null)).toBeNull();
+    }
+  });
+});
 
 /** All 39 foil/treatment promoTypes from live MTGJSON v5.3.0 EnumValues.json. */
 const ALL_MTGJSON_FOIL_PROMO_TYPES = [

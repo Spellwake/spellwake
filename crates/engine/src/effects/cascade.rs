@@ -19,10 +19,9 @@ impl CascadeBatch {
     }
 }
 impl EffectWindow {
-    pub(super) fn stack_spell_mana_value(
-        &self,
-        object: ObjectId,
-    ) -> Result<RulesInteger, EffectError> {
+    /// Return the CR 202.3e mana value of a spell object currently on the stack,
+    /// including chosen X values and face-down/transformed adjustments.
+    pub fn stack_spell_mana_value(&self, object: ObjectId) -> Result<RulesInteger, EffectError> {
         let card = self
             .window
             .cards()
@@ -35,7 +34,11 @@ impl EffectWindow {
             let program = self
                 .copiable_program(object)
                 .ok_or(EffectError::InconsistentProgram)?;
-            let fixed = if card.transformed() {
+            let fixed = if card.transformed()
+                && card
+                    .front_program(&self.programs)
+                    .is_some_and(|front| front.modal_back.is_none())
+            {
                 card.front_program(&self.programs)
                     .map(Program::mana_value)
                     .ok_or(EffectError::InconsistentProgram)?
@@ -124,6 +127,7 @@ impl EffectWindow {
                 spec.domain,
                 crate::toolbox::PromptDomain::Players { random: true, .. }
                     | crate::toolbox::PromptDomain::RandomOption { .. }
+                    | crate::toolbox::PromptDomain::RandomNumber { .. }
             ),
             _ => false,
         }
@@ -413,6 +417,7 @@ impl EffectWindow {
                 spec.domain,
                 crate::toolbox::PromptDomain::Players { random: true, .. }
                     | crate::toolbox::PromptDomain::RandomOption { .. }
+                    | crate::toolbox::PromptDomain::RandomNumber { .. }
             ),
             _ => false,
         }
@@ -1013,6 +1018,37 @@ impl EffectWindow {
                     cur.chosen_opponent = Some(seat);
                 }
                 cur.results.random_player_ready = true;
+            }
+            return Ok((
+                self.progress_rules(
+                    DamageJournal::default(),
+                    vec![],
+                    vec![],
+                    DrawJournal::default(),
+                    RulesJournal::default(),
+                )?,
+                entropy,
+            ));
+        }
+        if let Some(Instruction::PromptChoice(spec)) = self
+            .payloads
+            .get(&work.cursor.entry)
+            .and_then(StackPayload::instructions)
+            .and_then(|ops| ops.get(work.cursor.instruction))
+            .cloned()
+            && let crate::toolbox::PromptDomain::RandomNumber { values } = &spec.domain
+        {
+            let cursor = work.cursor;
+            self.pending_work = Some(PendingWork::Resolution(cursor));
+            let (chosen_num, entropy) = if values.is_empty() {
+                (None, tape.clone())
+            } else {
+                let (idx, entropy) = tape.uniform_index(values.len())?;
+                (values.get(idx).copied(), entropy)
+            };
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.results.chosen_number = chosen_num.map(|v| RulesInteger::from(i64::from(v)));
+                cur.results.random_option_ready = true;
             }
             return Ok((
                 self.progress_rules(

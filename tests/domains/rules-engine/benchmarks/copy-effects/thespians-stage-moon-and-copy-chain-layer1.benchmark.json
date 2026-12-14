@@ -3,7 +3,7 @@
   "id": "copy-effects/thespians-stage-moon-and-copy-chain-layer1",
   "title": "Thespian's Stage copying an Imprisoned-in-the-Moon creature and Sculpting Steel copying Phyrexian Metamorph in Layer 1",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

@@ -315,9 +315,17 @@ describe("Commander Brackets live sync (Scryfall oracle_tags + Commander Spellbo
       ],
       manifest,
     );
-    expect(assessed.deterministicFloor).toBe(4);
+    expect(assessed.deterministicFloor).toBe(5);
     expect(assessed.publicTags).toContain("Mass Land Denial");
-    expect(assessed.publicTags).toContain("Late 2-Card Combo");
+    expect(assessed.publicTags).toContain("2-Card Combo");
+    const comboOnly = evaluateClientBracketPreview(
+      [
+        { name: "Custom Combo A", quantity: 1 },
+        { name: "Custom Combo B", quantity: 1 },
+      ],
+      manifest,
+    );
+    expect(comboOnly.deterministicFloor).toBe(4);
   });
 });
 

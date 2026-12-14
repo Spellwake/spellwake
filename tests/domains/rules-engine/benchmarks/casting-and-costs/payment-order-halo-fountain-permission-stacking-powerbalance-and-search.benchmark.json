@@ -3,7 +3,7 @@
   "id": "casting-and-costs/payment-order-halo-fountain-permission-stacking-powerbalance-and-search",
   "title": "Halo Fountain CR 601.2h payment order, Palantir of Orthanc CR 118.12 cost under Narset vs Notion Thief, Powerbalance/Etali CR 601.3e split and land-Adventure checks, Urianger separate cast-permission non-stacking and CR 400.7 flicker, and Panglacial Wurm under Aven Mindcensor",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

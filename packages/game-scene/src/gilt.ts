@@ -387,6 +387,9 @@ export async function loadGilt(base: string) {
         flare(t: number) {
           if (t - start >= duration) start = t;
         },
+        isFlaring(t: number) {
+          return start >= 0 && t - start < duration;
+        },
         tick(time: number, reduced: boolean, offset: number) {
           const age = time - start;
           pet.draw(reduced ? 0 : time + offset, age);

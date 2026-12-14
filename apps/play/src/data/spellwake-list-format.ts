@@ -5,6 +5,7 @@ import type {
 } from "@spellwake/application-contracts";
 import type { CosmeticItem, DefaultSelection } from "../cosmetics/cosmetic-sources";
 import { resolveDefaultSelection } from "../cosmetics/connected-cosmetics";
+import { parseCsvRows } from "./deck-files";
 import type { DeckTextLine } from "./deck-text";
 
 export const SPELLWAKE_DECK_HEADER_PREFIX = "// spellwake:deck:v1 ";
@@ -299,32 +300,161 @@ export interface ParsedCubeTextEntry {
   printingHint: DeckTextLine["printingHint"];
 }
 
-/** Detect CubeCobra CSV exports (header row starting with `name,` or `"name",`). */
+/** Extract a Forge `.dck` `[metadata]` `name=...` value if present. */
+export function parseForgeMetadataName(text: string): string | null {
+  let inMetadata = false;
+  for (const [index, rawLine] of text.split(/\r?\n/).entries()) {
+    const line = (index === 0 ? rawLine.replace(/^\uFEFF/, "") : rawLine).trim();
+    if (!line) continue;
+    const section = /^\[([^\]]+)\]$/.exec(line);
+    if (section) {
+      inMetadata = (section[1] ?? "").trim().toLowerCase() === "metadata";
+      continue;
+    }
+    if (!inMetadata) continue;
+    const nameMatch = /^name\s*=\s*(.+)$/i.exec(line);
+    if (nameMatch) {
+      const cleaned = (nameMatch[1] ?? "")
+        .replace(/[\u0000-\u001f\u007f]/g, "")
+        .trim()
+        .slice(0, 128);
+      return cleaned || null;
+    }
+  }
+  return null;
+}
+
+const CUBE_CSV_METADATA_COLS = new Set([
+  "cmc",
+  "type",
+  "color",
+  "set",
+  "setcode",
+  "edition",
+  "collectornumber",
+  "cardnumber",
+  "rarity",
+  "finish",
+  "board",
+  "maybeboard",
+  "tags",
+  "quantity",
+  "count",
+  "qty",
+  "status",
+]);
+
+/** Detect CubeCobra or standard card-list CSV exports by inspecting the header columns. */
 export function isCubeCobraCsvText(text: string): boolean {
-  const firstLine = text
-    .replace(/^\uFEFF/, "")
-    .split(/\r?\n/)
-    .find((line) => line.trim().length > 0)
-    ?.trim()
-    .toLowerCase();
-  if (!firstLine) return false;
-  return (
-    firstLine.startsWith("name,") ||
-    firstLine.startsWith('"name",') ||
-    firstLine.includes(",cmc,") ||
-    firstLine.includes(',"cmc",')
+  const rows = parseCsvRows(text);
+  const headerRow = rows[0];
+  if (!headerRow || headerRow.length < 2) return false;
+  const normalized = headerRow.map((col) =>
+    col.toLowerCase().replace(/[^a-z0-9]+/g, ""),
   );
+  const hasName = normalized.some(
+    (col) => col === "name" || col === "cardname" || col === "card",
+  );
+  if (!hasName) return false;
+  return normalized.some((col) => CUBE_CSV_METADATA_COLS.has(col));
 }
 
 /**
- * Parse a plain-text cube list (Spellwake export, CubeCobra plain text,
- * Moxfield/Arena, Archidekt/MTGO) preserving `Main` vs `Considering`,
- * `(SET) 123` printing hints, and `[tag1, tag2]` / `#tag` annotations.
+ * Parse a CubeCobra / standard MTG CSV export into cube entries, preserving
+ * exact `(SET) collectorNumber` printing hints, `maybeboard`/`board` Considering
+ * placement, and custom `;`/`,`-separated tags.
+ */
+export function parseCubeCsv(text: string): ParsedCubeTextEntry[] {
+  const rows = parseCsvRows(text);
+  if (rows.length < 2) return [];
+  const header = rows[0]!.map((col) =>
+    col.toLowerCase().replace(/[^a-z0-9]+/g, ""),
+  );
+  const findCol = (names: readonly string[]): number =>
+    header.findIndex((col) => names.includes(col));
+
+  const nameIdx = findCol(["name", "cardname", "card"]);
+  if (nameIdx < 0) return [];
+  const qtyIdx = findCol(["count", "quantity", "qty", "amount"]);
+  const setIdx = findCol(["set", "setcode", "edition"]);
+  const numIdx = findCol(["collectornumber", "cardnumber", "number"]);
+  const maybeIdx = findCol(["maybeboard"]);
+  const boardIdx = findCol(["board", "section", "zone"]);
+  const tagsIdx = findCol(["tags"]);
+
+  const entries: ParsedCubeTextEntry[] = [];
+  for (let i = 1; i < rows.length; i += 1) {
+    const cells = rows[i]!;
+    const rawName = (cells[nameIdx] ?? "").trim();
+    if (!rawName) continue;
+    const name = rawName
+      .replaceAll("\u2019", "'")
+      .replaceAll("\u2018", "'");
+
+    const rawQty = qtyIdx >= 0 ? (cells[qtyIdx] ?? "").trim() : "1";
+    const parsedQty = /^[1-9]\d*$/.test(rawQty)
+      ? Number.parseInt(rawQty, 10)
+      : 1;
+    const quantity = Math.max(1, Math.min(99, parsedQty));
+
+    const setRaw = setIdx >= 0 ? (cells[setIdx] ?? "").trim() : "";
+    const numRaw = numIdx >= 0 ? (cells[numIdx] ?? "").trim() : "";
+    const setCode = /^[A-Za-z0-9]{1,16}$/.test(setRaw)
+      ? setRaw.toLowerCase()
+      : null;
+    const collectorNumber =
+      numRaw && !/\s/.test(numRaw) && numRaw.length <= 128 ? numRaw : null;
+    const printingHint: DeckTextLine["printingHint"] =
+      setCode && collectorNumber
+        ? { setCode, collectorNumber }
+        : setCode
+          ? { setCode }
+          : null;
+
+    const rawMaybe =
+      maybeIdx >= 0 ? (cells[maybeIdx] ?? "").trim().toLowerCase() : "";
+    const rawBoard =
+      boardIdx >= 0 ? (cells[boardIdx] ?? "").trim().toLowerCase() : "";
+    const section: "main" | "considering" =
+      rawMaybe === "true" ||
+      rawBoard === "maybeboard" ||
+      rawBoard === "considering"
+        ? "considering"
+        : "main";
+
+    const tags: string[] = [];
+    if (tagsIdx >= 0) {
+      const rawTags = cells[tagsIdx] ?? "";
+      for (const piece of rawTags.split(/[;,]/)) {
+        const clean = piece.trim();
+        if (clean && clean.length <= 32 && !tags.includes(clean)) {
+          tags.push(clean);
+        }
+      }
+    }
+
+    entries.push({
+      line: i + 1,
+      name,
+      quantity,
+      section,
+      tags,
+      printingHint,
+    });
+  }
+  return entries;
+}
+
+/**
+ * Parse a plain-text cube list (Spellwake export, CubeCobra Card Names / Card
+ * Versions, Forge `.dck`, XMage `[SET:123]`, Moxfield/Arena, Archidekt/MTGO)
+ * preserving `Main` vs `Considering`, printing hints, and `[tag]` / `#tag` annotations.
  */
 export function parseCubePlainText(text: string): ParsedCubeTextEntry[] {
   const entries: ParsedCubeTextEntry[] = [];
   let section: "main" | "considering" = "main";
   let skipAbout = false;
+  let inMetadata = false;
 
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i += 1) {
@@ -334,6 +464,38 @@ export function parseCubePlainText(text: string): ParsedCubeTextEntry[] {
       skipAbout = false;
       continue;
     }
+
+    // Handle Forge `.dck` bracket section headers (`[metadata]`, `[Main]`, `[Maybeboard]`).
+    const forgeSection = /^\[([^\]]+)\]$/.exec(trimmed);
+    if (forgeSection) {
+      const inner = (forgeSection[1] ?? "").trim().toLowerCase();
+      if (inner === "metadata") {
+        inMetadata = true;
+        continue;
+      }
+      if (inner === "considering" || inner === "maybeboard" || inner === "maybe") {
+        inMetadata = false;
+        section = "considering";
+        continue;
+      }
+      if (
+        inner === "main" ||
+        inner === "cube" ||
+        inner === "mainboard" ||
+        inner === "main deck" ||
+        inner === "deck" ||
+        inner === "commander" ||
+        inner === "sideboard"
+      ) {
+        inMetadata = false;
+        section = "main";
+        continue;
+      }
+    }
+    if (inMetadata) {
+      continue;
+    }
+
     if (/^about$/i.test(trimmed)) {
       skipAbout = true;
       continue;
@@ -383,15 +545,26 @@ export function parseCubePlainText(text: string): ParsedCubeTextEntry[] {
       body = qtyMatch[2]!.trim();
     }
 
-    // Strip leading MTGO bracket set code `[VMA] Black Lotus`
-    body = body.replace(/^\[[A-Za-z0-9]{2,6}\]\s+/, "").trim();
+    let printingHint: DeckTextLine["printingHint"] = null;
+
+    // Extract leading MTGO `[VMA] Black Lotus` or XMage `[FDN:142] Healer's Hawk` set prefix.
+    const leadingBracket =
+      /^\[([A-Za-z0-9]{2,8})(?::([A-Za-z0-9★☆-]+))?\]\s+(.+)$/.exec(body);
+    if (leadingBracket) {
+      const setCode = leadingBracket[1]!.toLowerCase();
+      const collectorNumber = leadingBracket[2]?.trim();
+      printingHint = collectorNumber
+        ? { setCode, collectorNumber }
+        : { setCode };
+      body = leadingBracket[3]!.trim();
+    }
 
     const tags: string[] = [];
-    let printingHint: DeckTextLine["printingHint"] = null;
     let lineSection: "main" | "considering" = section;
     let skipLine = false;
 
-    // Strip trailing annotations in any order: `^...^`, `*F*`, `[tag1, tag2]`, `#tag`, `(SET) 123`
+    // Strip trailing annotations in any order: `^...^`, `*F*`, `[tag1, tag2]`, `#tag`,
+    // Forge `|SET`/`|SET|...`, and `(SET) 123`.
     for (let guard = 0; guard < 12; guard += 1) {
       const before = body;
 
@@ -406,6 +579,24 @@ export function parseCubePlainText(text: string): ParsedCubeTextEntry[] {
       const star = /\s*\*(?:f|e|foil|etched|cmdr)\*\s*$/i.exec(body);
       if (star) {
         body = body.slice(0, star.index).trim();
+        continue;
+      }
+
+      // Trailing Forge pipe printing hint (`Card Name|FDN`, `Card Name|FDN|1`, `Card Name|FDN|[142]`)
+      // Checked before generic `[tag]` stripping so `|FDN|[730]` is parsed as collector number, not a tag.
+      const forgePipe =
+        /^([^|]+)\|([A-Za-z0-9]{2,8})(?:\|(?:\[([A-Za-z0-9★☆-]+)\]|[^|]+))?(?:\|.*)?$/.exec(
+          body,
+        );
+      if (forgePipe && forgePipe[1]?.trim()) {
+        const setCode = forgePipe[2]!.toLowerCase();
+        const collectorNumber = forgePipe[3]?.trim();
+        if (!printingHint) {
+          printingHint = collectorNumber
+            ? { setCode, collectorNumber }
+            : { setCode };
+        }
+        body = forgePipe[1].trim();
         continue;
       }
 
@@ -461,9 +652,13 @@ export function parseCubePlainText(text: string): ParsedCubeTextEntry[] {
 
     if (skipLine || !body) continue;
 
+    const cleanName = body
+      .replaceAll("\u2019", "'")
+      .replaceAll("\u2018", "'");
+
     entries.push({
       line: i + 1,
-      name: body,
+      name: cleanName,
       quantity,
       section: lineSection,
       tags,

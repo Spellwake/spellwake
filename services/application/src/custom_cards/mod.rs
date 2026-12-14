@@ -337,6 +337,53 @@ pub struct StandardizeRequest {
     pub set_plugin: Option<SetRulesPlugin>,
 }
 
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrimaryPrinting {
+    pub finish: String,
+    pub frame_style: String,
+}
+
+impl PrimaryPrinting {
+    pub fn valid_for(&self, layout: &str) -> bool {
+        matches!(
+            self.frame_style.as_str(),
+            "modern"
+                | "modern_2003"
+                | "future_sight"
+                | "textless"
+                | "borderless"
+                | "extended"
+                | "retro"
+                | "showcase"
+                | "full_art"
+        ) && matches!(
+            self.finish.as_str(),
+            "Nonfoil"
+                | "Traditional Foil"
+                | "Etched Foil"
+                | "Galaxy Foil"
+                | "Surge Foil"
+                | "Fractured Foil"
+                | "Halo Foil"
+                | "Gilded Foil"
+                | "Neon Ink Foil"
+                | "Pattern Foil"
+                | "Double Rainbow Foil"
+                | "Confetti Foil"
+                | "Oil Slick Raised Foil"
+                | "Textured Foil"
+                | "Raised Foil"
+                | "Ripple Foil"
+                | "First-Place Gold Foil"
+                | "Silver Scroll Foil"
+                | "Original Frame Foil"
+        ) && (self.finish != "Original Frame Foil"
+            || (self.frame_style == "retro"
+                && matches!(layout, "normal" | "token" | "transform" | "modal_dfc")))
+    }
+}
+
 /// Request body for `POST /v1/custom-cards`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -348,6 +395,8 @@ pub struct CreateCustomCardRequest {
     pub layout: String,
     pub rarity: String,
     pub faces: Vec<CustomCardFaceRules>,
+    #[serde(default)]
+    pub primary_printing: Option<PrimaryPrinting>,
     #[serde(default)]
     pub visual_frame_accents: Vec<String>,
     #[serde(default)]
@@ -371,6 +420,8 @@ pub struct SaveCustomCardRevisionRequest {
     pub layout: String,
     pub rarity: String,
     pub faces: Vec<CustomCardFaceRules>,
+    #[serde(default)]
+    pub primary_printing: Option<PrimaryPrinting>,
     #[serde(default)]
     pub visual_frame_accents: Vec<String>,
     #[serde(default)]

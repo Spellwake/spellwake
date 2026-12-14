@@ -135,6 +135,26 @@ export const filtersButton = style({
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 export const chevron = style({ width: "16px", height: "16px", flexShrink: 0 });
+export const filtersCount = style({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "24px",
+  height: "22px",
+  padding: "0 7px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.glass.recessed,
+  color: t.ink.secondary,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  selectors: {
+    [`${filtersButton}[aria-expanded="true"] &`]: {
+      backgroundColor: t.glass.border,
+      color: t.ink.primary,
+    },
+  },
+});
 
 export const chips = style({
   flexShrink: 0,
@@ -243,8 +263,10 @@ export const tileFace = style({
   border: "2px solid transparent",
   transform:
     "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
-  willChange: "transform",
   selectors: {
+    [`${tile}:hover &`]: {
+      willChange: "transform",
+    },
     [`${tile}[aria-pressed="true"] &`]: {
       borderColor: selectedEdge,
       boxShadow: "0 0 28px #f2deb02e",
@@ -252,6 +274,7 @@ export const tileFace = style({
     [`${tile}:focus-visible &`]: {
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "3px",
+      willChange: "transform",
     },
   },
   "@media": {
@@ -861,9 +884,16 @@ export const facet = style({
 });
 export const facetHead = style({
   display: "flex",
+  flexWrap: "wrap",
   alignItems: "center",
   justifyContent: "space-between",
   gap: "12px",
+});
+export const facetSwitchRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "14px",
 });
 export const facetLabel = style({
   margin: 0,
@@ -871,6 +901,10 @@ export const facetLabel = style({
   fontWeight: 400,
   color: shellTokens.ink,
 });
+export const facetSwitchLabel = style([
+  facetLabel,
+  { cursor: "pointer" },
+]);
 // Menus in a facet (Format, Finish) take its width; the colour symbols keep theirs.
 globalStyle(`${facet} > div > button[role="combobox"]`, { width: "100%" });
 export const setList = style({
@@ -910,48 +944,6 @@ export const quiet = style({
   color: "#cfc4b1",
 });
 
-/** Color or Color identity: two segments, animated sliding warm-ivory pill. */
-export const segments = style({
-  position: "relative",
-  display: "grid",
-  gridTemplateColumns: "auto auto",
-  padding: "3px",
-  border: "1px solid rgba(255, 255, 255, 0.12)",
-  borderRadius: "999px",
-  background: "#10131a",
-});
-export const segment = style({
-  position: "relative",
-  appearance: "none",
-  minHeight: "34px",
-  padding: "0 13px",
-  border: 0,
-  borderRadius: "999px",
-  background: "none",
-  color: "#aca69a",
-  fontFamily: t.font.face,
-  fontSize: "13.5px",
-  fontWeight: 500,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  userSelect: "none",
-  WebkitUserSelect: "none",
-  transition: "color 160ms ease, background-color 160ms ease",
-  selectors: {
-    "&:hover": { color: "#f6f2e8" },
-    "&:focus-visible": focus,
-    '&[aria-checked="true"]': {
-      backgroundColor: "#efe9d8",
-      color: "#14120e",
-      fontWeight: 600,
-    },
-  },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
-export const segmentLabel = style({
-  position: "relative",
-  zIndex: 1,
-});
 export const symbols = style({ display: "flex", gap: "14px" });
 export const symbol = style({
   appearance: "none",

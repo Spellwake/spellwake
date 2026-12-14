@@ -159,6 +159,60 @@ impl TriggerCauseSet {
     }
 }
 
+fn coalesce_same_occurrence_members(
+    members: Vec<TriggerCauseMember>,
+    fallback_player: Option<SeatId>,
+) -> Result<Vec<TriggerCauseMember>, TriggerError> {
+    let mut out: Vec<TriggerCauseMember> = Vec::new();
+    for member in members {
+        if let Some(existing) = out.iter_mut().find(|m| m.occurrence == member.occurrence) {
+            let mut merged = true;
+            match (&mut existing.related, &member.related) {
+                (TriggerRelated::Combatant(first), TriggerRelated::Combatant(attacker)) => {
+                    let first_id = *first;
+                    if let Some(player) = fallback_player
+                        .or(existing.related_player)
+                        .or(member.related_player)
+                    {
+                        existing.related = TriggerRelated::AttackGroup {
+                            attacked: crate::targets::TargetRef::Player(player),
+                            creatures: vec![first_id, *attacker],
+                        };
+                    } else {
+                        existing.related =
+                            TriggerRelated::DeclaredSubtypeAttackers(vec![first_id, *attacker]);
+                    }
+                }
+                (
+                    TriggerRelated::AttackGroup { creatures, .. }
+                    | TriggerRelated::DeclaredSubtypeAttackers(creatures),
+                    TriggerRelated::Combatant(attacker),
+                ) => {
+                    creatures.push(*attacker);
+                }
+                (
+                    TriggerRelated::AttackGroup { creatures, .. }
+                    | TriggerRelated::DeclaredSubtypeAttackers(creatures),
+                    TriggerRelated::AttackGroup {
+                        creatures: more, ..
+                    }
+                    | TriggerRelated::DeclaredSubtypeAttackers(more),
+                ) => {
+                    creatures.extend(more.iter().copied());
+                }
+                _ => merged = false,
+            }
+            if merged {
+                continue;
+            }
+        }
+        out.try_reserve(1)
+            .map_err(|_| TriggerError::TriggerCauseCapacity)?;
+        out.push(member);
+    }
+    Ok(out)
+}
+
 /// Partition one complete ordered match list before allocating any instances.
 pub(super) fn group_matches(
     event: EventId,
@@ -186,10 +240,11 @@ pub(super) fn group_matches(
         | TriggerGrouping::OneOrMoreOnceEachTurn
         | TriggerGrouping::MaxPerTurn(_)
         | TriggerGrouping::OncePerInstance => {
+            let coalesced = coalesce_same_occurrence_members(members, None)?;
             groups.push(TriggerCauseSet::new(
                 event,
                 TriggerCauseKey::Together,
-                members,
+                coalesced,
             )?);
         }
         TriggerGrouping::OneOrMoreByPlayer => {
@@ -209,40 +264,17 @@ pub(super) fn group_matches(
                     index
                 });
                 let partition = &mut partitions[index].1;
-                // Multiple attackers declared in a single `DeclareAttackers` occurrence share
-                // the same `OccurrenceId`; coalesce them into one `AttackGroup` member so
-                // `OneOrMoreByPlayer` produces a single trigger per defended player (CR 508.3a).
-                if let TriggerRelated::Combatant(attacker) = member.related
-                    && let Some(existing) = partition
-                        .iter_mut()
-                        .find(|m| m.occurrence == member.occurrence)
-                {
-                    match &mut existing.related {
-                        TriggerRelated::Combatant(first) => {
-                            let first_id = *first;
-                            existing.related = TriggerRelated::AttackGroup {
-                                attacked: crate::targets::TargetRef::Player(player),
-                                creatures: vec![first_id, attacker],
-                            };
-                            continue;
-                        }
-                        TriggerRelated::AttackGroup { creatures, .. } => {
-                            creatures.push(attacker);
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
                 partition
                     .try_reserve(1)
                     .map_err(|_| TriggerError::TriggerCauseCapacity)?;
                 partition.push(member);
             }
             for (player, members) in partitions {
+                let coalesced = coalesce_same_occurrence_members(members, Some(player))?;
                 groups.push(TriggerCauseSet::new(
                     event,
                     TriggerCauseKey::Player(player),
-                    members,
+                    coalesced,
                 )?);
             }
         }

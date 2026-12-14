@@ -232,7 +232,11 @@ impl EffectWindow {
                     .into_iter()
                     .collect()
             }
-            DamageGroup::Opponents => self.combat_rules.opponents(participants, controller)?,
+            DamageGroup::Opponents => self
+                .opponents_of_in(participants, controller)?
+                .into_iter()
+                .filter(|&p| !crate::variants::are_teammates(&self.seat_teams, controller, p))
+                .collect(),
             DamageGroup::Players | DamageGroup::CreaturesAndPlayers => participants.to_vec(),
             DamageGroup::FilteredAndPlayers { players, .. }
             | DamageGroup::AffectedPlayers(players) => {
@@ -2394,6 +2398,7 @@ impl EffectWindow {
         gains
             .retain(|(_, player), _| !prohibited.contains(player) && !frozen_life.contains(player));
         // Enforce StaticRestriction::ControllerLifeTotalCantChange and StaticDamageRule::MinimumLifeTotal.
+        let mut player_floors: BTreeMap<SeatId, RulesInteger> = BTreeMap::new();
         for (&player, loss) in &mut losses {
             if !loss.is_positive() {
                 continue;
@@ -2508,6 +2513,7 @@ impl EffectWindow {
                 }
             }
             if let Some(floor) = highest_floor {
+                player_floors.insert(player, floor.clone());
                 if *current_life == floor {
                     *loss = 0.into();
                 } else if *current_life > floor {
@@ -2518,21 +2524,67 @@ impl EffectWindow {
                 }
             }
         }
+        let spell_or_ability_ctrl = match origin {
+            DamageOrigin::Resolution { entry, .. } => self
+                .window
+                .stack_entry_by_id(entry)
+                .or_else(|| self.window.resolving().filter(|e| e.id() == entry))
+                .map(crate::stack_window::StackEntry::controller),
+            DamageOrigin::PreventionFollowup {
+                creator_controller, ..
+            } => Some(creator_controller),
+            DamageOrigin::ManaAbility { source, .. } => before
+                .view()
+                .evaluated
+                .get(source)
+                .and_then(|o| o.controller),
+            DamageOrigin::Combat { .. } => None,
+        };
+        // CR 120.3a / CR 614.1a: Damage dealt to a player causes that player to lose that much
+        // life; evaluate general `ReplaceableEvent::LifeLoss` replacements (e.g. Lich's Duel
+        // Mastery, life-to-zero replacements, life-loss modifiers) before applying life totals.
         let mut life_to_zero_replacements = Vec::new();
-        for (&player, loss) in &mut losses {
-            if !loss.is_positive() {
-                continue;
+        if losses.values().any(RulesInteger::is_positive) {
+            let mut loss_adjustments: BTreeMap<SeatId, crate::life::LifeAdjustment> = losses
+                .iter()
+                .filter(|(_, amt)| amt.is_positive())
+                .map(|(&p, amt)| (p, crate::life::LifeAdjustment::Lose(amt.clone())))
+                .collect();
+            let loss_outcome = self.restrict_life_gains(
+                &before.view().evaluated,
+                &mut loss_adjustments,
+                &BTreeSet::new(),
+                spell_or_ability_ctrl,
+            )?;
+            life_to_zero_replacements.extend(loss_outcome.mandatory);
+            // Do not silently drop an optional LifeLoss/LifeToZero replacement for free:
+            // restore the original un-replaced loss when the damage path cannot interactively prompt.
+            if let Some((opt_player, opt_adj, _)) = loss_outcome.optional {
+                loss_adjustments.insert(opt_player, opt_adj);
             }
-            if let Some(current_life) = self.life.get(player)
-                && current_life.minus(loss) <= 0.into()
-                && let Some(rep) = self.find_life_to_zero_replacement(
-                    &before.view().evaluated,
-                    player,
-                    &BTreeSet::new(),
-                )?
-            {
-                *loss = 0.into();
-                life_to_zero_replacements.push(rep);
+            losses.clear();
+            for (player, adj) in loss_adjustments {
+                if let crate::life::LifeAdjustment::Lose(mut amt) = adj
+                    && amt.is_positive()
+                {
+                    // Re-enforce MinimumLifeTotal floor after ModifyAmount life-loss modifiers
+                    // (e.g. Bloodletter of Aclazotz + Worship / Angel's Grace).
+                    if let Some(floor) = player_floors.get(&player)
+                        && let Some(current_life) = self.life.get(player)
+                    {
+                        if current_life <= floor {
+                            amt = 0.into();
+                        } else {
+                            let max_loss = current_life.minus(floor);
+                            if amt > max_loss {
+                                amt = max_loss;
+                            }
+                        }
+                    }
+                    if amt.is_positive() {
+                        losses.insert(player, amt);
+                    }
+                }
             }
         }
         losses.retain(|_, loss| loss.is_positive());
@@ -2550,19 +2602,6 @@ impl EffectWindow {
         }
         let mut modified_gains: Vec<AdjustedLifelinkGain> = Vec::with_capacity(gains.len());
         let mut any_gain_modified = false;
-        let spell_or_ability_ctrl = match origin {
-            DamageOrigin::Resolution { entry, .. }
-            | DamageOrigin::PreventionFollowup { creator: entry, .. } => self
-                .window
-                .stack_entry_by_id(entry)
-                .map(crate::stack_window::StackEntry::controller),
-            DamageOrigin::ManaAbility { source, .. } => before
-                .view()
-                .evaluated
-                .get(source)
-                .and_then(|o| o.controller),
-            DamageOrigin::Combat { .. } => None,
-        };
         for (&(source, player), members) in &gains {
             let raw = members
                 .iter()
@@ -3217,6 +3256,21 @@ impl EffectWindow {
                                     }
                                 }
                             }
+                            super::event_replacement::TokenCreationReplacementOutcome::ChooseOrder(
+                                ord,
+                            ) => {
+                                for (tok_prog, tok_count) in ord.current_tokens {
+                                    let adjusted = self.adjusted_token_count(
+                                        &before.view().evaluated,
+                                        controller,
+                                        tok_count,
+                                        Some(&tok_prog),
+                                    )?;
+                                    for _ in 0..adjusted {
+                                        inputs.push((controller, tok_prog.clone()));
+                                    }
+                                }
+                            }
                             super::event_replacement::TokenCreationReplacementOutcome::Tokens(
                                 groups,
                             ) => {
@@ -3584,7 +3638,11 @@ impl EffectWindow {
                         continue;
                     };
                     let controller = self.damage_recipient_controller_at(&evaluated, target)?;
-                    let origin = DamageOrigin::PreventionFollowup { batch, creator };
+                    let origin = DamageOrigin::PreventionFollowup {
+                        batch,
+                        creator,
+                        creator_controller: reflection.source.controller(),
+                    };
                     let damage = DamageInput {
                         source: reflection.source.clone(),
                         target,
@@ -3748,7 +3806,9 @@ impl EffectWindow {
                     return Ok(DamageProgressStep::ManaChoice(frame));
                 }
                 self.pending_work = match parent {
-                    ManaParent::Priority | ManaParent::Casting(_) => None,
+                    ManaParent::Priority
+                    | ManaParent::AbilityActivation
+                    | ManaParent::Casting(_) => None,
                     ManaParent::CombatPayment(cursor) => Some(PendingWork::Combat(*cursor)),
                     ManaParent::Recovery(frame, _) => {
                         Some(PendingWork::CastRecovery(Box::new(frame)))
@@ -3756,6 +3816,7 @@ impl EffectWindow {
                     ManaParent::Payment(work) => {
                         Some(PendingWork::ResolutionPayment(Box::new(work)))
                     }
+                    ManaParent::LibraryTop(work) => Some(PendingWork::LibraryTop(work)),
                 };
                 Ok(DamageProgressStep::ManaComplete)
             }

@@ -17,7 +17,8 @@ export function readPetPart(
   part: "model" | "shadow" | "tail" | "breath" | "flow",
   bytes: number,
 ) {
-  const url = base.replace(/\/$/, "") + `/cosmetics/pets/${pet}/${part}.bin`;
+  const revision = pet === "morrow" ? "?v=0945a474bc77" : "";
+  const url = base.replace(/\/$/, "") + `/cosmetics/pets/${pet}/${part}.bin${revision}`;
   const existing = pending.get(url);
   if (existing) return existing;
   const request = fetch(url)

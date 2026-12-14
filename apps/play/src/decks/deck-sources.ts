@@ -112,7 +112,7 @@ export type CardSearch = {
   setQuery: (query: string) => void;
   /** Optional hook so the search source scopes results to the active format. */
   setFormat?: (formatName: string) => void;
-  /** Colour and type filters, or null where the source cannot filter by them. */
+  /** Colour, type, and Universes Beyond filters, or null where the source cannot filter by them. */
   filters: {
     color: MtgColorFilterValue;
     setColor: (color: MtgColorFilterValue) => void;

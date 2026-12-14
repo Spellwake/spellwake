@@ -5,7 +5,7 @@
  * Mounts the live Three.js WebGL2 tabletop match scene (`MatchRoute` -> `MatchPage` ->
  * `MatchTable` -> `mountLiveMatchScene`) via the real production `/match/:gameId` route
  * backed by an authenticated stand-in SSE snapshot stream (`previewSnapshot()`), and verifies:
- * 1. Scoped WebGL2 context initialization strictly on `[data-renderer="three-webgl2"] > canvas`
+ * 1. Scoped WebGL2 context initialization strictly on `[data-renderer="three-webgl2"] canvas`
  *    with real tabletop draw calls, zero context loss, loading screen dismissal, and projected
  *    battlefield/hand card hit targets + HUD.
  * 2. Real requestAnimationFrame frame-time telemetry (45 frames) with strictly increasing
@@ -45,13 +45,14 @@ const SUBJECT = makeUuid(1);
 const ACCOUNT = makeUuid(2);
 const SESSION_ID = makeUuid(3);
 const STANDARD = { id: makeUuid(10), key: "standard", name: "Standard" };
-const MATCH_ID = makeUuid(510);
+const MATCH_ID = makeUuid(1007);
 const OWNER_TOKEN = "stand-in-qualify-3d-token";
 const APPEARANCE = {
-  backId: makeUuid(53),
-  sleeveId: makeUuid(54),
-  diceId: makeUuid(55),
-  playmatId: null,
+  backId: "00000000-0000-4000-8000-000000000001",
+  sleeveId: "e0000005-0001-4000-8000-000000000030",
+  diceId: "00000000-0000-4000-8000-000000000015",
+  playmatId: "e0000003-0001-4000-8000-000000000023",
+  petId: "e0000007-0007-4000-8000-000000000001",
 };
 
 const SNAPSHOT = previewSnapshot();
@@ -59,6 +60,9 @@ const GAME_ID = SNAPSHOT.basis.gameId;
 const CONTEXT_ID = SNAPSHOT.basis.contextId;
 
 async function waitForTabletopDraw(page: Page): Promise<void> {
+  await page.locator("[data-match-table][data-room-id]:not([inert])").waitFor({ timeout: 60_000 });
+  const room = await page.locator("[data-match-table]").getAttribute("data-room-id");
+  assertCondition(room === "mothlight-hollow", "Expected Mothlight Hollow, received " + room);
   await page.waitForFunction(
     () => {
       const stats = (window as Window & { __spellwakeWebGlStats?: WebGlMetrics })
@@ -161,7 +165,9 @@ const cursorPayload = {
 const presentationPayload = {
   seats: SNAPSHOT.players.map((p) => ({
     seatId: p.seatId,
-    appearance: APPEARANCE,
+    appearance: p.seatId === SNAPSHOT.viewerSeatId
+      ? APPEARANCE
+      : { ...APPEARANCE, playmatId: null, petId: null, sleeveId: null },
   })),
 };
 
@@ -311,11 +317,13 @@ await withPlayE2eRuntime(
   { authPort: 59951, apiPort: 59952 },
   async (runtime) => {
     const telemetry: Record<string, unknown> = {
-      glbAssetsAborted: true,
+      glbAssetsAborted: false,
     };
 
     const wireMatchRoutes = async (context: BrowserContext): Promise<void> => {
       await context.addInitScript(WEBGL_INSTRUMENTATION_SCRIPT);
+      // The shared harness blocks GLBs. This suite requires the actual room bundle.
+      await context.route("**/*.glb*", (route) => route.continue());
       await context.route(
         `${runtime.apiOrigin}/v1/games/${encodeURIComponent(GAME_ID)}/stream`,
         async (route) => {
@@ -346,6 +354,23 @@ await withPlayE2eRuntime(
         extraRoutes: wireMatchRoutes,
       },
       async ({ page }) => {
+        await runtime.runCheck(
+          "3d tabletop blocks an empty catalog until an explicit retry",
+          async () => {
+            await page.route(
+              "**/catalog.json*",
+              (route) => route.fulfill({ json: { version: 1, rooms: [] } }),
+            );
+            await page.goto(matchUrl(runtime.origin));
+            await page.getByRole("region", { name: "Room unavailable" }).waitFor({ timeout: 45_000 });
+            await page.unroute("**/catalog.json*");
+            assertCondition(
+              (await page.locator("[data-match-table]").count()) === 0,
+              "An unavailable room should not mount a playable table",
+            );
+            await page.getByRole("button", { name: "Retry" }).click();
+          },
+        );
         const pageErrors: string[] = [];
         const consoleErrors: string[] = [];
         page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -355,8 +380,7 @@ await withPlayE2eRuntime(
           }
         });
 
-        await page.goto(matchUrl(runtime.origin));
-        const canvas = page.locator('[data-renderer="three-webgl2"] > canvas');
+        const canvas = page.locator('[data-renderer="three-webgl2"] canvas');
         await canvas.waitFor({ state: "visible", timeout: 30_000 });
 
         await runtime.runCheck(
@@ -425,7 +449,7 @@ await withPlayE2eRuntime(
         );
 
         await runtime.runCheck(
-          "3d tabletop desktop: captures 45 animation frames with increasing tabletop draw calls",
+          "3d tabletop desktop: renders the overview camera transition over 45 animation frames",
           async () => {
             const drawsBefore = await page.evaluate(
               () =>
@@ -433,6 +457,9 @@ await withPlayE2eRuntime(
                   tabletopDrawCalls: number;
                 }).tabletopDrawCalls,
             );
+            // The renderer sleeps once the board settles. Exercise a real camera move.
+            await page.getByRole("button", { name: "View the whole table" }).click();
+            await page.locator('[data-match-table="overview"]').waitFor();
             const intervals = await page.evaluate(async () => {
               const samples: number[] = [];
               let prev = performance.now();
@@ -487,7 +514,7 @@ await withPlayE2eRuntime(
             await page.waitForFunction(
               (prevBufW: number) => {
                 const el = document.querySelector<HTMLCanvasElement>(
-                  '[data-renderer="three-webgl2"] > canvas',
+                  '[data-renderer="three-webgl2"] canvas',
                 );
                 return el !== null && el.width < prevBufW && el.width >= 500;
               },
@@ -555,7 +582,7 @@ await withPlayE2eRuntime(
           async () => {
             await page.goto(matchUrl(runtime.origin));
             const canvas = page.locator(
-              '[data-renderer="three-webgl2"] > canvas',
+              '[data-renderer="three-webgl2"] canvas',
             );
             await canvas.waitFor({ state: "visible", timeout: 30_000 });
             await waitForTabletopDraw(page);

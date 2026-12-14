@@ -1,11 +1,15 @@
-import { lookupFormatLegality } from "../data/card-metadata-adapter";
-import { stripLeadingSetName } from "../data/sealed-product-name";
-import type {
-  CardColor,
-  CardFacets,
-  CardQuery,
-  Rarity,
+import {
+  CARD_FINISH_LABELS,
+  activeFilterCount,
+  cardMatchesFacets,
+  type CardColor,
+  type CardFacets,
+  type CardFinishFilter,
+  type CardQuery,
+  type Rarity,
 } from "../collection/card-sources";
+import { stripLeadingSetName } from "../data/sealed-product-name";
+import { isUniversesBeyondSet } from "../data/universes-beyond";
 
 /**
  * Market Listings, as the screen reads them from the local preview or the
@@ -36,6 +40,7 @@ export type ListingCard = {
   colors: readonly CardColor[] | null;
   identity: readonly CardColor[] | null;
   legality: Readonly<Record<string, string>> | null;
+  isUniversesBeyond?: boolean;
 };
 export type ListingPack = {
   kind: "pack";
@@ -93,9 +98,9 @@ export type ListableAsset = {
 export type ListingSort = "newest" | "price-asc" | "price-desc" | "name-asc";
 export const SORT_LABELS: Record<ListingSort, string> = {
   newest: "Newest",
-  "price-asc": "Price: Low to high",
-  "price-desc": "Price: High to low",
-  "name-asc": "Name: A – Z",
+  "price-asc": "Price low–high",
+  "price-desc": "Price high–low",
+  "name-asc": "Name A–Z",
 };
 /**
  * All 22 canonical Magic sealed product lines (`services/application/src/sealed_products.rs`)
@@ -156,57 +161,12 @@ export const KIND_LABELS: Record<ListingKind, string> = {
   sealed_case: "Sealed Case",
 };
 
-/**
- * Exact 18 Spellwake WebGL2 card foil treatments (`apps/play/src/cosmetics/card-foils.ts`
- * & `CardFinish` in `services/application/src/sealed_products.rs`) plus Any finish.
- */
-export type Finish =
-  | "any"
-  | "nonfoil"
-  | "traditional"
-  | "etched"
-  | "galaxy"
-  | "surge"
-  | "fractured"
-  | "halo"
-  | "gilded"
-  | "neon_ink"
-  | "pattern_foil"
-  | "double_rainbow"
-  | "confetti"
-  | "oil_slick"
-  | "textured"
-  | "raised_foil"
-  | "ripple"
-  | "first_place"
-  | "silver_scroll";
+export type Finish = CardFinishFilter;
+export const FINISH_LABELS: Record<Finish, string> = CARD_FINISH_LABELS;
 
-export const FINISH_LABELS: Record<Finish, string> = {
-  any: "Any finish",
-  nonfoil: "Nonfoil",
-  traditional: "Traditional Foil",
-  etched: "Etched Foil",
-  galaxy: "Galaxy Foil",
-  surge: "Surge Foil",
-  fractured: "Fractured Foil",
-  halo: "Halo Foil",
-  gilded: "Gilded Foil",
-  neon_ink: "Neon Ink Foil",
-  pattern_foil: "Pattern Foil",
-  double_rainbow: "Double Rainbow (Serialized)",
-  confetti: "Confetti Foil",
-  oil_slick: "Oil Slick Raised Foil",
-  textured: "Textured Foil",
-  raised_foil: "Raised Foil",
-  ripple: "Ripple Foil",
-  first_place: "First-Place Gold Foil",
-  silver_scroll: "Silver Scroll Foil",
-};
-
-/** The card filters of Collection, plus Finish and the total price. */
+/** The card filters of Collection, plus Product type and the total price. */
 export type ListingQuery = Omit<CardQuery, "sort"> & {
   kind: ListingKind;
-  finish: Finish;
   priceMin: number | null;
   priceMax: number | null;
   sort: ListingSort;
@@ -224,6 +184,7 @@ export const NEUTRAL_LISTING_QUERY: ListingQuery = {
   manaMax: null,
   kind: "all",
   finish: "any",
+  includeUniversesBeyond: true,
   priceMin: null,
   priceMax: null,
   sort: "newest",
@@ -342,56 +303,6 @@ export const purchasedMessage = (
   quantity = listing.quantity,
 ): string => `Purchased ${quantity}x ${listingName(listing.item)}.`;
 
-function cardMatches(card: ListingCard, query: ListingQuery): boolean {
-  if (query.format) {
-    if (lookupFormatLegality(card.legality, query.format) !== "legal") {
-      return false;
-    }
-  }
-  if (query.colors.length > 0 || query.colorless) {
-    const colors = query.colorMode === "color" ? card.colors : card.identity;
-    if (colors === null) return false;
-    if (!(
-      (query.colorless && colors.length === 0) ||
-      query.colors.some((color) => colors.includes(color))
-    ))
-      return false;
-  }
-  if (
-    query.types.length > 0 &&
-    !(
-      card.type !== null &&
-      query.types.some((type) =>
-        card.type
-          ?.toLowerCase()
-          .split(/[\s—-]+/)
-          .includes(type.toLowerCase()),
-      )
-    )
-  )
-    return false;
-  if (
-    query.rarities.length > 0 &&
-    !(card.rarity !== null && query.rarities.includes(card.rarity))
-  )
-    return false;
-  if (query.manaMin !== null || query.manaMax !== null) {
-    if (card.manaValue === null) return false;
-    if (query.manaMin !== null && card.manaValue < query.manaMin) return false;
-    if (query.manaMax !== null && card.manaValue > query.manaMax) return false;
-  }
-  if (query.finish !== "any") {
-    const normalized = card.finish.trim().toLowerCase().replace(/[\s-]+/g, "_");
-    const matchesFinish =
-      query.finish === "traditional"
-        ? normalized === "foil" || normalized === "traditional" || normalized === "traditional_foil"
-        : normalized === query.finish ||
-          normalized.includes(query.finish.replace(/_/g, " "));
-    if (!matchesFinish) return false;
-  }
-  return true;
-}
-
 function sealedMatchesKind(product: string, kind: ListingKind): boolean {
   const lower = product.toLowerCase();
   if (kind === "sealed") return true;
@@ -464,6 +375,21 @@ export function matchListings(
       if (query.priceMin !== null && unit < query.priceMin) return false;
       if (query.priceMax !== null && unit > query.priceMax) return false;
     }
+    if (!query.includeUniversesBeyond) {
+      if (item.kind === "card" && item.isUniversesBeyond === true) {
+        return false;
+      }
+      if (
+        item.kind === "pack" &&
+        isUniversesBeyondSet({
+          code: item.setCode,
+          name: item.setName,
+          product: item.product,
+        })
+      ) {
+        return false;
+      }
+    }
     const hasCardFacet =
       query.format !== null ||
       query.colors.length > 0 ||
@@ -475,7 +401,7 @@ export function matchListings(
       query.finish !== "any";
     if (query.kind === "cards" || (query.kind === "all" && hasCardFacet)) {
       if (item.kind !== "card") return false;
-      return cardMatches(item, query);
+      return cardMatchesFacets(item, query);
     }
     return true;
   });
@@ -508,20 +434,15 @@ export function sortListings(
 
 /** How many restrictions apply for the chosen kind, as the Filters button counts them. */
 export function listingFilterCount(query: ListingQuery): number {
-  const common =
-    query.sets.length +
-    (query.priceMin !== null || query.priceMax !== null ? 1 : 0);
-  if (query.kind !== "all" && query.kind !== "cards") return common;
-  return (
-    common +
-    (query.format ? 1 : 0) +
-    query.colors.length +
-    (query.colorless ? 1 : 0) +
-    query.types.length +
-    query.rarities.length +
-    (query.manaMin !== null || query.manaMax !== null ? 1 : 0) +
-    (query.finish !== "any" ? 1 : 0)
-  );
+  const priceCount = query.priceMin !== null || query.priceMax !== null ? 1 : 0;
+  if (query.kind !== "all" && query.kind !== "cards") {
+    return (
+      query.sets.length +
+      priceCount +
+      (!query.includeUniversesBeyond ? 1 : 0)
+    );
+  }
+  return activeFilterCount(query) + priceCount;
 }
 
 /** The sets the listings come from, each once, by name, for the set filter. */

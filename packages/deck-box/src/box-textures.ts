@@ -13,6 +13,7 @@ import {
   LEATHER_TILES_PER_UNIT,
   loadLeatherMaps,
   setLeatherSurface,
+  yieldForPaint,
   type LeatherMaps,
 } from "./leather-material";
 import { makeFrameRamp } from "./color-blend";
@@ -160,7 +161,7 @@ async function glyphPair(
 }
 
 function trimGlyph(source: HTMLImageElement): Glyph {
-  const ctx = surface(source.naturalHeight, source.naturalWidth);
+  const ctx = surface(source.naturalHeight, source.naturalWidth, { willReadFrequently: true });
   ctx.drawImage(source, 0, 0);
   const { width, height } = ctx.canvas;
   const pixels = ctx.getImageData(0, 0, width, height).data;
@@ -605,7 +606,7 @@ function bakeToolingMaps(
       const gx = (tl + 2 * ml + bl - (tr + 2 * mr + br)) * 0.125 * slopeGain;
       const gy = (bl + 2 * bc + br - (tl + 2 * tc + tr)) * 0.125 * slopeGain;
       const gz = 1.0;
-      const invLen = 1.0 / Math.hypot(gx, gy, gz);
+      const invLen = 1.0 / Math.sqrt(gx * gx + gy * gy + 1);
 
       const i4 = (yc + x) * 4;
       nData[i4] = Math.round((gx * invLen * 0.5 + 0.5) * 255);
@@ -794,8 +795,21 @@ function buildDebossToolingMaps(
 }
 
 /** Module-level cache of decoded face-card artwork across mounts and tab switches. */
-const faceImagePromises = new Map<string, Promise<HTMLImageElement | null>>();
-const faceImageLoaded = new Map<string, HTMLImageElement | null>();
+const faceImagePromises = new Map<string, Promise<HTMLImageElement>>();
+const faceImageLoaded = new Map<string, HTMLImageElement>();
+
+function loadFaceArt(url: string): Promise<HTMLImageElement> {
+  const pending = faceImagePromises.get(url);
+  if (pending) return pending;
+  const request = boxImage(url)
+    .then((image) => {
+      faceImageLoaded.set(url, image);
+      return image;
+    })
+    .finally(() => faceImagePromises.delete(url));
+  faceImagePromises.set(url, request);
+  return request;
+}
 
 /** Module-level cache of baked front-apron deboss tooling canvases keyed by mana-symbol combo. */
 const frontToolingCache = new Map<
@@ -805,7 +819,9 @@ const frontToolingCache = new Map<
 
 /** Preloads shared leather PBR maps, mana glyphs, and wear masks in parallel with the GLB. */
 export function preloadSharedBoxInputs(artworkUrl: string): Promise<void> {
-  return sharedInputs(artworkUrl).then(() => {
+  return sharedInputs(artworkUrl).then(async () => {
+    if (sharedLiner) return;
+    await yieldForPaint();
     linerMaps();
   });
 }
@@ -837,6 +853,7 @@ function sharedInputs(artworkUrl: string): Promise<SharedInputs> {
       ),
       boxImage(artwork(artworkUrl, "logo.svg")),
     ]);
+    await yieldForPaint();
     const inkMask = leatherInkMask();
     return {
       leather,
@@ -889,7 +906,9 @@ function linerMaps(): LinerMaps {
 }
 
 export type BoxTextures = {
-  frameState: () => "ready" | "pending" | "fallback";
+  /** Initial material inputs, including textures bound by the leather shader. */
+  uploads: readonly THREE.Texture[];
+  frameState: () => "ready" | "pending";
   /** Returns true when the appearance changed and textures were repainted. */
   repaint: (appearance: BoxAppearance) => boolean;
   /** Updates dynamic closed-flap contact shadow attenuation (`0` = closed, `1` = open). */
@@ -919,42 +938,15 @@ export async function createBoxTextures(
   signal?: AbortSignal,
   onRepaint?: () => void,
   initialAppearance?: BoxAppearance,
+  onArtworkError?: (error: unknown) => void,
 ): Promise<BoxTextures> {
   signal?.throwIfAborted();
   const initialFaceArt = initialAppearance?.faceArt ?? null;
-  const preloadInitialFace =
-    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
-      ? (() => {
-          let pending = faceImagePromises.get(initialFaceArt);
-          if (!pending) {
-            pending = boxImage(initialFaceArt)
-              .catch((error: unknown) => {
-                console.warn(
-                  "Showing plain leather without the face card.",
-                  error,
-                );
-                return null;
-              })
-              .then((art) => {
-                faceImageLoaded.set(initialFaceArt, art);
-                return art;
-              });
-            faceImagePromises.set(initialFaceArt, pending);
-          }
-          // Wait up to 1.5s for initial face art in parallel with shared leather maps
-          // so the first rendered frame already has the artwork (zero emblem-to-art flicker).
-          return Promise.race([
-            pending,
-            new Promise<null>((resolve) =>
-              window.setTimeout(() => resolve(null), 1500),
-            ),
-          ]);
-        })()
-      : Promise.resolve(null);
-
   const [inputs] = await Promise.all([
     sharedInputs(artworkUrl),
-    preloadInitialFace,
+    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
+      ? loadFaceArt(initialFaceArt)
+      : undefined,
   ]);
   signal?.throwIfAborted();
   const { glyphs, leather, inkMask } = inputs;
@@ -968,7 +960,7 @@ export async function createBoxTextures(
 
   const frontToolNorm = surface(SIZE, SIZE);
   const frontToolAR = surface(SIZE, SIZE);
-  const frontManaMask = surface(SIZE, SIZE);
+  const frontManaMask = surface(SIZE, SIZE, { willReadFrequently: true });
   const tintScratch = surface(256, 256);
 
   const maps = [front, wrap, plain, liner].map((ctx) => {
@@ -1112,8 +1104,8 @@ export async function createBoxTextures(
       `,
       );
     };
-    result.customProgramCacheKey = () =>
-      `waxed-leather-v7-${toolingNormalMap ? "tool" : "plain"}-${dynamicFlapShadow ? "dyn" : "stat"}`;
+    // Tooling and flap shadow selection are uniforms, not shader variants.
+    result.customProgramCacheKey = () => "waxed-leather-v7";
     return result;
   };
 
@@ -1200,58 +1192,36 @@ export async function createBoxTextures(
   function appearanceSignature(appearance: BoxAppearance): string {
     const ordered = MANA_ORDER.filter((c) => appearance.colors.includes(c));
     const faceUrl = appearance.faceArt ?? "";
-    const artState = !faceUrl
-      ? "none"
-      : faceImageLoaded.has(faceUrl)
-        ? faceImageLoaded.get(faceUrl)
-          ? "ready"
-          : "failed"
-        : "pending";
-    return `${ordered.join(",")}|${faceUrl}|${artState}`;
+    return `${ordered.join(",")}|${faceUrl}`;
   }
 
   function repaint(appearance: BoxAppearance): boolean {
     latest = appearance;
     const { faceArt } = appearance;
-    if (
-      faceArt &&
-      !faceImageLoaded.has(faceArt) &&
-      !faceImagePromises.has(faceArt)
-    ) {
-      faceImagePromises.set(
-        faceArt,
-        boxImage(faceArt)
-          .catch((error: unknown) => {
-            console.warn("Showing plain leather without the face card.", error);
-            return null;
-          })
-          .then((art) => {
-            faceImageLoaded.set(faceArt, art);
-            return art;
-          }),
-      );
-    }
     if (faceArt && !faceImageLoaded.has(faceArt)) {
-      const pending = faceImagePromises.get(faceArt);
-      void pending?.then(() => {
-        if (!disposed && latest.faceArt === faceArt) {
-          const sig = appearanceSignature(latest);
-          if (sig !== lastPaintSignature) {
-            lastPaintSignature = sig;
-            paint(latest);
-            onRepaint?.();
-          }
-        }
-      });
+      void loadFaceArt(faceArt).then(
+        () => {
+          if (disposed || latest.faceArt !== faceArt) return;
+          repaint(latest);
+          onRepaint?.();
+        },
+        (error: unknown) => {
+          if (!disposed && latest.faceArt === faceArt) onArtworkError?.(error);
+        },
+      );
+      return false;
     }
     const sig = appearanceSignature(appearance);
     if (sig === lastPaintSignature) return false;
     lastPaintSignature = sig;
-    paint(appearance);
+    const steps = paint(appearance);
+    while (!steps.next().done) {
+      // A live change must replace every material together before the next draw.
+    }
     return true;
   }
 
-  function paint({ colors, faceArt }: BoxAppearance): void {
+  function* paint({ colors, faceArt }: BoxAppearance): Generator<void> {
     const ordered = MANA_ORDER.filter((color) => colors.includes(color));
     const isGold = ordered.length >= 3;
     const codes = isGold ? ["gold"] : ordered.length ? ordered : ["C"];
@@ -1273,6 +1243,7 @@ export async function createBoxTextures(
 
     paintCircularMagnetShade(front, FRONT_MAGNETS, 0.24);
     paintCircularMagnetShade(liner, LINER_MAGNETS, 0.28);
+    yield;
 
     const source = faceArt ? faceImageLoaded.get(faceArt) : null;
     if (source) {
@@ -1472,6 +1443,7 @@ export async function createBoxTextures(
       cellLeft += cellW + cellGap;
     }
 
+    yield;
     const symKey = symCodes.join("");
     let cachedTooling = frontToolingCache.get(symKey);
     if (!cachedTooling) {
@@ -1504,14 +1476,24 @@ export async function createBoxTextures(
     frontToolARTex.needsUpdate = true;
   }
 
-  repaint(initialAppearance ?? DEFAULT_APPEARANCE);
+  // Initial geometry, dye, cover and tooling are independent blocking jobs.
+  // Let input through between them. No texture becomes visible until all finish.
+  lastPaintSignature = appearanceSignature(latest);
+  const initial = paint(latest);
+  do {
+    await yieldForPaint();
+  } while (!signal?.aborted && !initial.next().done);
 
   return {
+    uploads: [
+      normalMap, roughnessMap, leather.wearMap, leather.grainMap,
+      linerToolNormTex, linerToolARTex, frontToolNormTex, frontToolARTex, ...maps,
+    ],
     repaint,
     frameState: () => {
       const url = latest.faceArt;
       if (!url || faceImageLoaded.get(url)) return "ready";
-      return faceImageLoaded.has(url) ? "fallback" : "pending";
+      return "pending";
     },
     setOpenProgress(openProgress: number): void {
       uFlapOpen.value = THREE.MathUtils.clamp(openProgress, 0, 1);

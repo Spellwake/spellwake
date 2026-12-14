@@ -8,6 +8,7 @@ import type {
 } from "@spellwake/application-contracts";
 import {
   BUILTIN_SET_ICONS,
+  PICKER_BUILTIN_SET_ICONS,
   type BuiltinSetIconId,
 } from "./custom-sets-store";
 import * as s from "./custom-cards.css";
@@ -80,10 +81,10 @@ export function CustomSetEditorDialog({
     keywordMacros.length +
     engineHooks.length;
 
-  const activeBuiltinPath = (
+  const activeBuiltinIcon =
     BUILTIN_SET_ICONS.find((entry) => entry.id === builtinIcon) ??
-    BUILTIN_SET_ICONS[0]!
-  ).svgPath;
+    PICKER_BUILTIN_SET_ICONS[0]!;
+  const activeBuiltinPath = activeBuiltinIcon.svgPath;
 
   return (
     <Dialog
@@ -209,7 +210,7 @@ export function CustomSetEditorDialog({
                   <Upload size={18} aria-hidden="true" />
                 )}
               </button>
-              {BUILTIN_SET_ICONS.slice(1).map((icon) => {
+              {PICKER_BUILTIN_SET_ICONS.map((icon) => {
                 const selected =
                   iconKind === "builtin" && builtinIcon === icon.id;
                 return (

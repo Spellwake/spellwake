@@ -1,5 +1,7 @@
 //! First-Class Cube domain validation, exact bipartite tagged-slot collation math,
-//! and CubeCobra export.
+//! Cube Cobra link import, and Cube Cobra export.
+
+pub mod link_import;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};

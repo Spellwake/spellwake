@@ -3,7 +3,7 @@
   "id": "stack-and-priority/sequential-copy-fizzles-countered-sevinne-approach-and-no-priority-windows",
   "title": "Radiant Performer + Chaos Warp sequential copy fizzles and token shuffles, countering Sevinne's Reclamation vs Cascade vs Approach of the Second Sun cast history, and no-priority windows on untap triggers and mid-resolution Turnabout",
   "category": "stack-and-priority",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

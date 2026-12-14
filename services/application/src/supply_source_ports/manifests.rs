@@ -232,11 +232,16 @@ struct WeightedProduct {
     #[serde(rename = "modifierRef")]
     _modifier_ref: EvidenceHash,
 }
+fn present_string<'de, D: Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(input).map(Some)
+}
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Candidate {
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     set_id: Uuid,
+    #[serde(default, deserialize_with = "present_string")]
+    slot_kind: Option<String>,
     #[serde(deserialize_with = "crate::provider_json::objects")]
     products: Vec<WeightedProduct>,
 }
@@ -271,7 +276,10 @@ impl SupplyBallot {
             && (5..=10000).contains(&value.candidates.len())
             && unique(value.candidates.iter().map(|x| x.set_id))
             && value.candidates.iter().all(|x| {
-                (1..=1000).contains(&x.products.len())
+                x.slot_kind
+                    .as_deref()
+                    .is_none_or(|k| matches!(k, "premier" | "supplemental" | "deep_cut"))
+                    && (1..=1000).contains(&x.products.len())
                     && unique(x.products.iter().map(|p| p.recipe_id))
                     && x.products.iter().all(|p| {
                         bounded(&p.weight, 9, true)

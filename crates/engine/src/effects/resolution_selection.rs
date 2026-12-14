@@ -541,24 +541,26 @@ impl EffectWindow {
                 .filter(|&seat| self.is_player_stoned(seat))
                 .collect()),
             AffectedPlayers::EachOpponent => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 Ok(self
                     .window
                     .apnap_players()?
-                    .filter(|p| opponents.contains(p))
+                    .filter(|p| {
+                        opponents.contains(p)
+                            && !crate::variants::are_teammates(&self.seat_teams, controller, *p)
+                    })
                     .collect())
             }
             AffectedPlayers::OpponentsOf(role) => {
                 let base = self.resolving_player_at(role, cursor)?;
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), base)?;
+                let opponents = self.opponents_of(base)?;
                 Ok(self
                     .window
                     .apnap_players()?
-                    .filter(|p| opponents.contains(p))
+                    .filter(|p| {
+                        opponents.contains(p)
+                            && !crate::variants::are_teammates(&self.seat_teams, base, *p)
+                    })
                     .collect())
             }
             AffectedPlayers::EachPlayerExcept(role) => {
@@ -743,10 +745,7 @@ impl EffectWindow {
         effect_controller: SeatId,
     ) -> Result<bool, EffectError> {
         Ok(evaluated.ignores_opposing_sacrifices(player)
-            && self
-                .combat_rules
-                .opponents(self.window.participants(), player)?
-                .contains(&effect_controller))
+            && self.opponents_of(player)?.contains(&effect_controller))
     }
 
     pub(super) fn opposing_discard_prohibited(
@@ -756,10 +755,7 @@ impl EffectWindow {
         effect_controller: SeatId,
     ) -> Result<bool, EffectError> {
         Ok(evaluated.ignores_opposing_discards(player)
-            && self
-                .combat_rules
-                .opponents(self.window.participants(), player)?
-                .contains(&effect_controller))
+            && self.opponents_of(player)?.contains(&effect_controller))
     }
 
     /// True if the currently resolving stack entry is a triggered ability controlled by a player
@@ -1609,6 +1605,13 @@ impl EffectWindow {
                             {
                                 let cur = map.get(&new_id).cloned().unwrap_or_else(|| 0.into());
                                 map.insert(new_id, cur.plus(&amount));
+                                if other.keyword_counter_ability().is_some() {
+                                    let _ = self.characteristics.refresh_keyword_counter_grant(
+                                        entry.id(),
+                                        new_id,
+                                        other,
+                                    );
+                                }
                             }
                         }
                     }

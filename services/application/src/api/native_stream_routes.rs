@@ -147,6 +147,9 @@ fn free(config: &ApiConfig) -> AppearanceSelection {
         dice_id: config.defaults[2],
         playmat_id: None,
         pet_id: None,
+        card_effect_id: None,
+        sleeve_effect_id: None,
+        playmat_effect_id: None,
     }
 }
 fn fresh_actor(auth: &ActorClient, token: &str, previous: &RequestActor) -> Outcome<RequestActor> {
@@ -250,7 +253,9 @@ fn prepare(
                 // All expensive native/View/cursor IO precedes this coherent current observation.
                 let appearance = presentation(&repository, &actor, access, &roster, &free(config))?;
                 let frame = PlayerStreamFrame::Snapshot {
-                    snapshot: Box::new(issued.into_snapshot()),
+                    snapshot: Box::new(native_view_routes::participant_snapshot(
+                        issued.into_snapshot(),
+                    )),
                     cursor: public,
                     presentation: appearance,
                 };

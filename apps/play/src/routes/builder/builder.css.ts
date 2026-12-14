@@ -243,81 +243,18 @@ export const deckControls = style({
   flexWrap: "wrap",
   gap: "12px",
 });
-export const viewToggle = style({
-  display: "inline-flex",
-  alignItems: "center",
-  marginRight: "auto",
-  padding: "3px",
-  gap: "2px",
-  background: "rgba(9, 12, 18, 0.56)",
-  border: "1px solid rgba(255, 255, 255, 0.10)",
-  borderRadius: "10px",
-});
-export const viewChoice = style({
-  position: "relative",
-  appearance: "none",
-  display: "flex",
-  alignItems: "center",
-  gap: "9px",
-  minHeight: "34px",
-  padding: "0 16px",
-  border: 0,
-  borderRadius: "7px",
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.72)",
-  font: `19px/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  transition: "color 180ms ease",
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-  selectors: {
-    "&:hover:not([aria-pressed=true])": {
-      color: "#f2deb0",
-    },
-    "&[aria-pressed=true]": {
-      color: "#fff3d2",
-    },
-    "&:focus-visible": focus,
-  },
-});
-export const viewChoicePill = style({
-  position: "absolute",
-  inset: 0,
-  borderRadius: "7px",
-  background:
-    "linear-gradient(180deg, rgba(246, 233, 211, 0.16), rgba(214, 184, 124, 0.09))",
-  boxShadow: "inset 0 0 0 1px rgba(242, 222, 176, 0.45)",
-  pointerEvents: "none",
-});
-export const viewChoiceInner = style({
-  position: "relative",
-  zIndex: 1,
-  display: "inline-flex",
-  alignItems: "center",
-  gap: "9px",
-});
-globalStyle(`${viewChoice} svg`, { width: "20px", height: "20px" });
-// Where the deck pane is narrow (one pane at a time, or three panes on a
-// tablet on its side) the two views are told apart by their icons, which
-// leaves room for Group and Sort on the same row. The words stay as the
-// buttons' names.
+export const viewToggle = style({ marginRight: "auto" });
+// Keep accessible input names when only the icons fit beside Group and Sort.
 const iconChoice = {
-  justifyContent: "center",
   minWidth: TOUCH_TARGET,
-  padding: 0,
+  paddingInline: 0,
 } as const;
-globalStyle(`${viewChoice}`, {
+globalStyle(`${viewToggle} [role="radiogroup"][data-size] label`, {
   "@container": { [ONE_PANE]: iconChoice, [TIGHT_DECK]: iconChoice },
 });
-const hiddenLabel = {
-  position: "absolute",
-  width: "1px",
-  height: "1px",
-  overflow: "hidden",
-  clipPath: "inset(50%)",
-  whiteSpace: "nowrap",
-} as const;
-export const viewLabel = style({
-  "@container": { [ONE_PANE]: hiddenLabel, [TIGHT_DECK]: hiddenLabel },
+const hideLabel = { display: "none" } as const;
+globalStyle(`${viewToggle} [data-segment-label]`, {
+  "@container": { [ONE_PANE]: hideLabel, [TIGHT_DECK]: hideLabel },
 });
 export const sortBox = style({
   width: "170px",

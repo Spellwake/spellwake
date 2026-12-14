@@ -76,11 +76,26 @@ fn try_parse_mana_color_domain(ts: &mut TokenStream<'_>) -> Option<ManaColorDoma
         return Some(ManaColorDomain::Among(Box::new(flt)));
     }
     ts.restore(cp);
+    // Try `parse_subject_ref` BEFORE consuming a relative `"that"` so demonstrative
+    // anaphora like `"that permanent produced"` / `"that land produced"` stay `Anaphora`
+    // rather than losing `"that"` and degenerating to `Group(any_permanent)`.
+    if let Ok(subj) = try_parse(ts, parse_subject_ref)
+        && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
+    {
+        return Some(ManaColorDomain::ProducedBySubject {
+            subject: Box::new(subj),
+            include_colorless: false,
+        });
+    }
+    ts.restore(cp);
     if ts.eat_word("that")
         && let Ok(subj) = try_parse(ts, parse_subject_ref)
         && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
     {
-        return Some(ManaColorDomain::ProducedBySubject(Box::new(subj)));
+        return Some(ManaColorDomain::ProducedBySubject {
+            subject: Box::new(subj),
+            include_colorless: false,
+        });
     }
     ts.restore(cp);
     if ts.eat_phrase(&["chosen", "as", "you", "drafted", "cards", "named"]) {
@@ -300,13 +315,29 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
     {
         let prod_cp = ts.checkpoint();
         if ts.eat_phrase(&["one", "mana", "of", "any", "type"]) {
-            let _ = ts.eat_word("that");
+            let after_type_cp = ts.checkpoint();
             if let Ok(subj) = try_parse(ts, parse_subject_ref)
                 && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
             {
                 return Ok(ManaSpec::ColorFromDomain {
                     amount: ValueExpr::Const(1),
-                    domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
+                    domain: ManaColorDomain::ProducedBySubject {
+                        subject: Box::new(subj),
+                        include_colorless: true,
+                    },
+                });
+            }
+            ts.restore(after_type_cp);
+            if ts.eat_word("that")
+                && let Ok(subj) = try_parse(ts, parse_subject_ref)
+                && (ts.eat_word("produced") || ts.eat_phrase(&["could", "produce"]))
+            {
+                return Ok(ManaSpec::ColorFromDomain {
+                    amount: ValueExpr::Const(1),
+                    domain: ManaColorDomain::ProducedBySubject {
+                        subject: Box::new(subj),
+                        include_colorless: true,
+                    },
                 });
             }
         }
@@ -373,7 +404,10 @@ pub(super) fn parse_mana_addition(ts: &mut TokenStream<'_>) -> PResult<ManaSpec>
                 if let Some(subj) = eat_any_of_subject_colors(ts) {
                     return Ok(ManaSpec::ColorFromDomain {
                         amount,
-                        domain: ManaColorDomain::ProducedBySubject(Box::new(subj)),
+                        domain: ManaColorDomain::ProducedBySubject {
+                            subject: Box::new(subj),
+                            include_colorless: false,
+                        },
                     });
                 }
                 if ts.eat_phrase(&["of", "any", "one", "color"])
@@ -1168,33 +1202,10 @@ pub(super) fn parse_keyword_action_verb(
         ));
     }
     if ts.eat_any_phrase(&[&["time", "travel"], &["time", "travels"]]) {
-        let time_subj = SubjectRef::All(Box::new(crate::v2::ir::ObjectFilter {
-            predicates: vec![crate::v2::ir::FilterPredicate::HasCounterKind(
-                crate::v2::ir::CounterKind::Time,
-            )],
-            ..Default::default()
-        }));
-        let eff = prompt_choice(
+        let eff = mutate_player(
             actor,
-            crate::v2::ir::ChoiceKind::ChooseBranch(vec![
-                vec![mutate_obj(
-                    time_subj.clone(),
-                    ObjectMutation::PutCounters {
-                        kind: crate::v2::ir::CounterKind::Time,
-                        count: ValueExpr::Const(1),
-                    },
-                    Duration::Instant,
-                )],
-                vec![mutate_obj(
-                    time_subj,
-                    ObjectMutation::RemoveCounters {
-                        kind: crate::v2::ir::CounterKind::Time,
-                        count: Some(ValueExpr::Const(1)),
-                        all: false,
-                    },
-                    Duration::Instant,
-                )],
-            ]),
+            PlayerMutation::Action(crate::v2::ir::PlayerActionKind::TimeTravel),
+            Duration::Instant,
         );
         return Ok(wrap_optional_repeat_times(ts, eff));
     }

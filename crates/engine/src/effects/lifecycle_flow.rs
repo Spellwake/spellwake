@@ -15,10 +15,9 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         Ok(match rel {
             crate::program::PlayerRelation::Controller => candidate == rule_ctrl,
-            crate::program::PlayerRelation::Opponent => self
-                .combat_rules
-                .opponents(self.window.participants(), rule_ctrl)?
-                .contains(&candidate),
+            crate::program::PlayerRelation::Opponent => {
+                self.opponents_of(rule_ctrl)?.contains(&candidate)
+            }
             crate::program::PlayerRelation::AnyParticipant => true,
         })
     }
@@ -445,15 +444,87 @@ impl EffectWindow {
                 self.window.entries().iter().any(|e| e.id() == *eid)
                     || self.window.resolving().is_some_and(|r| r.id() == *eid)
             });
-        if let Some(pos) = self
-            .pending_turn_controls
-            .iter()
-            .rposition(|(controlled, _, scope)| {
-                *controlled == active && *scope == crate::toolbox::TurnControlScope::NextTurn
-            })
-        {
-            let entry = self.pending_turn_controls.remove(pos);
-            self.active_turn_controller = Some(entry);
+        let mut matched_controls: Vec<(SeatId, SeatId, crate::toolbox::TurnControlScope, bool)> =
+            Vec::new();
+        let mut remaining_controls = Vec::with_capacity(self.pending_turn_controls.len());
+        for entry in self.pending_turn_controls.drain(..) {
+            if entry.0 == active && entry.2 == crate::toolbox::TurnControlScope::NextTurn {
+                matched_controls.push(entry);
+            } else {
+                remaining_controls.push(entry);
+            }
+        }
+        self.pending_turn_controls = remaining_controls;
+        if let Some(&(controlled, controller, scope, _)) = matched_controls.last() {
+            self.active_turn_controller = Some((controlled, controller, scope));
+            let extra_turns_to_add = matched_controls
+                .iter()
+                .filter(|(_, _, _, extra)| *extra)
+                .count();
+            if extra_turns_to_add > 0 {
+                let skip_extra_turn =
+                    self.evaluated_characteristics()
+                        .ok()
+                        .is_some_and(|current| {
+                            current.objects.values().any(|perm| {
+                                let Some(ctrl) = perm.controller else {
+                                    return false;
+                                };
+                                perm.zone == ObjectZone::Battlefield
+                                    && perm.has_battlefield_rule(|ab| {
+                                        matches!(
+                                            ab,
+                                            crate::characteristics::StaticContinuousAbility::EventReplacement {
+                                                event: crate::characteristics::ReplaceableEvent::ExtraTurn {
+                                                    player: rel
+                                                },
+                                                action: crate::characteristics::StaticReplacementAction::Skip,
+                                                ..
+                                            } if match rel {
+                                                crate::program::AffectedPlayers::One(
+                                                    crate::program::ResolvingPlayer::Controller,
+                                                ) => active == ctrl,
+                                                crate::program::AffectedPlayers::EachOtherPlayer => {
+                                                    active != ctrl
+                                                }
+                                                crate::program::AffectedPlayers::EachOpponent => {
+                                                    !crate::variants::are_teammates(
+                                                        &self.seat_teams,
+                                                        ctrl,
+                                                        active,
+                                                    )
+                                                }
+                                                crate::program::AffectedPlayers::YourTeam => {
+                                                    crate::variants::are_teammates(
+                                                        &self.seat_teams,
+                                                        ctrl,
+                                                        active,
+                                                    )
+                                                }
+                                                crate::program::AffectedPlayers::StonedPlayers => {
+                                                    self.is_player_stoned(active)
+                                                }
+                                                crate::program::AffectedPlayers::OpponentsOf(_)
+                                                | crate::program::AffectedPlayers::EachPlayerExcept(_)
+                                                | crate::program::AffectedPlayers::EachPlayer
+                                                | crate::program::AffectedPlayers::One(_)
+                                                | crate::program::AffectedPlayers::BoundSlot(_) => {
+                                                    true
+                                                }
+                                            }
+                                        )
+                                    })
+                            })
+                        });
+                if !skip_extra_turn {
+                    for _ in 0..extra_turns_to_add {
+                        self.extra_turns.push(crate::effects::QueuedExtraTurn {
+                            seat: active,
+                            schemes_cant_be_set_in_motion: false,
+                        });
+                    }
+                }
+            }
         }
     }
 
@@ -477,13 +548,13 @@ impl EffectWindow {
             && let Some(pos) =
                 self.pending_turn_controls
                     .iter()
-                    .rposition(|(controlled, _, scope)| {
+                    .rposition(|(controlled, _, scope, _)| {
                         *controlled == active
                             && *scope == crate::toolbox::TurnControlScope::NextCombatPhase
                     })
         {
-            let entry = self.pending_turn_controls.remove(pos);
-            self.active_turn_controller = Some(entry);
+            let (controlled, controller, scope, _) = self.pending_turn_controls.remove(pos);
+            self.active_turn_controller = Some((controlled, controller, scope));
         }
     }
 
@@ -1084,12 +1155,20 @@ impl EffectWindow {
                         && permanent.final_saga_chapter().is_some()
                         && !permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
-                        let count = next
-                            .characteristics
-                            .lore
-                            .entry(id)
-                            .or_insert_with(|| 0.into());
-                        *count = count.plus(&1.into());
+                        let added = next.apply_tba_counter_modifiers(
+                            &current,
+                            id,
+                            CounterKind::Lore,
+                            1.into(),
+                        );
+                        if added.is_positive() {
+                            let count = next
+                                .characteristics
+                                .lore
+                                .entry(id)
+                                .or_insert_with(|| 0.into());
+                            *count = count.plus(&added);
+                        }
                     }
                 }
             }
@@ -1101,12 +1180,20 @@ impl EffectWindow {
                         && permanent.final_saga_chapter().is_some()
                         && permanent.has_keyword(KeywordAbility::BedtimeStory)
                     {
-                        let count = next
-                            .characteristics
-                            .lore
-                            .entry(id)
-                            .or_insert_with(|| 0.into());
-                        *count = count.plus(&1.into());
+                        let added = next.apply_tba_counter_modifiers(
+                            &current,
+                            id,
+                            CounterKind::Lore,
+                            1.into(),
+                        );
+                        if added.is_positive() {
+                            let count = next
+                                .characteristics
+                                .lore
+                                .entry(id)
+                                .or_insert_with(|| 0.into());
+                            *count = count.plus(&added);
+                        }
                     }
                 }
             }
@@ -1495,75 +1582,10 @@ impl EffectWindow {
         if frame.revision != self.revision || frame.chooser != self.window.active_player() {
             return Err(EffectError::WrongDecisionKind);
         }
-        let chosen: BTreeSet<ObjectId> = objects.iter().copied().collect();
-        if chosen.len() != objects.len() || !chosen.iter().all(|id| frame.objects.contains(id)) {
+        if !frame.is_valid_keep_tapped(&objects) {
             return Err(EffectError::IllegalTarget);
         }
-        for (candidates, max_untap) in &frame.untap_caps {
-            let untapping = candidates.iter().filter(|id| !chosen.contains(id)).count();
-            if untapping > *max_untap {
-                return Err(EffectError::IllegalTarget);
-            }
-        }
-        // CR 502.3 / Winter Orb / Static Orb / Storage Matrix: verify there exists a valid
-        // assignment of one chosen type group per Storage Matrix rule such that:
-        // (1) every untapping governed permanent belongs to the chosen group, and
-        // (2) no non-optional kept-tapped permanent could be untapped without violating either
-        //     a chosen type group or an active untap cap.
-        fn has_valid_type_assignment<'a>(
-            idx: usize,
-            frame: &'a UntapKeepTappedFrame,
-            chosen: &BTreeSet<ObjectId>,
-            picked: &mut Vec<&'a Vec<ObjectId>>,
-        ) -> bool {
-            if idx == frame.untap_type_choices.len() {
-                for &kept in chosen {
-                    if frame.optional_objects.contains(&kept) {
-                        continue;
-                    }
-                    let allowed_by_type_choices =
-                        frame.untap_type_choices.iter().zip(picked.iter()).all(
-                            |((governed, _), group)| {
-                                !governed.contains(&kept) || group.contains(&kept)
-                            },
-                        );
-                    let can_untap = allowed_by_type_choices
-                        && frame.untap_caps.iter().all(|(candidates, max_untap)| {
-                            if !candidates.contains(&kept) {
-                                return true;
-                            }
-                            let untapping =
-                                candidates.iter().filter(|id| !chosen.contains(id)).count();
-                            untapping < *max_untap
-                        });
-                    if can_untap {
-                        return false;
-                    }
-                }
-                return true;
-            }
-            let (governed, groups) = &frame.untap_type_choices[idx];
-            for group in groups {
-                let covers_untapping = governed
-                    .iter()
-                    .filter(|id| !chosen.contains(id))
-                    .all(|id| group.contains(id));
-                if !covers_untapping {
-                    continue;
-                }
-                picked.push(group);
-                if has_valid_type_assignment(idx + 1, frame, chosen, picked) {
-                    return true;
-                }
-                picked.pop();
-            }
-            false
-        }
-        let mut picked = Vec::with_capacity(frame.untap_type_choices.len());
-        if !has_valid_type_assignment(0, frame, &chosen, &mut picked) {
-            return Err(EffectError::IllegalTarget);
-        }
-        self.untap_keep_tapped = Some(chosen);
+        self.untap_keep_tapped = Some(objects.into_iter().collect());
         Ok(())
     }
     fn untap_with_context(
@@ -2495,10 +2517,14 @@ impl EffectWindow {
         }
         let mut occurrences = if untapping.is_empty() {
             Vec::new()
-        } else {
+        } else if self.window.resolving().is_some_and(|r| r.id() == entry) {
             let (window, changes) = self.window.untap_for_effect(entry, &untapping)?;
             self.window = window;
             status_occurrences(changes, StatusReason::Effect)
+        } else {
+            let (window, changes) = self.window.untap_for_cast_cost(entry, &untapping)?;
+            self.window = window;
+            status_occurrences(changes, StatusReason::ActivatedAbilityCost)
         };
         occurrences.extend(stun_occurrences);
         Ok(occurrences)

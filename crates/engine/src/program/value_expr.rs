@@ -251,6 +251,9 @@ pub enum ValueObjectRef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CounterSubjectRef {
     AbilitySource,
+    /// CR 201.5 / 201.5b: The permanent (e.g. Aura or Equipment) that granted the
+    /// currently resolving ability to another permanent.
+    GrantingSource,
     TriggerSource,
     DyingSource,
     TargetObject,
@@ -391,6 +394,8 @@ pub enum SourceStateExpr {
     EnteredFromGraveyard,
     /// `1` if an alternative or keyword casting cost was paid for the ability source.
     PaidAlternative,
+    /// `1` if the ability source's Impending cost was paid (CR 702.176a), including copies.
+    ImpendingPaid,
     /// `1` if the ability source was cast (optionally requiring by its current controller and/or from hand).
     WasCast {
         by_controller: bool,
@@ -466,6 +471,9 @@ pub enum TrackedPlayerStat {
     /// Number of extra turns this player has begun during the current game.
     ExtraTurnsBegunThisGame,
     CurrentTurnNumber,
+    /// Per-seat turn count if it is currently this seat's turn, otherwise `i64::MAX`
+    /// (for "unless it's your first, second, or third turn of the game", e.g. Starting Town).
+    OwnTurnNumberIfActive,
     AttackedControllerThisTurn {
         include_planeswalkers: bool,
     },
@@ -716,6 +724,13 @@ pub enum PlayerStatExpr {
     MaxPlayerLifeLostThisTurn,
     /// Number of spells matching `filter` cast by `players` this turn (optionally from `from_zone`).
     SpellsCastMatchingThisTurn {
+        players: super::AffectedPlayers,
+        filter: Box<ObjectFilter>,
+        from_zone: Option<super::SourceZoneFilter>,
+    },
+    /// Number of spells matching `filter` cast by `players` this turn strictly BEFORE the triggering spell
+    /// (CR 603.2 / Thousand-Year Storm).
+    SpellsCastBeforeTriggerMatchingThisTurn {
         players: super::AffectedPlayers,
         filter: Box<ObjectFilter>,
         from_zone: Option<super::SourceZoneFilter>,
@@ -1016,6 +1031,7 @@ pub enum EventValueKind {
     EnteredKickerCount(usize),
     KickerCount(usize),
     PaidAlternative,
+    Escaped,
     Bargained,
     CastDuringOwnMain,
     CastFromGraveyard,
@@ -1920,7 +1936,10 @@ impl ValueExpr {
                 ..
             }
             | Self::CounterCount {
-                subject: CounterSubjectRef::AbilitySource | CounterSubjectRef::AttachedHost,
+                subject:
+                    CounterSubjectRef::AbilitySource
+                    | CounterSubjectRef::GrantingSource
+                    | CounterSubjectRef::AttachedHost,
                 ..
             }
             | Self::ObjectMatches {
@@ -2136,6 +2155,7 @@ impl ValueExpr {
             }
             Self::CounterCount { subject, .. } => match subject {
                 CounterSubjectRef::AbilitySource
+                | CounterSubjectRef::GrantingSource
                 | CounterSubjectRef::TriggerSource
                 | CounterSubjectRef::AttachedHost
                 | CounterSubjectRef::ControllerExperience
@@ -2263,6 +2283,9 @@ impl ValueExpr {
                     zone_ok && world_filter(filter.as_ref())
                 }
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
+                    players, filter, ..
+                }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
                     players, filter, ..
                 }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
@@ -2395,6 +2418,7 @@ impl ValueExpr {
                     | EventValueKind::Cleaved
                     | EventValueKind::EvidenceCollected
                     | EventValueKind::PaidAlternative
+                    | EventValueKind::Escaped
                     | EventValueKind::KickerCount(_)
                     | EventValueKind::AdditionalCostPaid
                     | EventValueKind::DistinctCardTypesCastThisTurn
@@ -2612,6 +2636,7 @@ impl ValueExpr {
             }
             Self::CounterCount { subject, .. } => match subject {
                 CounterSubjectRef::AbilitySource
+                | CounterSubjectRef::GrantingSource
                 | CounterSubjectRef::TriggerSource
                 | CounterSubjectRef::AttachedHost
                 | CounterSubjectRef::TriggerSubject
@@ -2742,6 +2767,9 @@ impl ValueExpr {
                     zone_ok && world_filter(filter.as_ref())
                 }
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
+                    players, filter, ..
+                }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
                     players, filter, ..
                 }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
@@ -2881,6 +2909,7 @@ impl ValueExpr {
                 | EventValueKind::Cleaved
                 | EventValueKind::EvidenceCollected
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::TriggeringSpellManaSpent
                 | EventValueKind::ManaSpentFromTrait {
@@ -2955,6 +2984,7 @@ impl ValueExpr {
             | Self::ObjectMatches { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -3024,6 +3054,7 @@ impl ValueExpr {
             | Self::ObjectMatches { filter, .. } => filter.validate_vocabulary(vocabulary),
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -3120,8 +3151,9 @@ impl ValueExpr {
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
                 q.validate_vocabulary(vocabulary)
             }
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(p) => p.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -3432,8 +3464,9 @@ impl ValueExpr {
             }
             Self::BoundStat { .. } => false,
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => q.uses_target(),
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => false,
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
                 crate::toolbox::StateTrackScope::Player(p) => p.uses_target(),
                 crate::toolbox::StateTrackScope::Object(q) => q.uses_target(),
             },
@@ -3825,6 +3858,9 @@ impl ValueExpr {
                 PlayerStatExpr::SpellsCastMatchingThisTurn {
                     players, filter, ..
                 }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                    players, filter, ..
+                }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { players, filter }
                 | PlayerStatExpr::AttackedMatchingThisTurn { players, filter } => {
                     let mut out = if let super::AffectedPlayers::One(r) = players {
@@ -3999,6 +4035,7 @@ impl ValueExpr {
             }
             Self::PlayerStat(
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -4054,8 +4091,9 @@ impl ValueExpr {
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
                 q.validate_vocabulary(vocabulary)
             }
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(p) => p.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -4423,7 +4461,7 @@ impl ValueExpr {
                 }
             },
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource => {
+                CounterSubjectRef::AbilitySource | CounterSubjectRef::GrantingSource => {
                     if kind.is_none_or(CounterKind::is_permanent) {
                         Ok(())
                     } else {
@@ -4671,6 +4709,7 @@ impl ValueExpr {
                     .validate_vocabulary(vocabulary)
                     .map_err(|_| DefinitionError::InvalidInstruction),
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::AttackedMatchingThisTurn { filter, .. } => filter
@@ -5184,6 +5223,7 @@ impl ValueExpr {
                 }
                 EventValueKind::KickerCount(_)
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::Bargained
                 | EventValueKind::CastDuringOwnMain
                 | EventValueKind::CastFromGraveyard
@@ -5259,8 +5299,9 @@ impl ValueExpr {
             Self::QueryCount(q) | Self::QueryAggregate { query: q, .. } => {
                 q.validate_vocabulary(vocabulary)
             }
-            Self::StateTrackInt(spec) => match &spec.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackInt(spec) => match spec.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(p) => p.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -5279,6 +5320,7 @@ impl ValueExpr {
             Self::TurnEvent(q) => q.validate_vocabulary(vocabulary),
             Self::PlayerStat(stat) => match stat {
                 PlayerStatExpr::SpellsCastMatchingThisTurn { filter, .. }
+                | PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::GraveyardArrivalsMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::SacrificedMatchingThisTurn { filter, .. }
                 | PlayerStatExpr::ControlsGreatestStat { filter, .. }
@@ -5397,7 +5439,7 @@ impl ValueExpr {
                 }
             }
             Self::CounterCount { subject, kind } => match subject {
-                CounterSubjectRef::AbilitySource => {
+                CounterSubjectRef::AbilitySource | CounterSubjectRef::GrantingSource => {
                     if kind.is_none_or(CounterKind::is_permanent) {
                         Ok(())
                     } else {
@@ -5478,7 +5520,10 @@ impl ValueExpr {
                             matches!(
                                 event,
                                 TriggerEvent::Attacks {
-                                    mode: AttackTriggerMode::OpponentsAtController { minimum: 2 },
+                                    mode: AttackTriggerMode::OpponentsAtController {
+                                        minimum: 2,
+                                        ..
+                                    },
                                     ..
                                 }
                             )
@@ -5500,6 +5545,7 @@ impl ValueExpr {
                 | EventValueKind::CastDuringOwnMain
                 | EventValueKind::CastFromGraveyard
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::Bargained
                 | EventValueKind::KickerCount(_)
                 | EventValueKind::CreaturesDiedThisTurn

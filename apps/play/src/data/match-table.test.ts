@@ -4,7 +4,7 @@ import { PREVIEW_SEATS, previewSnapshot } from "../match/preview-table";
 import { collectPlayerCounters, collectSeatResources } from "../match/seat-counters";
 import {
   layoutTable,
-  overviewCells,
+  fixedTableSlots,
   rowCentres,
   seatBoard,
 } from "../match/table-model";
@@ -19,7 +19,7 @@ describe("the preview table", () => {
     expect(playerSnapshotSchema.safeParse(snapshot).success).toBe(true);
   });
 
-  test("the library stays put when a graveyard empties and exile occupies the row above", () => {
+  test("exile replaces the empty graveyard hit area without moving any neighbours", () => {
     const view = { kind: "seat", seatId: you } as const;
     const initial = layoutTable(snapshot, view, stage);
     const grave = initial.placements.find((p) => p.seatId === you && p.kind === "graveyard")!;
@@ -33,9 +33,15 @@ describe("the preview table", () => {
     });
     const after = layoutTable({ ...snapshot, zones }, view, stage);
     const moved = after.placements.find((p) => p.seatId === you && p.kind === "exile")!;
-    expect(moved.x).toBe(grave.x);
-    expect(moved.y).toBeLessThan(grave.y);
+    expect(moved.x).toBeLessThan(grave.x);
+    expect(moved.y).toBe(grave.y);
+    expect(moved.rotate).toBe(90);
+    expect(after.placements.some(p => p.key === grave.key)).toBeFalse();
     expect(after.placements.find((p) => p.key === library.key)?.x).toBe(library.x);
+    for (const card of initial.placements.filter(p => p.zone === "battlefield")) {
+      const next = after.placements.find(p => p.key === card.key)!;
+      expect([next.x, next.y, next.width]).toEqual([card.x, card.y, card.width]);
+    }
   });
 
   test("each seat's board is read from the shared battlefield", () => {
@@ -80,7 +86,7 @@ describe("laying out the table", () => {
       expect(mat.height).toBeCloseTo(firstMat.height, 4);
       expect(mat.width / mat.height).toBeCloseTo(24 / 14, 4);
     }
-    const hand = layout.placements.filter((p) => p.zone === "hand");
+    const hand = layout.placements.filter((p) => p.zone === "hand" && !p.opponentFan);
     expect(hand).toHaveLength(10);
     expect(hand.every((p) => p.kind === "card")).toBe(true);
     // Viewer's lands lie nearer the player than creatures do.
@@ -93,13 +99,11 @@ describe("laying out the table", () => {
     expect(y("land")).toBeGreaterThan(y("creature"));
   });
 
-  test("viewing an opponent's seat shows their hand (known faces + hidden backs) and tapped cards", () => {
+  test("visiting an opponent keeps the viewer's hand and preserves tapped cards", () => {
     const layout = layoutTable(snapshot, { kind: "seat", seatId: alex }, stage);
-    const hand = layout.placements.filter((p) => p.zone === "hand");
-    expect(hand).toHaveLength(5);
-    expect(hand.every((p) => p.kind === "back" && p.object === null)).toBe(
-      true,
-    );
+    const hand = layout.placements.filter((p) => p.zone === "hand" && !p.opponentFan);
+    expect(hand.map((p) => p.object)).toEqual(seatBoard(snapshot, you).hand);
+    expect(hand.every((p) => p.seatId === you)).toBe(true);
     // Alex's tapped lands lie on their side.
     expect(
       layout.placements.filter(
@@ -113,12 +117,12 @@ describe("laying out the table", () => {
     const whole = layoutTable(snapshot, { kind: "overview" }, stage);
     expect(whole.tilted).toBe(false);
     expect(whole.focusedSeatId).toBeNull();
-    expect(whole.labels).toHaveLength(6);
-    // Viewer hand stays right in place during overview.
-    expect(whole.placements.filter((p) => p.zone === "hand")).toHaveLength(10);
-    expect(overviewCells(6).filter((cell) => cell.row === "top")).toHaveLength(
-      3,
+    expect(whole.playmats.map((mat) => mat.seatId)).toEqual(
+      snapshot.players.map((player) => player.seatId),
     );
+    // Viewer hand stays right in place during overview.
+    expect(whole.placements.filter((p) => p.zone === "hand" && !p.opponentFan)).toHaveLength(10);
+    expect(fixedTableSlots(snapshot.players.map((p) => p.seatId)).filter((cell) => cell.top)).toHaveLength(3);
     // Zero playmat shrinking or teleporting between seated and overview views.
     expect(whole.playmats).toEqual(home.playmats);
     // Zero card teleporting between seated and overview views (table cards keep identical coords).
@@ -149,21 +153,21 @@ describe("laying out the table", () => {
       expect(keys.has(p.key)).toBe(true);
   });
 
-  test("docked controls push the board up, not off the stage", () => {
+  test("a dock reserves camera space without moving the physical mats or cards", () => {
     const phone = { width: 390, height: 844 };
     const free = layoutTable(snapshot, { kind: "seat", seatId: you }, phone);
     const docked = layoutTable(
       snapshot,
       { kind: "seat", seatId: you },
       phone,
-      230,
+      106,
     );
-    const lowest = (layout: typeof free) =>
-      Math.max(
-        ...layout.placements.filter((p) => p.zone !== "hand").map((p) => p.y),
-      );
-    expect(lowest(docked)).toBeLessThan(lowest(free));
-    expect(lowest(docked)).toBeLessThan(phone.height - 230);
+    expect(docked.clearBottom).toBeGreaterThan(106);
+    expect(free.clearBottom).toBeLessThan(docked.clearBottom);
+    expect(docked.playmats).toEqual(free.playmats);
+    const physical = (layout: typeof free) =>
+      layout.placements.filter((p) => p.seatId !== you || (p.zone !== "hand" && !p.inHandFan));
+    expect(physical(docked)).toEqual(physical(free));
   });
 });
 

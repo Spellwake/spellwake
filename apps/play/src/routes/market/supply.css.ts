@@ -25,6 +25,7 @@ const focus = {
 export const page = style({
   containerName: "supply",
   containerType: "inline-size",
+  position: "relative",
   flex: 1,
   minHeight: 0,
   display: "flex",
@@ -372,7 +373,9 @@ export const stageMedia = style({
   transform:
     "rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
+  selectors: {
+    "&:hover": { willChange: "transform" },
+  },
 });
 export const copy = style({
   display: "flex",

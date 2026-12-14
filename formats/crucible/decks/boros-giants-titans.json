@@ -1,0 +1,32 @@
+{
+  "sourceDeckRef": "crucible:s1:boros-giants-titans",
+  "name": "Boros Giants & Titans",
+  "tier": "starter",
+  "archetypeTags": ["midrange", "giants", "tribal", "boros"],
+  "cards": [
+    { "name": "Stinkdrinker Daredevil", "quantity": 4, "section": "main" },
+    { "name": "Kitchen Finks", "quantity": 4, "section": "main" },
+    { "name": "Brimaz, King of Oreskos", "quantity": 3, "section": "main" },
+    { "name": "Giant Harbinger", "quantity": 3, "section": "main" },
+    { "name": "Brion Stoutarm", "quantity": 2, "section": "main" },
+    { "name": "Thundercloud Shaman", "quantity": 2, "section": "main" },
+    { "name": "Sunrise Sovereign", "quantity": 2, "section": "main" },
+    { "name": "Sun Titan", "quantity": 3, "section": "main" },
+    { "name": "Inferno Titan", "quantity": 3, "section": "main" },
+    { "name": "Chained to the Rocks", "quantity": 3, "section": "main" },
+    { "name": "Oblivion Ring", "quantity": 3, "section": "main" },
+    { "name": "Lightning Strike", "quantity": 3, "section": "main" },
+    { "name": "Elspeth, Sun's Champion", "quantity": 1, "section": "main" },
+    { "name": "Ancient Amphitheater", "quantity": 4, "section": "main" },
+    { "name": "Rugged Prairie", "quantity": 4, "section": "main" },
+    { "name": "Temple of Triumph", "quantity": 4, "section": "main" },
+    { "name": "Mountain", "quantity": 6, "section": "main" },
+    { "name": "Plains", "quantity": 6, "section": "main" },
+    { "name": "Anger of the Gods", "quantity": 3, "section": "sideboard" },
+    { "name": "Firespout", "quantity": 3, "section": "sideboard" },
+    { "name": "Wispmare", "quantity": 3, "section": "sideboard" },
+    { "name": "Crush Underfoot", "quantity": 2, "section": "sideboard" },
+    { "name": "Day of Judgment", "quantity": 2, "section": "sideboard" },
+    { "name": "Crib Swap", "quantity": 2, "section": "sideboard" }
+  ]
+}

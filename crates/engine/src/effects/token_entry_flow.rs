@@ -43,10 +43,9 @@ impl EffectWindow {
     ) -> Result<bool, EffectError> {
         Ok(match rel {
             crate::program::PlayerRelation::Controller => candidate == rule_ctrl,
-            crate::program::PlayerRelation::Opponent => self
-                .combat_rules
-                .opponents(self.window.participants(), rule_ctrl)?
-                .contains(&candidate),
+            crate::program::PlayerRelation::Opponent => {
+                self.opponents_of(rule_ctrl)?.contains(&candidate)
+            }
             crate::program::PlayerRelation::AnyParticipant => true,
         })
     }
@@ -796,8 +795,15 @@ impl EffectWindow {
                     ) if copy.mod_ext.from_embalm
                 )
         );
+        let is_blocking_scope = matches!(
+            token_attacking_scope,
+            Some(
+                crate::token::AttackingDefenderScope::BlockingTarget
+                    | crate::token::AttackingDefenderScope::BlockingTriggerSubject
+            )
+        );
         let enters_attacking = mobilize
-            || token_attacking_scope.is_some()
+            || (token_attacking_scope.is_some() && !is_blocking_scope)
             || matches!(
                 current_inst,
                 Instruction::MutateObject(spec)
@@ -826,7 +832,9 @@ impl EffectWindow {
         {
             let mut all = self.attack_destinations(controller, &current)?;
             match defender_scope {
-                crate::token::AttackingDefenderScope::AnyLegal => {}
+                crate::token::AttackingDefenderScope::AnyLegal
+                | crate::token::AttackingDefenderScope::BlockingTarget
+                | crate::token::AttackingDefenderScope::BlockingTriggerSubject => {}
                 crate::token::AttackingDefenderScope::Player(role) => {
                     if let Ok(seat) = self.resolving_player(role) {
                         all.retain(|target, _| *target == TargetRef::Player(seat));
@@ -855,34 +863,51 @@ impl EffectWindow {
         } else {
             BTreeMap::new()
         };
-        let mut groups = groups;
-        for (creator, count, definition, _, _) in &mut groups {
-            if *count > 0 && self.window.participants().contains(creator) {
-                *creator = self.resolve_token_creator(&current, *creator, Some(definition))?;
+        let mut resolved_groups: Vec<super::event_replacement::TokenGroupEntry> =
+            Vec::with_capacity(groups.len());
+        for (owner_creator, count, definition, enters_tapped, preset_host) in groups {
+            if count == 0 || !self.window.participants().contains(&owner_creator) {
+                continue;
             }
-        }
-        groups.retain(|(creator, _, definition, _, _)| {
-            self.window.participants().contains(creator)
+            let entering_ctrl =
+                self.resolve_token_creator(&current, owner_creator, Some(&definition))?;
+            if self.window.participants().contains(&entering_ctrl)
                 && (definition.entry_copy.is_some()
                     || definition.permanent().is_some_and(|p| {
                         p.entry_tap == Some(crate::land::EntryTap::ChosenOpponentControls)
                     })
                     || self
-                        .token_aura_domain(definition, *creator, &current)
+                        .token_aura_domain(&definition, entering_ctrl, &current)
                         .is_none_or(|hosts| !hosts.is_empty()))
-        });
+            {
+                resolved_groups.push((
+                    owner_creator,
+                    entering_ctrl,
+                    count,
+                    definition,
+                    enters_tapped,
+                    preset_host,
+                ));
+            }
+        }
         let mut body_replacements: Vec<super::event_replacement::EventBodyReplacement> = Vec::new();
-        let mut replaced_groups: Vec<(SeatId, usize, Program, bool, Option<TargetRef>)> =
-            Vec::new();
-        let mut remaining = groups.into_iter();
-        while let Some((creator, count, definition, enters_tapped, preset_host)) = remaining.next()
+        let mut replaced_groups: Vec<super::event_replacement::TokenGroupEntry> = Vec::new();
+        let mut remaining = resolved_groups.into_iter();
+        while let Some((
+            owner_creator,
+            entering_ctrl,
+            count,
+            definition,
+            enters_tapped,
+            preset_host,
+        )) = remaining.next()
         {
             if count == 0 {
                 continue;
             }
             match self.apply_token_creation_replacements_with_excluded(
                 &current,
-                creator,
+                entering_ctrl,
                 vec![(definition, count)],
                 &BTreeSet::new(),
                 true,
@@ -891,7 +916,8 @@ impl EffectWindow {
                     for (prog, rep_count) in items {
                         if rep_count > 0 {
                             replaced_groups.push((
-                                creator,
+                                owner_creator,
+                                entering_ctrl,
                                 rep_count,
                                 prog,
                                 enters_tapped,
@@ -914,6 +940,7 @@ impl EffectWindow {
                         filter,
                         chooser,
                         definitions,
+                        copy_donor_program,
                         current_tokens,
                         applied_keys,
                     } = *opt;
@@ -923,7 +950,8 @@ impl EffectWindow {
                             mobilize,
                             replaced_groups,
                             body_replacements,
-                            current_creator: creator,
+                            current_owner_creator: owner_creator,
+                            current_entering_controller: entering_ctrl,
                             current_tokens,
                             current_enters_tapped: enters_tapped,
                             current_preset_host: preset_host,
@@ -933,6 +961,39 @@ impl EffectWindow {
                             candidate_filter: filter,
                             chooser,
                             definitions,
+                            copy_donor_program,
+                            order_candidates: Vec::new(),
+                            applied_or_declined: applied_keys,
+                        },
+                    ));
+                    return Ok(());
+                }
+                super::event_replacement::TokenCreationReplacementOutcome::ChooseOrder(ord) => {
+                    let super::event_replacement::TokenReplacementOrder {
+                        chooser,
+                        candidates,
+                        current_tokens,
+                        applied_keys,
+                    } = *ord;
+                    self.pending_token_replacement = Some(Box::new(
+                        super::event_replacement::PendingTokenReplacement {
+                            attach_after_creation,
+                            mobilize,
+                            replaced_groups,
+                            body_replacements,
+                            current_owner_creator: owner_creator,
+                            current_entering_controller: entering_ctrl,
+                            current_tokens,
+                            current_enters_tapped: enters_tapped,
+                            current_preset_host: preset_host,
+                            remaining_groups: remaining.collect(),
+                            candidate_source: None,
+                            candidate_ability: crate::characteristics::StaticAbilityId(0),
+                            candidate_filter: None,
+                            chooser,
+                            definitions: Vec::new(),
+                            copy_donor_program: None,
+                            order_candidates: candidates,
                             applied_or_declined: applied_keys,
                         },
                     ));
@@ -980,8 +1041,15 @@ impl EffectWindow {
                     ) if copy.mod_ext.from_embalm
                 )
         );
+        let is_blocking_scope = matches!(
+            token_attacking_scope,
+            Some(
+                crate::token::AttackingDefenderScope::BlockingTarget
+                    | crate::token::AttackingDefenderScope::BlockingTriggerSubject
+            )
+        );
         let enters_attacking = work.mobilize
-            || token_attacking_scope.is_some()
+            || (token_attacking_scope.is_some() && !is_blocking_scope)
             || matches!(
                 current_inst,
                 Instruction::MutateObject(spec)
@@ -1010,7 +1078,9 @@ impl EffectWindow {
         {
             let mut all = self.attack_destinations(controller, &current)?;
             match defender_scope {
-                crate::token::AttackingDefenderScope::AnyLegal => {}
+                crate::token::AttackingDefenderScope::AnyLegal
+                | crate::token::AttackingDefenderScope::BlockingTarget
+                | crate::token::AttackingDefenderScope::BlockingTriggerSubject => {}
                 crate::token::AttackingDefenderScope::Player(role) => {
                     if let Ok(seat) = self.resolving_player(role) {
                         all.retain(|target, _| *target == TargetRef::Player(seat));
@@ -1044,7 +1114,7 @@ impl EffectWindow {
         let mut body_replacements = work.body_replacements;
         match self.apply_token_creation_replacements_with_excluded(
             &current,
-            work.current_creator,
+            work.current_entering_controller,
             work.current_tokens,
             &work.applied_or_declined,
             true,
@@ -1053,7 +1123,8 @@ impl EffectWindow {
                 for (prog, rep_count) in items {
                     if rep_count > 0 {
                         replaced_groups.push((
-                            work.current_creator,
+                            work.current_owner_creator,
+                            work.current_entering_controller,
                             rep_count,
                             prog,
                             work.current_enters_tapped,
@@ -1075,6 +1146,7 @@ impl EffectWindow {
                     filter,
                     chooser,
                     definitions,
+                    copy_donor_program,
                     current_tokens,
                     applied_keys,
                 } = *opt;
@@ -1084,7 +1156,8 @@ impl EffectWindow {
                         mobilize: work.mobilize,
                         replaced_groups,
                         body_replacements,
-                        current_creator: work.current_creator,
+                        current_owner_creator: work.current_owner_creator,
+                        current_entering_controller: work.current_entering_controller,
                         current_tokens,
                         current_enters_tapped: work.current_enters_tapped,
                         current_preset_host: work.current_preset_host,
@@ -1094,6 +1167,39 @@ impl EffectWindow {
                         candidate_filter: filter,
                         chooser,
                         definitions,
+                        copy_donor_program,
+                        order_candidates: Vec::new(),
+                        applied_or_declined: applied_keys,
+                    },
+                ));
+                return Ok(());
+            }
+            super::event_replacement::TokenCreationReplacementOutcome::ChooseOrder(ord) => {
+                let super::event_replacement::TokenReplacementOrder {
+                    chooser,
+                    candidates,
+                    current_tokens,
+                    applied_keys,
+                } = *ord;
+                self.pending_token_replacement = Some(Box::new(
+                    super::event_replacement::PendingTokenReplacement {
+                        attach_after_creation: work.attach_after_creation,
+                        mobilize: work.mobilize,
+                        replaced_groups,
+                        body_replacements,
+                        current_owner_creator: work.current_owner_creator,
+                        current_entering_controller: work.current_entering_controller,
+                        current_tokens,
+                        current_enters_tapped: work.current_enters_tapped,
+                        current_preset_host: work.current_preset_host,
+                        remaining_groups: work.remaining_groups,
+                        candidate_source: None,
+                        candidate_ability: crate::characteristics::StaticAbilityId(0),
+                        candidate_filter: None,
+                        chooser,
+                        definitions: Vec::new(),
+                        copy_donor_program: None,
+                        order_candidates: candidates,
                         applied_or_declined: applied_keys,
                     },
                 ));
@@ -1102,14 +1208,21 @@ impl EffectWindow {
         }
 
         let mut remaining = work.remaining_groups.into_iter();
-        while let Some((creator, count, definition, enters_tapped, preset_host)) = remaining.next()
+        while let Some((
+            owner_creator,
+            entering_ctrl,
+            count,
+            definition,
+            enters_tapped,
+            preset_host,
+        )) = remaining.next()
         {
             if count == 0 {
                 continue;
             }
             match self.apply_token_creation_replacements_with_excluded(
                 &current,
-                creator,
+                entering_ctrl,
                 vec![(definition, count)],
                 &BTreeSet::new(),
                 true,
@@ -1118,7 +1231,8 @@ impl EffectWindow {
                     for (prog, rep_count) in items {
                         if rep_count > 0 {
                             replaced_groups.push((
-                                creator,
+                                owner_creator,
+                                entering_ctrl,
                                 rep_count,
                                 prog,
                                 enters_tapped,
@@ -1141,6 +1255,7 @@ impl EffectWindow {
                         filter,
                         chooser,
                         definitions,
+                        copy_donor_program,
                         current_tokens,
                         applied_keys,
                     } = *opt;
@@ -1150,7 +1265,8 @@ impl EffectWindow {
                             mobilize: work.mobilize,
                             replaced_groups,
                             body_replacements,
-                            current_creator: creator,
+                            current_owner_creator: owner_creator,
+                            current_entering_controller: entering_ctrl,
                             current_tokens,
                             current_enters_tapped: enters_tapped,
                             current_preset_host: preset_host,
@@ -1160,6 +1276,39 @@ impl EffectWindow {
                             candidate_filter: filter,
                             chooser,
                             definitions,
+                            copy_donor_program,
+                            order_candidates: Vec::new(),
+                            applied_or_declined: applied_keys,
+                        },
+                    ));
+                    return Ok(());
+                }
+                super::event_replacement::TokenCreationReplacementOutcome::ChooseOrder(ord) => {
+                    let super::event_replacement::TokenReplacementOrder {
+                        chooser,
+                        candidates,
+                        current_tokens,
+                        applied_keys,
+                    } = *ord;
+                    self.pending_token_replacement = Some(Box::new(
+                        super::event_replacement::PendingTokenReplacement {
+                            attach_after_creation: work.attach_after_creation,
+                            mobilize: work.mobilize,
+                            replaced_groups,
+                            body_replacements,
+                            current_owner_creator: owner_creator,
+                            current_entering_controller: entering_ctrl,
+                            current_tokens,
+                            current_enters_tapped: enters_tapped,
+                            current_preset_host: preset_host,
+                            remaining_groups: remaining.collect(),
+                            candidate_source: None,
+                            candidate_ability: crate::characteristics::StaticAbilityId(0),
+                            candidate_filter: None,
+                            chooser,
+                            definitions: Vec::new(),
+                            copy_donor_program: None,
+                            order_candidates: candidates,
                             applied_or_declined: applied_keys,
                         },
                     ));
@@ -1189,32 +1338,47 @@ impl EffectWindow {
         mobilize: bool,
         defenders: BTreeMap<TargetRef, SeatId>,
         attach_after_creation: Option<ObjectId>,
-        mut groups: Vec<(SeatId, usize, Program, bool, Option<TargetRef>)>,
+        mut groups: Vec<super::event_replacement::TokenGroupEntry>,
         body_replacements: Vec<super::event_replacement::EventBodyReplacement>,
     ) -> Result<(), EffectError> {
-        let mut bonus_groups: Vec<(SeatId, usize, Program, bool, Option<TargetRef>)> = Vec::new();
-        for (creator, count, definition, _, _) in &mut groups {
+        let mut bonus_groups: Vec<super::event_replacement::TokenGroupEntry> = Vec::new();
+        for (owner_creator, entering_ctrl, count, definition, enters_tapped, _) in &mut groups {
             if *count == 0 {
                 continue;
             }
-            *count = self.adjusted_token_count(current, *creator, *count, Some(definition))?;
+            *count =
+                self.adjusted_token_count(current, *entering_ctrl, *count, Some(definition))?;
             if *count > 0 {
+                // CR 616.1b: Bonus-token replacements ("would be created under your control",
+                // e.g. Chatterfang / Peregrin Took) check the post-control-replacement entering
+                // controller, while the token's owner stays `owner_creator` per CR 111.2.
                 for (bonus_prog, bonus_count) in self.bonus_tokens_for_creation_with_program(
                     current,
-                    *creator,
+                    *entering_ctrl,
                     *count,
                     Some(definition),
                 )? {
                     if bonus_count > 0 {
-                        bonus_groups.push((*creator, bonus_count, bonus_prog, false, None));
+                        // CR 614.6: Bonus tokens created as part of a modified token-creation
+                        // event inherit its entry modifiers (such as entering tapped via Mobilize).
+                        bonus_groups.push((
+                            *owner_creator,
+                            *entering_ctrl,
+                            bonus_count,
+                            bonus_prog,
+                            *enters_tapped,
+                            None,
+                        ));
                     }
                 }
             }
         }
         groups.extend(bonus_groups);
-        let total = groups.iter().try_fold(0usize, |sum, (_, count, _, _, _)| {
-            sum.checked_add(*count).ok_or(EffectError::TokenCapacity)
-        })?;
+        let total = groups
+            .iter()
+            .try_fold(0usize, |sum, (_, _, count, _, _, _)| {
+                sum.checked_add(*count).ok_or(EffectError::TokenCapacity)
+            })?;
         let count = u64::try_from(total).map_err(|_| EffectError::TokenCapacity)?;
         self.window
             .cards()
@@ -1242,21 +1406,21 @@ impl EffectWindow {
                     if matches!(spec.op, crate::toolbox::StackOpKind::Encore)
             )
         {
-            let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), controller)?;
+            let opponents = self.opponents_of(controller)?;
             if opponents.len() != groups.len() {
                 return Err(EffectError::InconsistentProgram);
             }
             encore_defenders
                 .try_reserve_exact(total)
                 .map_err(|_| EffectError::TokenCapacity)?;
-            for (opponent, (_, count, _, _, _)) in opponents.into_iter().zip(&groups) {
+            for (opponent, (_, _, count, _, _, _)) in opponents.into_iter().zip(&groups) {
                 encore_defenders.extend(std::iter::repeat_n(opponent, *count));
             }
         }
         let mut aura_hosts = BTreeMap::new();
-        for (creator, count, definition, enters_tapped, preset_host) in groups {
+        let mut entry_controllers = BTreeMap::new();
+        for (owner_creator, entering_ctrl, count, definition, enters_tapped, preset_host) in groups
+        {
             let is_aura = definition
                 .permanent()
                 .and_then(|perm| perm.attachment)
@@ -1266,23 +1430,24 @@ impl EffectWindow {
                 if is_aura && let Some(host) = preset_host {
                     aura_hosts.insert(member, host);
                 }
+                if entering_ctrl != owner_creator {
+                    entry_controllers.insert(member, entering_ctrl);
+                }
                 members.push(TokenEntryPreview {
                     enters_tapped,
                     member,
-                    creator,
+                    creator: owner_creator,
                     definition: definition.clone(),
                 });
             }
         }
         if members.is_empty() {
-            self.resolution_cursor_mut()
-                .ok_or(EffectError::WrongResolutionFrame)?
-                .last_created_tokens
-                .clear();
             let cursor = self
-                .resolution_cursor()
+                .resolution_cursor_mut()
                 .ok_or(EffectError::WrongResolutionFrame)?;
             let (entry, instruction) = (cursor.entry, cursor.instruction);
+            cursor.last_created_tokens.clear();
+            cursor.results.last_singular_token_reflexive_count = Some((instruction, 0));
             self.advance_instruction()?;
             #[cfg(test)]
             characteristic_observations::instruction(self, "Completed", entry, instruction, None);
@@ -1294,7 +1459,13 @@ impl EffectWindow {
         for chooser in self.window.apnap_players()? {
             let offered = members
                 .iter()
-                .filter(|m| m.creator == chooser)
+                .filter(|m| {
+                    entry_controllers
+                        .get(&m.member)
+                        .copied()
+                        .unwrap_or(m.creator)
+                        == chooser
+                })
                 .map(|m| m.member)
                 .collect::<Vec<_>>();
             if !offered.is_empty() {
@@ -1333,7 +1504,7 @@ impl EffectWindow {
             defenders,
             chosen_defenders: Vec::new(),
             entry_choices: BTreeMap::new(),
-            entry_controllers: BTreeMap::new(),
+            entry_controllers,
             aura_hosts,
             copy_pool,
             used_intrinsic_copies: BTreeMap::new(),
@@ -2000,6 +2171,16 @@ impl EffectWindow {
         else {
             return None;
         };
+        // CR 303.4h / 702.103b / 707.2: A bestowed creature's printed permanent definition carries
+        // `AttachmentKind::Aura` for its cast-as-Aura mode, but a token copy of a bestowed creature
+        // is an enchantment creature (not an Aura) and enters unattached rather than failing to enter.
+        if definition.has_type(CardType::Creature)
+            && !definition
+                .enchantment_subtypes
+                .contains(&crate::program::EnchantmentSubtype::Aura)
+        {
+            return None;
+        }
         Some(if definition.has_type(CardType::Creature) {
             Vec::new()
         } else {
@@ -2222,7 +2403,7 @@ impl EffectWindow {
         };
         let TokenEntryWork {
             devour,
-            cursor,
+            mut cursor,
             members,
             timestamp_order,
             attach_after_creation,
@@ -2348,6 +2529,16 @@ impl EffectWindow {
             let id = by_member[&member.member];
             self.window.enter_tapped(id)?;
         }
+        if std::mem::take(&mut cursor.results.next_token_copy_enters_transformed) {
+            for member in &admitted {
+                if member.definition.transform_back.is_some()
+                    || member.definition.nightbound_back.is_some()
+                {
+                    let id = by_member[&member.member];
+                    self.window.seed_transformed(id)?;
+                }
+            }
+        }
         for (member, controller) in entry_controllers {
             let Some(&id) = by_member.get(&member) else {
                 continue;
@@ -2429,34 +2620,14 @@ impl EffectWindow {
         {
             let exiled_cost_ids = payload.exiled_cost_objects.clone();
             for &id in &order {
-                let inherits_linked_exile = self.copiable_program(id).is_some_and(|program| {
-                    program
-                        .continuous
-                        .iter()
-                        .chain(program.additional_battlefield_abilities.iter())
-                        .any(|ability| {
-                            matches!(
-                                ability,
-                                crate::characteristics::StaticContinuousAbility::Battlefield {
-                                    parts,
-                                    ..
-                                } if parts.0.iter().any(|part| matches!(
-                                    part,
-                                    crate::characteristics::StaticPart::InheritZoneAbilities {
-                                        zone: crate::characteristics::StaticZone::LinkedExile,
-                                        ..
-                                    }
-                                ))
-                            )
-                        })
-                });
-                if inherits_linked_exile {
-                    let linked = self.characteristics.linked_exiles.entry(id).or_default();
-                    for &exiled_id in &exiled_cost_ids {
-                        if !linked.contains(&exiled_id) {
-                            linked.push(exiled_id);
-                        }
+                let linked = self.characteristics.linked_exiles.entry(id).or_default();
+                for &exiled_id in &exiled_cost_ids {
+                    if !linked.contains(&exiled_id) {
+                        linked.push(exiled_id);
                     }
+                    self.characteristics
+                        .linked_exile_no_auto_return
+                        .insert(exiled_id);
                 }
             }
         }
@@ -2473,8 +2644,37 @@ impl EffectWindow {
             self.characteristics.attach(aura, host, true)?;
             self.queue_as_becomes_attached_choices_now(aura);
         }
+        let mut interactive_token_as_enters: Vec<(ObjectId, SeatId, crate::program::AsEntersSpec)> =
+            Vec::new();
         for member in &order {
             self.apply_entry_counters(&before, *member, PowerToughnessCounters::default(), 0)?;
+            if let Some(spec) = self
+                .copiable_program(*member)
+                .and_then(|p| p.permanent())
+                .and_then(|perm| perm.as_enters_body.as_deref())
+                .cloned()
+                && let Some(ctrl) = self
+                    .window
+                    .cards()
+                    .get(*member)
+                    .and_then(GameObject::controller)
+            {
+                if as_enters_flow::as_enters_instructions_need_prompt(&spec.body.instructions) {
+                    interactive_token_as_enters.push((*member, ctrl, spec));
+                } else {
+                    let _ = self.apply_as_enters_spec_for(
+                        *member,
+                        ctrl,
+                        None,
+                        &spec,
+                        crate::occurrence::EventCause::Instruction {
+                            entry: cursor.entry,
+                            instruction: cursor.instruction,
+                        },
+                        append,
+                    )?;
+                }
+            }
         }
         if let Some(defenders) = self.take_myriad_destinations(cursor.entry) {
             if defenders.len() != members.len() {
@@ -2517,6 +2717,46 @@ impl EffectWindow {
         let entry = cursor.entry;
         let instruction = cursor.instruction;
         self.pending_work = Some(PendingWork::Resolution(cursor));
+        // CR 509.4b: Put tokens created "blocking target/that attacking creature" directly into
+        // combat blocking that attacker (bypassing declare-blockers restrictions).
+        let blocking_scope = self.current_instruction().ok().and_then(|inst| match inst {
+            Instruction::CreateTokens { creations } => creations.iter().find_map(|c| {
+                c.attacking_defender.filter(|s| {
+                    matches!(
+                        s,
+                        crate::token::AttackingDefenderScope::BlockingTarget
+                            | crate::token::AttackingDefenderScope::BlockingTriggerSubject
+                    )
+                })
+            }),
+            _ => None,
+        });
+        if let Some(bscope) = blocking_scope {
+            let attacker_opt = match bscope {
+                crate::token::AttackingDefenderScope::BlockingTarget => {
+                    self.window.resolving().and_then(|e| {
+                        e.targets()
+                            .targets()
+                            .iter()
+                            .find_map(|t| match t.choice().target {
+                                TargetRef::Object(id) => Some(id),
+                                _ => None,
+                            })
+                    })
+                }
+                crate::token::AttackingDefenderScope::BlockingTriggerSubject => self
+                    .execution_bindings(entry)
+                    .and_then(|b| b.trigger.as_ref())
+                    .and_then(|t| t.causes.members().first())
+                    .and_then(|m| m.subject_object_id()),
+                _ => None,
+            };
+            if let Some(attacker_id) = attacker_opt {
+                for object in &objects {
+                    self.put_blocking(object.id(), attacker_id)?;
+                }
+            }
+        }
         self.emit_from(
             crate::occurrence::EventCause::Instruction { entry, instruction },
             &before,
@@ -2748,6 +2988,34 @@ impl EffectWindow {
                 .filter_map(|id| evaluated.get(*id).cloned())
                 .collect()
         };
+        let singular_matching_count = match self
+            .stack_body(entry)
+            .and_then(|body| body.instructions.get(instruction))
+        {
+            Some(Instruction::CreateTokens { creations })
+                if creations.len() == 1
+                    && creations[0].amount == crate::program::ValueExpr::Literal(1.into()) =>
+            {
+                let req = creations[0].definition.program();
+                let count = created_lki
+                    .iter()
+                    .filter(|lki| {
+                        req.card_types.is_subset(&lki.current_types)
+                            && req
+                                .creature_subtypes
+                                .is_subset(&lki.current_creature_subtypes)
+                            && req
+                                .artifact_subtypes
+                                .is_subset(&lki.current_artifact_subtypes)
+                            && req
+                                .enchantment_subtypes
+                                .is_subset(&lki.current_enchantment_subtypes)
+                    })
+                    .count();
+                Some((instruction, count))
+            }
+            _ => None,
+        };
         let cursor = self
             .resolution_cursor_mut()
             .ok_or(EffectError::WrongResolutionFrame)?;
@@ -2755,7 +3023,23 @@ impl EffectWindow {
         cursor.results.last_action_lki = created_lki;
         cursor.results.last_action_count =
             Some(RulesInteger::from_usize(cursor.last_created_tokens.len()));
+        cursor.results.last_singular_token_reflexive_count = singular_matching_count;
         self.advance_instruction()?;
+        if !interactive_token_as_enters.is_empty()
+            && let Some(PendingWork::Resolution(resume_cursor)) = self.pending_work.take()
+        {
+            let (first_obj, first_ctrl, first_spec) = interactive_token_as_enters.remove(0);
+            let work = Self::build_token_as_enters_body_work(
+                entry,
+                instruction,
+                first_obj,
+                first_ctrl,
+                first_spec,
+                Box::new(resume_cursor),
+                interactive_token_as_enters,
+            );
+            self.pending_work = Some(PendingWork::AsEntersBody(Box::new(work)));
+        }
         #[cfg(test)]
         characteristic_observations::instruction(self, "Completed", entry, instruction, None);
         Ok(None)

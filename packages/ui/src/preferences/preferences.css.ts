@@ -396,3 +396,106 @@ export const chip = style({
     },
   },
 });
+
+export const segmentTrack = style({
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: "minmax(0, 1fr)",
+  boxSizing: "border-box",
+  width: "100%",
+  minWidth: 0,
+  margin: 0,
+  padding: "3px",
+  background: t.glass.recessed,
+  border: `1px solid ${t.glass.border}`,
+  borderRadius: t.radius.pill,
+  selectors: {
+    '&[data-size="compact"]': {
+      display: "inline-flex",
+      width: "fit-content",
+      flexShrink: 0,
+      maxWidth: "100%",
+    },
+  },
+});
+
+export const segmentOption = style({
+  position: "relative",
+  display: "grid",
+  placeItems: "center",
+  boxSizing: "border-box",
+  minWidth: 0,
+  minHeight: "42px",
+  paddingInline: t.space.xs,
+  borderRadius: t.radius.pill,
+  font: `500 ${t.type.md}/1.2 ${t.font.face}`,
+  textAlign: "center",
+  color: t.ink.secondary,
+  selectors: {
+    [`${segmentTrack}[data-size="compact"] &`]: {
+      minHeight: "36px",
+      paddingInline: "19px",
+      fontSize: t.type.sm,
+    },
+    "&:has(input:checked)": { color: t.ink.goldBright },
+    "&:hover:has(input:enabled:not(:checked))": { color: t.ink.primary },
+    "&:has(input:disabled)": { opacity: 0.48 },
+  },
+  "@media": {
+    [standardMotion]: { transition: `color ${feedbackTransition}` },
+    "(max-width: 680px)": {
+      fontSize: t.type.sm,
+      selectors: {
+        [`${segmentTrack}[data-size="compact"] &`]: { paddingInline: "13px" },
+      },
+    },
+    "(pointer: coarse)": {
+      minWidth: "44PX",
+      selectors: { [`${segmentTrack}[data-size] &`]: { minHeight: "44PX" } },
+    },
+  },
+});
+
+// Keep the native radio full-sized for touch and spatial controller navigation.
+export const segmentInput = style({
+  position: "absolute",
+  inset: 0,
+  appearance: "none",
+  width: "100%",
+  height: "100%",
+  margin: 0,
+  border: 0,
+  borderRadius: "inherit",
+  background: "transparent",
+  cursor: "pointer",
+  selectors: {
+    "&:disabled": { cursor: "default" },
+    "&:focus-visible": {
+      outline: `${t.ring.line} solid ${t.color.focus}`,
+      outlineOffset: t.ring.offset,
+    },
+  },
+});
+export const segmentPlate = style({
+  position: "absolute",
+  inset: 0,
+  borderRadius: t.radius.pill,
+  background: `linear-gradient(color-mix(in srgb, ${t.ink.ivory} 18%, transparent), color-mix(in srgb, ${t.ink.gold} 10%, transparent))`,
+  boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${t.ink.goldBright} 56%, transparent)`,
+  pointerEvents: "none",
+  "@media": { "(forced-colors: active)": { outline: "2px solid Highlight" } },
+});
+export const segmentContent = style({
+  position: "relative",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "7px",
+  minWidth: 0,
+  overflowWrap: "break-word",
+  pointerEvents: "none",
+});
+globalStyle(`${segmentContent} svg`, {
+  width: t.font.small,
+  height: t.font.small,
+  flexShrink: 0,
+});

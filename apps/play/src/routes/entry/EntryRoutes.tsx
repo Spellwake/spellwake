@@ -122,6 +122,7 @@ function DeletionPending(): ReactElement {
 function AccountReturn(): ReactElement | null {
   const { state, services } = useAccount();
   const navigate = useNavigate();
+  const location = useLocation();
   // A check that answers at once should not flash a card.
   const [isPatient, setIsPatient] = useState(true);
   useEffect(() => {
@@ -129,22 +130,41 @@ function AccountReturn(): ReactElement | null {
     return () => window.clearTimeout(timer);
   }, []);
   if (state.status === "loading" && isPatient) return null;
+  if (state.status === "unavailable")
+    return (
+      <ReturnScreen
+        state="unavailable"
+        pending={state.pending}
+        onReconnect={state.reconnect}
+      />
+    );
   return (
     <ReturnScreen
-      state={
-        state.status === "rejected"
-          ? "original-method"
-          : state.status === "unavailable"
-            ? "failed"
-            : "checking"
-      }
+      state={state.status === "rejected" ? "original-method" : "checking"}
       onBack={() =>
         void (
           services ? endCurrentSession(services) : Promise.resolve(true)
-        ).then(() => navigate(SIGN_IN, { replace: true }))
+        ).then(() => navigate(signInLocation(location), { replace: true }))
       }
     />
   );
+}
+
+function signInLocation({
+  pathname,
+  search,
+}: {
+  pathname: string;
+  search: string;
+}) {
+  let target = pathname;
+  if (pathname === "/match") target += search;
+  if (pathname === SIGN_IN || pathname === "/sign-up")
+    target = new URLSearchParams(search).get("next") ?? "";
+  const next = authDestination(target);
+  return next === target
+    ? `${SIGN_IN}?next=${encodeURIComponent(next)}`
+    : SIGN_IN;
 }
 
 /**
@@ -192,14 +212,7 @@ export function AccountGate({ children }: { children: ReactNode }): ReactNode {
   }, [isSettled, location, navigate]);
   if (state.status === "unconfigured") return children;
   if (state.status === "signed_out") {
-    const next = authDestination(location.pathname);
-    // Only an allowed destination is carried through sign-in.
-    return (
-      <Navigate
-        to={next === location.pathname ? `${SIGN_IN}?next=${next}` : SIGN_IN}
-        replace
-      />
-    );
+    return <Navigate to={signInLocation(location)} replace />;
   }
   if (state.status === "ready") {
     if (state.session.state === "deletion_pending") return <DeletionPending />;
@@ -467,7 +480,7 @@ export function EntryRoute({
       onSwitchMode={() =>
         void navigate({
           pathname: mode === "sign-in" ? "/sign-up" : SIGN_IN,
-          search: parameters.has("next") ? `?next=${next}` : "",
+          search: parameters.has("next") ? `?next=${encodeURIComponent(next)}` : "",
         })
       }
     />

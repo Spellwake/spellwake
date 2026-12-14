@@ -7,14 +7,14 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { useReducedMotion } from "motion/react";
+import { useAllowsControlMotion } from "@spellwake/ui";
+import type { CastOffer } from "../../match/cast-draft";
+import { inspectionAbilities } from "../../match/action-wiring";
 import type {
   PlayerObject,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
 import {
-  mountLiveMatchScene,
-  PROCEDURAL_FELT_ROOM_ID,
   type CameraAngleMode,
   type CameraEventCue,
   type GraphicsQuality,
@@ -25,38 +25,39 @@ import {
   type LiveMatchSceneHandle,
   type LiveSceneCard,
   type LiveSceneSeatSeal,
-  type LiveTargetingFocus,
   type ProjectedCardRect,
   type RoomMountRequest,
   type SceneMetrics,
 } from "@spellwake/game-scene";
 import {
-  buildSealGemOverlays,
   DEFAULT_UNBADGED_SEAL_ID,
-  type PortraitSealId,
 } from "@spellwake/rank-emblem";
-import { sealGlbBaseUrl } from "../../account/seal-assets";
+import { useDefaultPortraitArt } from "../../account/default-portrait";
+import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
 import {
   CARD_RATIO,
+  handHitSlots,
   layoutTable,
+  publicFace,
+  type HandOrder,
   type Placement,
   type TableView,
 } from "../../match/table-model";
+import { castOriginAtRelease, type CastOrigin } from "../../match/stack-layout";
 import type { AppearanceSelection } from "@spellwake/application-contracts";
-import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
-import { MAGIC_CARD_BACK_URL, cardBackUrl, resolveSleeveFinish } from "../../cosmetics/card-backs";
+import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
+import { resolveSleeveFinish } from "../../cosmetics/card-backs";
 import {
   useActiveDiceId,
   useActivePlaymat,
   useActivePlaymatEffect,
 } from "../../cosmetics/use-active-playmat";
-import {
-  useCardBackUrl,
-  useEquippedSleeveSpec,
-  useSleeveFinish,
-} from "../../cosmetics/use-card-back-url";
-import { useActiveWearEffects } from "../../cosmetics/use-wear-effects";
-import { notifyAnchorsChanged } from "./anchors";
+import { useAccountSummary } from "../../data/account";
+import { wearTierOf } from "../../cosmetics/wear-effects";
+import { playmatEffectIdOf, usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
+import { hasAnchorListeners, notifyAnchorsChanged } from "./anchors";
+import { useTableGestures } from "./use-table-gestures";
 import { BoardSeatCrest } from "./BoardSeatCrest";
 import type { CardMark } from "./combat";
 import type { MatchSeatBadge } from "./MatchLoadingScreen";
@@ -83,43 +84,191 @@ function changedStats(object: PlayerObject): string | null {
   return `${power}/${toughness}`;
 }
 
+/** A face-down pile cannot lend its identity to art, inspection or a hit label. */
+function visibleObject(placement: Placement): PlayerObject | null {
+  const { object } = placement;
+  return placement.zone === "pile" && object && !publicFace(object)
+    ? null
+    : object;
+}
+
 function resolveRim(
   placement: Placement,
   marks: ReadonlyMap<string, CardMark> | undefined,
   isOffered: ((object: PlayerObject) => boolean) | undefined,
   isPlayable: ((object: PlayerObject) => boolean) | undefined,
 ): LiveCardRim | null {
-  const object = placement.object;
+  const object = visibleObject(placement);
   if (!object) return null;
   const mark = marks?.get(object.handle);
+  if (mark === "linked") return "playable";
   if (mark) return mark;
   if (isOffered?.(object)) return "offered";
   if (
-    (placement.zone === "hand" || placement.zone === "command") &&
+    !placement.opponentFan &&
+    (placement.zone === "hand" || placement.inHandFan ||
+      placement.zone === "command" || placement.zone === "exile") &&
     isPlayable?.(object)
   )
     return "playable";
-  return placement.zone === "command" ? "command" : null;
+  if (placement.zone === "command") return "command";
+  if (placement.zone === "exile") return "exile";
+  return null;
 }
 
-function rectsChanged(
+type HandSlot = { left: number; top: number; right: number; bottom: number };
+
+const offscreenHitNodes = new WeakSet<HTMLElement>();
+
+const snapHalfPx = (value: number): number => Math.round(value * 2) * 0.5;
+
+/** Deterministic pattern seed in 1..9999 for per-seat wear/playmat effects. */
+function seatCosmeticSeed(seatId: string, salt: string): number {
+  let hash = 2166136261;
+  const input = `${seatId}:${salt}`;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ((hash >>> 0) % 9999) + 1;
+}
+
+// Only the slot stays interactive in the gap below a raised preview. The
+// wider face must not capture clicks on lands beside the portrait.
+function handHitClip(
+  slot: HandSlot,
+  rect: ProjectedCardRect,
+  left: number,
+  top: number,
+  handTop: number,
+): string {
+  const split = Math.max(0, Math.min(handTop, rect.top + rect.height) - top) + "px";
+  const start = slot.left - left + "px";
+  const end = slot.right - left + "px";
+  return `polygon(0 0,100% 0,100% ${split},${end} ${split},${end} 100%,${start} 100%,${start} ${split},0 ${split})`;
+}
+
+function positionHitAnchor(
+  node: HTMLElement,
+  rect: ProjectedCardRect | undefined,
+  slot: HandSlot | undefined,
+  hovered: boolean,
+  handTop: number,
+  stageWidth: number,
+  stageHeight: number,
+  fallback?: { x: number; y: number; width: number },
+): void {
+  const activeRect = slot && !hovered ? undefined : rect;
+  const fallbackH = fallback ? fallback.width * CARD_RATIO : 0;
+  const left = snapHalfPx(
+    slot
+      ? Math.min(slot.left, activeRect?.left ?? Infinity)
+      : (activeRect?.left ?? (fallback ? fallback.x - fallback.width / 2 : 0)),
+  );
+  const top = snapHalfPx(
+    slot
+      ? Math.min(slot.top, activeRect?.top ?? Infinity)
+      : (activeRect?.top ?? (fallback ? fallback.y - fallbackH / 2 : 0)),
+  );
+  const width = snapHalfPx(
+    slot
+      ? Math.max(
+          slot.right,
+          activeRect ? activeRect.left + activeRect.width : -Infinity,
+        ) - left
+      : (activeRect?.width ?? fallback?.width ?? 0),
+  );
+  const height = snapHalfPx(
+    slot
+      ? Math.max(
+          activeRect?.height ?? 0,
+          Math.min(stageHeight, slot.bottom) - top,
+        )
+      : (activeRect?.height ?? fallbackH),
+  );
+  const offscreen =
+    !slot &&
+    stageWidth > 0 &&
+    stageHeight > 0 &&
+    (left + width < -24 ||
+      left > stageWidth + 24 ||
+      top + height < -24 ||
+      top > stageHeight + 24);
+  if (offscreen) {
+    if (offscreenHitNodes.has(node)) return;
+    offscreenHitNodes.add(node);
+  } else {
+    offscreenHitNodes.delete(node);
+  }
+
+  const leftStr = `${left}px`;
+  const topStr = `${top}px`;
+  const widthStr = `${width}px`;
+  const heightStr = `${height}px`;
+  const clipPath =
+    activeRect && slot
+      ? handHitClip(slot, activeRect, left, top, handTop)
+      : "";
+
+  if (node.style.left !== leftStr) node.style.left = leftStr;
+  if (node.style.top !== topStr) node.style.top = topStr;
+  if (node.style.width !== widthStr) node.style.width = widthStr;
+  if (node.style.height !== heightStr) node.style.height = heightStr;
+  if (node.style.clipPath !== clipPath) node.style.clipPath = clipPath;
+}
+
+function isCrestVisible(
+  proj: ProjectedCardRect,
+  stage: { width: number; height: number },
+): boolean {
+  return (
+    proj.centerX >= 28 &&
+    proj.centerX <= stage.width - 28 &&
+    proj.centerY >= 48 &&
+    proj.centerY <= stage.height - 32
+  );
+}
+
+function crestPresentationChanged(
   prev: ReadonlyMap<string, ProjectedCardRect>,
   next: ReadonlyMap<string, ProjectedCardRect>,
+  stage: { width: number; height: number },
 ): boolean {
   if (prev.size !== next.size) return true;
   for (const [key, rect] of next) {
+    if (!key.startsWith("seat-board:") && !key.startsWith("seat-label:")) {
+      if (!prev.has(key)) return true;
+      continue;
+    }
     const old = prev.get(key);
+    if (!old) return true;
+    if (!key.startsWith("seat-board:")) continue;
     if (
-      !old ||
-      Math.abs(old.left - rect.left) > 0.5 ||
-      Math.abs(old.top - rect.top) > 0.5 ||
-      Math.abs(old.width - rect.width) > 0.5 ||
-      Math.abs(old.height - rect.height) > 0.5
+      (old.width < 44) !== (rect.width < 44) ||
+      (old.width < 84) !== (rect.width < 84) ||
+      isCrestVisible(old, stage) !== isCrestVisible(rect, stage)
     ) {
       return true;
     }
   }
   return false;
+}
+
+function positionCrest(node: HTMLElement, rect: ProjectedCardRect) {
+  const diameter = Math.max(30, rect.width * 0.74);
+  const x = rect.centerX - diameter / 2;
+  const y = rect.centerY - diameter / 2;
+  node.style.transform = `translate3d(${x}px,${y}px,0)`;
+  node.style.width = node.style.height = `${diameter}px`;
+}
+
+// Only a held card passes in front of the table's DOM captions. Cut out its
+// projected rectangle once for all stats, life and counters. Hover is unchanged.
+function heldCardClip(card: ProjectedCardRect | undefined) {
+  if (!card) return "";
+  const { left: l, top: t } = card;
+  const r = l + card.width, b = t + card.height;
+  return `polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, ${l}px ${t}px, ${r}px ${t}px, ${r}px ${b}px, ${l}px ${b}px, ${l}px ${t}px)`;
 }
 
 /**
@@ -132,25 +281,37 @@ function rectsChanged(
  * and cast-target lines align pixel-accurately with the 3D meshes.
  */
 export function MatchTable({
+  prepared,
   snapshot,
   view,
+  openingFrame = false,
   seatNames,
   seatBadges,
   seatPets,
   seatAppearances,
   faceOf,
+  prints,
   isPlayable,
+  castOffers,
+  attackers,
+  canActivate = false,
   isOffered,
   marks,
-  handTucked = false,
+  handTucked: tuckHand = false,
   presentingHand = false,
   targetingActive = false,
-  seatSnapActive = false,
+  cameraDisabled = false,
+  quickCamera = false,
+  onChangeView,
+  onLanding,
+  onGroup,
   hiddenHandHandle = null,
+  pendingLand = null,
   targetableSeats,
   targetedSeats,
   onTargetSeat,
   clearBottom = 0,
+  handRightInset = 0,
   graphicsQuality = "high",
   cameraAngle = "classic",
   cameraCue = "idle",
@@ -158,40 +319,54 @@ export function MatchTable({
   fastMode = false,
   cosmeticsOverride = null,
   roomRequest,
-  roomCatalogLoading = false,
+  onRoomFailure,
   freeLook = false,
   onMetrics,
   onSceneHandle,
-  onTableReady,
+  showLoadingVeil = false,
+  onReadyChange,
   onLoadProgress,
   onSelectSeat,
   onCard,
+  onActivatePermanent,
   onCardPlay,
+  onHoldingChange,
   onCardInspect,
   onCancelTargeting,
   onPile,
 }: {
+  prepared?: TableRenderer | undefined;
   snapshot: PlayerSnapshot;
   view: TableView;
+  openingFrame?: boolean;
   seatNames: ReadonlyMap<string, string>;
   /** Optional 27-seal portrait badges shown on each seat plate in whole-table Overview. */
   seatPets?: ReadonlyMap<string, string> | undefined;
   seatAppearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
   seatBadges?: ReadonlyMap<string, MatchSeatBadge> | undefined;
   faceOf: (object: PlayerObject) => string | undefined;
+  prints: MatchPrints;
   /** A card in hand the viewer may play now. */
   isPlayable?: (object: PlayerObject) => boolean;
+  castOffers?: readonly CastOffer[] | undefined;
+  canActivate?: boolean;
+  attackers?: ReadonlySet<string>;
   /** Rims for a declaration in progress, by card handle. */
   marks?: ReadonlyMap<string, CardMark> | undefined;
   /** While a spell waits for its target, the hand sinks to show the board. */
   handTucked?: boolean;
   presentingHand?: boolean;
-  /** While targeting a spell or declaring combat, moving the cursor toward opponents pans the camera. */
+  /** Let target selection take priority over navigation on player and card controls. */
   targetingActive?: boolean;
-  /** Keep discrete edge-to-edge seat snapping active across targeting, confirm, and unresolved stack spells. */
-  seatSnapActive?: boolean;
+  cameraDisabled?: boolean;
+  quickCamera?: boolean;
+  onChangeView?: ((view: TableView) => void) | undefined;
+  onLanding?: ((seatId: string | null) => void) | undefined;
+  onGroup?:
+    ((title: string, objects: readonly PlayerObject[]) => void) | undefined;
   /** Hand card currently lifted into a cast draft; hidden from the 3D hand so it never snaps back. */
   hiddenHandHandle?: string | null | undefined;
+  pendingLand?: { handle: string; release: { x: number; y: number } | null } | null;
   /** Seats currently legal to target directly on their 3D playmats during targeting or combat. */
   targetableSeats?: ReadonlySet<string> | undefined;
   /** Seats currently locked in as targets/defenders. */
@@ -200,6 +375,7 @@ export function MatchTable({
   onTargetSeat?: ((seatId: string) => void) | undefined;
   /** Height along the lower edge that floating controls cover, in pixels. */
   clearBottom?: number;
+  handRightInset?: number;
   /** A card offered as a choice for the action in progress. */
   isOffered?: (object: PlayerObject) => boolean;
   /** Player graphics quality preset. */
@@ -214,49 +390,42 @@ export function MatchTable({
   fastMode?: boolean;
   /** Optional incremental cosmetics override (hot-swapped via `setCosmetics` with zero WebGL teardown). */
   cosmeticsOverride?: LiveMatchCosmeticsUpdate | null;
-  /** Active 3D room bundle to mount beneath the tabletop (defaults to procedural felt). */
-  roomRequest?: RoomMountRequest | undefined;
-  /** True while the hosted 3D room catalog is still being resolved; holds the dark loading veil. */
-  roomCatalogLoading?: boolean;
+  roomRequest: RoomMountRequest;
+  onRoomFailure: (reason: unknown) => void;
   /** Non-prod developer Free-Look camera toggle. */
   freeLook?: boolean;
   /** Optional live perf telemetry subscriber. */
   onMetrics?: ((metrics: SceneMetrics) => void) | undefined;
   /** Callback receiving the live Three.js scene handle for VFX & harness screenshots. */
   onSceneHandle?: ((handle: LiveMatchSceneHandle | null) => void) | undefined;
-  /** Fires once the initial 3D room, camera framing, and seat playmats are ready to reveal. */
-  onTableReady?: (() => void) | undefined;
+  /** Replays use the local veil instead of the full match loader. */
+  showLoadingVeil?: boolean;
+  onReadyChange: (ready: boolean) => void;
   /** Optional 0..1 room/scene loading progress callback for the match loading screen. */
   onLoadProgress?: ((fraction: number) => void) | undefined;
   /** Optional click handler when a player clicks a seat plate in whole-table Overview. */
   onSelectSeat?: ((seatId: string) => void) | undefined;
   onCard: (
     object: PlayerObject,
-    zone: "hand" | "battlefield" | "command",
+    zone: "hand" | "battlefield" | "command" | "exile",
+    sourceRect: DOMRect,
   ) => void;
+  /** A live player can activate the specific member hit in a spread of identical lands. */
+  onActivatePermanent?: (object: PlayerObject, origin: DOMRect) => boolean;
   /** Optional direct play/cast callback triggered when dragging a hand card upward onto the table. */
+  onHoldingChange?: (cancel: (() => void) | null) => void;
   onCardPlay?: (
     object: PlayerObject,
-    releasePos?: { x: number; y: number },
+    releasePos?: CastOrigin,
   ) => void | undefined;
-  /** Optional close-up inspect callback triggered by right-clicking any card on hand or battlefield. */
-  onCardInspect?: ((object: PlayerObject) => void) | undefined;
+  /** Inspect a visible opponent hand or source card without attempting a play. */
+  onCardInspect?: ((object: PlayerObject, sourceRect: DOMRect) => void) | undefined;
   /** Optional cancel callback triggered by right-clicking empty table space while targeting. */
   onCancelTargeting?: (() => void) | undefined;
-  onPile: (pile: "library" | "graveyard" | "exile", seatId: string) => void;
+  onPile: (pile: "library" | "graveyard" | "exile", seatId: string, back?: string) => void;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<LiveMatchSceneHandle | null>(null);
-  const onMetricsRef = useRef(onMetrics);
-  onMetricsRef.current = onMetrics;
-  const onSceneHandleRef = useRef(onSceneHandle);
-  onSceneHandleRef.current = onSceneHandle;
-  const onTableReadyRef = useRef(onTableReady);
-  onTableReadyRef.current = onTableReady;
-  const onLoadProgressRef = useRef(onLoadProgress);
-  onLoadProgressRef.current = onLoadProgress;
-
   const projectedRef = useRef<ReadonlyMap<string, ProjectedCardRect>>(
     new Map(),
   );
@@ -264,102 +433,162 @@ export function MatchTable({
     ReadonlyMap<string, ProjectedCardRect>
   >(() => new Map());
   const [stage, setStage] = useState({ width: 0, height: 0 });
-  const [mountedScene, setMountedScene] =
-    useState<LiveMatchSceneHandle | null>(null);
-  const [roomReady, setRoomReady] = useState(false);
-  const [playmatsReady, setPlaymatsReady] = useState(false);
+  const [readyScene, setReadyScene] = useState<LiveMatchSceneHandle | null>(null);
+  const [readyUrl, setReadyUrl] = useState<string | null>(null);
+  const [playmatsReady, setPlaymatsReady] = useState(prepared?.playmatsReady ?? false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggedCard, setDraggedCard] = useState<LiveDraggedCard | null>(null);
-  useEffect(() => {
+  const [carried, setCarried] = useState<PlayerObject | null>(null);
+  const releaseHand = useCallback(() => {
     handDragRef.current = null;
+    setCarried(null);
     setDraggedCard(null);
-  }, [hiddenHandHandle]);
+    setHoveredKey(null);
+  }, []);
   useEffect(() => {
-    if (!draggedCard) return;
+    releaseHand();
+  }, [hiddenHandHandle, snapshot.throughEventSequence, releaseHand, freeLook]);
+  const holding = !!draggedCard;
+  useEffect(() => {
+    if (!draggedCard?.velocityX) return;
+    const timer = window.setTimeout(() =>
+      setDraggedCard((card) => card && { ...card, velocityX: 0 }), 72);
+    return () => window.clearTimeout(timer);
+  }, [draggedCard]);
+  useLayoutEffect(() => {
+    if (!holding) return;
+    onHoldingChange?.(releaseHand);
+    return () => onHoldingChange?.(null);
+  }, [holding, onHoldingChange, releaseHand]);
+  useEffect(() => {
+    if (!holding) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       event.stopPropagation();
-      handDragRef.current = null;
-      setDraggedCard(null);
+      releaseHand();
     };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [draggedCard]);
-  const lastStagePointerRef = useRef<{ x: number; y: number } | null>(null);
-  const [targetPointer, setTargetPointer] = useState<{
-    x: number;
-    y: number;
-  } | null>(null);
+    window.addEventListener("blur", releaseHand);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("blur", releaseHand);
+    };
+  }, [holding, releaseHand]);
+  const skipHandClick = useRef(false);
   const handDragRef = useRef<{
+    pointerId: number;
     key: string;
     object: PlayerObject;
     startX: number;
     startY: number;
     lastX: number;
     active: boolean;
-    suppressNextClick: boolean;
   } | null>(null);
-  const reduced = Boolean(useReducedMotion());
-  const defaultSleeveUrl = useCardBackUrl();
-  const defaultSleeveFinish = useSleeveFinish();
-  const defaultSleeveSpec = useEquippedSleeveSpec();
+  const reduced = !useAllowsControlMotion();
+  const account = useAccountSummary().data?.defaults;
   const defaultPlaymatId = useActivePlaymat();
   const defaultPlaymatEffect = useActivePlaymatEffect();
   const defaultDiceStyle = useActiveDiceId();
-  const { cardEffect, sleeveEffect } = useActiveWearEffects();
 
   // In a game these are the entitlement-checked selections from the accepted
   // deck. A null playmat is meaningful, even if the viewer owns another mat.
   const deck = seatAppearances?.get(snapshot.viewerSeatId);
-  const deckSleeve = resolveSleeve3DSpec(deck?.sleeveId);
-  const sleeveUrl = cosmeticsOverride?.sleeveUrl ??
-    (deck ? cardBackUrl(deck.backId) : defaultSleeveUrl);
-  const sleeveFinish = cosmeticsOverride?.sleeveFinish ??
-    (deck ? resolveSleeveFinish(deckSleeve?.id ?? deck.sleeveId) : defaultSleeveFinish);
+  const appearance = seatAppearances ? deck : account;
+  const viewerMatSeed = usePlaymatEffectSeeds().seedFor(playmatEffectIdOf(deck?.playmatEffectId));
   const sleeveSpec = cosmeticsOverride?.sleeveSpec !== undefined
     ? cosmeticsOverride.sleeveSpec
-    : deck ? deckSleeve : defaultSleeveSpec;
+    : resolveSleeve3DSpec(appearance?.sleeveId);
+  const backSpec = cosmeticsOverride?.backSpec !== undefined
+    ? cosmeticsOverride.backSpec
+    : resolveDeckSleeve({
+        sleeveId: cosmeticsOverride?.sleeveSpec !== undefined
+          ? cosmeticsOverride.sleeveSpec?.id ?? null
+          : appearance?.sleeveId ?? null,
+        backId: appearance?.backId ?? null,
+      });
+  const sleeveFinish = cosmeticsOverride?.sleeveFinish ??
+    resolveSleeveFinish(sleeveSpec?.id);
   const playmatId = cosmeticsOverride?.playmatId !== undefined
     ? cosmeticsOverride.playmatId
     : deck ? deck.playmatId : defaultPlaymatId;
   const playmatEffect =
     cosmeticsOverride?.playmatEffect ?? defaultPlaymatEffect;
   const deckBoxColors = cosmeticsOverride?.deckBoxColors;
-  const diceStyle = cosmeticsOverride?.diceStyle ?? deck?.diceId ?? defaultDiceStyle ?? undefined;
+  const diceStyle =
+    cosmeticsOverride?.diceStyle ??
+    deck?.diceId ??
+    defaultDiceStyle ??
+    undefined;
 
-  const initialCosmeticsRef = useRef({
-    sleeveUrl,
-    sleeveFinish,
-    sleeveSpec,
-    playmatId,
-    playmatEffect,
-    deckBoxColors,
-    diceStyle,
+  const crestNodes = useRef(new Map<string, HTMLElement>());
+  const hitLayer = useRef<HTMLDivElement>(null);
+  const hitAnchorNodes = useRef(new Map<string, HTMLElement>());
+  const seatAnchorNodes = useRef(new Map<string, HTMLElement>());
+  const projectionContextRef = useRef<{
+    carriedKey?: string | undefined;
+    handSlots: ReadonlyMap<string, HandSlot>;
+    handTop: number;
+    hoveredKey: string | null;
+    stage: { width: number; height: number };
+  }>({
+    handSlots: new Map(),
+    handTop: Infinity,
+    hoveredKey: null,
+    stage: { width: 0, height: 0 },
   });
-  initialCosmeticsRef.current = {
-    sleeveUrl,
-    sleeveFinish,
-    sleeveSpec,
-    playmatId,
-    playmatEffect,
-    deckBoxColors,
-    diceStyle,
-  };
-
   const handleProject = useCallback(
     (next: ReadonlyMap<string, ProjectedCardRect>) => {
-      if (!rectsChanged(projectedRef.current, next)) return;
+      const ctx = projectionContextRef.current;
+      // React controls content and visibility. Track camera and hand motion
+      // directly on the DOM before the browser composites this WebGL frame,
+      // avoiding per-frame React re-renders during hovers and camera glides.
+      const overlay = hitLayer.current;
+      if (overlay && (ctx.carriedKey || overlay.style.clipPath))
+        overlay.style.clipPath = heldCardClip(ctx.carriedKey ? next.get(ctx.carriedKey) : undefined);
+      for (const [key, node] of crestNodes.current) {
+        const rect = next.get(key);
+        if (rect) positionCrest(node, rect);
+      }
+      for (const [key, node] of seatAnchorNodes.current) {
+        const rect = next.get(key);
+        if (rect) {
+          const leftStr = `${snapHalfPx(rect.centerX)}px`;
+          const topStr = `${snapHalfPx(rect.centerY)}px`;
+          if (node.style.left !== leftStr) node.style.left = leftStr;
+          if (node.style.top !== topStr) node.style.top = topStr;
+        }
+      }
+      for (const [key, node] of hitAnchorNodes.current) {
+        const slot = ctx.handSlots.get(key);
+        if (slot && ctx.hoveredKey !== key) continue;
+        const rect = next.get(key);
+        if (!rect) continue;
+        positionHitAnchor(
+          node,
+          rect,
+          slot,
+          ctx.hoveredKey === key,
+          ctx.handTop,
+          ctx.stage.width,
+          ctx.stage.height,
+        );
+      }
+      const prev = projectedRef.current;
       projectedRef.current = next;
-      setProjected(next);
+      if (hasAnchorListeners()) {
+        notifyAnchorsChanged();
+      }
+      if (crestPresentationChanged(prev, next, ctx.stage)) {
+        setProjected(next);
+      }
     },
     [],
   );
 
-  // Immediately sync all DOM-anchored overlays (combat lines, targeting arrows,
-  // stack links, and damage pills) on the exact same frame the 3D camera moves.
+  // Sync active DOM-anchored overlays when structural projection state changes.
   useLayoutEffect(() => {
-    notifyAnchorsChanged();
+    if (hasAnchorListeners()) notifyAnchorsChanged();
   }, [projected]);
 
   useLayoutEffect(() => {
@@ -373,72 +602,34 @@ export function MatchTable({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const controller = new AbortController();
-    let handle: LiveMatchSceneHandle | null = null;
-    let raf1 = 0;
-    let raf2 = 0;
-    // Give the full-screen loading screen and Spellwake morph loader 2 painted
-    // frames to begin animating smoothly before WebGL initialization starts.
-    raf1 = requestAnimationFrame(() => {
-      raf2 = requestAnimationFrame(() => {
-        if (controller.signal.aborted) return;
-        const initial = initialCosmeticsRef.current;
-        const mounted = mountLiveMatchScene(canvas, {
-          sleeveUrl: initial.sleeveUrl,
-          sleeveFallbackUrl: MAGIC_CARD_BACK_URL,
-          sleeveFinish: initial.sleeveFinish,
-          sleeveSpec: initial.sleeveSpec,
-          cardEffect,
-          sleeveEffect,
-          playmatId: initial.playmatId,
-          playmatEffect: initial.playmatEffect,
-          playmatAssetBaseUrl: import.meta.env.BASE_URL,
-          deckBoxColors: initial.deckBoxColors,
-          diceStyle: initial.diceStyle,
-          sealGlbBaseUrl: sealGlbBaseUrl(),
-          buildSealGems: (sealId) =>
-            buildSealGemOverlays(sealId as PortraitSealId),
-          onProject: handleProject,
-          onPlaymatsReady: () => setPlaymatsReady(true),
-          onLoadProgress: (fraction) => onLoadProgressRef.current?.(fraction),
-          onMetrics: (metrics) => onMetricsRef.current?.(metrics),
-          signal: controller.signal,
-        });
-        handle = mounted;
-        sceneRef.current = mounted;
-        setMountedScene(mounted);
-        onSceneHandleRef.current?.(mounted);
-      });
-    });
+  const { renderer, host } = useTableRenderer(
+    { backSpec, sleeveFinish, sleeveSpec, playmatId, playmatEffect, deckBoxColors, diceStyle },
+    onRoomFailure,
+    {
+      onProject: handleProject,
+      onPlaymatsReady: () => setPlaymatsReady(true),
+      onLoadProgress: (value) => onLoadProgress?.(value),
+      onMetrics: (value) => onMetrics?.(value),
+    },
+    prepared,
+  );
+  const mountedScene = renderer?.scene ?? null;
+  const roomReady = mountedScene !== null && readyScene === mountedScene &&
+    readyUrl === roomRequest.manifestUrl;
+  useLayoutEffect(() => {
+    if (!mountedScene) return;
+    sceneRef.current = mountedScene;
+    onSceneHandle?.(mountedScene);
     return () => {
-      cancelAnimationFrame(raf1);
-      cancelAnimationFrame(raf2);
-      controller.abort();
-      if (handle) {
-        handle.dispose();
-        if (sceneRef.current === handle) {
-          sceneRef.current = null;
-          setMountedScene(null);
-          onSceneHandleRef.current?.(null);
-        }
-      }
+      sceneRef.current = null;
+      onSceneHandle?.(null);
     };
-  }, [
-    handleProject,
-    cardEffect.tier,
-    cardEffect.seed,
-    sleeveEffect.tier,
-    sleeveEffect.seed,
-  ]);
+  }, [mountedScene, onSceneHandle]);
 
   // Incremental cosmetics hot-swap (zero WebGL teardown when changing sleeves, playmats, deck box, or dice).
   useEffect(() => {
     mountedScene?.setCosmetics({
-      sleeveUrl,
-      sleeveFallbackUrl: MAGIC_CARD_BACK_URL,
+      backSpec,
       sleeveFinish,
       sleeveSpec,
       playmatId,
@@ -449,7 +640,7 @@ export function MatchTable({
     });
   }, [
     mountedScene,
-    sleeveUrl,
+    backSpec,
     sleeveFinish,
     sleeveSpec?.id,
     playmatId,
@@ -459,40 +650,27 @@ export function MatchTable({
     diceStyle,
   ]);
 
-  // Load or switch the active 3D room bundle once the room catalog has resolved.
-  const effectiveRoomId = roomRequest?.roomId ?? PROCEDURAL_FELT_ROOM_ID;
-  const effectiveManifestUrl = roomRequest?.manifestUrl;
-  const effectiveDracoPath = roomRequest?.dracoPath;
-  const effectiveTexturesBaseUrl = roomRequest?.texturesBaseUrl;
   useEffect(() => {
-    const handle = mountedScene;
-    if (!handle || roomCatalogLoading) return;
+    if (!mountedScene || !renderer) return;
     let cancelled = false;
-    void handle
-      .setRoom({
-        roomId: effectiveRoomId,
-        manifestUrl: effectiveManifestUrl,
-        dracoPath: effectiveDracoPath,
-        texturesBaseUrl: effectiveTexturesBaseUrl,
-      })
-      .finally(() => {
-        if (!cancelled) setRoomReady(true);
-      });
+    setReadyScene(null);
+    void renderer.load(roomRequest).then(
+      (result) => {
+        if (cancelled) return;
+        if (result.status === "fail") onRoomFailure(result.reason);
+        else {
+          setReadyUrl(roomRequest.manifestUrl);
+          setReadyScene(mountedScene);
+        }
+      },
+      (error: unknown) => {
+        if (!cancelled) onRoomFailure(error);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [
-    mountedScene,
-    roomCatalogLoading,
-    effectiveRoomId,
-    effectiveManifestUrl,
-    effectiveDracoPath,
-    effectiveTexturesBaseUrl,
-    cardEffect.tier,
-    cardEffect.seed,
-    sleeveEffect.tier,
-    sleeveEffect.seed,
-  ]);
+  }, [mountedScene, renderer, roomRequest, onRoomFailure]);
 
   // Safety guard: once the room has settled, never let a missing playmat image hold the veil indefinitely.
   useEffect(() => {
@@ -501,12 +679,12 @@ export function MatchTable({
     return () => window.clearTimeout(timer);
   }, [roomReady, playmatsReady]);
 
-  // Hold the loading veil until initial visible card art textures have warmed
-  // (capped at 1.8s so a slow CDN never blocks table reveal), plus two animation
-  // frames so the lit tabletop and card art are painted before the fade-out begins.
+  // Warm initial visible card art immediately in parallel with 3D room loading
+  // (capped at 1.8s after room+playmats settle so a slow CDN never blocks reveal).
+  const [artLoaded, setArtLoaded] = useState(false);
   const [initialArtReady, setInitialArtReady] = useState(false);
   useEffect(() => {
-    if (!roomReady || !playmatsReady || initialArtReady) return;
+    if (artLoaded) return;
     let cancelled = false;
     const urls = new Set<string>();
     for (const obj of snapshot.visibleObjects) {
@@ -514,6 +692,30 @@ export function MatchTable({
       const url = faceOf(obj);
       if (url) urls.add(url);
     }
+    if (urls.size === 0) {
+      if (roomReady && playmatsReady) setArtLoaded(true);
+      return;
+    }
+    let remaining = urls.size;
+    const onDone = (): void => {
+      remaining -= 1;
+      if (!cancelled && remaining <= 0) setArtLoaded(true);
+    };
+    for (const url of urls) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = onDone;
+      img.onerror = onDone;
+      img.src = url;
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [artLoaded, roomReady, playmatsReady, snapshot.visibleObjects, faceOf]);
+
+  useEffect(() => {
+    if (!roomReady || !playmatsReady || initialArtReady) return;
+    let cancelled = false;
     const finish = (): void => {
       if (cancelled) return;
       window.requestAnimationFrame(() => {
@@ -523,56 +725,111 @@ export function MatchTable({
         });
       });
     };
-    const cap = window.setTimeout(finish, 1800);
-    if (urls.size === 0) {
+    if (artLoaded) {
       finish();
-    } else {
-      let remaining = urls.size;
-      const onDone = (): void => {
-        remaining -= 1;
-        if (remaining <= 0) finish();
+      return () => {
+        cancelled = true;
       };
-      for (const url of urls) {
-        const img = new Image();
-        img.crossOrigin = "anonymous";
-        img.onload = onDone;
-        img.onerror = onDone;
-        img.src = url;
-      }
     }
+    const cap = window.setTimeout(finish, 1800);
     return () => {
       cancelled = true;
       window.clearTimeout(cap);
     };
-  }, [roomReady, playmatsReady, initialArtReady, snapshot.visibleObjects, faceOf]);
+  }, [roomReady, playmatsReady, artLoaded, initialArtReady]);
 
   const tableReady = roomReady && playmatsReady && initialArtReady;
   useEffect(() => {
-    if (tableReady) {
-      onTableReadyRef.current?.();
-    }
-  }, [tableReady]);
+    onReadyChange(tableReady);
+  }, [tableReady, onReadyChange]);
 
   // Clear hover highlight cleanly whenever switching between overview and seat views
   // so no hand card stays stuck lifted mid-camera-transition.
   const viewSeatKey = view.kind === "seat" ? view.seatId : null;
+  const [clearTop, setClearTop] = useState<number>();
+  useLayoutEffect(() => {
+    const header = document.querySelector('[data-frame="hud-players"]');
+    const back = document.querySelector("[data-return-seat]");
+    if (!header) return;
+    const measure = () => {
+      const bottom = Math.max(
+        header.getBoundingClientRect().bottom,
+        back?.getBoundingClientRect().bottom ?? 0,
+      );
+      setClearTop(bottom ? Math.ceil(bottom) + 12 : undefined);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    if (back) observer.observe(back);
+    return () => observer.disconnect();
+  }, [viewSeatKey, stage, tableReady]);
   useEffect(() => {
     setHoveredKey(null);
   }, [view.kind, viewSeatKey]);
 
+  const [handOrder, setHandOrder] = useState<HandOrder>();
   const layout = useMemo(
     () =>
       stage.width > 0
-        ? layoutTable(snapshot, view, stage, clearBottom)
+        ? layoutTable(
+            snapshot,
+            view,
+            { ...stage, handRightInset },
+            clearBottom,
+            isPlayable,
+            handOrder,
+            seatPets,
+            (land) => {
+              const mark = marks?.get(land.handle);
+              return mark === "gold" || mark === "linked"
+                ? land.handle
+                : `${mark ?? ""}:${!!isOffered?.(land)}`;
+            },
+          )
         : {
+            clearBottom,
+            handOrder,
             placements: [],
             playmats: [],
-            labels: [],
+            roomReversed: false,
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom],
+    [snapshot, view, stage, clearBottom, handRightInset, isPlayable, handOrder, seatPets, marks, isOffered],
   );
+  useLayoutEffect(() => {
+    if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
+  }, [handOrder, layout.handOrder]);
+
+  const handTucked = tuckHand && !clearBottom;
+  // A horizontal drag across a raised phone hand must stay outside the play area.
+  const playBoundary = Math.min(
+    stage.height * 0.72,
+    stage.height - layout.clearBottom - 18,
+  );
+  const canDrop = (
+    drag: NonNullable<typeof handDragRef.current>,
+    x: number,
+    y: number,
+    clientY: number,
+  ) =>
+    x >= 0 && x < stage.width && y >= 0 && y < playBoundary &&
+    drag.startY - clientY > 18 &&
+    !!isPlayable?.(drag.object);
+  // The opening dialog hides the viewer's fan. Prepare those known scans in
+  // the scene cache now so the first frame after Keep can bind them directly.
+  useEffect(() => {
+    if (!presentingHand || !mountedScene) return;
+    for (const placement of layout.placements) {
+      if (placement.zone !== "hand" || placement.seatId !== snapshot.viewerSeatId ||
+          placement.kind === "back" || placement.kind === "library") continue;
+      const object = visibleObject(placement);
+      if (object?.identity.kind !== "known") continue;
+      const url = faceOf(object);
+      if (url) mountedScene.prepareFace(url);
+    }
+  }, [presentingHand, mountedScene, layout.placements, snapshot.viewerSeatId, faceOf]);
 
   const visiblePlacements = useMemo(
     () =>
@@ -580,34 +837,106 @@ export function MatchTable({
         ? layout.placements.filter(
             (placement) =>
               !(
-                placement.zone === "hand" &&
-                ((presentingHand && placement.seatId === snapshot.viewerSeatId) ||
+                (presentingHand &&
+                  placement.zone === "hand" &&
+                  placement.seatId === snapshot.viewerSeatId) ||
+                ((placement.inHandFan || placement.zone === "hand") &&
                   placement.object?.handle === hiddenHandHandle)
               ),
           )
         : layout.placements,
-    [layout.placements, hiddenHandHandle, presentingHand, snapshot.viewerSeatId],
+    [
+      layout.placements,
+      hiddenHandHandle,
+      presentingHand,
+      snapshot.viewerSeatId,
+    ],
   );
 
-  const seatBacks = useMemo(() => {
-    const backs = new Map<string, ReturnType<typeof resolveSleeve3DSpec>>();
+  const handSlots = useMemo(
+    () => handHitSlots(visiblePlacements, handTucked),
+    [visiblePlacements, handTucked],
+  );
+  const handTop = Math.min(...Array.from(handSlots.values(), (slot) => slot.top));
+  const seatDecks = useMemo(() => {
+    const decks = new Map<string, NonNullable<LiveSceneCard["deck"]>>();
     for (const [seatId, appearance] of seatAppearances ?? []) {
       const sleeve = resolveSleeve3DSpec(appearance.sleeveId);
-      backs.set(seatId, sleeve && sleeve.finishKind !== "clear-rigid-toploader"
-        ? sleeve
-        : resolveSleeve3DSpec(appearance.backId) ?? resolveSleeve3DSpec("preview-back-classic"));
+      const cardTier = appearance.cardEffectId
+        ? wearTierOf(appearance.cardEffectId, "card")
+        : null;
+      const sleeveTier = appearance.sleeveEffectId
+        ? wearTierOf(appearance.sleeveEffectId, "sleeve")
+        : null;
+      decks.set(seatId, {
+        sleeve,
+        back: resolveDeckSleeve(appearance),
+        printedBack: resolveDeckSleeve({ sleeveId: null, backId: appearance.backId }),
+        finish: resolveSleeveFinish(sleeve?.id ?? appearance.sleeveId),
+        viewer: seatId === snapshot.viewerSeatId,
+        ...(cardTier
+          ? { cardEffect: { tier: cardTier, seed: seatCosmeticSeed(seatId, "card") } }
+          : {}),
+        ...(sleeveTier
+          ? {
+              sleeveEffect: {
+                tier: sleeveTier,
+                seed: seatCosmeticSeed(seatId, "sleeve"),
+              },
+            }
+          : {}),
+      });
     }
-    return backs;
-  }, [seatAppearances]);
+    return decks;
+  }, [seatAppearances, snapshot.viewerSeatId]);
 
+  const previewKey = draggedCard?.key ?? hoveredKey;
+  // WebGL's CORS texture and the DOM stack face are different image requests.
+  // Keep the most recently picked face decoded across the release frame.
+  const preparedFace = useRef<HTMLImageElement | null>(null);
+  const previewCard = previewKey && visiblePlacements.find(
+    (placement) => placement.key === previewKey && placement.zone === "hand",
+  );
+  const pickup = previewCard && visibleObject(previewCard);
+  const pickupUrl = pickup && pickup.identity.kind === "known" && faceOf(pickup);
+  useEffect(() => {
+    if (!pickupUrl || preparedFace.current?.getAttribute("src") === pickupUrl) return;
+    const image = new Image();
+    image.src = pickupUrl;
+    preparedFace.current = image;
+    void image.decode().catch(() => {});
+  }, [pickupUrl]);
+  const priorView = useRef(snapshot);
+  const priorStack = useRef<DOMRect | undefined>(undefined);
+  useLayoutEffect(() => {
+    priorView.current = snapshot;
+    priorStack.current = document.querySelector("[data-match-stack] [data-front]")?.getBoundingClientRect();
+  }, [snapshot]);
+  const paymentPreview = castOffers?.find((offer) => offer.source === previewKey);
   const sceneCards = useMemo((): LiveSceneCard[] => {
+    const hovered = visiblePlacements.find((placement) => placement.key === previewKey && placement.zone === "battlefield");
+    const hoveredObject = hovered && visibleObject(hovered);
+    const actions = hoveredObject && canActivate
+      ? inspectionAbilities(hoveredObject, "battlefield", snapshot.viewerSeatId) : [];
+    const paying = paymentPreview && canActivate ? paymentPreview.paySources :
+      actions.length === 1 ? actions[0]?.activation?.paySources ?? [] : [];
+    const last = priorView.current;
+    const resolving = last.stack.length > snapshot.stack.length ? last.stack.at(-1) : undefined;
+    const resolvingCard = resolving && last.visibleObjects.find((obj) => obj.handle === resolving.sourceObject);
+    const entryRect = priorStack.current;
+    const bounds = root.current?.getBoundingClientRect();
     return visiblePlacements.map((placement) => {
-      const { object, kind, zone } = placement;
+      const { kind, zone } = placement;
+      const object = visibleObject(placement);
+      const inFan =
+        !placement.opponentFan && (zone === "hand" || placement.inHandFan);
       const y =
-        placement.y +
-        (handTucked && zone === "hand"
-          ? placement.width * CARD_RATIO * 0.3
-          : 0);
+        placement.y + (handTucked && inFan ? placement.width * 0.24 : 0) +
+        (attackers?.has(placement.key) && zone === "battlefield"
+          ? Math.sign(stage.height / 2 - placement.y) * placement.width * .23 : 0);
+      // Keep the original hand actor above the table while awaiting the
+      // server. A rejected drop settles back into its reserved fan slot.
+      const pending = inFan && pendingLand?.handle === placement.key;
       const printed =
         object?.identity.kind === "known"
           ? object.identity.characteristics
@@ -618,17 +947,31 @@ export function MatchTable({
           : undefined;
       return {
         key: placement.key,
-        backSpec: cosmeticsOverride
+        visualIdentity: printed && object && zone !== "pile"
+          ? JSON.stringify([placement.seatId, zone, object.ownerSeatId, printed.name, faceUrl]) : undefined,
+        arrival: zone === "battlefield" && printed && object && entryRect && bounds &&
+          resolvingCard?.identity.kind === "known" && resolvingCard.ownerSeatId === object.ownerSeatId &&
+          resolvingCard.identity.characteristics.name === printed.name
+          ? { x: entryRect.left + entryRect.width / 2 - bounds.left, y: entryRect.top + entryRect.height / 2 - bounds.top }
+          : undefined,
+        deck: cosmeticsOverride
           ? undefined
-          : seatBacks.get(object?.ownerSeatId ?? placement.seatId),
-        kind: kind === "exile" ? "graveyard" : kind,
-        zone: zone === "command" ? "battlefield" : zone,
-        x: placement.x,
-        y,
-        width: placement.width,
-        rotateDeg: placement.rotate,
+          : seatDecks.get(object?.ownerSeatId ?? placement.seatId),
+        kind,
+        zone: inFan ? "hand" : zone === "pile" ? "pile" : "battlefield",
+        faceDown: zone === "pile" && !object && Boolean(placement.count),
+        x: pending
+          ? Math.max(stage.width * 0.2, Math.min(stage.width * 0.8, pendingLand.release?.x ?? stage.width / 2))
+          : placement.x,
+        y: pending
+          ? Math.max(stage.height * 0.38, Math.min(stage.height * 0.65, pendingLand.release?.y ?? stage.height * 0.6))
+          : y,
+        width: pending ? Math.min(placement.width, stage.height * 0.16) : placement.width,
+        rotateDeg: pending ? 0 : placement.rotate,
         order: placement.order,
         count: placement.count,
+        thickness: placement.thickness,
+        rearRow: placement.rearRow,
         faceUrl,
         fallback: printed
           ? {
@@ -641,101 +984,74 @@ export function MatchTable({
                   : undefined,
             }
           : undefined,
-        rim: resolveRim(placement, marks, isOffered, isPlayable),
-        foil: Boolean(
-          object?.publicProperties?.supertypes?.includes("legendary"),
-        ),
+        rim: pending ? null : resolveRim(placement, marks, isOffered, isPlayable) ??
+          (object && zone === "battlefield" && canActivate
+            ? paying.includes(object.handle) ||
+              placement.landStack?.folded.some(card => paying.includes(card.handle))
+              ? "gold"
+              : inspectionAbilities(object, zone, snapshot.viewerSeatId).some((a) =>
+                  a.kind !== "mana" || object.handle === hoveredKey)
+                ? "teal" : null
+            : null),
+        sourceZone: zone === "command" || zone === "exile" ? zone : undefined,
+        print: faceUrl ? visiblePrint(prints, object)?.treatment : undefined,
       };
     });
   }, [
     visiblePlacements,
-    seatBacks,
+    pendingLand,
+    stage,
+    seatDecks,
     cosmeticsOverride,
     handTucked,
+    attackers,
     faceOf,
+    prints,
     marks,
+    canActivate,
+    paymentPreview,
+    snapshot,
+    previewKey,
+    hoveredKey,
+    snapshot.viewerSeatId,
     isOffered,
     isPlayable,
   ]);
 
   const seatCount = snapshot.players.length;
 
-  useEffect(() => {
-    if (view.kind !== "seat" || freeLook) {
-      setTargetPointer(null);
-      return;
-    }
-    const last = lastStagePointerRef.current;
-    // Start centered on the current board so the camera only leans once you push toward an edge.
-    setTargetPointer(
-      last ?? { x: stage.width * 0.5, y: stage.height * 0.55 },
-    );
-    // Track pointer at window level so hovering over the top HUD bar, Turn Rail,
-    // or cast card never breaks or resets edge-resistance / snap detection.
-    const onWinMove = (event: PointerEvent) => {
-      const bounds = root.current?.getBoundingClientRect();
-      if (!bounds || bounds.width <= 0 || bounds.height <= 0) return;
-      const x = Math.max(0, Math.min(bounds.width, event.clientX - bounds.left));
-      const y = Math.max(0, Math.min(bounds.height, event.clientY - bounds.top));
-      lastStagePointerRef.current = { x, y };
-      setTargetPointer((prev) =>
-        prev && Math.abs(prev.x - x) < 5 && Math.abs(prev.y - y) < 5
-          ? prev
-          : { x, y },
-      );
-    };
-    const onDocLeave = () => {
-      const bounds = root.current?.getBoundingClientRect();
-      if (!bounds) return;
-      setTargetPointer({ x: bounds.width * 0.5, y: bounds.height * 0.55 });
-    };
-    window.addEventListener("pointermove", onWinMove, { passive: true });
-    document.documentElement.addEventListener("pointerleave", onDocLeave);
-    return () => {
-      window.removeEventListener("pointermove", onWinMove);
-      document.documentElement.removeEventListener("pointerleave", onDocLeave);
-    };
-  }, [targetingActive, view.kind, freeLook, stage.width, stage.height]);
+  const cameraDrag = useTableGestures(root, {
+    view,
+    viewer: snapshot.viewerSeatId,
+    seats: snapshot.players,
+    scene: mountedScene,
+    disabled: !tableReady || cameraDisabled || freeLook || !!draggedCard,
+    onChangeView,
+    onLanding,
+  });
 
-  const canSnapSeats = targetingActive || seatSnapActive;
-  const targetingFocus = useMemo((): LiveTargetingFocus | null => {
-    if (view.kind !== "seat" || freeLook || stage.width <= 0 || stage.height <= 0) {
-      return null;
-    }
-    const pt = targetPointer ?? {
-      x: stage.width * 0.5,
-      y: stage.height * 0.55,
-    };
-    return {
-      active: canSnapSeats,
-      pointerX: pt.x,
-      pointerY: pt.y,
-    };
-  }, [canSnapSeats, targetPointer, view.kind, freeLook, stage.width, stage.height]);
-
+  // Use the same account artwork as the player bar for uncustomized portraits.
+  const defaultPortrait = useDefaultPortraitArt(
+    snapshot.players.some(
+      (player) => !player.eliminated && !seatBadges?.get(player.seatId)?.portrait?.artUrl,
+    ),
+  );
   const seatSeals = useMemo((): readonly LiveSceneSeatSeal[] => {
     return snapshot.players
-      .filter((player) => {
-        if (player.eliminated) return false;
-        // In seat view, the viewer's identity/life/counters live in the top-center HUD bar,
-        // avoiding the redundant half-clipped lower-left portrait seal on the tabletop.
-        if (view.kind === "seat" && player.seatId === snapshot.viewerSeatId) {
-          return false;
-        }
-        return true;
-      })
+      .filter((player) => !player.eliminated)
       .map((player) => {
         const badge = seatBadges?.get(player.seatId);
+        const portrait = badge?.portrait?.artUrl ? badge.portrait : defaultPortrait;
         return {
           seatId: player.seatId,
           sealId: badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID,
-          portraitUrl: badge?.portrait?.artUrl ?? null,
-          portraitCrop: badge?.portrait?.crop ?? null,
+          portraitUrl: portrait?.artUrl ?? null,
+          portraitCrop: portrait?.crop ?? null,
           isViewer: player.seatId === snapshot.viewerSeatId,
           targetable: Boolean(
             targetingActive &&
-              onTargetSeat &&
-              targetableSeats?.has(player.seatId),
+            onTargetSeat &&
+            targetableSeats?.has(player.seatId),
           ),
           targeted: Boolean(targetedSeats?.has(player.seatId)),
         };
@@ -743,32 +1059,60 @@ export function MatchTable({
   }, [
     snapshot.players,
     snapshot.viewerSeatId,
-    view.kind,
     seatBadges,
+    defaultPortrait,
     targetingActive,
     onTargetSeat,
     targetableSeats,
     targetedSeats,
   ]);
 
+  const scenePlaymats = useMemo(
+    () =>
+      layout.playmats.map((mat) => {
+        const appearance = seatAppearances?.get(mat.seatId);
+        const playmatEffectId =
+          !cosmeticsOverride && appearance?.playmatEffectId
+            ? playmatEffectIdOf(appearance.playmatEffectId)
+            : undefined;
+        return {
+          ...mat,
+          diceId: mat.isViewer ? diceStyle : appearance?.diceId,
+          playmatId: cosmeticsOverride ? undefined : appearance?.playmatId,
+          ...(playmatEffectId
+            ? {
+                playmatEffect: {
+                  id: playmatEffectId,
+                  seed: mat.isViewer ? viewerMatSeed : seatCosmeticSeed(mat.seatId, "playmat"),
+                },
+              }
+            : {}),
+        };
+      }),
+    [layout.playmats, cosmeticsOverride, seatAppearances, viewerMatSeed, diceStyle],
+  );
+
   useEffect(() => {
     if (!mountedScene || stage.width <= 0 || stage.height <= 0) return;
     mountedScene.update({
       stage,
       tilted: layout.tilted,
+      roomReversed: layout.roomReversed,
       cards: sceneCards,
-      playmats: layout.playmats.map((mat) => ({
-        ...mat,
-        playmatId: cosmeticsOverride ? undefined : seatAppearances?.get(mat.seatId)?.playmatId,
-      })),
+      playmats: scenePlaymats,
       seatSeals,
       seatPets,
       focusedSeatId: layout.focusedSeatId,
+      openingFrame,
       draggedCard,
-      targetingFocus,
+      cameraDrag,
+      clearTop,
+      clearBottom: layout.clearBottom,
+      handRightInset,
+      quickCamera,
       cameraCue,
       cameraTuning,
-      hoveredKey,
+      hoveredKey: pendingLand ? null : hoveredKey,
       reducedMotion: reduced,
       fastMode,
       seatCount,
@@ -780,15 +1124,20 @@ export function MatchTable({
     mountedScene,
     stage,
     layout.tilted,
-    layout.playmats,
-    seatAppearances,
-    cosmeticsOverride,
+    layout.roomReversed,
+    scenePlaymats,
     seatSeals,
     seatPets,
     layout.focusedSeatId,
+    openingFrame,
     sceneCards,
+    pendingLand,
     draggedCard,
-    targetingFocus,
+    cameraDrag,
+    layout.clearBottom,
+    clearTop,
+    handRightInset,
+    quickCamera,
     cameraCue,
     cameraTuning,
     hoveredKey,
@@ -798,18 +1147,14 @@ export function MatchTable({
     graphicsQuality,
     cameraAngle,
     freeLook,
-    cardEffect.tier,
-    cardEffect.seed,
-    sleeveEffect.tier,
-    sleeveEffect.seed,
   ]);
 
-  // Emit subtle 3D VFX when battlefield permanents appear or tap for mana.
-  const prevBattlefieldRef = useRef<Map<string, boolean>>(new Map());
+  // Taps can also be attacks or costs. Mana feedback follows actual pool gains.
+  const prevBattlefieldRef = useRef<Map<string, number> | null>(null);
   useEffect(() => {
     const handle = sceneRef.current;
     const prev = prevBattlefieldRef.current;
-    const next = new Map<string, boolean>();
+    const next = new Map<string, number>();
     const bf = snapshot.zones.find((z) => z.zoneType === "battlefield");
     if (bf && bf.visibility !== "hidden") {
       const byHandle = new Map(
@@ -817,18 +1162,13 @@ export function MatchTable({
       );
       for (const id of bf.objects) {
         const obj = byHandle.get(id);
-        if (!obj) continue;
-        next.set(id, obj.tapped);
-        if (handle && prev.size > 0) {
-          const prevTapped = prev.get(id);
-          const pos = handle.getCardWorldPosition(`card:${id}`);
-          if (pos) {
-            if (prevTapped === undefined) {
-              handle.triggerEffect({ kind: "card-play", at: pos });
-            } else if (!prevTapped && obj.tapped) {
-              handle.triggerEffect({ kind: "mana-tap", at: pos });
-            }
-          }
+        if (!obj || obj.identity.kind !== "known") continue;
+        const face = JSON.stringify([obj.ownerSeatId, obj.identity.characteristics.name]);
+        const count = (next.get(face) ?? 0) + 1;
+        next.set(face, count);
+        if (handle && prev && count > (prev.get(face) ?? 0)) {
+          const at = handle.getCardWorldPosition(id);
+          if (at) handle.triggerEffect({ kind: "card-play", at, impactTier: "subtle" });
         }
       }
     }
@@ -836,43 +1176,106 @@ export function MatchTable({
   }, [snapshot]);
 
   const viewerSeat = snapshot.viewerSeatId;
+  const latestProjected =
+    projectedRef.current.size > 0 ? projectedRef.current : projected;
 
+  const hoverSource = !targetingActive && !freeLook && !cameraDisabled && !cameraDrag && !holding
+    ? visiblePlacements.find((p) => p.key === hoveredKey && p.zone === "battlefield")
+    : undefined;
+  const hoverHandle = hoverSource?.key;
+  const [readingKey, setReadingKey] = useState<string>();
+  useEffect(() => {
+    if (!hoverHandle) return;
+    const timer = window.setTimeout(() => setReadingKey(hoverHandle), 270);
+    return () => {
+      window.clearTimeout(timer);
+      setReadingKey(undefined);
+    };
+  }, [hoverHandle]);
+  const reading = hoverSource && readingKey === hoverHandle ? visibleObject(hoverSource) : null;
+  const hoverUrl = reading?.identity.kind === "known" ? faceOf(reading) : null;
+  const hoverRect = hoverHandle && latestProjected.get(hoverHandle);
+  const previewWidth = Math.min(315, stage.height * 0.32, stage.width * 0.36);
+  const previewHeight = previewWidth * CARD_RATIO;
+
+  projectionContextRef.current = {
+    carriedKey: draggedCard?.key,
+    handSlots,
+    handTop,
+    hoveredKey,
+    stage,
+  };
+
+  const shortcuts = new Set(
+    visiblePlacements
+      .filter((p) => p.inHandFan || p.opponentFan)
+      .map((p) => p.object?.handle),
+  );
   const hitItem = (placement: Placement): ReactElement => {
-    const { object, kind, zone } = placement;
-    const rect = projected.get(placement.key);
+    const { kind, zone } = placement;
+    const object = visibleObject(placement);
+    const inFan =
+      !placement.opponentFan && (zone === "hand" || placement.inHandFan);
+    const pile = kind === "library" || kind === "exile" || kind === "graveyard";
+    const anchored = object && !(pile && shortcuts.has(object.handle));
+    // The accessible hit strip can be much smaller than the raised card.
+    const sourceRect = (button: HTMLButtonElement) => {
+      const bounds = root.current?.getBoundingClientRect();
+      const card = projectedRef.current.get(placement.key);
+      if (!bounds || !card) return button.getBoundingClientRect();
+      return new DOMRect(bounds.left + card.left, bounds.top + card.top, card.width, card.height);
+    };
+    const slot = handSlots.get(placement.key);
+    const rect = slot && hoveredKey !== placement.key
+      ? undefined
+      : latestProjected.get(placement.key);
     const fallbackH = placement.width * CARD_RATIO;
-    const y =
-      placement.y + (handTucked && zone === "hand" ? fallbackH * 0.3 : 0);
-    const left = rect ? rect.left : placement.x - placement.width / 2;
-    const top = rect ? rect.top : y - fallbackH / 2;
-    const width = rect ? rect.width : placement.width;
-    const height = rect ? rect.height : fallbackH;
+    const left = slot
+      ? Math.min(slot.left, rect?.left ?? Infinity)
+      : rect?.left ?? placement.x - placement.width / 2;
+    const top = slot
+      ? Math.min(slot.top, rect?.top ?? Infinity)
+      : rect?.top ?? placement.y - fallbackH / 2;
+    const width = slot
+      ? Math.max(slot.right, rect ? rect.left + rect.width : -Infinity) - left
+      : rect?.width ?? placement.width;
+    const height = slot
+      ? Math.max(rect?.height ?? 0, Math.min(stage.height, slot.bottom) - top)
+      : rect?.height ?? fallbackH;
+    // Keep the raised face interactive above the hand. Across the lip, a
+    // sweep always hits the same slots, even as the previous card settles.
+    const clipPath = rect && slot
+      ? handHitClip(slot, rect, left, top, handTop)
+      : undefined;
 
     const name = cardName(object);
     const owner = seatNames.get(placement.seatId) ?? "";
     const mine = placement.seatId === viewerSeat;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
-    const label =
-      kind === "library"
-        ? `${ownerPossessive ? `${ownerPossessive} ` : ""}library, ${placement.count} cards`
-        : kind === "graveyard" || kind === "exile"
-          ? `${ownerPossessive ? `${ownerPossessive} ` : ""}${kind}, ${placement.count} cards, top card ${name}`
-          : zone === "hand"
-            ? object
-              ? `${name}, in ${ownerPossessiveLower ? `${ownerPossessiveLower} ` : ""}hand`
-              : `${ownerPossessive ? `${ownerPossessive} ` : ""}hand card`
-            : zone === "command"
-              ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
-              : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
+    const label = pile
+      ? `${ownerPossessive ? ownerPossessive + " " : ""}${kind}`
+      : zone === "exile"
+        ? `${name}, ${mine ? "playable from exile" : "in exile"}`
+        : zone === "hand"
+          ? object
+            ? `${name}, in ${ownerPossessiveLower ? `${ownerPossessiveLower} ` : ""}hand`
+            : `${ownerPossessive ? `${ownerPossessive} ` : ""}hand card`
+          : zone === "command"
+            ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
+            : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
     const stats = object && kind === "card" ? changedStats(object) : null;
+    const damage = stats && object && object.damageMarked !== "0" ? object.damageMarked : null;
     const counters =
       object && kind === "card"
         ? object.counters.map((entry) => `${entry.count} ${entry.name}`)
         : [];
-    const casts = zone === "command" ? object?.commander?.commandZoneCasts : null;
-    const commandBadge = casts && casts !== "0" ? `+${2 * Number(casts)}` : null;
-    const inert = kind === "back" && !object;
+    const casts =
+      zone === "command" ? object?.commander?.commandZoneCasts : null;
+    const commandBadge =
+      casts && casts !== "0" ? `+${2 * Number(casts)}` : null;
+    const inert = (kind === "back" && !object) ||
+      (inFan && pendingLand?.handle === placement.key);
     const badgeText = [commandBadge, stats, ...counters]
       .filter(Boolean)
       .join(" · ");
@@ -880,17 +1283,22 @@ export function MatchTable({
     return (
       <div
         key={placement.key}
+        ref={(node) => {
+          if (node) hitAnchorNodes.current.set(placement.key, node);
+          else hitAnchorNodes.current.delete(placement.key);
+        }}
         className={s.hitAnchor}
-        data-anchor={object ? `card:${object.handle}` : undefined}
+        data-anchor={anchored ? `card:${object.handle}` : undefined}
         style={{
           left,
           top,
           width,
           height,
+          clipPath,
           zIndex:
-            hoveredKey === placement.key
+            !pile && hoveredKey === placement.key
               ? 500 + placement.order
-              : placement.zone === "hand"
+              : inFan
                 ? 200 + placement.order
                 : placement.order,
         }}
@@ -898,22 +1306,27 @@ export function MatchTable({
         <button
           type="button"
           className={s.hitButton}
+          data-board-card={inFan ? undefined : placement.seatId}
+          data-opponent-fan={placement.opponentFan || undefined}
+          data-pile={pile ? kind : undefined}
+          title={pile ? label : undefined}
           data-home-library={mine && kind === "library" ? "" : undefined}
           data-zone={zone === "pile" ? "battlefield" : zone}
           data-playable={
             object &&
-            (zone === "hand" || zone === "command") &&
+            !placement.opponentFan &&
+            (inFan || zone === "command" || zone === "exile") &&
             isPlayable?.(object)
               ? "true"
               : undefined
           }
           data-offered={object && isOffered?.(object) ? "true" : undefined}
           data-mark={object ? marks?.get(object.handle) : undefined}
+          aria-pressed={targetingActive && object && marks?.has(object.handle)
+            ? marks.get(object.handle) === "gold" : undefined}
           aria-label={label}
+          aria-description={damage ? `${stats}, ${damage} damage marked` : undefined}
           disabled={inert}
-          onPointerEnter={(event) => {
-            if (event.pointerType === "mouse") setHoveredKey(placement.key);
-          }}
           onPointerLeave={() => {
             setHoveredKey((current) =>
               current === placement.key ? null : current,
@@ -921,38 +1334,40 @@ export function MatchTable({
           }}
           onPointerDown={(event) => {
             if (
-              zone !== "hand" ||
+              !inFan ||
               !object ||
-              !onCardPlay ||
+              !onCardPlay || !isPlayable?.(object) ||
               placement.seatId !== viewerSeat
             )
               return;
-            if (event.button !== 0 && event.pointerType === "mouse") return;
+            if (!event.isPrimary || event.button !== 0) return;
             try {
               event.currentTarget.setPointerCapture(event.pointerId);
             } catch {
               // Synthetic pointer events in tests may not have an active pointerId.
             }
+            skipHandClick.current = false;
             handDragRef.current = {
+              pointerId: event.pointerId,
               key: placement.key,
               object,
               startX: event.clientX,
               startY: event.clientY,
               lastX: event.clientX,
               active: false,
-              suppressNextClick: false,
             };
           }}
           onPointerMove={(event) => {
+            if (event.pointerType === "mouse" && !event.buttons) setHoveredKey(placement.key);
             const drag = handDragRef.current;
-            if (!drag || drag.key !== placement.key) return;
+            if (!drag || drag.key !== placement.key || drag.pointerId !== event.pointerId) return;
             const dist = Math.hypot(
               event.clientX - drag.startX,
               event.clientY - drag.startY,
             );
             if (!drag.active && dist >= 7) {
               drag.active = true;
-              drag.suppressNextClick = true;
+              skipHandClick.current = true;
             }
             if (!drag.active) return;
             const bounds = root.current?.getBoundingClientRect();
@@ -960,7 +1375,7 @@ export function MatchTable({
             const y = bounds ? event.clientY - bounds.top : event.clientY;
             const velocityX = event.clientX - drag.lastX;
             drag.lastX = event.clientX;
-            const overPlayZone = y < stage.height * 0.72;
+            const overPlayZone = canDrop(drag, x, y, event.clientY);
             setDraggedCard({
               key: placement.key,
               x,
@@ -971,29 +1386,36 @@ export function MatchTable({
           }}
           onPointerUp={(event) => {
             const drag = handDragRef.current;
-            if (!drag || drag.key !== placement.key) return;
+            if (!drag || drag.key !== placement.key || drag.pointerId !== event.pointerId) return;
             try {
               event.currentTarget.releasePointerCapture(event.pointerId);
             } catch {
               // Ignore if pointer capture was not active.
             }
-            if (drag.active) {
+            // A quick flick can be coalesced to down/up with no intervening move.
+            if (drag.active || Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) >= 7) {
+              skipHandClick.current = true;
               const bounds = root.current?.getBoundingClientRect();
               const x = bounds ? event.clientX - bounds.left : event.clientX;
               const y = bounds ? event.clientY - bounds.top : event.clientY;
-              const shouldPlay = y < stage.height * 0.72;
+              const shouldPlay = canDrop(drag, x, y, event.clientY);
               handDragRef.current = null;
               setDraggedCard(null);
+              setHoveredKey(null);
               if (shouldPlay && onCardPlay) {
-                onCardPlay(drag.object, { x, y });
+                onCardPlay(drag.object, castOriginAtRelease(
+                  drag.active ? projectedRef.current.get(drag.key) : undefined, x, y,
+                ));
               }
               return;
             }
             handDragRef.current = null;
           }}
-          onPointerCancel={() => {
-            handDragRef.current = null;
-            setDraggedCard(null);
+          onPointerCancel={(event) => {
+            if (handDragRef.current?.pointerId === event.pointerId) releaseHand();
+          }}
+          onLostPointerCapture={(event) => {
+            if (handDragRef.current?.pointerId === event.pointerId) releaseHand();
           }}
           onFocus={() => setHoveredKey(placement.key)}
           onBlur={() => {
@@ -1008,39 +1430,91 @@ export function MatchTable({
               onCancelTargeting();
               return;
             }
-            if (!object) return;
-            event.preventDefault();
-            event.stopPropagation();
-            onCardInspect?.(object);
+            if (object && !pile) {
+              event.preventDefault();
+              if (!targetingActive) onCardInspect?.(object, sourceRect(event.currentTarget));
+            }
           }}
-          onClick={() => {
-            if (
-              handDragRef.current?.key === placement.key &&
-              handDragRef.current.suppressNextClick
-            ) {
-              handDragRef.current = null;
+          onClick={(event) => {
+            if (inFan && skipHandClick.current && event.detail !== 0) {
+              skipHandClick.current = false;
               return;
             }
-            handDragRef.current = null;
-            if (kind === "library" || kind === "graveyard" || kind === "exile")
-              onPile(kind, placement.seatId);
-            else if (object)
-              onCard(
-                object,
-                zone === "hand"
-                  ? "hand"
-                  : zone === "command"
-                    ? "command"
-                    : "battlefield",
+            if (pile) {
+              onPile(kind, placement.seatId, kind === "library"
+                ? sceneRef.current?.libraryBack(placement.seatId)
+                : undefined);
+              return;
+            }
+            if (
+              object && zone === "battlefield" && !targetingActive &&
+              !placement.group?.some((card) => card.attachedTo) &&
+              onActivatePermanent?.(object, sourceRect(event.currentTarget))
+            ) return;
+            if (
+              inFan && object && onCardPlay && isPlayable?.(object) &&
+              event.detail && event.nativeEvent instanceof PointerEvent &&
+              event.nativeEvent.pointerType === "mouse"
+            ) {
+              const bounds = root.current?.getBoundingClientRect();
+              if (!bounds) return;
+              setCarried(object);
+              setHoveredKey(null);
+              setDraggedCard({
+                key: placement.key, x: event.clientX - bounds.left, y: event.clientY - bounds.top,
+                overPlayZone: false, velocityX: 0,
+              });
+              return;
+            }
+            if (
+              placement.group &&
+              onGroup &&
+              !targetingActive &&
+              !marks?.has(object?.handle ?? "") &&
+              !(object && isOffered?.(object))
+            ) {
+              onGroup(
+                placement.group.some((c) => c.attachedTo)
+                  ? "Attachments"
+                  : name,
+                placement.group,
               );
+              return;
+            }
+            if (object && placement.opponentFan) {
+              if (targetingActive && marks?.has(object.handle))
+                onCard(object, "battlefield", sourceRect(event.currentTarget));
+              else onCardInspect?.(object, sourceRect(event.currentTarget));
+              return;
+            }
+            if (object) onCard(object, zone === "pile" ? "battlefield" : zone, sourceRect(event.currentTarget));
           }}
         >
           {badgeText && (
             <span className={s.badge} aria-hidden="true">
               {badgeText}
+              {damage && <span className={s.markedDamage}>{damage} dmg</span>}
             </span>
           )}
         </button>
+        {placement.landStack && placement.group && (
+          <>
+            {placement.landStack.folded.map(card => (
+              <span key={card.handle} data-anchor={`card:${card.handle}`} className={s.foldedAnchor} />
+            ))}
+            <button
+              type="button"
+              className={s.landCount}
+              data-land-count={placement.landStack.count}
+              data-far={placement.y < stage.height / 2 || undefined}
+              aria-label={`Inspect ${placement.landStack.count} ${label}`}
+              disabled={!onGroup || targetingActive}
+              onClick={() => onGroup?.(name, placement.group!)}
+            >
+              ×{placement.landStack.count}
+            </button>
+          </>
+        )}
       </div>
     );
   };
@@ -1052,7 +1526,8 @@ export function MatchTable({
       data-match-table={view.kind}
       data-renderer="three-webgl2"
       data-graphics-quality={graphicsQuality}
-      data-room-id={effectiveRoomId}
+      data-room-id={roomReady ? roomRequest.roomId : undefined}
+      inert={!tableReady}
       data-free-look={freeLook ? "true" : undefined}
       onContextMenu={(event) => {
         if (targetingActive && onCancelTargeting) {
@@ -1071,8 +1546,20 @@ export function MatchTable({
               : "Board"
       }
     >
-      <canvas ref={canvasRef} className={s.canvas} aria-hidden="true" />
-      {!onTableReady && (
+      <div ref={host} aria-hidden="true" />
+      {hoverUrl && hoverRect && (
+        <img alt="" draggable={false} src={hoverUrl} className={s.hoverFace}
+          style={{
+            width: previewWidth, height: previewHeight,
+            left: hoverRect.left + hoverRect.width + previewWidth + 22 < stage.width
+              ? hoverRect.left + hoverRect.width + 12
+              : Math.max(8, hoverRect.left - previewWidth - 12),
+            top: Math.max(58, Math.min(stage.height - previewHeight - 66,
+              hoverRect.top + (hoverRect.height - previewHeight) / 2)),
+          }}
+        />
+      )}
+      {showLoadingVeil && (
         <div
           className={s.loadingVeil}
           data-ready={tableReady ? "true" : "false"}
@@ -1083,18 +1570,52 @@ export function MatchTable({
           )}
         </div>
       )}
+      {!freeLook && carried && (
+        <div
+          className={s.carryLayer}
+          onPointerMove={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const x = event.clientX - bounds.left;
+            const y = event.clientY - bounds.top;
+            setDraggedCard((current) => current && ({
+              ...current, x, y, velocityX: x - current.x,
+              overPlayZone: y < playBoundary && !!isPlayable?.(carried),
+            }));
+          }}
+          onClick={(event) => {
+            const bounds = event.currentTarget.getBoundingClientRect();
+            const x = event.clientX - bounds.left;
+            const y = event.clientY - bounds.top;
+            releaseHand();
+            if (y < playBoundary && isPlayable?.(carried)) {
+              onCardPlay?.(carried, castOriginAtRelease(
+                draggedCard ? projectedRef.current.get(draggedCard.key) : undefined, x, y,
+              ));
+            }
+          }}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            releaseHand();
+          }}
+        />
+      )}
       {!freeLook && (
-        <div className={s.hitLayer}>
+        <div ref={hitLayer} className={s.hitLayer}>
           {visiblePlacements.map(hitItem)}
           {/* Persistent 3D seat anchors so seat arrows always track each player's actual
               board seat (both on-screen and off-screen) instead of jumping to the top HUD bar. */}
           {snapshot.players.map((player) => {
-            const proj = projected.get(`seat-board:${player.seatId}`);
+            const seatKey = `seat-board:${player.seatId}`;
+            const proj = latestProjected.get(seatKey);
             if (!proj) return null;
             return (
               <span
                 key={`seat-anchor:${player.seatId}`}
-                data-anchor={`seat-board:${player.seatId}`}
+                ref={(node) => {
+                  if (node) seatAnchorNodes.current.set(seatKey, node);
+                  else seatAnchorNodes.current.delete(seatKey);
+                }}
+                data-anchor={seatKey}
                 aria-hidden="true"
                 style={{
                   position: "absolute",
@@ -1107,105 +1628,64 @@ export function MatchTable({
               />
             );
           })}
-          {layout.labels.map((label) => {
-            const proj = projected.get(`seat-label:${label.seatId}`);
-            const player = snapshot.players.find(
-              (p) => p.seatId === label.seatId,
-            );
-            const name = seatNames.get(label.seatId) ?? "";
+          {snapshot.players.map((player) => {
+            if (player.eliminated) return null;
+            const isViewer = player.seatId === snapshot.viewerSeatId;
+            const proj = latestProjected.get(`seat-board:${player.seatId}`);
+            if (!proj || !isCrestVisible(proj, stage)) {
+              return null;
+            }
+            const name = seatNames.get(player.seatId) ?? "";
             const canTarget = Boolean(
               targetingActive &&
-                onTargetSeat &&
-                targetableSeats?.has(label.seatId),
+              onTargetSeat &&
+              targetableSeats?.has(player.seatId),
             );
-            const isTargeted = Boolean(targetedSeats?.has(label.seatId));
-            const pos = {
-              left: proj ? proj.centerX : label.x,
-              top: proj ? proj.centerY : label.y,
-            };
+            const isTargeted = Boolean(targetedSeats?.has(player.seatId));
+            const canFocus = Boolean(
+              onSelectSeat &&
+              (view.kind === "overview" || view.seatId !== player.seatId),
+            );
             return (
               <BoardSeatCrest
-                key={label.seatId}
-                name={name}
+                key={`seat-plate:${player.seatId}`}
                 player={player}
-                diameter={proj ? proj.width : 54}
-                size="compact"
-                style={pos}
+                diameter={proj.width}
+                size={
+                  view.kind === "overview" || proj.width < 84
+                    ? "compact"
+                    : "regular"
+                }
+                anchorRef={(node) => {
+                  const key = `seat-board:${player.seatId}`;
+                  if (node) {
+                    crestNodes.current.set(key, node);
+                    positionCrest(node, projectedRef.current.get(key) ?? proj);
+                  } else {
+                    crestNodes.current.delete(key);
+                  }
+                }}
                 canTarget={canTarget}
                 isTargeted={isTargeted}
                 ariaLabel={
                   canTarget
-                    ? `${isTargeted ? "Remove target" : "Target"} ${label.seatId === snapshot.viewerSeatId ? "yourself" : name}`
-                    : onSelectSeat
-                      ? label.seatId === snapshot.viewerSeatId
+                    ? `${isTargeted ? "Remove target" : "Target"} ${isViewer ? "yourself" : name}`
+                    : canFocus
+                      ? isViewer
                         ? "View your board"
                         : `View ${name}’s board`
                       : undefined
                 }
                 onClick={
                   canTarget
-                    ? () => onTargetSeat?.(label.seatId)
-                    : onSelectSeat
-                      ? () => onSelectSeat(label.seatId)
+                    ? () => onTargetSeat?.(player.seatId)
+                    : canFocus
+                      ? () => onSelectSeat?.(player.seatId)
                       : undefined
                 }
               />
             );
           })}
-          {view.kind === "seat" &&
-            snapshot.players.map((player) => {
-              if (player.eliminated) return null;
-              const isViewer = player.seatId === snapshot.viewerSeatId;
-              // Viewer seat lives in the top-center HUD bar; skip redundant lower-left crest.
-              if (isViewer) return null;
-              const proj = projected.get(`seat-board:${player.seatId}`);
-              if (
-                !proj ||
-                proj.centerX < 28 ||
-                proj.centerX > stage.width - 28 ||
-                proj.centerY < 48 ||
-                proj.centerY > stage.height - 32
-              ) {
-                return null;
-              }
-              const name = seatNames.get(player.seatId) ?? "";
-              const canTarget = Boolean(
-                targetingActive &&
-                  onTargetSeat &&
-                  targetableSeats?.has(player.seatId),
-              );
-              const isTargeted = Boolean(targetedSeats?.has(player.seatId));
-              const canFocus = Boolean(
-                !isViewer && onSelectSeat && view.seatId !== player.seatId,
-              );
-              return (
-                <BoardSeatCrest
-                  key={`seat-plate:${player.seatId}`}
-                  name={name}
-                  player={player}
-                  diameter={proj.width}
-                  size="regular"
-                  hideName={isViewer}
-                  style={{ left: proj.centerX, top: proj.centerY }}
-                  canTarget={canTarget}
-                  isTargeted={isTargeted}
-                  ariaLabel={
-                    canTarget
-                      ? `${isTargeted ? "Remove target" : "Target"} ${isViewer ? "yourself" : name}`
-                      : canFocus
-                        ? `View ${name}’s board`
-                        : undefined
-                  }
-                  onClick={
-                    canTarget
-                      ? () => onTargetSeat?.(player.seatId)
-                      : canFocus
-                        ? () => onSelectSeat?.(player.seatId)
-                        : undefined
-                  }
-                />
-              );
-            })}
         </div>
       )}
     </div>

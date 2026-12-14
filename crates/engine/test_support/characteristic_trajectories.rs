@@ -2300,8 +2300,18 @@ pub(crate) fn success_not_intent(grant_first: bool) {
         .iter()
         .find(|selection| selection.bucket == CharacteristicBucket::Type)
         .unwrap();
-    assert!(selection.original_waits.is_empty());
-    assert_eq!(selection.chosen, EffectInstanceKey::Resolved(first_id));
+    // CR 613.8a + CR 205.3d: Adding a creature subtype (`Elf`) to a noncreature artifact
+    // depends on the Layer 4 effect that adds `Creature`, because applying `Creature` changes
+    // what the subtype-granting effect actually does to the object (from no-op under CR 205.3d
+    // to adding `Elf`). Therefore `c` always applies before `g` regardless of timestamp order.
+    assert_eq!(
+        selection.original_waits,
+        BTreeSet::from([spellwake_engine::characteristics::ComponentWait {
+            waiting: EffectInstanceKey::Resolved(g),
+            prerequisite: EffectInstanceKey::Resolved(c),
+        }])
+    );
+    assert_eq!(selection.chosen, EffectInstanceKey::Resolved(c));
     // CL-DEP-SUCCESS-NOT-INTENT-GC/a1; CL-DEP-SUCCESS-NOT-INTENT-CG/a1
     assert_eq!(
         evaluated
@@ -2312,8 +2322,8 @@ pub(crate) fn success_not_intent(grant_first: bool) {
             .map(|part| part.key)
             .collect::<Vec<_>>(),
         vec![
-            EffectInstanceKey::Resolved(first_id),
-            EffectInstanceKey::Resolved(second_id)
+            EffectInstanceKey::Resolved(c),
+            EffectInstanceKey::Resolved(g),
         ]
     );
     // CL-DEP-SUCCESS-NOT-INTENT-GC/a2; CL-DEP-SUCCESS-NOT-INTENT-CG/a2
@@ -2322,7 +2332,7 @@ pub(crate) fn success_not_intent(grant_first: bool) {
         &v,
         x,
         &[CardType::Artifact, CardType::Creature],
-        if grant_first { &[] } else { &["Elf"] },
+        &["Elf"],
         Some((2, 3)),
     );
 }

@@ -36,13 +36,23 @@ export interface CompactSpellStackProps {
   onSelect: (id: string | null) => void;
   /** Items the host offers as targets now. Pressing one still reports through onSelect. */
   offeredIds?: readonly string[];
+  /** Expose title bars vertically instead of fanning cards sideways. */
+  titleStep?: number;
 }
 const width = 178,
   height = 249;
 const title = (item: StackEntry) =>
   item.kind === "spell" ? item.image.name : item.name;
 
-function pose(depth: number, count: number, reading: boolean, raised: boolean) {
+function pose(
+  depth: number,
+  count: number,
+  reading: boolean,
+  raised: boolean,
+  titleStep?: number,
+) {
+  if (titleStep !== undefined)
+    return { x: 0, y: -titleStep * Math.min(depth, 5), rotate: 0, scaleY: 1 };
   if (raised && depth === 0) return { x: 4, y: 13, rotate: 0, scaleY: 0.89 };
   // Keep the remaining peeks spread across the same footprint while the reader sits in front.
   const spacing = raised
@@ -80,6 +90,7 @@ export function CompactSpellStack({
   selectedId,
   onSelect,
   offeredIds,
+  titleStep,
 }: CompactSpellStackProps) {
   const root = useRef<HTMLDivElement>(null),
     lastWheel = useRef(-Infinity),
@@ -103,6 +114,7 @@ export function CompactSpellStack({
           // it does beside a card being read, so it can be pressed.
           Boolean(selected) || Boolean(offeredIds?.length),
           raised,
+          titleStep,
         ),
         z: i + 1,
       },
@@ -196,7 +208,7 @@ export function CompactSpellStack({
     target?.kind === "board"
       ? target.anchor
       : targetPose
-        ? facePoint(targetPose, 10, height * 0.39)
+        ? facePoint(targetPose, 10, titleStep ? titleStep / 2 : height * 0.39)
         : undefined;
   const readingPose = selected ? poses.get(selected.id)?.position : undefined;
   const rightSide = endpoint && endpoint.x > width / 2;

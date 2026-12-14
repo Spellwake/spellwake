@@ -746,6 +746,12 @@ pub(super) fn input(
             GameCommand::ActivateSlotTargets { .. } => {
                 return Err("historical scope excludes multi-target slot activations".into());
             }
+            GameCommand::PayToIgnoreStatic { .. } => {
+                return Err("historical scope excludes pay-to-ignore static actions".into());
+            }
+            GameCommand::RevealCompanion { .. } | GameCommand::CompanionPutIntoHand { .. } => {
+                return Err("historical scope excludes companion actions".into());
+            }
             GameCommand::Reply { decision, choice } => CommandView::Reply {
                 decision: decision.0.to_string(),
                 choice: reply(fixture, history, choice)?,

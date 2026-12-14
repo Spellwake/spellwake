@@ -53,6 +53,9 @@ export const LOCAL_FREE_COSMETICS = {
 /** Deterministic 32-byte base64url (no-pad) dev key for local room invitations. */
 export const LOCAL_DEV_INVITATION_KEY =
   "c3BlbGx3YWtlLWxvY2FsLWRldi1pbnZpdGUta2V5LTA";
+/** Deterministic loopback-only secret enabling local /v1/internal/reconcile automation syncs. */
+export const LOCAL_DEV_RECONCILE_SECRET =
+  "spellwake-local-dev-reconcile-secret";
 export const NATIVE_ARTIFACT_BUCKET = "native-game-artifacts";
 export const NATIVE_VIEWS_POOL = "dynamic-catalog-current";
 
@@ -75,6 +78,8 @@ export type NativeRuntimeAssets = {
   vocabularyPath: string;
   commanderManifestPath: string | null;
   commanderManifestSha256: string | null;
+  constructedManifestPath?: string | null;
+  constructedManifestSha256?: string | null;
 };
 
 export type SupabaseLocalKeys = {
@@ -91,7 +96,7 @@ export type ApiEnvironmentResult = {
 };
 
 export type BinarySelection =
-  | { status: "found"; path: string; profile: "release" | "debug" }
+  | { status: "found"; path: string; profile: "release" | "dev-fast" | "debug" }
   | { status: "missing" };
 
 export type ServiceHealth = {
@@ -305,6 +310,20 @@ export function discoverNativeRuntimeAssets(
     ? readFileSync(commanderShaPath, "utf8").trim()
     : null;
 
+  const constructedManifestPath = join(
+    cacheDir,
+    "constructed-admission-manifest.json",
+  );
+  const constructedShaPath = join(
+    cacheDir,
+    "constructed-admission-manifest.sha256",
+  );
+  const hasConstructed =
+    existsSync(constructedManifestPath) && existsSync(constructedShaPath);
+  const constructedManifestSha256 = hasConstructed
+    ? readFileSync(constructedShaPath, "utf8").trim()
+    : null;
+
   return {
     cacheDir,
     metadataPath,
@@ -314,6 +333,11 @@ export function discoverNativeRuntimeAssets(
     commanderManifestSha256:
       commanderManifestSha256 && commanderManifestSha256.length > 0
         ? commanderManifestSha256
+        : null,
+    constructedManifestPath: hasConstructed ? constructedManifestPath : null,
+    constructedManifestSha256:
+      constructedManifestSha256 && constructedManifestSha256.length > 0
+        ? constructedManifestSha256
         : null,
   };
 }
@@ -369,7 +393,9 @@ export function resolveCodexCliPath(
 }
 
 /**
- * Choose the newest existing `application_api` binary between release and debug targets.
+ * Choose the preferred existing `application_api` binary: prefers optimized
+ * `release` or `dev-fast` (whichever is newer) over unoptimized `debug`,
+ * falling back to `debug` only when no optimized binary is built yet.
  */
 export function selectApiBinary(
   applicationDir: string = APPLICATION_DIR,
@@ -377,22 +403,34 @@ export function selectApiBinary(
 ): BinarySelection {
   const exeName =
     platform === "win32" ? "application_api.exe" : "application_api";
-  const releasePath = join(applicationDir, "target", "release", exeName);
-  const debugPath = join(applicationDir, "target", "debug", exeName);
-  const hasRelease = existsSync(releasePath);
-  const hasDebug = existsSync(debugPath);
+  const optimized: Array<{
+    profile: "release" | "dev-fast";
+    path: string;
+  }> = [
+    { profile: "release", path: join(applicationDir, "target", "release", exeName) },
+    { profile: "dev-fast", path: join(applicationDir, "target", "dev-fast", exeName) },
+  ];
 
-  if (hasRelease && hasDebug) {
-    const releaseMtime = statSync(releasePath).mtimeMs;
-    const debugMtime = statSync(debugPath).mtimeMs;
-    return releaseMtime >= debugMtime
-      ? { status: "found", path: releasePath, profile: "release" }
-      : { status: "found", path: debugPath, profile: "debug" };
+  let chosen: {
+    profile: "release" | "dev-fast" | "debug";
+    path: string;
+    mtimeMs: number;
+  } | null = null;
+
+  for (const candidate of optimized) {
+    if (!existsSync(candidate.path)) continue;
+    const mtimeMs = statSync(candidate.path).mtimeMs;
+    if (!chosen || mtimeMs > chosen.mtimeMs) {
+      chosen = { ...candidate, mtimeMs };
+    }
   }
-  if (hasRelease) {
-    return { status: "found", path: releasePath, profile: "release" };
+
+  if (chosen) {
+    return { status: "found", path: chosen.path, profile: chosen.profile };
   }
-  if (hasDebug) {
+
+  const debugPath = join(applicationDir, "target", "debug", exeName);
+  if (existsSync(debugPath)) {
     return { status: "found", path: debugPath, profile: "debug" };
   }
   return { status: "missing" };
@@ -441,6 +479,10 @@ export function buildApiEnvironment(params: {
 
   // Core local Supabase + API + starter cosmetic defaults.
   setDefault("SPELLWAKE_API_BIND", LOCAL_API_BIND);
+  setDefault(
+    "SPELLWAKE_CRUCIBLE_MANIFEST",
+    resolve(REPO_ROOT, "formats/crucible/manifest.json"),
+  );
   setDefault("SPELLWAKE_SUPABASE_URL", LOCAL_SUPABASE_URL);
   setDefault("SPELLWAKE_AUTH_ISSUER", LOCAL_SUPABASE_AUTH_ISSUER);
   setDefault("SPELLWAKE_SUPABASE_PUBLISHABLE_KEY", supabaseKeys.publishableKey);
@@ -450,6 +492,12 @@ export function buildApiEnvironment(params: {
   setDefault("SPELLWAKE_FREE_DICE_ID", LOCAL_FREE_COSMETICS.diceId);
   setDefault("SPELLWAKE_API_ORIGINS", LOCAL_API_ORIGINS);
   setDefault("SPELLWAKE_ROOM_INVITATION_KEY", LOCAL_DEV_INVITATION_KEY);
+  if (
+    env["SPELLWAKE_SUPABASE_URL"] === LOCAL_SUPABASE_URL &&
+    env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
+  ) {
+    setDefault("SPELLWAKE_RECONCILE_SECRET", LOCAL_DEV_RECONCILE_SECRET);
+  }
   setDefault("RUST_LOG", "spellwake_application=info,application_api=info");
 
   let hasNativeRuntime = false;
@@ -457,7 +505,9 @@ export function buildApiEnvironment(params: {
 
   if (options.isNativeEnabled && nativeAssets) {
     setDefault("SPELLWAKE_NATIVE_VIEWS_POOL", NATIVE_VIEWS_POOL);
-    setDefault("SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS", "250");
+    // Cold command recovery counts history pages, events, facts and replayed
+    // checkpoints separately. A 129-action duel already exceeds 250 records.
+    setDefault("SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS", "10000");
     setDefault("SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES", "67108864");
     setDefault("SPELLWAKE_NATIVE_ARTIFACT_BUCKET", NATIVE_ARTIFACT_BUCKET);
     setDefault("SPELLWAKE_CATALOGUE_METADATA", nativeAssets.metadataPath);
@@ -483,6 +533,20 @@ export function buildApiEnvironment(params: {
       );
       hasCommanderAdmission = true;
       setDefault("SPELLWAKE_DYNAMIC_COMMANDER_REFRESH", "1");
+    }
+
+    if (
+      nativeAssets.constructedManifestPath &&
+      nativeAssets.constructedManifestSha256
+    ) {
+      setDefault(
+        "SPELLWAKE_NATIVE_ADMISSION_MANIFEST",
+        nativeAssets.constructedManifestPath,
+      );
+      setDefault(
+        "SPELLWAKE_NATIVE_ADMISSION_MANIFEST_SHA256",
+        nativeAssets.constructedManifestSha256,
+      );
     }
   } else if (!options.isNativeEnabled) {
     for (const key of [
@@ -877,12 +941,16 @@ async function waitForHealth(params: {
 }
 
 function buildApiBinary(): Promise<number> {
-  console.log("[api] Building application_api with cargo...");
+  console.log("[api] Building application_api with cargo (dev-fast profile)...");
   const proc = Bun.spawn(
     [
       "cargo",
       "build",
+      "--jobs",
+      process.env["CARGO_BUILD_JOBS"] ?? "2",
       "--locked",
+      "--profile",
+      "dev-fast",
       "--manifest-path",
       join(APPLICATION_DIR, "Cargo.toml"),
       "--bin",
@@ -896,6 +964,159 @@ function buildApiBinary(): Promise<number> {
     },
   );
   return proc.exited;
+}
+
+export type LocalAiPoolEnsureResult =
+  | { status: "ready"; formatCount: number }
+  | { status: "in-progress" }
+  | { status: "triggered" }
+  | { status: "error"; message: string };
+
+/**
+ * Ensures local dev has a populated multi-format AI deck pool after a fresh DB
+ * reset or seed by checking `automation_sync_state` + `ai_system_pool_entry`
+ * and checking actual Commander selection against the service's release.
+ */
+export async function ensureLocalAiDeckPool(params: {
+  commanderManifestPath?: string | undefined;
+  supabaseUrl: string;
+  secretKey: string;
+  apiUrl: string;
+  reconcileSecret: string;
+  fetchImpl?: typeof fetch;
+}): Promise<LocalAiPoolEnsureResult> {
+  const { supabaseUrl, secretKey, apiUrl, reconcileSecret } = params;
+  const doFetch = params.fetchImpl ?? fetch;
+  const base = supabaseUrl.replace(/\/$/, "");
+  const headers = {
+    apikey: secretKey,
+    Authorization: `Bearer ${secretKey}`,
+    "Accept-Profile": "app",
+  };
+
+  try {
+    const stateRes = await doFetch(
+      `${base}/rest/v1/automation_sync_state?domain=eq.ai_system_pool&select=last_success_at,lease_owner`,
+      { headers },
+    );
+    if (!stateRes.ok) {
+      return {
+        status: "error",
+        message: `automation_sync_state HTTP ${stateRes.status}`,
+      };
+    }
+    const stateRows = (await stateRes.json()) as Array<{
+      last_success_at?: string | null;
+      lease_owner?: string | null;
+    }>;
+    const syncState = stateRows[0];
+    if (syncState?.lease_owner) {
+      return { status: "in-progress" };
+    }
+
+    const poolRes = await doFetch(
+      `${base}/rest/v1/ai_system_pool_entry?active=eq.true&stage2_verified=eq.true&select=format_key&limit=500`,
+      { headers },
+    );
+    if (!poolRes.ok) {
+      return {
+        status: "error",
+        message: `ai_system_pool_entry HTTP ${poolRes.status}`,
+      };
+    }
+    const poolRows = (await poolRes.json()) as Array<{ format_key?: string }>;
+    const formats = new Set(
+      poolRows
+        .map((r) => r.format_key)
+        .filter((k): k is string => typeof k === "string" && k.length > 0),
+    );
+    if (syncState?.last_success_at && formats.size >= 2 && formats.has("commander")) {
+      const baseQuery: Record<string, unknown> = { formatKey: "commander", playMode: "open" };
+      if (params.commanderManifestPath) {
+        const manifest = JSON.parse(readFileSync(params.commanderManifestPath, "utf8"));
+        if (!manifest?.legalityRevisionId || !manifest.releaseId) {
+          return { status: "error", message: "Commander manifest is missing release or legality IDs" };
+        }
+        baseQuery.legalityRevisionId = manifest.legalityRevisionId;
+        baseQuery.releaseId = manifest.releaseId;
+      }
+      // Verify real selectability across Commander Brackets 1 through 5 (exact match),
+      // not merely non-zero database row counts or unbracketed fallback selection.
+      let allBracketsReady = true;
+      for (const bracket of [1, 2, 3, 4, 5]) {
+        const selection = await doFetch(`${base}/rest/v1/rpc/select_ai_pool_deck`, {
+          method: "POST",
+          headers: { ...headers, "Content-Profile": "app", "Content-Type": "application/json" },
+          body: JSON.stringify({
+            p_query: { ...baseQuery, targetBracket: bracket, exactBracket: true },
+          }),
+        });
+        if (!selection.ok) {
+          return { status: "error", message: `select_ai_pool_deck HTTP ${selection.status}` };
+        }
+        const result = (await selection.json()) as { found: boolean; reason?: string };
+        if (result.found !== true) {
+          if (result.reason !== "empty_pool" && result.reason !== "no_legality_revision") {
+            return {
+              status: "error",
+              message: `Commander bracket ${bracket} deck selection failed (${result.reason})`,
+            };
+          }
+          allBracketsReady = false;
+          break;
+        }
+      }
+      if (allBracketsReady) return { status: "ready", formatCount: formats.size };
+    }
+
+    // Ensure local catalog has stage2_playable cards before importing AI decks
+    // (fresh local DB resets start with 0 stage2_playable rows until scryfall_catalog runs).
+    const cardRes = await doFetch(
+      `${base}/rest/v1/card_definition?stage2_playable=eq.true&select=id&limit=1`,
+      { headers },
+    );
+    const cardRows = cardRes.ok
+      ? ((await cardRes.json()) as Array<{ id?: string }>)
+      : [];
+    const reconcileUrl = `${apiUrl.replace(/\/$/, "")}/v1/internal/reconcile`;
+    const reconcileHeaders = {
+      "Content-Type": "application/json",
+      "x-spellwake-reconcile": reconcileSecret,
+    };
+    if (cardRes.ok && cardRows.length === 0) {
+      const catRes = await doFetch(reconcileUrl, {
+        method: "POST",
+        headers: reconcileHeaders,
+        body: JSON.stringify({ domains: ["scryfall_catalog"] }),
+      });
+      if (!catRes.ok) {
+        return {
+          status: "error",
+          message: `scryfall_catalog reconcile HTTP ${catRes.status}`,
+        };
+      }
+    }
+
+    const recRes = await doFetch(reconcileUrl, {
+      method: "POST",
+      headers: reconcileHeaders,
+      body: JSON.stringify({
+        domains: ["commander_brackets", "canlander_points", "ai_system_pool"],
+      }),
+    });
+    if (!recRes.ok) {
+      return {
+        status: "error",
+        message: `reconcile HTTP ${recRes.status}`,
+      };
+    }
+    return { status: "triggered" };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
 }
 
 function printHealthTable(services: readonly ServiceHealth[]): void {
@@ -927,7 +1148,9 @@ Usage:
   bun run local:check               Check health of all local services and exit
   bun run local:dev -- --no-native  Start API without loading the 35k card catalog (fast boot)
   bun run local:dev -- --no-ai      Disable the co-located AI bot runtime
-  bun run local:dev -- --build      Rebuild application_api with cargo before starting
+  bun run local:dev -- --build      Rebuild application_api before starting (defaults to 2 Cargo jobs)
+  bun run local:build:linux         Export the Linux API to services/application/target/local-linux
+                                    with Docker Buildx (6 GiB RAM, 2 GiB swap, 2 CPUs)
 `);
 }
 
@@ -1116,6 +1339,31 @@ async function main(): Promise<number> {
       );
     }
     console.log(`[api] Ready at ${LOCAL_API_URL} (${apiReady.data.detail})`);
+
+    const reconcileSecret = apiEnv.env["SPELLWAKE_RECONCILE_SECRET"];
+    if (
+      reconcileSecret &&
+      apiEnv.env["SPELLWAKE_SUPABASE_URL"] === LOCAL_SUPABASE_URL &&
+      apiEnv.env["SPELLWAKE_API_BIND"] === LOCAL_API_BIND
+    ) {
+      void ensureLocalAiDeckPool({
+        commanderManifestPath: apiEnv.env["SPELLWAKE_COMMANDER_RELEASE_MANIFEST"],
+        supabaseUrl: LOCAL_SUPABASE_URL,
+        secretKey: keysResult.data.secretKey,
+        apiUrl: LOCAL_API_URL,
+        reconcileSecret,
+      }).then((outcome) => {
+        if (outcome.status === "triggered") {
+          console.log(
+            "[api] Local AI deck pool was empty/incomplete; triggered background sync (commander_brackets, canlander_points, ai_system_pool).",
+          );
+        } else if (outcome.status === "error") {
+          console.warn(
+            `[api] Local AI deck pool check skipped: ${outcome.message}`,
+          );
+        }
+      });
+    }
   }
 
   // 3. Frontend .env.local check + Vite dev server (apps/play)

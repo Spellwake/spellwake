@@ -91,7 +91,7 @@ export function SealedPreviewStage({
 
   const skin = isReady
     ? buildSealedProductSkin({
-        setCode: setCode ?? "MTG",
+        setCode: resolvedCode ?? "MTG",
         setName,
         title,
         productLine: productLine ?? "play_booster",

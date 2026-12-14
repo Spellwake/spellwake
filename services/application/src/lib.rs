@@ -27,6 +27,7 @@ pub mod controller_ante;
 pub mod controller_ports;
 pub mod controller_possession;
 pub mod cosmetics;
+pub mod crucible_format;
 pub mod cubes;
 pub mod custom_cards;
 pub mod deadline_ports;
@@ -54,6 +55,7 @@ pub mod milestones;
 #[path = "../build_support/native_identity.rs"]
 mod native_build_identity_tests;
 pub mod native_game;
+pub mod native_lifecycle_supervisor;
 pub mod notifications;
 pub mod onboarding;
 mod opening_choice;

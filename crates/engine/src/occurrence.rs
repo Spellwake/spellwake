@@ -136,7 +136,9 @@ pub struct SupportedAppearance {
     pub abilities: PrintedAbilityRoster,
     /// Layer-3 printed definitions at this exact cut, including removed printed
     /// abilities; the separate roster determines which ones actually exist.
-    pub printed_text: PrintedText,
+    /// Keep this owned snapshot out of line. A zone change holds two appearances,
+    /// and the unoptimized trigger matcher reserves space for every match arm.
+    pub printed_text: Box<PrintedText>,
     /// Surviving printed and granted keywords at this appearance.
     pub keywords: BTreeSet<KeywordAbility>,
     /// Boundary preceding the captured upkeep for an echo source. The acquired control epoch is on its physical appearance.
@@ -236,7 +238,7 @@ impl SupportedAppearance {
             intrinsic_mana: BTreeSet::new(),
             colors: BTreeSet::new(),
             abilities: PrintedAbilityRoster::empty_emblem(ObjectId::SENTINEL),
-            printed_text: PrintedText::from_program(&empty),
+            printed_text: Box::new(PrintedText::from_program(&empty)),
             keywords: BTreeSet::new(),
             previous_upkeep: None,
             time_counters: None,
@@ -434,6 +436,8 @@ pub enum ZoneReason {
     Plot,
     Foretell,
     Suspend,
+    /// Companion put into hand via the CR 116.2g / 702.139a special action.
+    Companion,
     DelveCost,
     /// Other graveyard card exiled while paying an escape cost.
     EscapeCost,
@@ -740,6 +744,17 @@ pub enum EventCause {
         payment: crate::mana::ManaPayment,
     },
     Suspend {
+        actor: SeatId,
+        source: ObjectId,
+        payment: crate::mana::ManaPayment,
+    },
+    /// CR 103.2b / 702.139a: Reveal a companion card from outside the game.
+    RevealCompanion {
+        actor: SeatId,
+        card: ObjectId,
+    },
+    /// CR 116.2g / 702.139a: Pay {3} to put a revealed companion into hand.
+    CompanionToHand {
         actor: SeatId,
         source: ObjectId,
         payment: crate::mana::ManaPayment,
@@ -2176,7 +2191,8 @@ impl RulesView<'_> {
             .ok_or(TriggerError::InvalidWorld)?;
         let mut spell = self.appearance(*object).ok_or(TriggerError::InvalidWorld)?;
         spell.mana_value = mana_value.clone();
-        let is_cast_spell_copy = spell.object.is_spell_copy();
+        let is_cast_spell_copy =
+            spell.object.is_spell_copy() || spell.object.is_permanent_spell_copy();
         if spell.object.zone() != ObjectZone::Stack
             || spell.object.controller() != Some(controller)
             || (spell.object.card_id().is_none() && !is_cast_spell_copy)
@@ -2211,6 +2227,62 @@ impl RulesView<'_> {
                     .fold(RulesInteger::from(0), |sum, mana| sum.plus(&mana.amount))
             }),
             total_mana_spent: actual.cast_summary.total_mana.clone(),
+            entry,
+            controller,
+            spell,
+            matched_target_count: 0,
+            assisted_by: None,
+        })
+    }
+
+    /// CR 707.12 / 707.14: Build a `CastOccurrence` for casting a copy of a card (e.g.
+    /// Panoptic Mirror in exile, Magar noted graveyard card, Garth outside the game).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn card_copy_cast_occurrence(
+        &self,
+        entry: StackEntryId,
+        controller: SeatId,
+        source_card: ObjectId,
+        program: &crate::program::Program,
+        mana_value: RulesInteger,
+        spend: &[crate::mana::ManaSpend],
+        from_graveyard: bool,
+        from_exile: bool,
+        from_hand: bool,
+        from_library: Option<SeatId>,
+    ) -> Option<CastOccurrence> {
+        let mut spell = self.appearance(source_card)?;
+        spell.cast_origin = Some((controller, from_hand));
+        spell.mana_value = mana_value.clone();
+        spell.copiable_names = program.names.clone();
+        spell.current_names = program.names.clone();
+        spell.copiable_card_types = program.card_types.clone();
+        spell.types = program.card_types.clone();
+        spell.copiable_supertypes = program.supertypes.clone();
+        spell.current_supertypes = program.supertypes.clone();
+        spell.copiable_creature_subtypes = program.creature_subtypes.clone();
+        spell.creature_subtypes = program.creature_subtypes.clone();
+        spell.copiable_spell_subtypes = program.spell_subtypes.clone();
+        spell.spell_subtypes = program.spell_subtypes.clone();
+        spell.copiable_artifact_subtypes = program.artifact_subtypes.clone();
+        spell.artifact_subtypes = program.artifact_subtypes.clone();
+        spell.copiable_enchantment_subtypes = program.enchantment_subtypes.clone();
+        spell.enchantment_subtypes = program.enchantment_subtypes.clone();
+        let total_mana_spent = spend
+            .iter()
+            .fold(RulesInteger::from(0), |acc, m| acc.plus(&m.amount));
+        Some(CastOccurrence {
+            cast_from_library: from_library,
+            cast_from_graveyard: from_graveyard,
+            cast_from_exile: from_exile,
+            cast_from_hand: from_hand,
+            cast_original_object: Some(source_card),
+            ordinal_this_turn: None,
+            mana_trait_ordinals_this_turn: BTreeMap::new(),
+            mana_value,
+            copy_source: None,
+            spent_for_increment: None,
+            total_mana_spent,
             entry,
             controller,
             spell,
@@ -2303,7 +2375,7 @@ impl RulesView<'_> {
             intrinsic_mana: current.intrinsic_mana.clone(),
             colors: current.current_colors.clone(),
             abilities: current.abilities.clone(),
-            printed_text: current.printed_text.clone(),
+            printed_text: Box::new(current.printed_text.clone()),
             saddled: current.saddled,
             attacking: self
                 .combat
@@ -2414,7 +2486,10 @@ pub(crate) fn validate_event_shape(values: &[RulesOccurrence]) -> Result<(), Tri
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DelayedStepAction {
-    ReturnExiledWithCounters(Vec<ObjectId>),
+    ReturnExiledWithCounters {
+        objects: Vec<ObjectId>,
+        owner_controls: bool,
+    },
     Exile {
         step: crate::turn::Step,
         objects: Vec<ObjectId>,
@@ -2469,13 +2544,23 @@ pub(crate) enum AbilityCopyWatch {
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum DelayedCopyAction {
-    ReturnExiledWithCounters(Vec<ObjectId>),
+    ReturnExiledWithCounters {
+        objects: Vec<ObjectId>,
+        owner_controls: bool,
+    },
     Sacrifice(Vec<ObjectId>),
     SpellTwice(Box<CastOccurrence>, BTreeSet<crate::characteristics::Color>),
     AbilityTwice(
         Arc<crate::effects::CapturedAbilityCopy>,
         BTreeSet<crate::characteristics::Color>,
     ),
+    /// CR 726.2 inherent trigger: "Whenever a player takes the initiative, that player ventures into Undercity."
+    InitiativeVenture,
+    /// CR 309.4c dungeon room triggered ability (with optional CR 309.6/704.5t completion on bottommost room).
+    DungeonRoom {
+        ops: Vec<crate::program::Instruction>,
+        complete_dungeon: Option<crate::characteristics::DungeonId>,
+    },
 }
 /// Only checked counters and owned waiting instances survive acceptance.
 /// Event-driven delayed triggered ability (CR 603.7) scheduled by `Instruction::ScheduleDelayedEventTrigger`.
@@ -2742,11 +2827,15 @@ impl TriggerState {
         source: SupportedAppearance,
         controller: SeatId,
         objects: Vec<ObjectId>,
+        owner_controls: bool,
     ) {
         self.delayed_steps.push(DelayedStepTrigger {
             source,
             controller,
-            action: DelayedStepAction::ReturnExiledWithCounters(objects),
+            action: DelayedStepAction::ReturnExiledWithCounters {
+                objects,
+                owner_controls,
+            },
         });
     }
     pub(crate) fn delay_copy_return_with_counters(
@@ -2754,12 +2843,16 @@ impl TriggerState {
         original: StackEntryId,
         controller: SeatId,
         objects: Vec<ObjectId>,
+        owner_controls: bool,
     ) {
         self.delayed_copy_steps.push((
             controller,
             original,
             crate::turn::Step::End,
-            DelayedCopyAction::ReturnExiledWithCounters(objects),
+            DelayedCopyAction::ReturnExiledWithCounters {
+                objects,
+                owner_controls,
+            },
         ));
     }
     pub(crate) fn delay_copy_sacrifice(
@@ -2783,6 +2876,28 @@ impl TriggerState {
         &self,
     ) -> &BTreeMap<TriggerInstanceId, (SeatId, StackEntryId, DelayedCopyAction)> {
         &self.delayed_copy_waiting
+    }
+    pub(crate) fn delayed_event_trigger_events(
+        &self,
+    ) -> impl Iterator<Item = &crate::program::TriggerEvent> {
+        self.delayed_event_triggers
+            .iter()
+            .map(|delay| &delay.trigger.event)
+    }
+    pub(crate) fn queue_immediate_delayed_copy(
+        &mut self,
+        controller: SeatId,
+        original: StackEntryId,
+        action: DelayedCopyAction,
+    ) -> Result<TriggerInstanceId, TriggerError> {
+        let instance = TriggerInstanceId(self.next_instance);
+        self.next_instance = self
+            .next_instance
+            .checked_add(1)
+            .ok_or(TriggerError::InstanceIdentityExhausted)?;
+        self.delayed_copy_waiting
+            .insert(instance, (controller, original, action));
+        Ok(instance)
     }
     pub(crate) fn take_delayed_copy(
         &mut self,
@@ -3463,6 +3578,9 @@ impl TriggerState {
                         .then_some(object.owner())
                     })
                     .ok_or(TriggerError::InvalidWorld)?;
+                if !after.window.participants().contains(&controller) {
+                    continue;
+                }
                 for (grant, ability) in abilities {
                     sources.insert(
                         (object.id(), grant, ability.id),
@@ -3478,6 +3596,29 @@ impl TriggerState {
                 continue;
             };
             let spell = cast.spell();
+            // CR 707.12: When a copy of a card in another zone (e.g. exile via Panoptic Mirror)
+            // is cast, the original card remains in its zone while the cast copy lives on the
+            // stack as a `StackKind::SpellCopy`. Its on-cast stack-zone triggered abilities
+            // (Cascade, Storm, Eldrazi cast triggers, etc.) trigger from the cast copy.
+            if spell.object.zone() != ObjectZone::Stack
+                && after.window.entries().iter().any(|e| {
+                    e.id() == cast.entry() && matches!(e.kind(), StackKind::SpellCopy { .. })
+                })
+                && let Some(current) = after.evaluated.get(spell.object.id())
+            {
+                for ability in &current.printed_text.triggered {
+                    if ability.condition.functions_in_zone(ObjectZone::Stack) {
+                        sources.insert(
+                            (spell.object.id(), None, ability.id),
+                            (
+                                spell.clone(),
+                                cast.controller(),
+                                std::borrow::Cow::Borrowed(ability),
+                            ),
+                        );
+                    }
+                }
+            }
             for permanent in after
                 .evaluated
                 .objects
@@ -3630,9 +3771,12 @@ impl TriggerState {
             if once_per_instance && self.once_ever.contains(&once_key) {
                 continue;
             }
-            if let Some(limit) = turn_cap
-                && self.once_this_turn.get(&once_key).copied().unwrap_or(0) >= limit
-            {
+            let remaining_cap: Option<usize> = turn_cap.map(|limit| {
+                usize::from(
+                    limit.saturating_sub(self.once_this_turn.get(&once_key).copied().unwrap_or(0)),
+                )
+            });
+            if remaining_cap == Some(0) {
                 continue;
             }
             let mut members = Vec::new();
@@ -3781,7 +3925,18 @@ impl TriggerState {
                     } else {
                         controller
                     };
-                for _ in 0..=extra {
+                // CR 101.2: "This ability triggers only once each turn" (or N times per turn)
+                // caps the total trigger instances even when trigger doublers (e.g. Fractured
+                // Realm, Panharmonicon) would otherwise add extra instances.
+                let effective_extra = match remaining_cap {
+                    Some(rem) => extra.min(rem.saturating_sub(1)),
+                    None => extra,
+                };
+                if turn_cap.is_some() && effective_extra > 0 {
+                    let count = self.once_this_turn.entry(once_key).or_insert(0);
+                    *count = count.saturating_add(u8::try_from(effective_extra).unwrap_or(u8::MAX));
+                }
+                for _ in 0..=effective_extra {
                     let instance = WaitingInstance {
                         id: TriggerInstanceId(self.next_instance),
                         definition: ability.id,
@@ -4455,7 +4610,42 @@ impl TriggerState {
                     return Err(TriggerError::InvalidWorld);
                 }
                 let mut matched_any = false;
-                if object.printed_text.miracle.is_some() {
+                let has_granted_miracle = after
+                    .evaluated
+                    .get(object.object.id())
+                    .is_some_and(|revealed_chars| {
+                        after.evaluated.objects.values().any(|perm| {
+                            perm.zone == ObjectZone::Battlefield
+                                && perm.controller.is_some()
+                                && after.appearance(perm.object).is_some_and(|source_app| {
+                                    perm.active_battlefield_rules().any(|rule| {
+                                        matches!(
+                                            rule,
+                                            crate::characteristics::StaticContinuousAbility::CastPermission {
+                                                permission:
+                                                    crate::characteristics::CastPermissionRule::GrantSpellAbility {
+                                                        any_player,
+                                                        matching,
+                                                        grant,
+                                                    },
+                                                ..
+                                            } if matches!(
+                                                grant.as_ref(),
+                                                crate::characteristics::GrantedSpellKeyword::Miracle(_)
+                                            ) && (*any_player || perm.controller == Some(controller))
+                                                && matching::matches_evaluated_permanent(
+                                                    matching.object,
+                                                    &source_app,
+                                                    perm.controller.unwrap_or(controller),
+                                                    revealed_chars,
+                                                    after,
+                                                )
+                                        )
+                                    })
+                                })
+                        })
+                    });
+                if object.printed_text.miracle.is_some() || has_granted_miracle {
                     matched_any = true;
                     let causes = TriggerCauseSet::new(
                         id,
@@ -4559,6 +4749,64 @@ impl TriggerState {
                     return Err(TriggerError::InvalidWorld);
                 }
             }
+            // CR 702.74a / 400.7b: A permanent cast via a granted Evoke cost (even if the
+            // Evoke granter left the battlefield during CR 601.2h) triggers its Evoke sacrifice
+            // ability when it enters the battlefield.
+            if let RulesOccurrence::ZoneChange(change) = &occurrence.value
+                && change.before.object.zone() == ObjectZone::Stack
+                && change.after.object.zone() == ObjectZone::Battlefield
+                && after
+                    .characteristics
+                    .evoked
+                    .contains(&change.after.object.id())
+                && !change.after.printed_text.triggered.iter().any(|ab| {
+                    matches!(
+                        ab.condition.event,
+                        TriggerEvent::Enters {
+                            cast_origin: Some(crate::program::CastEntryKind::Evoked),
+                            ..
+                        }
+                    )
+                })
+                && let Some(controller) = change.after.object.controller()
+            {
+                let causes = TriggerCauseSet::new(
+                    id,
+                    TriggerCauseKey::Occurrence(occurrence.id),
+                    vec![TriggerCauseMember {
+                        occurrence: occurrence.id,
+                        related_player: Some(controller),
+                        related: TriggerRelated::ZoneChange {
+                            before: change.before.clone(),
+                            after: change.after.clone(),
+                        },
+                    }],
+                )?;
+                let instance = WaitingInstance {
+                    id: TriggerInstanceId(self.next_instance),
+                    definition: TriggeredAbilityId(0),
+                    granting_effect: None,
+                    causes,
+                    source: change.after.clone(),
+                    controller,
+                    body: ExecutableBody::new(
+                        crate::program::BodyTarget::None,
+                        vec![crate::program::Instruction::MutateObject(Box::new(
+                            crate::toolbox::MutateObjectSpec::sacrifice_evoked(),
+                        ))],
+                    ),
+                    upkeep_keyword: None,
+                    mana_produced: None,
+                    bound_env_objects: Vec::new(),
+                    is_mana_ability: false,
+                };
+                self.next_instance = self
+                    .next_instance
+                    .checked_add(1)
+                    .ok_or(TriggerError::InstanceIdentityExhausted)?;
+                self.waiting.insert(instance.id, instance.clone());
+                discoveries.push(RulesRecord::TriggerDiscovered(Box::new(instance)));
+            }
             if let RulesOccurrence::ZoneChange(change) = &occurrence.value
                 && change.madness
             {
@@ -4659,7 +4907,7 @@ impl TriggerState {
                     .extract_if(.., |delay| match &delay.action {
                         DelayedStepAction::Exile { step, .. }
                         | DelayedStepAction::Sacrifice { step, .. } => position.step == *step,
-                        DelayedStepAction::ReturnExiledWithCounters(_)
+                        DelayedStepAction::ReturnExiledWithCounters { .. }
                         | DelayedStepAction::ReturnPermanentToHand(_)
                         | DelayedStepAction::Cast { .. }
                         | DelayedStepAction::Unearth(_) => position.step == Step::End,
@@ -4746,10 +4994,14 @@ impl TriggerState {
                                     ),
                                 ))]
                             }
-                            DelayedStepAction::ReturnExiledWithCounters(objects) => {
+                            DelayedStepAction::ReturnExiledWithCounters {
+                                objects,
+                                owner_controls,
+                            } => {
                                 vec![Instruction::ZoneOp(Box::new(
                                     crate::toolbox::ZoneOpSpec::return_delayed_exile_with_counters(
                                         objects,
+                                        owner_controls,
                                     ),
                                 ))]
                             }
@@ -5357,8 +5609,11 @@ fn additional_trigger_count_for(
         };
         filter.any_clause(|&clause| clause_ok(clause))
     }
+    // Evaluating a trigger-multiplier predicate requires before/after/cut views plus event and controller context.
+    #[allow(clippy::too_many_arguments)]
     fn check_ev(
         ev: &TriggerMultiplierEvent,
+        trigger_event: &TriggerEvent,
         mult_source: Option<ObjectId>,
         controller: SeatId,
         causes: &TriggerCauseSet,
@@ -5372,29 +5627,43 @@ fn additional_trigger_count_for(
                 crate::targets::TargetRef::Player(seat) => Some(seat),
                 _ => None,
             });
+        // CR 603.6a: Leaves-zone / dies / put-into-graveyard / exiled triggers are not
+        // enters-the-battlefield triggers even if the moved card's destination is the battlefield.
+        let is_non_etb_zone_trigger = matches!(
+            trigger_event,
+            TriggerEvent::LeavesGraveyard { .. }
+                | TriggerEvent::LeavesBattlefield { .. }
+                | TriggerEvent::LeavesBattlefieldWithoutDying { .. }
+                | TriggerEvent::Dies { .. }
+                | TriggerEvent::PutIntoGraveyard { .. }
+                | TriggerEvent::Exiled { .. }
+        );
         match ev {
             TriggerMultiplierEvent::Any => true,
-            TriggerMultiplierEvent::Enters(filter) => causes.members().iter().any(|m| {
-                matches!(
-                    &m.related,
-                    TriggerRelated::ZoneChange { before: b, after: a }
-                        if b.object.zone() != ObjectZone::Battlefield
-                            && a.object.zone() == ObjectZone::Battlefield
-                            && after
-                                .evaluated
-                                .get(a.object.id())
-                                .or_else(|| cut.evaluated.get(a.object.id()))
-                                .is_some_and(|view| {
-                                    matches_multiplier_object(
-                                        *filter,
-                                        mult_source,
-                                        controller,
-                                        enchanted_player,
-                                        view,
-                                    )
-                                })
-                )
-            }),
+            TriggerMultiplierEvent::Enters(filter) => {
+                !is_non_etb_zone_trigger
+                    && causes.members().iter().any(|m| {
+                        matches!(
+                        &m.related,
+                        TriggerRelated::ZoneChange { before: b, after: a }
+                            if b.object.zone() != ObjectZone::Battlefield
+                                && a.object.zone() == ObjectZone::Battlefield
+                                && after
+                                    .evaluated
+                                    .get(a.object.id())
+                                    .or_else(|| cut.evaluated.get(a.object.id()))
+                                    .is_some_and(|view| {
+                                        matches_multiplier_object(
+                                            *filter,
+                                            mult_source,
+                                            controller,
+                                            enchanted_player,
+                                            view,
+                                        )
+                                    })
+                        )
+                    })
+            }
             TriggerMultiplierEvent::Dies(filter) => causes.members().iter().any(|m| {
                 matches!(
                     &m.related,
@@ -5620,9 +5889,18 @@ fn additional_trigger_count_for(
                         })
                 })
             }),
-            TriggerMultiplierEvent::AnyOf(items) => items
-                .iter()
-                .any(|item| check_ev(item, mult_source, controller, causes, before, after, cut)),
+            TriggerMultiplierEvent::AnyOf(items) => items.iter().any(|item| {
+                check_ev(
+                    item,
+                    trigger_event,
+                    mult_source,
+                    controller,
+                    causes,
+                    before,
+                    after,
+                    cut,
+                )
+            }),
         }
     }
     let mut total = 0usize;
@@ -5689,6 +5967,7 @@ fn additional_trigger_count_for(
                     }
                     if check_ev(
                         &mult.event,
+                        &ability.condition.event,
                         Some(permanent.object),
                         controller,
                         causes,
@@ -5742,7 +6021,16 @@ fn additional_trigger_count_for(
                         continue;
                     }
                 }
-                if check_ev(&mult.event, None, controller, causes, before, after, cut) {
+                if check_ev(
+                    &mult.event,
+                    &ability.condition.event,
+                    None,
+                    controller,
+                    causes,
+                    before,
+                    after,
+                    cut,
+                ) {
                     total = total.saturating_add(usize::from(mult.additional));
                 }
             }
@@ -5757,7 +6045,16 @@ fn additional_trigger_count_for(
             continue;
         }
         if source_object == Some(*target_obj)
-            && check_ev(&mult.event, None, controller, causes, before, after, cut)
+            && check_ev(
+                &mult.event,
+                &ability.condition.event,
+                None,
+                controller,
+                causes,
+                before,
+                after,
+                cut,
+            )
         {
             total = total.saturating_add(usize::from(mult.additional));
         }

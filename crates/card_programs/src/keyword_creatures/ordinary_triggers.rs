@@ -368,7 +368,7 @@ pub(super) fn compile(
                 left:spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredAttackersAtController),comparison:Comparison::GreaterOrEqual,
                 right:spellwake_engine::program::ValueExpr::Literal(2.into()),
             }))), destination:2 });
-            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::OpponentsAtController { minimum: 2 }),consequence));
+            triggers.push((spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::OpponentsAtController { minimum: 2, include_planeswalkers: true }),consequence));
         } else if let Some((position,effect))=line.strip_prefix("Whenever an opponent casts their ")
             .and_then(|clause|clause.split_once(" spell each turn, ")) {
             let ordinal=match position {"first"=>1,"second"=>2,"third"=>3,"fourth"=>4,_=>return None};

@@ -1,6 +1,8 @@
 import type {
   DeveloperCard,
   PlayerCommand,
+  PlayerChoicePage,
+  PlayerChoiceQuery,
   TableOpening,
   AppearanceSelection,
   PlayerSnapshot,
@@ -9,6 +11,7 @@ import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
 import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
+import type { MatchPrints } from "./match-prints";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
 
@@ -83,6 +86,13 @@ export type MatchSeries = {
 export type Sideboard = {
   /** The deck as the next game would use it; null while it is read. */
   cards: readonly SideboardCard[] | null;
+  /** The owner's exact printings, including cards not on the battlefield. */
+  prints?: MatchPrints;
+  fixedSize?: boolean;
+  edit?: () => void;
+  retryRead?: () => void;
+  /** Retry only the qualified reply for this prepared match list. */
+  retryStart?: () => void;
   /** The fewest cards the main deck may hold: as many as it began the match with. */
   minimumMain: number;
   /** Saves the list and starts the next game with it. */
@@ -94,7 +104,15 @@ export type Sideboard = {
 
 export type MatchSource =
   | { status: SourceGap | "idle" }
-  | { status: "opening"; eventId: string }
+  | {
+      status: "opening";
+      matchId: string;
+      opening: TableOpening;
+      viewerSeatId?: string | undefined;
+      seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
+      refresh: () => void;
+      onLeave: () => void;
+    }
   | {
       status: "ready";
       matchId: string | null;
@@ -108,9 +126,11 @@ export type MatchSource =
       seatPets?: ReadonlyMap<string, string>;
       seatAppearances?: ReadonlyMap<string, AppearanceSelection>;
       seatNames: ReadonlyMap<string, string>;
+      /** Human opponents seated at this match (excluding self and AI bots), for private reporting. */
+      humanOpponents?: ReadonlyArray<{ accountId: string; username: string }>;
       /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
-      artByPrintingId: ReadonlyMap<string, string>;
+      prints: MatchPrints;
       /** Rendered 300-DPI card face blob URLs for revealed Open Play custom cards, keyed by revision ID. */
       customFaceByRevisionId?: ReadonlyMap<string, string>;
       /** Card pictures by card name, for a table whose cards have no printing. */
@@ -133,6 +153,7 @@ export type MatchSource =
       commandError: string | null;
       dismissCommandError: () => void;
       sendAction: (action: MatchActionCommand, onAccepted?: () => void) => Promise<void>;
+      searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
       developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {

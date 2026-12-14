@@ -38,20 +38,18 @@ import {
 } from "../../components/stage";
 import {
   activeFilterCount,
+  buildCardFilterChips,
   CARD_COLORS,
-  COLOR_NAMES,
+  CARD_FINISHES,
   copiesLabel,
   matchCards,
   NEUTRAL_QUERY,
   ownedSets,
   RARITIES,
-  RARITY_NAMES,
   SORTS,
-  type CardColor,
   type CardQuery,
   type CardsSource,
   type OwnedPrinting,
-  type Rarity,
   type SortKey,
 } from "../../collection/card-sources";
 import { useNewCollectionItems } from "../../collection/use-new-collection-items";
@@ -87,6 +85,8 @@ const queryParsers = {
   rarity: parseAsArrayOf(parseAsStringLiteral(RARITIES)).withDefault([]),
   mvmin: parseAsInteger,
   mvmax: parseAsInteger,
+  finish: parseAsStringLiteral(CARD_FINISHES).withDefault("any"),
+  ub: parseAsBoolean.withDefault(true),
   card: parseAsString,
   printing: parseAsString,
 };
@@ -124,6 +124,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
     rarities: facets?.rarity ? params.rarity : [],
     manaMin: facets?.manaValue ? params.mvmin : null,
     manaMax: facets?.manaValue ? params.mvmax : null,
+    finish: facets?.finish ? params.finish : "any",
+    includeUniversesBeyond: facets?.universesBeyond ? params.ub : true,
   };
   const sorts = SORTS.filter(
     ({ key }) => facets?.manaValue || !key.startsWith("mana"),
@@ -185,6 +187,12 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           : {}),
         ...("manaMin" in next ? { mvmin: next.manaMin ?? null } : {}),
         ...("manaMax" in next ? { mvmax: next.manaMax ?? null } : {}),
+        ...("finish" in next
+          ? { finish: next.finish === "any" ? null : (next.finish ?? null) }
+          : {}),
+        ...("includeUniversesBeyond" in next
+          ? { ub: next.includeUniversesBeyond === false ? false : null }
+          : {}),
       });
     },
     [setParams],
@@ -199,6 +207,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       rarities: [],
       manaMin: null,
       manaMax: null,
+      finish: "any",
+      includeUniversesBeyond: true,
     });
   const clearAll = (): void => {
     update({ ...NEUTRAL_QUERY, sort: query.sort });
@@ -220,61 +230,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   );
 
   const count = activeFilterCount(query);
-  const chips: { key: string; label: string; remove: () => void }[] = [
-    ...(query.format
-      ? [
-          {
-            key: "format",
-            label: query.format,
-            remove: () => update({ format: null }),
-          },
-        ]
-      : []),
-    ...query.sets.map((key) => ({
-      key: `set-${key}`,
-      label: sets.find((set) => set.key === key)?.code ?? key,
-      remove: () =>
-        update({ sets: query.sets.filter((value) => value !== key) }),
-    })),
-    ...query.colors.map((color: CardColor) => ({
-      key: `color-${color}`,
-      label: COLOR_NAMES[color],
-      remove: () =>
-        update({ colors: query.colors.filter((value) => value !== color) }),
-    })),
-    ...(query.colorless
-      ? [
-          {
-            key: "colorless",
-            label: "Colorless",
-            remove: () => update({ colorless: false }),
-          },
-        ]
-      : []),
-    ...query.types.map((type) => ({
-      key: `type-${type}`,
-      label: type,
-      remove: () =>
-        update({ types: query.types.filter((value) => value !== type) }),
-    })),
-    ...query.rarities.map((rarity: Rarity) => ({
-      key: `rarity-${rarity}`,
-      label: RARITY_NAMES[rarity],
-      remove: () =>
-        update({
-          rarities: query.rarities.filter((value) => value !== rarity),
-        }),
-    })),
-    ...(query.manaMin !== null || query.manaMax !== null
-      ? [
-          {
-            key: "mana",
-            label: `MV ${query.manaMin ?? "0"}–${query.manaMax ?? "any"}`,
-            remove: () => update({ manaMin: null, manaMax: null }),
-          },
-        ]
-      : []),
-  ];
+  const chips = buildCardFilterChips(query, sets, update);
 
   const isDataLoading =
     matches.length === 0 &&
@@ -348,7 +304,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           onClick={() => setIsFilterOpen((open) => !open)}
         >
           <SlidersHorizontal className={s.chevron} aria-hidden="true" />
-          <span>{count > 0 ? `Filters (${count})` : "Filters"}</span>
+          <span>Filters</span>
+          {count > 0 && <span className={s.filtersCount}>{count}</span>}
         </button>
         <div className={s.toolbarSpacer} />
         <div className={s.sortWrap}>
@@ -431,6 +388,9 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                         url={shown.faceUrl}
                         name={card.name}
                         finish={shown.finish}
+                        setCode={shown.setCode}
+                        collectorNumber={shown.number}
+                        layout={shown.layout}
                         promoTypes={shown.promoTypes}
                         serialNumber={shown.serialNumber}
                         borderColor={shown.borderColor}

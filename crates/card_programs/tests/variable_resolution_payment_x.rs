@@ -1115,11 +1115,44 @@ fn knickknack_ouphe_etb_reveals_x_and_offers_mv_at_most_x_aura() {
         },
         other => panic!("expected PromptChoice for eligible Auras, got {other:?}"),
     }
-    let game = reply(
+    let mut game = reply(
         &game,
         ALICE,
         DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![eligible_id])),
     );
+    // CR 303.4f: An Aura put onto the battlefield without being cast prompts its controller
+    // to choose a legal object to enchant (`Knickknack Ouphe`).
+    if let Some(pending) = game.pending_decision() {
+        match pending.frame() {
+            RuleFrame::LinkedAuraChoice(frame) => {
+                assert!(
+                    frame.domain().contains(&TargetRef::Object(ouphe_id)),
+                    "CR 303.4f Aura attachment prompt must offer Knickknack Ouphe"
+                );
+                game = reply(
+                    &game,
+                    ALICE,
+                    DecisionReply::LinkedAuraChoice(TargetRef::Object(ouphe_id)),
+                );
+            }
+            RuleFrame::PromptChoice(frame)
+                if matches!(&frame.domain, ResolvedPromptDomain::Objects { .. }) =>
+            {
+                if let ResolvedPromptDomain::Objects { candidates, .. } = &frame.domain {
+                    assert!(
+                        candidates.contains(&ouphe_id),
+                        "CR 303.4f Aura attachment prompt must offer Knickknack Ouphe"
+                    );
+                }
+                game = reply(
+                    &game,
+                    ALICE,
+                    DecisionReply::PromptChoice(PromptChoiceReply::Objects(vec![ouphe_id])),
+                );
+            }
+            other => panic!("unexpected pending decision attaching Aura: {other:?}"),
+        }
+    }
     let game = resolve_stack(game);
     let expensive_now = obj(&game, 2);
     let eligible_now = obj(&game, 3);

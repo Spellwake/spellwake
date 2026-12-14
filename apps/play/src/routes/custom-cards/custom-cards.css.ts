@@ -64,6 +64,24 @@ export const headerPlayabilityBadge = style({
   },
 });
 
+export const studioPage = style({});
+const studioHeader = `${studioPage} [data-frame="task-header"]`;
+globalStyle(studioHeader, {
+  "@media": {
+    "(max-width: 540px)": { flexWrap: "wrap", justifyContent: "space-between" },
+  },
+});
+globalStyle(`${studioHeader} > :nth-child(2)`, {
+  "@media": {
+    "(max-width: 540px)": { order: 1, flexBasis: "100%", borderLeft: "none", paddingLeft: 0 },
+  },
+});
+
+// Keep the status dot, accessible label and diagnostic tooltip on phones.
+export const headerPlayabilityText = style({
+  "@media": { "(max-width: 540px)": { display: "none" } },
+});
+
 export const headerPlayabilityContent = style({
   display: "inline-flex",
   alignItems: "center",

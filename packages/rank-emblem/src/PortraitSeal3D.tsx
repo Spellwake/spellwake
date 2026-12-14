@@ -48,9 +48,21 @@ const REST_ROT_X = 0.03;
 const CAMERA_Z = 4.24;
 const HOVER_CAMERA_Z = 4.02;
 
+const MAX_TEMPLATE_CACHE = 32;
+const MAX_PORTRAIT_SOURCE_CACHE = 64;
 const gltfLoader = new GLTFLoader();
 const templateCache = new Map<string, Promise<THREE.Group>>();
 const portraitSourceCache = new Map<string, Promise<CanvasImageSource | null>>();
+
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
 
 type SharedPortraitTexEntry = {
   texture: THREE.CanvasTexture;
@@ -118,7 +130,7 @@ class SharedSealRenderer {
     if (!target) return;
 
     const px = entry.getPixelSize();
-    const renderPx = Math.min(MAX_SHARED_BUFFER_PX, Math.max(256, px));
+    const renderPx = Math.min(MAX_SHARED_BUFFER_PX, Math.max(96, px));
     const vp = sharedWebGLStudio.prepareViewport(renderPx, renderPx);
     if (!vp) return;
 
@@ -281,7 +293,11 @@ function addStudioLights(scene: THREE.Scene, env: THREE.Texture | null): void {
 
 function loadSealTemplate(url: string): Promise<THREE.Group> {
   const cached = templateCache.get(url);
-  if (cached) return cached;
+  if (cached) {
+    templateCache.delete(url);
+    templateCache.set(url, cached);
+    return cached;
+  }
   const p = gltfLoader.loadAsync(url).then((gltf) => {
     const root = gltf.scene;
     root.traverse((obj) => {
@@ -297,9 +313,11 @@ function loadSealTemplate(url: string): Promise<THREE.Group> {
     });
     return root;
   });
-  templateCache.set(url, p);
+  setBoundedCache(templateCache, url, p, MAX_TEMPLATE_CACHE);
   p.catch(() => {
-    templateCache.delete(url);
+    if (templateCache.get(url) === p) {
+      templateCache.delete(url);
+    }
   });
   return p;
 }
@@ -320,7 +338,11 @@ function loadImageViaElement(url: string): Promise<HTMLImageElement | null> {
  */
 function loadPortraitImageSource(url: string): Promise<CanvasImageSource | null> {
   const cached = portraitSourceCache.get(url);
-  if (cached) return cached;
+  if (cached) {
+    portraitSourceCache.delete(url);
+    portraitSourceCache.set(url, cached);
+    return cached;
+  }
 
   const promise = (async (): Promise<CanvasImageSource | null> => {
     try {
@@ -344,9 +366,9 @@ function loadPortraitImageSource(url: string): Promise<CanvasImageSource | null>
     return loadImageViaElement(url);
   })();
 
-  portraitSourceCache.set(url, promise);
+  setBoundedCache(portraitSourceCache, url, promise, MAX_PORTRAIT_SOURCE_CACHE);
   void promise.then((source) => {
-    if (source === null) {
+    if (source === null && portraitSourceCache.get(url) === promise) {
       portraitSourceCache.delete(url);
     }
   });
@@ -717,9 +739,14 @@ export function PortraitSeal3D({
           const ease = 1 - Math.exp(-dt * (isPointerHover ? 11 : 6));
           rotY += (targetY - rotY) * ease;
           rotX += (targetX - rotX) * ease;
+          if (!isPointerHover && Math.abs(rotY - targetY) <= 0.001) rotY = targetY;
+          if (!isPointerHover && Math.abs(rotX - targetX) <= 0.001) rotX = targetX;
         }
         const zEase = 1 - Math.exp(-dt * 9);
         camera.position.z += (targetZ - camera.position.z) * zEase;
+        if (!isPointerHover && Math.abs(camera.position.z - targetZ) <= 0.002) {
+          camera.position.z = targetZ;
+        }
         const allowSway = swayRef.current && !reducedMotion && !dragging && !isPointerHover;
         const swayY = allowSway ? Math.sin(elapsed * 0.72) * 0.16 : 0;
         const swayX = allowSway ? Math.sin(elapsed * 0.45) * 0.035 : 0;
@@ -855,7 +882,9 @@ export function PortraitSeal3D({
       });
       apertureMatRef.current = nextApertureMat;
 
-      const gems = buildSealGemOverlays(sealId);
+      const gems = cloned.userData.integratedGems === true
+        ? null
+        : buildSealGemOverlays(sealId);
       if (gems) {
         cloned.add(gems.group);
         gemRef.current = gems;

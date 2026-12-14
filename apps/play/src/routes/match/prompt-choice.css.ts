@@ -1,14 +1,6 @@
 import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 
-export const header = style({
-  display: "flex",
-  flexWrap: "wrap",
-  alignItems: "center",
-  justifyContent: "space-between",
-  gap: t.space.xs,
-});
-
 export const categoryBadge = style({
   display: "inline-flex",
   alignItems: "center",
@@ -16,8 +8,8 @@ export const categoryBadge = style({
   borderRadius: t.size.radius,
   border: `1px solid ${t.color.edge}`,
   background: t.color.surface,
-  color: t.color.muted,
-  fontSize: t.font.hint,
+  color: t.ink.secondary,
+  fontSize: t.type.lg,
   lineHeight: 1.2,
   whiteSpace: "nowrap",
   selectors: {
@@ -31,24 +23,41 @@ export const categoryBadge = style({
 
 export const promptCopy = style({
   margin: 0,
-  fontSize: t.font.small,
+  fontSize: t.type.xl,
   color: t.color.ink,
   lineHeight: 1.4,
 });
 
 export const promptHint = style({
   margin: 0,
-  fontSize: t.font.hint,
-  color: t.color.muted,
+  fontSize: t.type.xl,
+  color: t.ink.secondary,
 });
 
-export const pileSummary = style({
-  display: "flex",
-  flexWrap: "wrap",
+export const results = style({
+  display: "grid",
   gap: t.space.sm,
-  fontSize: t.font.hint,
-  color: t.color.muted,
-  fontVariantNumeric: "tabular-nums",
+  gridTemplateColumns: "repeat(auto-fit,minmax(min(240PX,100%),1fr))",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  scrollbarWidth: "thin",
+  padding: t.space.xs,
+  maxHeight: "32dvh",
+});
+export const result = style({
+  selectors: {
+    "&&": {
+      height: "auto",
+      whiteSpace: "normal",
+      minHeight: "max(44PX,6dvh)",
+      fontSize: t.type.xl,
+      borderRadius: t.radius.lg,
+    },
+    "&&[aria-pressed=true]": {
+      borderColor: t.status.infoInk,
+      background: t.status.infoFill,
+    },
+  },
 });
 
 export const subGroup = style({

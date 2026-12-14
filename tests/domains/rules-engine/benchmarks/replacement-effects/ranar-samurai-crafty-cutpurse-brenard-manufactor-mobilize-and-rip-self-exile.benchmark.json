@@ -3,7 +3,7 @@
   "id": "replacement-effects/ranar-samurai-crafty-cutpurse-brenard-manufactor-mobilize-and-rip-self-exile",
   "title": "Replacement event attribution, token creation ownership and Mobilize Food inheritance, Academy Manufactor vs Brenard, Rest in Peace self-exile, and Tomb of Horrors self-replacement",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {
@@ -543,6 +543,8 @@
         "603.7a",
         "614.1a",
         "614.6",
+        "616.1b",
+        "616.1f",
         "701.21a",
         "702.181a"
       ],
@@ -661,7 +663,7 @@
           "action": {
             "kind": "resolve-top",
             "actor": "game",
-            "description": "Raise the Alarm resolves: Crafty Cutpurse puts the two 1/1 Soldier tokens onto the battlefield under Player B's control, yet Player A still created them (CR 614.6) and owns them (CR 111.2), so Akim, the Soaring Wind triggers."
+            "description": "Raise the Alarm resolves: Crafty Cutpurse (CR 616.1b) first redirects the two 1/1 Soldier tokens to enter under Player B's control, then Player B's Peregrin Took applies to that modified event and adds a Food token under Player B's control, while Player A still created and owns the tokens (CR 111.2, 614.6), so Akim, the Soaring Wind triggers."
           },
           "checkpoint": {
             "id": "cutpurse-steals-control-but-akim-triggers-for-player-a",
@@ -671,6 +673,12 @@
                 "controller": "B",
                 "name": "Soldier",
                 "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Food",
+                "count": 1
               },
               {
                 "kind": "token-count",
@@ -695,7 +703,7 @@
           "action": {
             "kind": "resolve-top",
             "actor": "game",
-            "description": "Akim's trigger resolves: Player A creates a 1/1 white Bird token with flying, which Crafty Cutpurse's turn-long replacement also places under Player B's control while Player A remains its owner (CR 111.2)."
+            "description": "Akim's trigger resolves: Player A creates a 1/1 white Bird token with flying; Crafty Cutpurse's turn-long replacement places it under Player B's control first (CR 616.1b), then Player B's Peregrin Took applies (CR 616.1f) adding a second Food token under Player B's control, while Player A remains owner of the tokens (CR 111.2)."
           }
         },
         {
@@ -713,7 +721,7 @@
           "action": {
             "kind": "resolve-top",
             "actor": "game",
-            "description": "Homeward Path resolves: because Player A created and therefore owns the two Soldier tokens and one Bird token under CR 111.2, Player A gains control of all three creature tokens while Player B keeps Crafty Cutpurse."
+            "description": "Homeward Path resolves: because Player A created and therefore owns the two Soldier tokens and one Bird token under CR 111.2, Player A gains control of all three creature tokens while Player B keeps Crafty Cutpurse and the two noncreature Food tokens added by Peregrin Took on Steps 5 and 6 (CR 616.1b)."
           },
           "checkpoint": {
             "id": "homeward-path-returns-player-a-owned-tokens",
@@ -735,6 +743,12 @@
                 "controller": "B",
                 "name": "Soldier",
                 "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Food",
+                "count": 2
               },
               {
                 "kind": "object-controller",
@@ -778,7 +792,7 @@
           "action": {
             "kind": "resolve-top",
             "actor": "game",
-            "description": "Mobilize 2 resolves with Peregrin Took replacing the token creation (CR 614.6): Player B creates two tapped and attacking 1/1 red Warrior tokens plus one Food artifact token that enters tapped, is NOT attacking (CR 506.3a, noncreature), and is tracked by Mobilize's delayed end-step sacrifice trigger (CR 603.7a)."
+            "description": "Mobilize 2 resolves with Peregrin Took replacing the token creation (CR 614.6): Player B creates two tapped and attacking 1/1 red Warrior tokens plus a third Food artifact token (2 earlier Turn-5 Crafty Cutpurse + Peregrin Took Foods + 1 Mobilize Food = 3 total) that enters tapped, is NOT attacking (CR 506.3a, noncreature), and is tracked by Mobilize's delayed end-step sacrifice trigger (CR 603.7a)."
           },
           "checkpoint": {
             "id": "peregrin-took-mobilize-food-enters-tapped-and-not-attacking",
@@ -793,7 +807,7 @@
                 "kind": "token-count",
                 "controller": "B",
                 "name": "Food",
-                "count": 1
+                "count": 3
               },
               {
                 "kind": "token-stats",
@@ -835,7 +849,7 @@
           "action": {
             "kind": "resolve-top",
             "actor": "game",
-            "description": "Mobilize's delayed trigger resolves: under CR 101.2, the two Warrior tokens cannot be sacrificed and remain on the battlefield, whereas the non-Warrior Food token IS sacrificed (CR 701.21a, 614.6) and ceases to exist (CR 111.7)."
+            "description": "Mobilize's delayed trigger resolves: under CR 101.2, the two Warrior tokens cannot be sacrificed and remain on the battlefield, whereas the Mobilize Food token IS sacrificed (CR 701.21a, 614.6) and ceases to exist (CR 111.7), leaving the 2 Turn-5 Crafty Cutpurse + Peregrin Took Food tokens."
           },
           "checkpoint": {
             "id": "end-step-sacrifices-mobilize-food-while-zurgo-saves-warriors",
@@ -850,7 +864,7 @@
                 "kind": "token-count",
                 "controller": "B",
                 "name": "Food",
-                "count": 0
+                "count": 2
               },
               {
                 "kind": "stack-empty"

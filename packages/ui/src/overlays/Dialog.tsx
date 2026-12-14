@@ -298,12 +298,17 @@ function DrawerDialog({
             {(headerEnd || hasCloseButton) && (
               <div className={s.headEnd}>
                 {headerEnd}
+                {/* Close through Vaul so X fires the same animation-end
+                    callback as a swipe. Setting isShown directly skips it. */}
                 {hasCloseButton && (
-                  <CloseButton
-                    title={title}
+                  <Drawer.Close
+                    type="button"
+                    className={s.close}
+                    aria-label={`Close ${title}`}
                     disabled={busy}
-                    onClick={() => setIsShown(false)}
-                  />
+                  >
+                    <X aria-hidden="true" />
+                  </Drawer.Close>
                 )}
               </div>
             )}

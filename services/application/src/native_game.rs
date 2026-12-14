@@ -35,8 +35,8 @@ mod results;
 pub use results::{NativeTerminal, PreparedNativeResults};
 mod source_reader;
 pub(crate) use source_reader::{
-    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead,
-    open_commander_game_with_runtime,
+    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead, OpenGameOutcome,
+    open_commander_game_with_runtime, open_qualified_game_with_runtime,
 };
 mod translate;
 
@@ -266,11 +266,19 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Deathtouch => Self::Deathtouch,
             Native::Haste => Self::Haste,
             Native::Hexproof => Self::Hexproof,
+            Native::HexproofFromWhite => Self::Custom("hexproof from white".to_owned()),
+            Native::HexproofFromBlue => Self::Custom("hexproof from blue".to_owned()),
+            Native::HexproofFromBlack => Self::Custom("hexproof from black".to_owned()),
+            Native::HexproofFromRed => Self::Custom("hexproof from red".to_owned()),
+            Native::HexproofFromGreen => Self::Custom("hexproof from green".to_owned()),
             Native::Lifelink => Self::Lifelink,
             Native::Menace => Self::Menace,
             Native::Reach => Self::Reach,
             Native::Shadow => Self::Shadow,
             Native::Trample => Self::Trample,
+            Native::TrampleOverPlaneswalkers => {
+                Self::Custom("trample over planeswalkers".to_owned())
+            }
             Native::Vigilance => Self::Vigilance,
             Native::Stun => Self::Stun,
             Native::Shield => Self::Shield,
@@ -311,7 +319,8 @@ pub use initial_source::{
     prepare_selected_initial, restore_initial,
 };
 pub use initial_source::{
-    inspect_constructed_room, inspect_limited_deck, inspect_release_candidate,
+    export_local_standard_admission, inspect_constructed_room, inspect_limited_deck,
+    inspect_release_candidate,
 };
 pub use input_codec::{NativeCodecError, PreparedNativeEntropy, restore_entropy, restore_input};
 pub use input_codec::{
@@ -324,7 +333,7 @@ pub use projection::{
 };
 pub use source_reader::{
     CommanderWorker, IssuedNativeCursor, IssuedNativeHumanView, IssuedNativePlayerView,
-    NativeActivityFactSource, NativeArchiveScan, NativeControllerAccess,
+    NativeActingSeat, NativeActivityFactSource, NativeArchiveScan, NativeControllerAccess,
     NativeControllerAccessOutcome, NativeControllerSnapshot, NativeControllerViewOutcome,
     NativeGameRuntime, NativeGameSource, NativeHistoricalObservation, NativeHistoryEvidence,
     NativeHostInputKind, NativeHostOriginalFields, NativeHostOwner, NativeHumanAccess,

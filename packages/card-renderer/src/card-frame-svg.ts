@@ -26,7 +26,7 @@ export const CARD_HEIGHT = 1482;
  */
 const MTG_RULES_TYPOGRAPHY_PROFILES = {
   standard: { maxFontSize: 53, minFontSize: 22, padX: 3, padY: 14, lineHeightScale: 1.08 },
-  retro: { maxFontSize: 48, minFontSize: 22, padX: 12, padY: 16, lineHeightScale: 1.08 },
+  retro: { maxFontSize: 54, minFontSize: 22, padX: 22, padY: 18, lineHeightScale: 1.08 },
   verticalColumn: { maxFontSize: 48, minFontSize: 23, padX: 12, padY: 14, lineHeightScale: 1.07 },
   compactBand: { maxFontSize: 48, minFontSize: 22, padX: 14, padY: 10, lineHeightScale: 1.06 },
   compactStrip: { maxFontSize: 46, minFontSize: 22, padX: 10, padY: 6, lineHeightScale: 1.05 },
@@ -168,6 +168,14 @@ export type CardFrameBorder = "black" | "white" | "silver" | "gold";
 
 export type CardRarityKind = "common" | "uncommon" | "rare" | "mythic";
 
+export const DRAGONFIRE_PATH =
+  "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z";
+
+export const CARD_SHOWCASE_FAMILIES = [
+  "memory", "fable", "ring", "dragon", "stronghold", "elemental", "panel", "archive", "invocation",
+] as const;
+export type CardShowcaseFamily = (typeof CARD_SHOWCASE_FAMILIES)[number];
+
 export const CARD_WATERMARK_IDS = [
   "azorius",
   "bolt",
@@ -189,6 +197,8 @@ export const CARD_WATERMARK_IDS = [
   "rakdos",
   "selesnya",
   "simic",
+  "firenation",
+  "kolaghan",
   "snowflake",
   "sphere",
 ] as const;
@@ -226,6 +236,8 @@ export interface CardFaceRenderData {
   colorIndicator?: string[] | null;
   artist?: string | null;
   artUrl?: string | null;
+  /** Intrinsic width / height. The browser renderer measures uploads automatically. */
+  artAspectRatio?: number;
   cropX?: number;
   cropY?: number;
   zoom?: number;
@@ -235,7 +247,12 @@ export type RectTuple = readonly [x: number, y: number, w: number, h: number];
 
 /** Calibrated 1062x1482 coordinates & ink polarity for a composited raster MTG frame. */
 export type CompositedFrameGeometry = {
+  showcaseFamily?: CardShowcaseFamily;
   artRect: RectTuple;
+  /** Printed illustration inside a larger transparent opening. */
+  illustrationRect?: RectTuple;
+  /** Frosted paper behind the translucent colorless M15 plate. */
+  colorlessUnderlay?: boolean;
   artClipRadius: number;
   titleX: number;
   titleBaselineY: number;
@@ -271,10 +288,13 @@ export interface CardFaceFrameInput {
   layout: CardLayoutKind;
   rarity: CardRarityKind;
   frameAccent?: CardFrameAccent;
+  /** Manual color of the other half on a single-sided, two-part card. */
+  secondaryFrameAccent?: CardFrameAccent;
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   /** Optional authentic MTG frame treatments & overlays (Snow, Miracle, Devoid, Companion, Lesson, Tombstone, UB). */
-  frameEffects?: readonly CardFrameEffect[] | null;
+  frameEffects?: readonly (CardFrameEffect | "enchantment")[] | null;
   /** Optional security stamp override ("auto" | "oval" | "triangle" | "acorn" | "heart" | "none"). */
   securityStamp?: CardSecurityStamp | null;
   face: CardFaceRenderData;
@@ -771,7 +791,8 @@ function wrapParagraph(text: string, maxWidth: number, fontSize: number, italic 
     if (seg.kind === "symbol") {
       tokens.push(seg);
     } else {
-      const words = seg.value.split(/(\s+)/);
+      // Keep short keyword actions and their count on the same line.
+      const words = seg.value.match(/(?:scry|surveil|discover) \d+\S*|\S+|\s+/gi) ?? [];
       for (const w of words) {
         if (w.length > 0) {
           tokens.push({
@@ -989,16 +1010,25 @@ function renderRarityEmblem(
   </linearGradient>`;
   if (setSymbolUrl) {
     const maskId = `${idPrefix}-set-mask`;
-    const x = cx - half;
+    // Set symbols are often wider than they are tall. Keep the type
+    // line height fixed and let the source viewBox determine the width.
+    const width = 76 * scale;
+    const x = cx - width / 2;
     const y = cy - half;
     return `<g>
       <defs>
         ${rarityGrad}
-        <mask id="${maskId}" maskUnits="userSpaceOnUse" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${size.toFixed(1)}" height="${size.toFixed(1)}">
-          <image href="${escapeXml(setSymbolUrl)}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${size.toFixed(1)}" height="${size.toFixed(1)}" preserveAspectRatio="xMidYMid meet"/>
+        <filter id="${maskId}-keyline" x="-15%" y="-15%" width="130%" height="130%">
+          <feMorphology in="SourceAlpha" operator="dilate" radius="2" result="outline"/>
+          <feFlood flood-color="${st.stroke}"/>
+          <feComposite in2="outline" operator="in"/>
+          <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <mask id="${maskId}" mask-type="alpha" maskUnits="userSpaceOnUse" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${width.toFixed(1)}" height="${size.toFixed(1)}">
+          <image href="${escapeXml(setSymbolUrl)}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${width.toFixed(1)}" height="${size.toFixed(1)}" preserveAspectRatio="xMidYMid meet"/>
         </mask>
       </defs>
-      <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${size.toFixed(1)}" height="${size.toFixed(1)}" fill="url(#${gradId})" mask="url(#${maskId})"/>
+      <g filter="url(#${maskId}-keyline)"><rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${width.toFixed(1)}" height="${size.toFixed(1)}" fill="url(#${gradId})" mask="url(#${maskId})"/></g>
     </g>`;
   }
   if (setSymbolPath) {
@@ -1013,6 +1043,70 @@ function renderRarityEmblem(
   return `<g transform="translate(${cx.toFixed(1)},${cy.toFixed(1)}) scale(${scale.toFixed(3)})">
     <path d="M 0 -25 L 19 -7 L 13 23 L 0 15 L -13 23 L -19 -7 Z" fill="${st.fill}" stroke="${st.stroke}" stroke-width="3.2" stroke-linejoin="round"/>
     <path d="M 0 -16 L 9 -5 L 0 10 L -9 -5 Z" fill="${st.glint}" opacity="0.65"/>
+  </g>`;
+}
+
+/**
+ * Align the actual illustration first. For a landscape crop, continue only
+ * its edges under translucent bars instead of zooming away the composition.
+ * A portrait upload on a full-bleed plate fills the canvas in one pass.
+ */
+function renderBleedArt(
+  face: CardFaceRenderData,
+  palette: FramePalette,
+  clipId: string,
+  walker: boolean,
+  extended: boolean,
+): string {
+  const aspect = face.artAspectRatio ?? (walker || extended ? 1.6 : 1.37);
+  if (!extended && aspect <= 1) {
+    return renderArtWindow(face.artUrl, 0, 0, CARD_WIDTH, CARD_HEIGHT, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId);
+  }
+
+  const wide = walker || aspect >= 1.5;
+  const x = wide ? 0 : 85;
+  const y = walker ? 151 : extended && wide ? 173 : 170;
+  const w = CARD_WIDTH - 2 * x;
+  const h = walker ? 666 : wide ? 656 : 651;
+  return renderRegisteredArt(face, palette, clipId, [x, y, w, h], "soft");
+}
+
+/** Keep the printed crop at its measured scale. The plate can also expose
+ * narrow strips of art outside that crop, behind the title or rules. */
+function renderRegisteredArt(
+  face: CardFaceRenderData,
+  palette: FramePalette,
+  clipId: string,
+  [x, y, w, h]: RectTuple,
+  edge: "reflect" | "soft" | "extend" = "reflect",
+): string {
+  const softenBleed = edge === "soft";
+  const source = `${clipId}-source`;
+  const tiles = `${clipId}-strip`;
+  const windowId = `${clipId}-center`;
+  // Land openings extend below the center medallion on both sides.
+  // Continue the bottom eighth of the image through those notches.
+  const footY = Math.round(y + h * 7 / 8);
+  const bottomEdge = edge === "extend"
+    ? `<clipPath id="${clipId}-foot"><rect y="${footY}" width="${CARD_WIDTH}" height="${h / 4}"/></clipPath>
+       <g clip-path="url(#${clipId}-foot)"><use href="#${tiles}" transform="translate(0,${footY}) scale(1,1.6) translate(0,${-footY})"/></g>`
+    : `<use href="#${tiles}" transform="translate(0,${3 * (y + h)}) scale(1,-2)"/>`;
+  // Reflect a narrow strip on each side. Reuse the same clipped image so
+  // uploaded art, zoom and pan are identical across every seam.
+  return `<g clip-path="url(#${clipId})">
+    <clipPath id="${windowId}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath>
+    ${softenBleed ? `<filter id="${clipId}-bleed" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" filterUnits="userSpaceOnUse">
+      <feGaussianBlur stdDeviation="6"/>
+    </filter>
+    <g filter="url(#${clipId}-bleed)">` : ""}
+    <g id="${tiles}">
+      <g id="${source}">${renderArtWindow(face.artUrl, x, y, w, h, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, windowId)}</g>
+      ${x ? `<use href="#${source}" transform="translate(${3*x},0) scale(-2,1)"/>
+             <use href="#${source}" transform="translate(${3*(x+w)},0) scale(-2,1)"/>` : ""}
+    </g>
+    <use href="#${tiles}" transform="translate(0,${3*y}) scale(1,-2)"/>
+    ${bottomEdge}
+    ${softenBleed ? `</g><use href="#${source}"/>` : ""}
   </g>`;
 }
 
@@ -1433,6 +1527,38 @@ function renderPlaneswalkerRules(
   return parts.join("");
 }
 
+function parseSagaText(oracleText: string) {
+  const rawLines = formatCardTypography(oracleText)
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0);
+  // A Saga can open with Read ahead or a separate static ability. Only
+  // numeral-prefixed lines begin a new chapter in a labeled Saga.
+  const chapter = /^([IVX]+(?:\s*,\s*[IVX]+)*)\s*[—–-]\s*(.*)$/;
+  const first = rawLines.findIndex((line) => chapter.test(line));
+  const introCount = first > 0 ? first : first < 0 && rawLines[0]?.startsWith("(") ? 1 : 0;
+  const lines = rawLines.slice(introCount);
+  const parsedChapters: { chapLabel: string; body: string }[] = [];
+  for (const [idx, line] of lines.entries()) {
+    const match = chapter.exec(line);
+    const previous = parsedChapters.at(-1);
+    if (first >= 0 && !match && previous) {
+      previous.body += ` ${line}`;
+    } else {
+      parsedChapters.push({
+        chapLabel: match?.[1] ?? ["I", "II", "III", "IV", "V", "VI"][idx] ?? String(idx + 1),
+        body: match?.[2] ?? line,
+      });
+    }
+  }
+  const lastChapter = parsedChapters.at(-1)?.chapLabel.split(",").at(-1)?.trim() || "III";
+  const reminderText = rawLines.slice(0, introCount).join(" ") ||
+    `(As this Saga enters and after your draw step, add a lore counter. Sacrifice after ${lastChapter}.)`;
+
+  return { parsedChapters, reminderText };
+}
+
 function renderSagaBody(
   face: CardFaceRenderData,
   palette: FramePalette,
@@ -1445,30 +1571,20 @@ function renderSagaBody(
   const rightX = leftX + leftW + 14;
   const rightW = 894 - leftW - 14;
 
-  const lines = face.oracleText
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  const { parsedChapters: lines, reminderText } = parseSagaText(face.oracleText);
+  const reminder = wrapParagraph(reminderText, leftW - 44, 22, true);
 
   const chapterParts: string[] = [];
   chapterParts.push(
     `<rect x="${leftX}" y="${topY}" width="${leftW}" height="${totalH}" rx="10" fill="${palette.boxFill}" stroke="${palette.pinlineStart}" stroke-width="4"/>`,
   );
-  chapterParts.push(
-    `<text x="${leftX + 22}" y="${topY + 42}" font-family="${CARD_FONT_FAMILIES.body}" font-style="italic" font-size="22" fill="#463e34">(As this Saga enters and after your draw step, add a lore counter.)</text>`,
-  );
+  chapterParts.push(renderWrappedRichLines(reminder, leftX + 22, topY + 35, 22, 26, palette.boxInk));
 
-  const rowStart = topY + 86;
-  const usableH = totalH - 102;
+  const rowStart = topY + 38 + reminder.length * 26;
+  const usableH = totalH - (rowStart - topY) - 16;
   const rowH = lines.length > 0 ? Math.min(260, Math.floor(usableH / lines.length)) : usableH;
-  lines.forEach((line, idx) => {
+  lines.forEach(({ chapLabel, body }, idx) => {
     const y = rowStart + idx * rowH;
-    const chapMatch = /^([IVX,\s]+)\s*[—–-]\s*(.*)$/.exec(line);
-    const chapLabel = chapMatch
-      ? (chapMatch[1] ?? "").trim()
-      : (["I", "II", "III", "IV"][idx] ?? `${idx + 1}`);
-    const body = chapMatch ? (chapMatch[2] ?? "").trim() : line;
     if (idx > 0) {
       chapterParts.push(
         `<line x1="${leftX + 18}" y1="${y}" x2="${leftX + leftW - 18}" y2="${y}" stroke="${palette.pinlineEnd}" stroke-opacity="0.45" stroke-width="2"/>`,
@@ -1537,6 +1653,16 @@ function formatCollectorNumber(raw: string): string {
   return clean;
 }
 
+// Keep standalone SVG and embedded canvas exports on the same brand default.
+// Explicit null suppresses the mark, including when the asset failed to inline.
+export function resolveCollectorIcon(collector?: CardCollectorMetadata | null): string | null {
+  if (collector?.copyrightIconUrl !== undefined) {
+    return collector.copyrightIconUrl?.trim() || null;
+  }
+  const credit = collector?.copyright?.trim();
+  return !credit || credit === "Spellwake" ? "/logo.svg" : null;
+}
+
 function resolveCollectorFields(input: CardFaceFrameInput): {
   number: string;
   total: string | null;
@@ -1580,9 +1706,17 @@ function resolveCollectorFields(input: CardFaceFrameInput): {
   const rarityCode = (input.rarity[0] ?? "C").toUpperCase();
   const artist = input.face.artist?.trim() || "";
   const copyright = explicit?.copyright?.trim() || "Spellwake";
-  const copyrightIconUrl = explicit?.copyrightIconUrl?.trim() || null;
+  const copyrightIconUrl = resolveCollectorIcon(explicit);
 
   return { number, total, setCode, language, rarityCode, artist, copyright, copyrightIconUrl };
+}
+
+function renderArtistBrush(x: number, y: number, width: number, height: number, ink: string): string {
+  return `<svg x="${x.toFixed(1)}" y="${y}" width="${width}" height="${height}" viewBox="0 0 1266 268" preserveAspectRatio="xMidYMid meet">
+      <g transform="matrix(1,0,0,1,-110.464,-93.8908)">
+        <path d="${ARTIST_BRUSH_SVG_PATH}" fill="${ink}"/>
+      </g>
+    </svg>`;
 }
 
 function renderCollectorFooter(
@@ -1593,8 +1727,10 @@ function renderCollectorFooter(
 ): string {
   const c = resolveCollectorFields(input);
 
-  if (g.isRetroTypography) {
-    const artistLine = c.artist ? `Illus. ${c.artist}` : "";
+  const classicWalker = input.frameStyle === "modern_2003" &&
+    resolveEffectiveFaceLayout(input.layout, input.face, input.secondaryFace) === "planeswalker";
+  if (g.isRetroTypography || classicWalker) {
+    const artistLine = classicWalker ? c.artist : c.artist ? `Illus. ${c.artist}` : "";
     const creditLine = `${c.copyright}  ${c.number}`;
     const creditFontSize = 25;
     const creditW = measureCardTextWidth(creditLine, creditFontSize, "body");
@@ -1610,16 +1746,16 @@ function renderCollectorFooter(
       : "";
     const shadowArtist =
       artistLine && g.hasHeaderShadow
-        ? `<text x="533.5" y="1374.5" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.retro}" font-size="40" fill="rgba(0,0,0,0.82)">${escapeXml(artistLine)}</text>`
+        ? `<text x="533.5" y="1374.5" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="41" fill="rgba(0,0,0,0.82)">${escapeXml(artistLine)}</text>`
         : "";
     const artistSvg = artistLine
       ? `${shadowArtist}
-      <text x="531" y="1372" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.retro}" font-size="40" fill="${g.footerInk}">${escapeXml(artistLine)}</text>`
+      <text x="531" y="1372" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="${classicWalker ? 32 : 41}" fill="${g.footerInk}">${escapeXml(artistLine)}</text>`
       : "";
     const shadowCredit = g.hasHeaderShadow
       ? `<text x="${(textCenterX + 1.5).toFixed(1)}" y="1405" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="${creditFontSize}" fill="rgba(0,0,0,0.8)">${escapeXml(creditLine)}</text>`
       : "";
-    return `<g>
+    return `<g${classicWalker ? ' transform="translate(0,37)"' : ""}>
       ${artistSvg}
       ${retroIcon}
       ${shadowCredit}
@@ -1628,6 +1764,21 @@ function renderCollectorFooter(
   }
 
   const line1Number = c.total ? `${c.number}/${c.total}` : c.number;
+  if (input.frameStyle === "modern_2003") {
+    // The pre-M15 footer sits on the textured frame below the rules box.
+    const artist = c.artist;
+    const icon = c.copyrightIconUrl
+      ? `<image href="${escapeXml(c.copyrightIconUrl)}" x="98" y="1397" width="22" height="22" preserveAspectRatio="xMidYMid meet"/>`
+      : "";
+    const credit = [c.copyright, c.setCode, c.language, line1Number, c.rarityCode].filter(Boolean).join("   ");
+    const artistSize = fitSingleLineFontSize(artist, 600, 33, 18, "bodyBold");
+    const creditSize = fitSingleLineFontSize(credit, 710, 23, 15, "body");
+    return `<g font-family="${CARD_FONT_FAMILIES.body}" fill="${g.footerInk}">
+      ${artist ? `${renderArtistBrush(80, 1367, 73, 17, g.footerInk)}
+      <text x="157" y="1388" font-weight="700" font-size="${artistSize}">${escapeXml(artist)}</text>` : ""}
+      ${icon}<text x="${icon ? 126 : 98}" y="1418" font-size="${creditSize}">${escapeXml(credit)}</text>
+    </g>`;
+  }
   const line1Text = `${line1Number}   ${c.rarityCode}`;
   const setLangText = `${c.setCode} \u2022 ${c.language}`;
   const setLangWidth = measureCardTextWidth(setLangText, 24.5, "collector");
@@ -1635,11 +1786,10 @@ function renderCollectorFooter(
   const brushW = 28;
   const brushH = 14;
   const artistX = brushX + brushW + 8;
-  const footerDy = input.frameStyle === "modern_2003" ? -14 : 0;
-  const line1Y = 1408 + footerDy;
-  const line2Y = 1434 + footerDy;
-  const brushY = 1420 + footerDy;
-  const rightY = (hasBottomRightBadge ? 1434 : 1408) + footerDy;
+  const line1Y = 1408;
+  const line2Y = 1434;
+  const brushY = 1420;
+  const rightY = (hasBottomRightBadge ? 1434 : 1408);
   const copyrightFontSize = 25.5;
   const copyrightW = measureCardTextWidth(c.copyright, copyrightFontSize, "body");
   const copyIconH = 25;
@@ -1651,11 +1801,7 @@ function renderCollectorFooter(
     ? `<defs><filter id="${copyFilterId}" color-interpolation-filters="sRGB"><feFlood flood-color="${g.footerMuted}" result="flood"/><feComposite in="flood" in2="SourceAlpha" operator="in"/></filter></defs><image href="${escapeXml(c.copyrightIconUrl)}" x="${copyIconX.toFixed(1)}" y="${copyIconY.toFixed(1)}" width="${copyIconW}" height="${copyIconH}" preserveAspectRatio="xMidYMid meet" filter="url(#${copyFilterId})" opacity="0.92"/>`
     : "";
   const artistCreditSvg = c.artist
-    ? `<svg x="${brushX.toFixed(1)}" y="${brushY}" width="${brushW}" height="${brushH}" viewBox="0 0 1266 268" preserveAspectRatio="xMidYMid meet">
-      <g transform="matrix(1,0,0,1,-110.464,-93.8908)">
-        <path d="${ARTIST_BRUSH_SVG_PATH}" fill="${g.footerInk}"/>
-      </g>
-    </svg>
+    ? `${renderArtistBrush(brushX, brushY, brushW, brushH, g.footerInk)}
     <text x="${artistX.toFixed(1)}" y="${line2Y}" font-family="${CARD_FONT_FAMILIES.smallCaps}" font-size="26" font-weight="700" letter-spacing="0.3" fill="${g.footerInk}">${escapeXml(c.artist)}</text>`
     : "";
 
@@ -1725,7 +1871,7 @@ function renderSecurityStamp(
   </g>`;
 }
 
-function resolveEffectiveSecurityStamp(
+export function resolveEffectiveSecurityStamp(
   input: CardFaceFrameInput,
   showHoloStamp: boolean,
 ): Exclude<CardSecurityStamp, "auto"> {
@@ -1744,6 +1890,7 @@ function renderTitlePrefixIcon(
   kind: "lesson" | "tombstone",
   cx: number,
   cy: number,
+  retro = false,
 ): string {
   if (kind === "lesson") {
     // Strixhaven silver-beveled open-book Lesson badge
@@ -1751,6 +1898,13 @@ function renderTitlePrefixIcon(
       <circle cx="${cx}" cy="${cy}" r="22" fill="#181b21" stroke="#c8c5bc" stroke-width="2.4"/>
       <path d="M ${cx - 13} ${cy - 7} Q ${cx - 6} ${cy - 11} ${cx} ${cy - 6} Q ${cx + 6} ${cy - 11} ${cx + 13} ${cy - 7} L ${cx + 13} ${cy + 9} Q ${cx + 6} ${cy + 5} ${cx} ${cy + 10} Q ${cx - 6} ${cy + 5} ${cx - 13} ${cy + 9} Z" fill="#f0eee6" stroke="#1c1f24" stroke-width="1.4" stroke-linejoin="round"/>
       <line x1="${cx}" y1="${cy - 6}" x2="${cx}" y2="${cy + 10}" stroke="#22262c" stroke-width="1.6"/>
+    </g>`;
+  }
+  if (retro) {
+    return `<g transform="translate(${cx} ${cy})">
+      <path d="M-15 19V-9a15 15 0 0 1 30 0v28Z" fill="#b7b3ae" stroke="#f4efe8" stroke-width="3"/>
+      <path d="M-10 16V-8a10 10 0 0 1 20 0v24M-7-5H7M-7 0H7M-7 5H7" fill="none" stroke="#736c69" stroke-width="2"/>
+      <path d="M-19 19H19" stroke="#f4efe8" stroke-width="5"/>
     </g>`;
   }
   // Graveyard / Odyssey Tombstone badge
@@ -1779,6 +1933,18 @@ const MDFC_HINT_COLORS: Readonly<Record<string, { bg: string; border: string; in
   land: { bg: "#342d26", border: "#b9aa96", ink: "#f5efe6" },
   colorless: { bg: "#2b2f36", border: "#aeb5bf", ink: "#f2f4f7" },
 };
+
+function deriveReverseHint(other: CardFaceRenderData): CardReverseFaceHint | null {
+  const typeLine = other.typeLine.split("—")[0]?.trim();
+  if (!typeLine) return null;
+  const land = /\bland\b/i.test(typeLine);
+  const manaHint = land
+    ? other.oracleText.match(/\{T\}:\s*Add\s+\{[WUBRGC]\}\./i)?.[0]
+    : other.manaCost;
+  const colors = extractColorsFromFace(other);
+  const color = colors.length > 1 ? "gold" : colors[0] ?? manaHint?.match(/\{([WUBRG])\}/)?.[1];
+  return { typeLine, manaHint: manaHint ?? null, color: color ?? (land ? "land" : "colorless") };
+}
 
 function renderMdfcReverseHintPill(hint: CardReverseFaceHint): string {
   const cKey = hint.color && hint.color in MDFC_HINT_COLORS ? hint.color : "land";
@@ -1915,8 +2081,10 @@ function renderMetallicHoloStamp(cx: number, cy: number, prefix: string): string
 
 export interface SagaChapterLayoutRow {
   chapLabel: string;
+  /** First medallion, retained for single-chapter layout consumers. */
   badgeAsset: string;
   usesBlankBadge: boolean;
+  badges: { asset: string; label: string; cy: number; height: number }[];
   y: number;
   rowH: number;
   hexCx: number;
@@ -1953,17 +2121,7 @@ export function computeSagaChapterLayout(
   rulesRect: RectTuple,
 ): SagaChapterLayoutPlan {
   const [boxX, boxY, boxW, boxH] = rulesRect;
-  const rawLines = formatCardTypography(oracleText)
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  const hasExplicitReminder = Boolean(rawLines[0]?.startsWith("("));
-  const reminderText = hasExplicitReminder
-    ? rawLines[0]!
-    : "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)";
-  const lines = hasExplicitReminder ? rawLines.slice(1) : rawLines;
-
+  const { parsedChapters, reminderText } = parseSagaText(oracleText);
   const introSize = 43;
   const introLh = 46;
   const introWrapped = wrapParagraph(reminderText, boxW - 18, introSize, true);
@@ -1972,15 +2130,6 @@ export function computeSagaChapterLayout(
   const usableH = Math.max(180, boxH - (rowStart - boxY) - 10);
   const textX = 136;
   const textMaxW = Math.max(200, boxX + boxW - textX - 6);
-
-  const parsedChapters = lines.map((line, idx) => {
-    const chapMatch = /^([IVX,\s]+)\s*[—–-]\s*(.*)$/.exec(line);
-    const chapLabel = chapMatch
-      ? (chapMatch[1] ?? "").trim()
-      : (["I", "II", "III", "IV"][idx] ?? `${idx + 1}`);
-    const body = chapMatch ? (chapMatch[2] ?? "").trim() : line;
-    return { chapLabel, body };
-  });
 
   // Solve ONE unified font size across all chapters, then allocate each chapter
   // row's height proportionally to its actual wrapped line count (matching printed Sagas).
@@ -2013,11 +2162,22 @@ export function computeSagaChapterLayout(
     const y = cursorTop;
     const rowH = rowHeights[idx] ?? usableH;
     cursorTop += rowH;
-    const badgeNum = SAGA_ROMAN_TO_NUM[chap.chapLabel.toUpperCase()];
+    const labels = chap.chapLabel.split(",").map((label) => label.trim());
+    const pitch = Math.min(94, rowH / labels.length);
+    const badges = labels.map((label, i) => {
+      const num = SAGA_ROMAN_TO_NUM[label];
+      return {
+        asset: `saga/chapters/${num ?? "blank"}.webp`,
+        label: num ? "" : label,
+        cy: y + rowH / 2 + (i - (labels.length - 1) / 2) * pitch,
+        height: Math.min(82, Math.floor(pitch * 0.92)),
+      };
+    });
     return {
       chapLabel: chap.chapLabel,
-      badgeAsset: badgeNum ? `saga/chapters/${badgeNum}.webp` : "saga/chapters/blank.webp",
-      usesBlankBadge: !badgeNum,
+      badgeAsset: badges[0]!.asset,
+      usesBlankBadge: Boolean(badges[0]!.label),
+      badges,
       y,
       rowH,
       hexCx: 86,
@@ -2058,12 +2218,12 @@ function renderCompositedSagaText(face: CardFaceRenderData, g: CompositedFrameGe
       `<line x1="${boxX + 26}" y1="${row.y.toFixed(1)}" x2="${boxX + boxW - 14}" y2="${row.y.toFixed(1)}" stroke="#6c5f4c" stroke-opacity="0.32" stroke-width="1.8"/>`,
     );
 
-    // Authentic 3D beveled hex PNGs (saga/chapters/{1..6|blank}.webp) are composited
-    // onto the frame canvas by resolveCardFrameSpec; only draw SVG text on custom/combined chapters.
-    if (row.usesBlankBadge) {
-      const numeralSize = row.chapLabel.length > 3 ? 24 : row.chapLabel.length > 2 ? 29 : 34;
+    // The frame supplies one medallion per numeral, including grouped chapters.
+    for (const badge of row.badges) {
+      if (!badge.label) continue;
+      const numeralSize = Math.min(badge.height * 0.44, badge.label.length > 2 ? 24 : 34);
       parts.push(
-        `<text x="${row.hexCx}" y="${(row.hexCy + numeralSize * 0.34).toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="${numeralSize}" fill="#1a1612">${escapeXml(row.chapLabel)}</text>`,
+        `<text x="${row.hexCx}" y="${(badge.cy + numeralSize * 0.34).toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="${numeralSize}" fill="#1a1612">${escapeXml(badge.label)}</text>`,
       );
     }
 
@@ -2092,7 +2252,7 @@ function renderPtText(
 ): string {
   const anchor = options.anchor ?? "middle";
   const fontFamily = options.fontFamily ?? CARD_FONT_FAMILIES.display;
-  const fontRole: CardFontRole = fontFamily === CARD_FONT_FAMILIES.retro ? "retro" : "display";
+  const fontRole: CardFontRole = fontFamily === CARD_FONT_FAMILIES.body ? "bodyBold" : "display";
 
   const fmtCoord = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(1));
 
@@ -2754,155 +2914,61 @@ function renderCompositedStationText(
   return parts.join("");
 }
 
-const BORDERED_PW_SHIELD_X = 94;
-const BORDERED_PW_BAND_PRESETS: Readonly<Record<number, readonly number[]>> = {
-  1: [1135],
-  2: [1032, 1236],
-  3: [994, 1116, 1254],
-  4: [898, 1025, 1144, 1269],
-};
-
-function renderPlaneswalkerShield(cx: number, cy: number, badge: string): string {
-  const isPlus = badge.startsWith("+");
-  const isMinus = badge.startsWith("\u2212");
-  const outerPath = isPlus
-    ? `M ${cx} ${cy - 36} L ${cx + 45} ${cy - 14} L ${cx + 40} ${cy + 30} L ${cx - 40} ${cy + 30} L ${cx - 45} ${cy - 14} Z`
-    : isMinus
-      ? `M ${cx - 40} ${cy - 30} L ${cx + 40} ${cy - 30} L ${cx + 45} ${cy + 12} L ${cx} ${cy + 36} L ${cx - 45} ${cy + 12} Z`
-      : `M ${cx - 38} ${cy - 26} L ${cx + 38} ${cy - 26} L ${cx + 44} ${cy} L ${cx + 38} ${cy + 26} L ${cx - 38} ${cy + 26} L ${cx - 44} ${cy} Z`;
-  const textBaselineY = cy + (isPlus ? 13 : isMinus ? 8 : 11);
-  return `<g>
-    <path d="${outerPath}" fill="#121417" stroke="#d8d0c2" stroke-width="3.2" stroke-linejoin="round"/>
-    <text x="${cx}" y="${textBaselineY.toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="31" fill="#fbf7ee">${escapeXml(badge)}</text>
-  </g>`;
+/** Align the raster shields, ability text and translucent bands in card space. */
+export function planeswalkerBands(text: string, borderless: boolean) {
+  const lines = formatCardTypography(text).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  // Bordered masters have printed separators. The borderless master leaves
+  // the panel open, so its bands can adapt to differences in ability length.
+  const edges = !borderless && lines.length === 4 ? [823, 961, 1084, 1207, 1346]
+    : !borderless && lines.length === 3 ? [922, 1051, 1181, 1346]
+    : null;
+  const rows = lines.map((line, index) => {
+    const match = /^([+\u2212-]?(?:\d+|X)):\s*(.*)$/i.exec(line);
+    const badge = match?.[1]?.replace("-", "−");
+    const body = match?.[2] ?? line;
+    const x = badge ? 172 : borderless ? 149 : 111;
+    const width = (index === lines.length - 1 ? 862 : 966) - x;
+    const weight = borderless ? Math.max(2, wrapParagraph(body, width, 43).length) : 1;
+    return { badge, body, x, width, weight };
+  });
+  const total = rows.reduce((sum, row) => sum + row.weight, 0);
+  // Reserve space for every shield before allocating the remaining height by line count.
+  const start = rows.length > 3 ? 826 : 926;
+  const height = 1350 - start;
+  const minimum = Math.min(92, height / Math.max(1, rows.length));
+  const extra = height - minimum * rows.length;
+  const boundary = (i: number, used: number) =>
+    edges?.[i] ?? Math.round(start + minimum * i + extra * used / total);
+  let used = 0;
+  return rows.map((row, i) => {
+    const top = boundary(i, used);
+    used += row.weight;
+    const bottom = boundary(i + 1, used);
+    return { ...row, top, bottom, cy: Math.round((top + bottom) / 2) };
+  });
 }
 
 function renderCompositedPlaneswalkerRules(
   face: CardFaceRenderData,
   g: CompositedFrameGeometry,
-  isBorderedFrame: boolean,
+  borderless: boolean,
 ): string {
-  const [boxX, boxY, boxW, boxH] = g.rulesRect;
-  const lines = formatCardTypography(face.oracleText)
-    .replace(/\r\n/g, "\n")
-    .split("\n")
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  if (lines.length === 0) return "";
-  const parts: string[] = [];
-
-  if (isBorderedFrame) {
-    // Bordered M15 Planeswalkers composite authentic 3D silver-beveled loyalty
-    // badges (+/0/-) directly onto the frame canvas via resolveCardFrameSpec().
-    // Render crisp centered white loyalty numbers, colons, and larger ability text.
-    const presetCenters = BORDERED_PW_BAND_PRESETS[lines.length];
-    const rowH = Math.floor(boxH / lines.length);
-    const bandCenters =
-      presetCenters ??
-      lines.map((_, idx) => Math.round(boxY + idx * rowH + rowH / 2));
-
-    lines.forEach((line, idx) => {
-      const bandCy = bandCenters[idx] ?? Math.round(boxY + idx * rowH + rowH / 2);
-      const maxRowH = lines.length <= 2 ? 204 : lines.length === 3 ? 156 : 124;
-      const loyaltyMatch = /^([+\u2212-]?\d+|[+\u2212-]?X|0):\s*(.*)$/i.exec(line);
-      if (loyaltyMatch) {
-        const badge = (loyaltyMatch[1] ?? "0").replace("-", "\u2212");
-        const body = loyaltyMatch[2] ?? "";
-        const isPlus = badge.startsWith("+");
-        const isMinus = badge.startsWith("\u2212");
-        const badgeFontSize = badge.length >= 3 ? 30 : 34;
-        const badgeBaselineY = bandCy + (isPlus ? 12 : isMinus ? 7 : 10);
-        parts.push(
-          `<text x="${BORDERED_PW_SHIELD_X}" y="${badgeBaselineY.toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="${badgeFontSize}" fill="#fbf7ee">${escapeXml(badge)}</text>`,
-        );
-
-        const textX = 172;
-        const isBottomBand = idx === lines.length - 1;
-        // Keep the bottom band's text clear of the starting loyalty shield at x=850..1015
-        const rightEdge = isBottomBand ? 860 : boxX + boxW - 8;
-        const textMaxW = Math.max(240, rightEdge - textX);
-        let fontSize = lines.length <= 3 ? 43 : 41;
-        let wrapped = wrapParagraph(body, textMaxW, fontSize);
-        while (wrapped.length * (fontSize * 1.05) > maxRowH && fontSize > 26) {
-          fontSize -= 1;
-          wrapped = wrapParagraph(body, textMaxW, fontSize);
-        }
-        const lh = fontSize * 1.05;
-        // Optical cap-height centering: single line baseline = bandCy + 0.34 * fontSize,
-        // multi-line block shifts symmetrically around bandCy.
-        const textStartY = bandCy - ((wrapped.length - 1) * lh) / 2 + fontSize * 0.34;
-        parts.push(
-          `<text x="155" y="${(bandCy + fontSize * 0.28).toFixed(1)}" font-family="${CARD_FONT_FAMILIES.body}" font-weight="700" font-size="${fontSize.toFixed(1)}" fill="${g.boxInk}">:</text>`,
-        );
-        parts.push(renderWrappedRichLines(wrapped, textX, textStartY, fontSize, lh, g.boxInk));
-      } else {
-        // Passive/static ability (no loyalty cost badge)
-        const textX = 112;
-        const textMaxW = Math.max(240, boxX + boxW - textX - 8);
-        let fontSize = lines.length <= 3 ? 43 : 41;
-        let wrapped = wrapParagraph(line, textMaxW, fontSize);
-        while (wrapped.length * (fontSize * 1.05) > maxRowH && fontSize > 26) {
-          fontSize -= 1;
-          wrapped = wrapParagraph(line, textMaxW, fontSize);
-        }
-        const lh = fontSize * 1.05;
-        const textStartY = bandCy - ((wrapped.length - 1) * lh) / 2 + fontSize * 0.34;
-        parts.push(renderWrappedRichLines(wrapped, textX, textStartY, fontSize, lh, g.boxInk));
-      }
-    });
-    return parts.join("");
-  }
-
-  const rowH = Math.min(144, Math.floor(boxH / lines.length));
-  lines.forEach((line, idx) => {
-    const y = boxY + idx * rowH;
-    const fill = g.isDarkBox
-      ? idx % 2 === 0
-        ? "rgba(18, 17, 22, 0.72)"
-        : "rgba(30, 29, 36, 0.78)"
-      : idx % 2 === 0
-        ? "rgba(244, 240, 232, 0.56)"
-        : "rgba(222, 217, 208, 0.62)";
-    const sepStroke = g.isDarkBox ? "rgba(245,240,232,0.22)" : "rgba(22,20,18,0.22)";
-    parts.push(
-      `<rect x="${boxX}" y="${y}" width="${boxW}" height="${rowH}" fill="${fill}"/>`,
-    );
-    if (idx > 0) {
-      parts.push(
-        `<line x1="${boxX + 12}" y1="${y}" x2="${boxX + boxW - 12}" y2="${y}" stroke="${sepStroke}" stroke-width="1.6"/>`,
-      );
+  const bands = planeswalkerBands(face.oracleText, borderless);
+  return bands.map(({ badge, x, width, top, bottom, cy, body }) => {
+    let size = bands.length > 3 ? 41 : 44;
+    let lines = wrapParagraph(body, width, size);
+    while (lines.length * size * 1.04 > bottom - top - 3 && size > 22) {
+      size--;
+      lines = wrapParagraph(body, width, size);
     }
-    const loyaltyMatch = /^([+\u2212-]?\d+|[+\u2212-]?X|0):\s*(.*)$/i.exec(line);
-    if (loyaltyMatch) {
-      const badge = (loyaltyMatch[1] ?? "0").replace("-", "\u2212");
-      const body = loyaltyMatch[2] ?? "";
-      const badgeCx = boxX + 18;
-      const badgeCy = y + rowH / 2;
-      parts.push(renderPlaneswalkerShield(badgeCx, badgeCy, badge));
-      let fontSize = lines.length <= 3 ? 38 : 34;
-      const textMaxW = boxW - 118;
-      let wrapped = wrapParagraph(body, textMaxW, fontSize);
-      while (wrapped.length * (fontSize * 1.08) > rowH - 18 && fontSize > 24) {
-        fontSize -= 1.5;
-        wrapped = wrapParagraph(body, textMaxW, fontSize);
-      }
-      const lh = fontSize * 1.08;
-      const textStartY = y + rowH / 2 - ((wrapped.length - 1) * lh) / 2 + fontSize * 0.34;
-      parts.push(renderWrappedRichLines(wrapped, boxX + 86, textStartY, fontSize, lh, g.boxInk));
-    } else {
-      let fontSize = lines.length <= 3 ? 38 : 34;
-      const textMaxW = boxW - 44;
-      let wrapped = wrapParagraph(line, textMaxW, fontSize);
-      while (wrapped.length * (fontSize * 1.08) > rowH - 18 && fontSize > 24) {
-        fontSize -= 1.5;
-        wrapped = wrapParagraph(line, textMaxW, fontSize);
-      }
-      const lh = fontSize * 1.08;
-      const textStartY = y + rowH / 2 - ((wrapped.length - 1) * lh) / 2 + fontSize * 0.34;
-      parts.push(renderWrappedRichLines(wrapped, boxX + 22, textStartY, fontSize, lh, g.boxInk));
-    }
-  });
-  return parts.join("");
+    const lh = size * 1.04;
+    const y = cy - (lines.length - 1) * lh / 2 + size * 0.34;
+    const label = badge
+      ? `<text x="94" y="${cy + (badge.startsWith("+") ? 10 : 7)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.display}" font-weight="700" font-size="${badge.length > 2 ? 32 : 38}" fill="#fbf7ee">${escapeXml(badge)}</text>
+        <text x="155" y="${cy + size * 0.28}" font-family="${CARD_FONT_FAMILIES.body}" font-size="${size}" fill="${g.boxInk}">:</text>`
+      : "";
+    return label + renderWrappedRichLines(lines, x, y, size, lh, g.boxInk);
+  }).join("");
 }
 
 function renderMeldBadge(cx: number, cy: number): string {
@@ -3072,12 +3138,19 @@ function renderCompositedCardFaceSvg(
   compositedFrameUrl: string,
   g: CompositedFrameGeometry,
 ): string {
-  const { face, layout, rarity } = input;
+  const { layout, rarity } = input;
+  const caps = g.showcaseFamily === "memory" || g.showcaseFamily === "panel";
+  const face = caps
+    ? { ...input.face, name: input.face.name.toUpperCase(), typeLine: input.face.typeLine.toUpperCase() }
+    : input.face;
   const palette = resolveFramePalette(face, input.frameAccent ?? "auto");
   const prefix = input.idPrefix ?? "swcard";
   const clipId = `${prefix}-art-clip`;
   const faceIndex = input.faceIndex ?? 0;
 
+  const reverseHint = face.reverseFaceHint ?? (layout === "modal_dfc" && input.secondaryFace
+    ? deriveReverseHint(input.secondaryFace)
+    : null);
   const effectiveLayout = resolveEffectiveFaceLayout(layout, face, input.secondaryFace);
   const isPlaneswalker = effectiveLayout === "planeswalker";
   const isSaga = effectiveLayout === "saga";
@@ -3153,7 +3226,9 @@ function renderCompositedCardFaceSvg(
   </defs>
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="#14120e"/>
   <g transform="translate(0,${CARD_HEIGHT}) rotate(-90)">
-    ${renderArtWindow(face.artUrl, artX, artY, artW, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
+    ${face.artUrl && g.illustrationRect
+      ? renderRegisteredArt(face, palette, clipId, g.illustrationRect)
+      : renderArtWindow(face.artUrl, artX, artY, artW, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId)}
   </g>
   <image href="${escapeXml(compositedFrameUrl)}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="none"/>
   <g transform="translate(0,${CARD_HEIGHT}) rotate(-90)">
@@ -3267,7 +3342,7 @@ function renderCompositedCardFaceSvg(
     const rightDoor = { ...right, oracleText: stripRoomReminder(right.oracleText) };
 
     const leftPal = resolveFramePalette(left, input.frameAccent ?? "auto");
-    const rightPal = resolveFramePalette(right, "auto");
+    const rightPal = resolveFramePalette(right, input.secondaryFrameAccent ?? "auto");
     const sharedArt = Boolean(left.artUrl) && (!right.artUrl || right.artUrl === left.artUrl);
 
     const leftMana = renderManaCostBar(left.manaCost, 720, 90, 44, 4);
@@ -3367,7 +3442,7 @@ function renderCompositedCardFaceSvg(
     const splitRulesH = isFuseSplit ? 244 : 368;
 
     const leftPal = resolveFramePalette(left, input.frameAccent ?? "auto");
-    const rightPal = resolveFramePalette(right, "auto");
+    const rightPal = resolveFramePalette(right, input.secondaryFrameAccent ?? "auto");
     const sharedArt = Boolean(left.artUrl) && (!right.artUrl || right.artUrl === left.artUrl);
     const leftMana = renderManaCostBar(left.manaCost, 718, 115, 45, 4);
     const rightMana = renderManaCostBar(right.manaCost, 1398, 115, 45, 4);
@@ -3442,7 +3517,7 @@ function renderCompositedCardFaceSvg(
     const top = face;
     const bot = input.secondaryFace;
     const topPal = resolveFramePalette(top, input.frameAccent ?? "auto");
-    const botPal = resolveFramePalette(bot, "auto");
+    const botPal = resolveFramePalette(bot, input.secondaryFrameAccent ?? "auto");
     const topMana = renderManaCostBar(top.manaCost, 983, 110.5, 48, 5);
     const topTitleSize = fitSingleLineFontSize(
       top.name,
@@ -3617,19 +3692,21 @@ function renderCompositedCardFaceSvg(
       : hasLessonIcon
         ? renderTitlePrefixIcon("lesson", g.titleX + 18, g.manaCenterY)
         : hasTombstoneIcon
-          ? renderTitlePrefixIcon("tombstone", g.titleX + 18, g.manaCenterY)
+          ? g.isRetroTypography
+            ? renderTitlePrefixIcon("tombstone", g.titleX - 23, g.manaCenterY, true)
+            : renderTitlePrefixIcon("tombstone", g.titleX + 18, g.manaCenterY)
           : "";
   const titleX = hasMeldBadge
     ? g.titleX + 60
-    : hasDfcBadge || hasLessonIcon || hasTombstoneIcon
+    : hasDfcBadge || hasLessonIcon || (hasTombstoneIcon && !g.isRetroTypography)
       ? g.titleX + 52
-      : g.titleX;
+      : hasTombstoneIcon ? g.titleX + 6 : g.titleX;
   const displayTitle = face.flavorName?.trim() || face.name || "Untitled Card";
   const maxTitleW = Math.max(240, g.manaRightX - titleX - manaBar.totalWidth - 18);
   const titleSize = fitSingleLineFontSize(
     displayTitle,
     maxTitleW,
-    56,
+    g.isRetroTypography ? 59 : 56,
     30,
     headerFontRole,
   );
@@ -3637,12 +3714,14 @@ function renderCompositedCardFaceSvg(
   const hasIndicator = Boolean(face.colorIndicator && face.colorIndicator.length > 0);
   const typeX = hasIndicator ? g.typeX + 38 : g.typeX;
   const maxTypeW = Math.max(220, g.rarityCenterX - typeX - 42);
+  const typeFont = g.isRetroTypography ? CARD_FONT_FAMILIES.body : headerFontFamily;
+  const typeWeight = g.isRetroTypography ? 400 : 700;
   const typeSize = fitSingleLineFontSize(
     face.typeLine,
     maxTypeW,
-    47.5,
+    g.isRetroTypography ? 48 : 47.5,
     24,
-    headerFontRole,
+    g.isRetroTypography ? "body" : headerFontRole,
   );
 
   const titleNeedsShadow = g.hasHeaderShadow || g.titleInk.toLowerCase().startsWith("#f");
@@ -3683,9 +3762,9 @@ function renderCompositedCardFaceSvg(
     `;
   } else {
     typeTextSvg = typeNeedsShadow
-      ? `<text x="${typeX + 2.5}" y="${g.typeBaselineY + 2.5}" font-family="${headerFontFamily}" font-weight="700" font-size="${typeSize}" fill="rgba(0,0,0,0.85)">${escapeXml(face.typeLine)}</text>
-         <text x="${typeX}" y="${g.typeBaselineY}" font-family="${headerFontFamily}" font-weight="700" font-size="${typeSize}" fill="${g.typeInk}">${escapeXml(face.typeLine)}</text>`
-      : `<text x="${typeX}" y="${g.typeBaselineY}" font-family="${headerFontFamily}" font-weight="700" font-size="${typeSize}" fill="${g.typeInk}">${escapeXml(face.typeLine)}</text>`;
+      ? `<text x="${typeX + 2.5}" y="${g.typeBaselineY + 2.5}" font-family="${typeFont}" font-weight="${typeWeight}" font-size="${typeSize}" fill="rgba(0,0,0,0.85)">${escapeXml(face.typeLine)}</text>
+         <text x="${typeX}" y="${g.typeBaselineY}" font-family="${typeFont}" font-weight="${typeWeight}" font-size="${typeSize}" fill="${g.typeInk}">${escapeXml(face.typeLine)}</text>`
+      : `<text x="${typeX}" y="${g.typeBaselineY}" font-family="${typeFont}" font-weight="${typeWeight}" font-size="${typeSize}" fill="${g.typeInk}">${escapeXml(face.typeLine)}</text>`;
   }
 
   let bodyTextSvg = "";
@@ -3750,8 +3829,8 @@ function renderCompositedCardFaceSvg(
   } else if (isStation) {
     bodyTextSvg = renderCompositedStationText(face, g, ptPresent, palette, prefix);
   } else if (isPlaneswalker) {
-    const isBorderedPw = input.frameStyle !== "borderless" && input.frameStyle !== "full_art";
-    bodyTextSvg = renderCompositedPlaneswalkerRules(face, g, isBorderedPw);
+    const borderless = input.frameStyle === "borderless" || input.frameStyle === "full_art";
+    bodyTextSvg = renderCompositedPlaneswalkerRules(face, g, borderless);
   } else if ((isAdventure || isOmen) && input.secondaryFace) {
     const adv = input.secondaryFace;
     const advManaY = isOmen ? 970 : 963;
@@ -3818,15 +3897,16 @@ function renderCompositedCardFaceSvg(
     bodyTextSvg = `<text x="${(rx + rw / 2).toFixed(1)}" y="${cy.toFixed(1)}" text-anchor="middle" font-family="${CARD_FONT_FAMILIES.body}" font-size="${tokFontSize.toFixed(1)}" fill="${g.boxInk}">${escapeXml(tokText)}</text>`;
   } else {
     const [rx, ry, rw, rh] = g.rulesRect;
-    const hintShrink = face.reverseFaceHint ? 46 : 0;
-    const effectiveH = (g.isRetroTypography && ptPresent ? rh - 36 : rh) - hintShrink;
+    const hintShrink = reverseHint ? 46 : 0;
+    // Retro power/toughness is entirely below the printed text panel.
+    const effectiveH = rh - hintShrink;
     const boxProfile = g.isRetroTypography
       ? MTG_RULES_TYPOGRAPHY_PROFILES.retro
       : MTG_RULES_TYPOGRAPHY_PROFILES.standard;
     bodyTextSvg = renderRulesBoxContent(face, rx, ry, rw, effectiveH, g.boxInk, g.flavorInk, {
       maxFontSize: boxProfile.maxFontSize,
       minFontSize: boxProfile.minFontSize,
-      padX: boxProfile.padX,
+      padX: input.frameStyle === "modern_2003" ? 24 : boxProfile.padX,
       padY: boxProfile.padY,
       ...(ptPresent && !g.isRetroTypography ? { ptAvoid: { x: 782, y: 1308 } } : {}),
     });
@@ -3839,11 +3919,14 @@ function renderCompositedCardFaceSvg(
   } else if (ptPresent && !isLeveler && !isStation) {
     const ptText = `${face.power?.trim() || "0"}/${face.toughness?.trim() || "0"}`;
     const [px, py] = g.ptTextCenter;
-    if (g.isRetroTypography) {
-      statBadgeTextSvg = renderPtText(ptText, px, py, 66, g.ptInk, {
+    if (g.showcaseFamily === "invocation") {
+      statBadgeTextSvg = renderPtText(face.power?.trim() || "0", px, py, 50, g.ptInk) +
+        renderPtText(face.toughness?.trim() || "0", px, py + 79, 50, g.ptInk);
+    } else if (g.isRetroTypography) {
+      statBadgeTextSvg = renderPtText(ptText, px, py, 62, g.ptInk, {
         anchor: "end",
-        fontFamily: CARD_FONT_FAMILIES.retro,
-        shadow: { dx: 3, dy: 3, color: "rgba(0,0,0,0.85)" },
+        fontFamily: CARD_FONT_FAMILIES.body,
+        ...(g.hasHeaderShadow ? { shadow: { dx: 3, dy: 3, color: "rgba(0,0,0,0.85)" } } : {}),
       });
     } else if (input.frameStyle === "borderless") {
       // Translucent color-matched beveled P/T pill centered on ptTextCenter (e.g. Ragavan MH2)
@@ -3882,7 +3965,7 @@ function renderCompositedCardFaceSvg(
     effectiveStamp !== "none"
       ? renderSecurityStamp(effectiveStamp, g.holoCenter[0], g.holoCenter[1], prefix)
       : "";
-  const mdfcHintSvg = face.reverseFaceHint ? renderMdfcReverseHintPill(face.reverseFaceHint) : "";
+  const mdfcHintSvg = reverseHint ? renderMdfcReverseHintPill(reverseHint) : "";
   const backPtPeekSvg =
     layout === "transform" && faceIndex === 0 && face.backPowerToughness?.trim()
       ? `<g>
@@ -3892,7 +3975,7 @@ function renderCompositedCardFaceSvg(
       : "";
 
   const isBlurredGlassFrame =
-    isStation ||
+    (isStation && g.artRect[1] === 42) ||
     (isDevoid &&
       input.frameStyle !== "retro" &&
       input.frameStyle !== "future_sight" &&
@@ -3917,8 +4000,8 @@ function renderCompositedCardFaceSvg(
   // bands composite into bright frosted MTG Planeswalker bands instead of pitch-black backing.
   const pwUnderlaySvg = isBorderedPwUnderlay
     ? `<g clip-path="url(#${pwBoxClipId})">
-        <rect x="78" y="${pwUnderlayTop}" width="906" height="${pwUnderlayH}" fill="#dde0ea"/>
-        ${face.artUrl ? `<image href="${escapeXml(face.artUrl)}" x="77" y="${pwUnderlayTop - 22}" width="901" height="${pwUnderlayH + 34}" preserveAspectRatio="xMidYMax slice" opacity="0.28"/>` : ""}
+        <rect x="78" y="${pwUnderlayTop}" width="906" height="${pwUnderlayH}" fill="${input.frameStyle === "modern_2003" ? "#e9dcc6" : "#dde0ea"}"/>
+        ${face.artUrl ? `<image href="${escapeXml(face.artUrl)}" x="77" y="${pwUnderlayTop - 22}" width="901" height="${pwUnderlayH + 34}" preserveAspectRatio="xMidYMax slice" opacity="${input.frameStyle === "modern_2003" ? 0.56 : 0.28}"/>` : ""}
       </g>`
     : isEmblem
       ? `<rect x="72" y="1006" width="918" height="358" rx="14" fill="#e5e7ec"/>`
@@ -3926,44 +4009,40 @@ function renderCompositedCardFaceSvg(
         ? `<rect x="128" y="1018" width="806" height="340" rx="8" fill="#e6e5ea"/>`
         : "";
 
-  // Full-bleed translucent frames (Borderless, WOT Showcase, Borderless Planeswalker, Station, Devoid)
-  // have their open artwork window in y=110..880 (or 166..824 for Station/Devoid) and translucent
-  // crystal/glass rules boxes below. Frame horizontal art_crop cleanly into the hero window and mirror
-  // softly into top/bottom strips behind the translucent bars and rules box.
-  const isFullBleedTranslucent =
-    isBlurredGlassFrame || (artX === 0 && artY === 0 && artW === CARD_WIDTH && artH === CARD_HEIGHT);
-  const heroTopY = isBlurredGlassFrame ? 166 : 110;
-  const heroBottomY = isBlurredGlassFrame ? 824 : 880;
-  const heroH = heroBottomY - heroTopY;
-  const heroX = isBlurredGlassFrame ? 80 : 0;
-  const heroW = isBlurredGlassFrame ? 902 : CARD_WIDTH;
-  const stnBlurAttr = isBlurredGlassFrame ? ` filter="url(#${prefix}-stn-blur)"` : "";
-  const fullBleedArtSvg = isFullBleedTranslucent && face.artUrl
+  const isFullBleed = artX === 0 && artY === 0 && artW === CARD_WIDTH && artH === CARD_HEIGHT;
+  const isExtendedWindow = input.frameStyle === "extended" && artX === 0 && artW === CARD_WIDTH;
+  const glassArt = (x: number, w: number, suffix: string) =>
+    renderArtWindow(face.artUrl, x, 166, w, 658, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId + suffix);
+  const usePrintedCrop = g.illustrationRect && face.artUrl &&
+    (face.artAspectRatio ?? 1) >= (isFullArtBasic ? 0.86 : 1);
+  const fullBleedArtSvg = isBlurredGlassFrame && face.artUrl
     ? `<g clip-path="url(#${clipId})">
-        <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#121418"/>
-        <g clip-path="url(#${clipId}-top)"${stnBlurAttr}>
-          <g transform="translate(0,${heroTopY * 2}) scale(1,-1)">
-            ${renderArtWindow(face.artUrl, 0, heroTopY, CARD_WIDTH, heroH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, `${clipId}-hero-wide`)}
-          </g>
+        <rect width="${CARD_WIDTH}" height="${CARD_HEIGHT}" fill="#121418"/>
+        <g filter="url(#${prefix}-stn-blur)">
+          <g id="${clipId}-glass">${glassArt(0, CARD_WIDTH, "-hero-wide")}</g>
+          <use href="#${clipId}-glass" transform="translate(0,332) scale(1,-1)"/>
+          <use href="#${clipId}-glass" transform="translate(0,1648) scale(1,-1)"/>
         </g>
-        ${isBlurredGlassFrame ? `<g${stnBlurAttr}>${renderArtWindow(face.artUrl, 0, heroTopY, CARD_WIDTH, heroH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, `${clipId}-hero-wide`)}</g>` : ""}
-        ${renderArtWindow(face.artUrl, heroX, heroTopY, heroW, heroH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, `${clipId}-hero`)}
-        <g clip-path="url(#${clipId}-lower)"${stnBlurAttr}>
-          <g transform="translate(0,${heroBottomY * 2}) scale(1,-1)">
-            ${renderArtWindow(face.artUrl, 0, heroTopY, CARD_WIDTH, heroH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, `${clipId}-hero-wide`)}
-          </g>
-        </g>
-        ${isBlurredGlassFrame ? `<rect x="78" y="920" width="906" height="444" fill="${isDevoid ? "#d8dde4" : "#dce6e2"}" fill-opacity="${isDevoid ? "0.48" : "0.28"}"/>` : ""}
+        ${glassArt(80, 902, "-hero")}
+        <rect x="78" y="920" width="906" height="444" fill="${isDevoid ? "#d8dde4" : "#dce6e2"}" fill-opacity="${isDevoid ? "0.48" : "0.28"}"/>
       </g>`
-    : renderArtWindow(face.artUrl, artX, artY, artW, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId);
-  const fullBleedClipsDef = isFullBleedTranslucent
-    ? `${isBlurredGlassFrame ? `<filter id="${prefix}-stn-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="15"/></filter>` : ""}
-    <clipPath id="${clipId}-top"><rect x="0" y="0" width="${CARD_WIDTH}" height="${heroTopY + 2}"/></clipPath>
-    <clipPath id="${clipId}-hero-wide"><rect x="0" y="${heroTopY}" width="${CARD_WIDTH}" height="${heroH}"/></clipPath>
-    <clipPath id="${clipId}-hero"><rect x="${heroX}" y="${heroTopY}" width="${heroW}" height="${heroH}"/></clipPath>
-    <clipPath id="${clipId}-lower"><rect x="0" y="${heroBottomY - 2}" width="${CARD_WIDTH}" height="${CARD_HEIGHT - heroBottomY + 2}"/></clipPath>`
+    : usePrintedCrop && g.illustrationRect
+      ? renderRegisteredArt(face, palette, clipId, g.illustrationRect, isFullArtBasic ? "extend" : "reflect")
+      : face.artUrl && (isFullBleed || isExtendedWindow)
+        ? renderBleedArt(face, palette, clipId, isPlaneswalker, isExtendedWindow)
+        : renderArtWindow(face.artUrl, artX, artY, artW, artH, face.cropX ?? 0, face.cropY ?? 0, face.zoom ?? 1, palette, clipId);
+  const fullBleedClipsDef = isBlurredGlassFrame
+    ? `<filter id="${prefix}-stn-blur" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="15"/></filter>
+    <clipPath id="${clipId}-hero-wide"><rect y="166" width="${CARD_WIDTH}" height="658"/></clipPath>
+    <clipPath id="${clipId}-hero"><rect x="80" y="166" width="902" height="658"/></clipPath>`
     : "";
 
+  const walkerPanel = isPlaneswalker && !isBorderedPwUnderlay
+    ? planeswalkerBands(face.oracleText, true).map(({ top, bottom }, i, bands) => {
+        const end = i === bands.length - 1 ? 1360 : bottom;
+        return `<rect x="83" y="${top}" width="896" height="${end - top}" fill="${i % 2 ? "#ddd7d4" : "#fffaf4"}" opacity="0.88"/>`;
+      }).join("")
+    : "";
   const cFooter = resolveCollectorFields(input);
   const portraitFooterSvg = isScheme
     ? `<g>
@@ -3984,6 +4063,10 @@ function renderCompositedCardFaceSvg(
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="#14120e"/>
   ${pwUnderlaySvg}
   ${fullBleedArtSvg}
+  ${g.showcaseFamily ? '<path d="M0 1374H1062V1432Q1062 1482 1012 1482H50Q0 1482 0 1432Z" fill="#100f0e"/>' : ""}
+  ${isTokenFrame ? '<rect x="75" y="1090" width="912" height="277" fill="#f3f1fb" opacity="0.75"/>' : ""}
+  ${g.colorlessUnderlay ? '<path d="M42 42H1020V1374H42Z M85 170V821H977V170Z" fill-rule="evenodd" fill="#fffcf8" opacity="0.68"/>' : ""}
+  ${walkerPanel}
 
   <!-- Composited authentic MTG raster frame, overlays, crown, border, and PT box -->
   <image href="${escapeXml(compositedFrameUrl)}" x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" preserveAspectRatio="none"/>
@@ -4129,7 +4212,7 @@ function renderCardFaceSvg(input: CardFaceFrameInput): string {
     const left = face;
     const right = input.secondaryFace;
     const leftPal = resolveFramePalette(left, input.frameAccent ?? "auto");
-    const rightPal = resolveFramePalette(right, "auto");
+    const rightPal = resolveFramePalette(right, input.secondaryFrameAccent ?? "auto");
     mainBodySvg = `
       <g>
         <rect x="76" y="168" width="445" height="1182" rx="16" fill="${leftPal.frameTop}" stroke="${leftPal.pinlineStart}" stroke-width="5"/>

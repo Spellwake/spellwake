@@ -1,6 +1,8 @@
 //! Current participant delivery; never advances a move or accepts client artifacts.
 use super::*;
 use crate::{native_game::NativeReadOutcome, player_wire::PlayerViewRequest};
+mod choice_page;
+pub(super) use choice_page::participant_snapshot;
 
 pub(super) async fn read(
     State(state): State<ApiState>,
@@ -16,8 +18,35 @@ pub(super) async fn read(
             Ok(parsed) => parsed,
             Err(response) => return *response,
         };
+    participant(state, token, query, None).await
+}
+
+pub(super) async fn choices(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let (token, page) =
+        match native_delivery_routes::parse::<choice_page::Search>(path, request, |q, game| {
+            q.valid(game)
+        })
+        .await
+        {
+            Ok(parsed) => parsed,
+            Err(response) => return *response,
+        };
+    participant(state, token, page.view(), Some(page)).await
+}
+
+async fn participant(
+    state: ApiState,
+    token: String,
+    query: PlayerViewRequest,
+    page: Option<choice_page::Search>,
+) -> Response {
     let result = state
         .blocking_value(move |config| {
+            let started = std::time::Instant::now();
             let auth = match config.actor() {
                 Ok(auth) => auth,
                 Err(error) => return Err(Box::new(actor_error(error))),
@@ -43,19 +72,32 @@ pub(super) async fn read(
                 Ok(repo) => repo,
                 Err(response) => return Err(response),
             };
-            match runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
+            let authorized = started.elapsed();
+            let outcome = runtime.with_human_view(&repository, &actor, &query, |_, _, issued| {
                 // Renew the ORIGINAL bearer after private recovery and issuance.
                 // The shared scope then performs its last complete SQL source check.
                 Ok((issued.into_snapshot(), auth.resolve(&token)))
-            }) {
+            });
+            tracing::debug!(
+                auth_ms = authorized.as_millis() as u64,
+                view_ms = started.elapsed().saturating_sub(authorized).as_millis() as u64,
+                "participant view timing"
+            );
+            match outcome {
                 Ok(NativeReadOutcome::Ready((snapshot, fresh))) => {
                     #[derive(Serialize)]
                     struct View {
                         snapshot: Box<crate::player_wire::PlayerSnapshot>,
                     }
-                    let response = success(View {
-                        snapshot: Box::new(snapshot),
-                    });
+                    let response = match page {
+                        Some(search) => match search.resolve(&snapshot) {
+                            Some(result) => success(result),
+                            None => fail(StatusCode::CONFLICT, "decision", "unavailable"),
+                        },
+                        None => success(View {
+                            snapshot: Box::new(participant_snapshot(snapshot)),
+                        }),
+                    };
                     native_delivery_routes::guard(&actor, fresh, response)
                 }
                 Ok(NativeReadOutcome::Refused(reason)) => {

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactElement } from "react";
-import { preloadCubeBoxModel, preloadDeckBoxAssets } from "@spellwake/deck-box";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { preloadCubeBoxAssets, preloadDeckBoxAssets } from "@spellwake/deck-box";
 import { OverlayPresentation, toast } from "@spellwake/ui";
 import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { MotionConfig } from "motion/react";
@@ -10,7 +10,7 @@ import {
   useOrientation,
   useShellLayout,
 } from "../../lib/display-scale";
-import { useFrameMode } from "../../routes/frame-mode";
+import { FocusTask, useFrameMode } from "../../routes/frame-mode";
 import {
   NativeAuthReturn,
   useIsAccountRestricted,
@@ -31,6 +31,7 @@ import {
 import { GlobalUtilities } from "./GlobalUtilityCluster";
 import { AppHeader } from "./AppHeader";
 import { ActiveSessionBar } from "./ActiveSessionBar";
+import { AccountRestrictionsNotice } from "../../routes/moderation/AccountRestrictionsDialog";
 import {
   MessagesOverlay,
   useMessagesParam,
@@ -43,6 +44,8 @@ import { CompactNavigation, CompactSections } from "./CompactNavigation";
 import { SectionRail } from "./SectionRail";
 import { useShellNotifications } from "./use-shell-notifications";
 import { useActiveSystemEvent } from "./use-active-system-event";
+import { SystemAnnouncements } from "./SystemAnnouncements";
+import { useGlobalGamepad } from "./use-global-gamepad";
 import * as s from "./shell.css";
 
 /**
@@ -63,7 +66,16 @@ export function AppShell(): ReactElement {
   const isEntering = useIsEnteringAccount();
   // An account awaiting deletion is held outside the app, with no navigation.
   const isRestricted = useIsAccountRestricted();
-  const frame = isEntering || isRestricted ? "focus" : routeFrame;
+  const [taskActive, setTaskActive] = useState(false);
+  const task = useMemo(
+    () => ({ active: taskActive, setActive: setTaskActive }),
+    [taskActive],
+  );
+  const frame = isEntering || isRestricted || taskActive ? "focus" : routeFrame;
+  useGlobalGamepad({
+    disabled: frame === "immersive",
+    canNavigateBack: frame === "focus" && !isEntering && !isRestricted && !taskActive,
+  });
   const openAccountSettings = useOpenAccountSettings();
   const { openCosmetics } = useOpenCosmetics();
   const openPolicy = useOpenPolicy();
@@ -88,18 +100,10 @@ export function AppShell(): ReactElement {
   const activeSystemEvent = useActiveSystemEvent();
   const destination = destinationFor(location.pathname);
   useEffect(() => {
-    const isEntryRoute =
-      location.pathname.startsWith("/sign-in") ||
-      location.pathname.startsWith("/sign-up") ||
-      location.pathname.startsWith("/onboarding") ||
-      location.pathname.startsWith("/username");
-    document.title =
-      isEntering && !isEntryRoute
-        ? "Spellwake \u2013 Sign In"
-        : pageTitleFor(location.pathname);
+    document.title = pageTitleFor(location.pathname, isEntering);
   }, [location.pathname, isEntering]);
 
-  // Warm the shared 3D deck box and cube box models + leather PBR maps during
+  // Warm the deck model, Cube crest and shared leather maps during
   // idle time once signed in so Decks/Cubes open fast without competing with
   // initial route render or entry screens.
   useEffect(() => {
@@ -109,10 +113,10 @@ export function AppShell(): ReactElement {
       if (cancelled) return;
       const base = import.meta.env.BASE_URL;
       void preloadDeckBoxAssets(
-        `${base}models/deck-box-leather.glb?bend=1`,
+        `${base}models/deck-box-leather.glb?v=9c6e2b10`,
         base,
       ).catch(() => undefined);
-      void preloadCubeBoxModel(`${base}models/cube_fatpack_box.glb`).catch(
+      void preloadCubeBoxAssets(base).catch(
         () => undefined,
       );
     };
@@ -226,6 +230,7 @@ export function AppShell(): ReactElement {
                   />
                 )}
                 <ActiveSessionBar signOut={signOut} />
+                <AccountRestrictionsNotice />
               </div>
             )}
             <div className={s.workspace}>
@@ -259,7 +264,9 @@ export function AppShell(): ReactElement {
                 <Backdrop /> until the transition finishes (causing glass panes
                 to flash transparent and then snap into blur).
               */}
-                <div className={s.page}>{outlet}</div>
+                <div className={s.page}>
+                  <FocusTask.Provider value={task}>{outlet}</FocusTask.Provider>
+                </div>
               </main>
             </div>
             {hasDock && (
@@ -274,6 +281,9 @@ export function AppShell(): ReactElement {
             {!isEntering && <AccountOverlays accountButton={accountButton} />}
             {!isEntering && (
               <MessagesOverlay trigger={messagesButton} updates={updates} />
+            )}
+            {hasChrome && destination && !isMessagesOpen && (
+              <SystemAnnouncements />
             )}
           </div>
         </OverlayPresentation>

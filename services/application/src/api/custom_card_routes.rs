@@ -693,6 +693,13 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
     if input.request_id.is_nil() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
+    if input
+        .primary_printing
+        .as_ref()
+        .is_some_and(|p| !p.valid_for(&input.layout))
+    {
+        return fail(StatusCode::BAD_REQUEST, "primaryPrinting", "invalid");
+    }
     let mut validated = match validate_card_presentation(
         input.layout,
         input.rarity,
@@ -747,6 +754,7 @@ pub(super) async fn create(State(state): State<ApiState>, request: Request) -> R
                 "rulesSha256": compiled.report.rules_sha256,
                 "compilerRevision": compiled.report.compiler_revision,
                 "facesRules": validated.compile_input.faces,
+                "primaryPrinting": input.primary_printing,
                 "visualFrameAccents": validated.visual_frame_accents,
                 "flavorTexts": validated.flavor_texts,
                 "collectorNote": validated.collector_note,
@@ -818,6 +826,13 @@ pub(super) async fn save_revision(
     if input.request_id.is_nil() || input.expected_revision_id.is_some_and(|id| id.is_nil()) {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
     }
+    if input
+        .primary_printing
+        .as_ref()
+        .is_some_and(|p| !p.valid_for(&input.layout))
+    {
+        return fail(StatusCode::BAD_REQUEST, "primaryPrinting", "invalid");
+    }
     let mut validated = match validate_card_presentation(
         input.layout,
         input.rarity,
@@ -861,6 +876,7 @@ pub(super) async fn save_revision(
                 "rulesSha256": compiled.report.rules_sha256,
                 "compilerRevision": compiled.report.compiler_revision,
                 "facesRules": validated.compile_input.faces,
+                "primaryPrinting": input.primary_printing,
                 "visualFrameAccents": validated.visual_frame_accents,
                 "flavorTexts": validated.flavor_texts,
                 "collectorNote": validated.collector_note,

@@ -1,14 +1,16 @@
 import * as T from "three";
-import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
+import { MAT_DEPTH } from "./table-dimensions";
+import { seatLanes, type SeatPlaymatWorldPose } from "./seat-seals-3d";
 import { petForId, type PetSpec, type SeatPet } from "./pets";
 
 /** Share geometry and texture memory across matching seats, with independent poses. */
 export function seatPets(
-  scene: T.Scene,
+  scene: T.Object3D,
   canvas: HTMLCanvasElement,
   camera: T.PerspectiveCamera,
   base: string,
   dirty: () => void,
+  onMount?: (root: T.Object3D) => void,
 ) {
   const pets = new Map<string, SeatPet & { spec: PetSpec }>();
   const resources = new Map<PetSpec, Awaited<ReturnType<PetSpec["load"]>>>();
@@ -19,6 +21,7 @@ export function seatPets(
   >();
   let dead = false;
   let wake: ReturnType<typeof setTimeout> | undefined;
+  let wakeIntervalMs = 0;
 
   function place(spec: PetSpec) {
     const shared = resources.get(spec);
@@ -28,18 +31,11 @@ export function seatPets(
       let pet = pets.get(mat.seatId);
       if (!pet) {
         pet = { spec, ...shared.create() };
+        onMount?.(pet.root);
         scene.add(pet.root);
         pets.set(mat.seatId, pet);
       }
-      const scale = T.MathUtils.clamp(mat.mh * 0.071, 0.5, 1.05);
-      pet.root.scale.setScalar(scale);
-      // The right-hand corner is clear of the portrait seal, hand and dice.
-      const sign = mat.cz < 0 ? -1 : 1;
-      pet.root.position.set(
-        mat.cx + mat.mw * 0.5 - 1.8 * scale,
-        0.06 + 0.38 * scale,
-        mat.cz + sign * (mat.mh * 0.5 - (sign < 0 ? 2.86 : 1.73) * scale),
-      );
+      pet.root.scale.setScalar(spec.table.scale * mat.mh / MAT_DEPTH);
     }
   }
   function sync(
@@ -123,6 +119,11 @@ export function seatPets(
     for (const pet of pets.values()) {
       if (pet.pick === nearest.object) {
         pet.flare(performance.now() / 1000);
+        if (wake !== undefined) {
+          clearTimeout(wake);
+          wake = undefined;
+          wakeIntervalMs = 0;
+        }
         dirty();
         break;
       }
@@ -132,19 +133,38 @@ export function seatPets(
   canvas.addEventListener("pointerup", up);
   function update(now: number, reduced: boolean) {
     let active = false;
+    let flaring = false;
     let offset = 0;
-    for (const pet of pets.values()) {
-      // A near-overhead camera must still see the pet silhouette.
-      pet.root.quaternion.copy(camera.quaternion);
-      pet.root.rotateX(0.24);
+    const pitch = T.MathUtils.clamp(Math.PI / 2 + camera.rotation.x, 0, Math.PI / 2);
+    for (const [seat, pet] of pets) {
+      const { mat } = pending.get(seat)!;
+      const { petX, petZ } = seatLanes(mat, pitch);
+      const { yaw, turn } = pet.spec.table;
+      const lean = Math.max(0, Math.PI / 2 - pitch - 0.48);
+      pet.root.position.set(petX, 0.09 + 0.52 * pet.root.scale.x * Math.sin(lean), petZ);
+      // Keep the models upright in perspective. In overhead views tip them
+      // toward the lens so the face remains visible, with both rows looking in.
+      pet.root.rotation.set(-lean, yaw - Math.sign(mat.cz) * turn, 0, "XYZ");
       active = pet.tick(now, reduced, offset) || active;
+      if (pet.isFlaring(now)) flaring = true;
       offset += 1.73;
     }
-    if (active && wake === undefined) {
-      wake = setTimeout(() => {
+    if (active) {
+      // Run full 30 Hz during click flares for crisp reaction feel, and a calm
+      // 12 Hz cadence during passive idle breathing so idle tables stay light.
+      const intervalMs = flaring ? 1000 / 30 : 1000 / 12;
+      if (wake !== undefined && intervalMs < wakeIntervalMs) {
+        clearTimeout(wake);
         wake = undefined;
-        if (!dead && pets.size) dirty();
-      }, 1000 / 30);
+      }
+      if (wake === undefined) {
+        wakeIntervalMs = intervalMs;
+        wake = setTimeout(() => {
+          wake = undefined;
+          wakeIntervalMs = 0;
+          if (!dead && pets.size) dirty();
+        }, intervalMs);
+      }
     }
   }
   function dispose() {

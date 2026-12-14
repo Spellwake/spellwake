@@ -15,7 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from "@spellwake/ui/icons";
-import { Dialog, EmptyState, TextField } from "@spellwake/ui";
+import { Dialog, EmptyState, RadioGroup, TextField } from "@spellwake/ui";
 import { SetBadge } from "../../components/SetBadge";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
@@ -608,24 +608,14 @@ export function CreatePredictionDialog({
               </h3>
             </div>
 
-            <div
-              className={s.createRuleSegmented}
-              role="group"
-              aria-label="Prediction rule"
-            >
-              {CONDITIONS.map((entry) => (
-                <button
-                  key={entry.value}
-                  type="button"
-                  className={s.createRuleSegment}
-                  aria-pressed={condition === entry.value}
-                  disabled={source.publishPending}
-                  onClick={() => setCondition(entry.value)}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
+            <RadioGroup
+              treatment="segmented"
+              label="Prediction rule"
+              value={condition}
+              disabled={source.publishPending}
+              onValueChange={setCondition}
+              options={CONDITIONS}
+            />
 
             <div className={s.createFieldPair}>
               <div className={m.splitPriceField}>

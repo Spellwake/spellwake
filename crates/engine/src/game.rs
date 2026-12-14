@@ -412,8 +412,23 @@ pub enum GameCommand {
         source: ObjectId,
         payment: Option<ManaPayment>,
     },
+    /// Pay the cost of an `IgnorableStatic` ability (e.g. Leonin Arbiter `{2}`) as a special action (CR 116.2e).
+    PayToIgnoreStatic {
+        source: ObjectId,
+        ability: crate::characteristics::StaticAbilityId,
+        payment: Option<ManaPayment>,
+    },
     DiscardSpecialAction {
         source: ObjectId,
+    },
+    /// CR 103.2b / 702.139a / 727.5: Reveal a companion card whose deckbuilding condition is met.
+    RevealCompanion {
+        card: ObjectId,
+    },
+    /// CR 116.2g / 702.139a: Pay {3} at sorcery speed to put a revealed companion into hand.
+    CompanionPutIntoHand {
+        card: ObjectId,
+        payment: Option<ManaPayment>,
     },
     PlayLand {
         land: ObjectId,
@@ -731,6 +746,18 @@ pub struct GameState {
         crate::object_identity::GameObject,
     )>,
     cascade_reveals: Vec<crate::object_identity::GameObject>,
+    /// Tracks zero-progress CR 104.4b / 732.4 mandatory infinite state-trigger loops:
+    /// `(source_object, trigger_definition, post_resolution_fingerprint, consecutive_count)`.
+    mandatory_state_loop: Option<(ObjectId, crate::program::TriggeredAbilityId, u64, u16)>,
+    /// Tracks intra-step optional activated-ability choices for CR 732.3 fragmented loop
+    /// detection: `(actor, pre_action_fingerprint, source, ability, origin)`.
+    fragmented_loop_history: Vec<(
+        SeatId,
+        u64,
+        ObjectId,
+        crate::activated::ActivatedAbilityId,
+        crate::activated::ActivationOrigin,
+    )>,
     conclusion: Option<GameConclusion>,
     #[cfg(debug_assertions)]
     developer_adjusted: bool,
@@ -759,6 +786,8 @@ pub enum GameError {
     RevisionExhausted,
     DecisionIdentityExhausted,
     UnexpectedKernelPhase,
+    /// CR 732.3: Active player must deviate from an intra-step multi-player fragmented loop.
+    FragmentedLoopMustDeviate,
     Effect(EffectError),
 }
 impl From<OpeningError> for GameError {
@@ -1040,6 +1069,39 @@ impl GameState {
             setup,
         )
     }
+
+    /// Initialize a scheduled game entering `start` directly at priority (skipping that step's
+    /// initial turn-based action, e.g. seeding `Step::Draw` right before `PrecombatMain` without
+    /// drawing a spurious extra card).
+    pub fn initialize_scheduled_at_priority_with_setup<F>(
+        game: GameId,
+        context: GameContext,
+        seed: GameSeed,
+        start: TurnStart,
+        setup: F,
+    ) -> Result<NativeCandidate, GameError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), GameError>,
+    {
+        let mut scheduler = TurnScheduler::new(start, seed.seats.len() == 2)?;
+        scheduler.skip_current_step_work();
+        Self::initialize_boundary_with_setup(
+            game,
+            context,
+            seed,
+            InitialBoundary::Turn(scheduler),
+            setup,
+        )
+    }
+    /// Skip the initial turn-based work of the seeded starting step (entering directly at
+    /// priority) so tests seeding just before a step boundary (e.g. `Step::Draw` -> `PrecombatMain`)
+    /// do not trigger a spurious extra draw.
+    pub fn seed_skip_step_work(&mut self) {
+        if let Some(turn) = &mut self.turn {
+            turn.skip_current_step_work();
+        }
+    }
+
     /// Attach an explicit deterministic [`EntropyTape`] to a scheduled [`GameState`] for
     /// tests and scenarios exercising die rolls, coin flips, random picks, or library shuffles.
     #[must_use]
@@ -1416,6 +1478,8 @@ impl GameState {
             opening,
             random,
             attack_mana: None,
+            mandatory_state_loop: None,
+            fragmented_loop_history: Vec::new(),
             conclusion: None,
             #[cfg(debug_assertions)]
             developer_adjusted: false,
@@ -1601,6 +1665,14 @@ impl GameState {
     pub fn designate_commanders(&mut self, designated: BTreeSet<crate::object_identity::CardId>) {
         self.execution.designate_commanders(designated);
     }
+    /// Set each seat's commander color identity (CR 903.4) for Commander-format mana abilities
+    /// (e.g. Command Tower, Arcane Signet, Exotic Orchard resolving against opponent Command Tower).
+    pub fn set_commander_color_identities(
+        &mut self,
+        identities: BTreeMap<SeatId, BTreeSet<crate::characteristics::Color>>,
+    ) {
+        self.execution.set_commander_color_identities(identities);
+    }
     /// Record creatures hosted at `realm` (`Immersturm Battlefield`).
     pub fn set_hosted_by_realm(
         &mut self,
@@ -1701,6 +1773,76 @@ impl GameState {
             .seed_permanent_tapped(object, tapped)
             .map_err(GameError::Effect)
     }
+    /// Seed the protector of a battlefield Siege/Battle permanent in a constructed starting game state.
+    pub fn seed_battle_protector(
+        &mut self,
+        battle: ObjectId,
+        protector: SeatId,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_battle_protector(battle, protector)
+            .map_err(GameError::Effect)
+    }
+    /// Seed a player's starting speed (0..=4) in a constructed starting game state (CR 702.179).
+    pub fn seed_player_speed(&mut self, seat: SeatId, speed: u8) {
+        self.execution.seed_player_speed(seat, speed);
+    }
+    /// Seed a player's current life total in a constructed mid-game snapshot without changing starting life.
+    pub fn seed_player_life(&mut self, seat: SeatId, total: spellwake_contracts::RulesInteger) {
+        self.execution.seed_player_life(seat, total);
+    }
+    /// Seed a permanent's chosen entry color in a constructed mid-game snapshot (e.g. Swirl the Mists).
+    pub fn seed_permanent_entry_color(
+        &mut self,
+        object: ObjectId,
+        color: crate::characteristics::Color,
+    ) {
+        self.execution.seed_permanent_entry_color(object, color);
+    }
+    /// Seed a permanent's chosen entry creature type in a constructed mid-game snapshot (e.g. Arcane Adaptation).
+    pub fn seed_permanent_entry_creature_type(
+        &mut self,
+        object: ObjectId,
+        creature_type: spellwake_contracts::creature_types::CreatureTypeId,
+    ) {
+        self.execution
+            .seed_permanent_entry_creature_type(object, creature_type);
+    }
+    /// Seed a battlefield permanent as a bestowed Aura (CR 702.103b) in a constructed starting state.
+    pub fn seed_bestowed_aura(&mut self, object: ObjectId) -> Result<(), GameError> {
+        self.execution
+            .seed_bestowed_aura(object)
+            .map_err(GameError::Effect)
+    }
+    /// Seed an already-resolved continuous effect on a battlefield permanent in a constructed
+    /// starting game state (e.g. resolved Saga chapter grants).
+    pub fn seed_continuous_effect(
+        &mut self,
+        object: ObjectId,
+        controller: SeatId,
+        parts: crate::characteristics::ResolvedParts,
+        duration: crate::characteristics::ResolvedDuration,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_continuous_effect(object, controller, parts, duration)
+            .map_err(GameError::Effect)
+    }
+
+    /// Record a pre-existing CR 607.2a linked-exile association when initializing a mid-game state.
+    pub fn seed_linked_exile(&mut self, source: ObjectId, exiled: ObjectId) {
+        self.execution.seed_linked_exile(source, exiled);
+    }
+    /// Seed a player's active dungeon room and optional initiative holder in a mid-game snapshot.
+    pub fn seed_dungeon_state(
+        &mut self,
+        seat: SeatId,
+        dungeon: crate::characteristics::DungeonId,
+        room: u8,
+        has_initiative: bool,
+    ) {
+        self.execution
+            .seed_dungeon_state(seat, dungeon, room, has_initiative);
+    }
     /// Seed initial face-down orientation on a permanent in a constructed starting game state.
     pub fn seed_permanent_face_down(
         &mut self,
@@ -1711,10 +1853,49 @@ impl GameState {
             .seed_permanent_face_down(object, kind)
             .map_err(GameError::Effect)
     }
+    /// Seed initial transformed (back-face-up) orientation on a transforming double-faced
+    /// permanent in a constructed starting game state.
+    pub fn seed_permanent_transformed(&mut self, object: ObjectId) -> Result<(), GameError> {
+        self.execution
+            .seed_permanent_transformed(object)
+            .map_err(GameError::Effect)
+    }
     /// Mark all currently controlled battlefield permanents of `controller` as controlled since turn start.
     pub fn seed_turn_start_control(&mut self, controller: SeatId) -> Result<(), GameError> {
         self.execution
             .seed_turn_start_control(controller)
+            .map_err(GameError::Effect)
+    }
+    /// Seed floating mana into a player's mana pool in a constructed game setup.
+    pub fn seed_floating_mana(
+        &mut self,
+        player: SeatId,
+        mana_type: crate::mana::ManaType,
+        amount: spellwake_contracts::RulesInteger,
+    ) -> Result<(), GameError> {
+        self.execution
+            .seed_floating_mana(player, mana_type, amount)
+            .map_err(GameError::Effect)
+    }
+    /// Seed a card (including an instant or sorcery) onto the battlefield face down.
+    pub fn seed_card_face_down_on_battlefield(
+        &mut self,
+        card: crate::object_identity::CardId,
+        controller: SeatId,
+        kind: crate::face_down::FaceDownKind,
+    ) -> Result<ObjectId, GameError> {
+        self.execution
+            .seed_card_face_down_on_battlefield(card, controller, kind)
+            .map_err(GameError::Effect)
+    }
+    /// Seed a card onto the stack with a tracked `StackEntry` and `StackPayload`.
+    pub fn seed_stack_spell(
+        &mut self,
+        card: crate::object_identity::CardId,
+        controller: SeatId,
+    ) -> Result<crate::stack_window::StackEntryId, GameError> {
+        self.execution
+            .seed_stack_spell(card, controller)
             .map_err(GameError::Effect)
     }
     pub fn turn(&self) -> Option<&TurnScheduler> {
@@ -1794,7 +1975,6 @@ impl GameState {
                     .as_ref()
                     .is_some_and(|pending| self.frame_matches_turn_work(&pending.frame, work));
             let attack_mana = work == TurnWork::DeclareAttackers
-                && self.execution.is_paying_attack_cost()
                 && matches!(
                     input.command,
                     GameCommand::ActivateMana { .. }
@@ -2181,15 +2361,23 @@ impl GameState {
                 if self.execution.is_paying_attack_cost()
                     || matches!(
                         pending.frame,
-                        RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
+                        RuleFrame::ResolutionPayment(_)
+                            | RuleFrame::CastRecovery(_)
+                            | RuleFrame::Combat(crate::combat::CombatDecision::Attackers(_))
+                            | RuleFrame::LibraryTop(_)
                     ) =>
             {
                 if input.actor != pending.chooser {
                     return Err(GameError::WrongChooser);
                 }
+                let mana_actor = match &pending.frame {
+                    RuleFrame::LibraryTop(frame) => frame.searched_library_owner(),
+                    RuleFrame::CastRecovery(frame) => frame.caster(),
+                    _ => input.actor,
+                };
                 mana_progress = Some(self.execution.begin_mana_activation(
                     self.execution.revision(),
-                    input.actor,
+                    mana_actor,
                     source,
                     ability,
                 )?);
@@ -2205,15 +2393,23 @@ impl GameState {
             ) if self.execution.is_paying_attack_cost()
                 || matches!(
                     pending.frame,
-                    RuleFrame::ResolutionPayment(_) | RuleFrame::CastRecovery(_)
+                    RuleFrame::ResolutionPayment(_)
+                        | RuleFrame::CastRecovery(_)
+                        | RuleFrame::Combat(crate::combat::CombatDecision::Attackers(_))
+                        | RuleFrame::LibraryTop(_)
                 ) =>
             {
                 if input.actor != pending.chooser {
                     return Err(GameError::WrongChooser);
                 }
+                let mana_actor = match &pending.frame {
+                    RuleFrame::LibraryTop(frame) => frame.searched_library_owner(),
+                    RuleFrame::CastRecovery(frame) => frame.caster(),
+                    _ => input.actor,
+                };
                 mana_progress = Some(self.execution.begin_mana_activation_with_cost_objects(
                     self.execution.revision(),
-                    input.actor,
+                    mana_actor,
                     source,
                     ability,
                     &objects,
@@ -2361,7 +2557,7 @@ impl GameState {
                 | GameCommand::Cast { .. }
                 | GameCommand::CastPaid { .. }
                 | GameCommand::CastUntargeted { .. }),
-            ) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_own_library_search(input.actor)) =>
+            ) if matches!(&pending.frame, RuleFrame::LibraryTop(frame) if frame.is_active_library_search(input.actor)) =>
             {
                 let RuleFrame::LibraryTop(frame) = &pending.frame else {
                     return Err(GameError::UnexpectedKernelPhase);
@@ -2390,6 +2586,26 @@ impl GameState {
                     self.execution
                         .pass(self.execution.revision(), input.actor)?,
                 );
+                None
+            }
+            (
+                None,
+                GameCommand::PayToIgnoreStatic {
+                    source,
+                    ability,
+                    payment,
+                },
+            ) => {
+                let turn = self.turn.as_ref();
+                let transition = self.execution.pay_to_ignore_static(
+                    self.execution.revision(),
+                    input.actor,
+                    source,
+                    ability,
+                    payment.as_ref(),
+                    turn,
+                )?;
+                next.accept_execution(transition, &mut facts);
                 None
             }
             (
@@ -2434,6 +2650,30 @@ impl GameState {
                     self.execution.revision(),
                     input.actor,
                     source,
+                    turn,
+                )?;
+                next.accept_execution(transition, &mut facts);
+                None
+            }
+            (None, GameCommand::RevealCompanion { card }) => {
+                let transition = self.execution.reveal_companion(
+                    self.execution.revision(),
+                    input.actor,
+                    card,
+                )?;
+                next.accept_execution(transition, &mut facts);
+                None
+            }
+            (None, GameCommand::CompanionPutIntoHand { card, payment }) => {
+                let turn = self
+                    .turn
+                    .as_ref()
+                    .ok_or(EffectError::Timing(TimingError::TurnRequired))?;
+                let transition = self.execution.companion_put_into_hand(
+                    self.execution.revision(),
+                    input.actor,
+                    card,
+                    payment.as_ref(),
                     turn,
                 )?;
                 next.accept_execution(transition, &mut facts);
@@ -3174,7 +3414,11 @@ impl GameState {
             facts.mana_payment = Some(payment);
         }
         self.basis.revision = revision;
-        self.bind_decision(RuleFrame::LibraryTop(updated_frame))?;
+        if let Some(frame) = self.execution.pending_resolution_decision() {
+            self.bind_decision(frame.into())?;
+        } else {
+            self.bind_decision(RuleFrame::LibraryTop(updated_frame))?;
+        }
         Ok(())
     }
 
@@ -3274,6 +3518,26 @@ impl GameState {
         restricted: &[crate::mana::RestrictedManaSpend],
         facts: &mut TransitionFacts,
     ) -> Result<(), GameError> {
+        let loop_fp = self.execution.fragmented_loop_fingerprint();
+        let loop_key = (request.source, request.ability, request.origin.clone());
+        if self.execution.window().entries().is_empty()
+            && actor == self.execution.window().active_player()
+            && let Some(prev_idx) =
+                self.fragmented_loop_history
+                    .iter()
+                    .position(|(seat, fp, src, ab, orig)| {
+                        *seat == actor
+                            && *fp == loop_fp
+                            && *src == loop_key.0
+                            && *ab == loop_key.1
+                            && *orig == loop_key.2
+                    })
+            && self.fragmented_loop_history[(prev_idx + 1)..]
+                .iter()
+                .any(|(seat, ..)| *seat != actor)
+        {
+            return Err(GameError::FragmentedLoopMustDeviate);
+        }
         self.execution.set_cost_entropy(self.random.clone());
         let activated = self.execution.activate_ability_on_turn_restricted(
             self.execution.revision(),
@@ -3284,6 +3548,10 @@ impl GameState {
             self.turn.as_ref(),
         )?;
         let result = self.accept_execution(activated, facts);
+        if self.execution.window().entries().len() == 1 {
+            self.fragmented_loop_history
+                .push((actor, loop_fp, loop_key.0, loop_key.1, loop_key.2));
+        }
         if !self.execution.has_deferred_payment() {
             facts.mana_payment = Some(result.payment);
             facts.ability_activation = Some(result.activation);
@@ -3315,6 +3583,14 @@ impl GameState {
         }
         if let Some(record) = state.take_completed_land_play() {
             facts.land_play = Some(record);
+        }
+        for seat in state.take_resolution_land_plays_consumed() {
+            if let Some(turn) = self.turn.as_ref()
+                && let Ok(allowance) = state.land_play_allowance(seat)
+                && let Ok(updated) = turn.record_land_play(&allowance)
+            {
+                self.turn = Some(updated);
+            }
         }
         if let Some((entropy, shuffle)) = state.take_completed_search_shuffle() {
             self.random = Some(entropy);
@@ -3470,17 +3746,6 @@ impl GameState {
                         return self.accept_rule_progress(next, facts);
                     }
                 }
-                if state.post_resolution_shuffle_pending() {
-                    let empty = EntropyTape::new(vec![]);
-                    state.preflight_post_resolution_shuffle(
-                        self.random.as_ref().unwrap_or(&empty),
-                    )?;
-                    let (next, entropy, shuffle) = state
-                        .finish_post_resolution_shuffle(self.random.as_ref().unwrap_or(&empty))?;
-                    self.random = Some(entropy);
-                    facts.shuffle_journal.push(shuffle);
-                    return self.accept_rule_progress(next, facts);
-                }
                 if state.random_resolution_pending() {
                     let empty = EntropyTape::new(vec![]);
                     let (next, entropy) =
@@ -3543,6 +3808,10 @@ impl GameState {
             return Err(GameError::GameEnded);
         }
         loop {
+            if self.execution.triggered_mana_loop_draw {
+                self.finalize_mandatory_loop_draw(facts);
+                return Ok(self);
+            }
             if self.finalize_effect_win(facts) {
                 return Ok(self);
             }
@@ -3637,9 +3906,37 @@ impl GameState {
                     self.accept_rule_progress(progress, facts)?;
                 }
                 WindowPhase::CheckingTargets(_) | WindowPhase::Resolving(_) => {
+                    let resolving_state_trig =
+                        if matches!(self.execution.window().phase(), WindowPhase::Resolving(_)) {
+                            self.execution.top_state_trigger_key()
+                        } else {
+                            None
+                        };
+                    let was_resolving =
+                        matches!(self.execution.window().phase(), WindowPhase::Resolving(_));
                     self.execution.set_cost_entropy(self.random.clone());
                     let progress = self.execution.begin_resolution(self.execution.revision())?;
                     self.accept_rule_progress(progress, facts)?;
+                    if was_resolving && self.pending.is_none() {
+                        if let Some((src, def)) = resolving_state_trig {
+                            let fp = self.execution.mandatory_loop_fingerprint();
+                            let next_count = match self.mandatory_state_loop {
+                                Some((prev_src, prev_def, prev_fp, count))
+                                    if prev_src == src && prev_def == def && prev_fp == fp =>
+                                {
+                                    count.saturating_add(1)
+                                }
+                                _ => 1,
+                            };
+                            self.mandatory_state_loop = Some((src, def, fp, next_count));
+                            if next_count >= 4 {
+                                self.finalize_mandatory_loop_draw(facts);
+                                return Ok(self);
+                            }
+                        } else {
+                            self.mandatory_state_loop = None;
+                        }
+                    }
                 }
                 WindowPhase::StepEnded if self.turn.is_some() => {
                     let turn = self.turn.as_ref().ok_or(GameError::UnexpectedKernelPhase)?;
@@ -3883,6 +4180,7 @@ impl GameState {
             .as_ref()
             .ok_or(GameError::UnexpectedKernelPhase)?
             .clone();
+        self.fragmented_loop_history.clear();
         let previous = previous_turn.position();
         let position = next.position();
         let before = self.execution.window().active_player();
@@ -4111,6 +4409,8 @@ mod tests {
             opening: None,
             random: None,
             attack_mana: None,
+            mandatory_state_loop: None,
+            fragmented_loop_history: Vec::new(),
             conclusion: None,
             #[cfg(debug_assertions)]
             developer_adjusted: false,

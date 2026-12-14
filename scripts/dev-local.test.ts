@@ -11,7 +11,9 @@ import { join } from "node:path";
 import {
   buildApiEnvironment,
   discoverNativeRuntimeAssets,
+  ensureLocalAiDeckPool,
   LOCAL_API_BIND,
+  LOCAL_DEV_RECONCILE_SECRET,
   LOCAL_FREE_COSMETICS,
   LOCAL_SUPABASE_URL,
   NATIVE_ARTIFACT_BUCKET,
@@ -154,35 +156,46 @@ describe("dev-local native asset discovery and binary selection", () => {
     expect(discoverNativeRuntimeAssets(cacheDir)).toBeNull();
   });
 
-  test("selects the newer binary between release and debug profiles", () => {
+  test("prefers optimized release or dev-fast binaries over debug and falls back to debug when alone", () => {
     const appDir = makeTempDir("sw-app-bin-");
     const debugDir = join(appDir, "target", "debug");
-    const releaseDir = join(appDir, "target", "release");
     mkdirSync(debugDir, { recursive: true });
-    mkdirSync(releaseDir, { recursive: true });
 
     const debugBin = join(debugDir, "application_api");
-    const releaseBin = join(releaseDir, "application_api");
     writeFileSync(debugBin, "debug");
+    expect(selectApiBinary(appDir, "linux")).toEqual({
+      status: "found",
+      path: debugBin,
+      profile: "debug",
+    });
+
+    const releaseDir = join(appDir, "target", "release");
+    mkdirSync(releaseDir, { recursive: true });
+    const releaseBin = join(releaseDir, "application_api");
     writeFileSync(releaseBin, "release");
 
     const older = new Date("2026-01-01T00:00:00Z");
-    const newer = new Date("2026-01-02T00:00:00Z");
-    utimesSync(debugBin, older, older);
-    utimesSync(releaseBin, newer, newer);
+    const newer = new Date("2026-01-03T00:00:00Z");
+    utimesSync(releaseBin, older, older);
+    utimesSync(debugBin, newer, newer);
 
+    // Even when debug has a newer timestamp, release is preferred over unoptimized debug.
     expect(selectApiBinary(appDir, "linux")).toEqual({
       status: "found",
       path: releaseBin,
       profile: "release",
     });
 
-    const newest = new Date("2026-01-03T00:00:00Z");
-    utimesSync(debugBin, newest, newest);
+    const devFastDir = join(appDir, "target", "dev-fast");
+    mkdirSync(devFastDir, { recursive: true });
+    const devFastBin = join(devFastDir, "application_api");
+    writeFileSync(devFastBin, "dev-fast");
+    const devFastTime = new Date("2026-01-02T00:00:00Z");
+    utimesSync(devFastBin, devFastTime, devFastTime);
     expect(selectApiBinary(appDir, "linux")).toEqual({
       status: "found",
-      path: debugBin,
-      profile: "debug",
+      path: devFastBin,
+      profile: "dev-fast",
     });
   });
 });
@@ -214,6 +227,11 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasCommanderAdmission).toBe(true);
     expect(result.hasAiRuntime).toBe(true);
     expect(result.env["SPELLWAKE_API_BIND"]).toBe("127.0.0.1:59090");
+    expect(result.env["SPELLWAKE_CRUCIBLE_MANIFEST"]).toBe(
+      join(import.meta.dir, "..", "formats", "crucible", "manifest.json"),
+    );
+    expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS"]).toBe("10000");
+    expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES"]).toBe("67108864");
     expect(result.env["SPELLWAKE_SUPABASE_URL"]).toBe(LOCAL_SUPABASE_URL);
     expect(result.env["SPELLWAKE_SUPABASE_PUBLISHABLE_KEY"]).toBe(
       SAMPLE_KEYS.publishableKey,
@@ -234,7 +252,7 @@ describe("dev-local API environment assembly", () => {
 
   test("gracefully disables AI when Codex CLI is missing instead of failing startup", () => {
     const result = buildApiEnvironment({
-      baseEnv: {},
+      baseEnv: { SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS: "12000" },
       dotEnv: {
         SPELLWAKE_AI_ENABLED: "true",
         SPELLWAKE_AI_PROVIDER: "chatgpt",
@@ -254,6 +272,7 @@ describe("dev-local API environment assembly", () => {
     });
 
     expect(result.env["SPELLWAKE_API_BIND"]).toBe(LOCAL_API_BIND);
+    expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS"]).toBe("12000");
     expect(result.hasNativeRuntime).toBe(true);
     expect(result.hasCommanderAdmission).toBe(false);
     expect(result.hasAiRuntime).toBe(false);
@@ -279,5 +298,160 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasAiRuntime).toBe(false);
     expect(result.env["SPELLWAKE_NATIVE_VIEWS_POOL"]).toBeUndefined();
     expect(result.env["SPELLWAKE_AI_ENABLED"]).toBe("false");
+    expect(result.env["SPELLWAKE_RECONCILE_SECRET"]).toBe(
+      LOCAL_DEV_RECONCILE_SECRET,
+    );
+  });
+
+  test("does not set default local reconcile secret for non-loopback Supabase", () => {
+    const result = buildApiEnvironment({
+      baseEnv: { SPELLWAKE_SUPABASE_URL: "https://example.supabase.co" },
+      dotEnv: {},
+      supabaseKeys: SAMPLE_KEYS,
+      nativeAssets: null,
+      codexCliPath: null,
+      codexHomePath: null,
+      options: { isNativeEnabled: false, isAiEnabled: false },
+    });
+
+    expect(result.env["SPELLWAKE_RECONCILE_SECRET"]).toBeUndefined();
+  });
+});
+
+describe("dev-local AI deck pool auto-sync", () => {
+  test("skips reconcile when ai_system_pool already succeeded with multi-format decks", async () => {
+    const calls: string[] = [];
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      calls.push(url);
+      if (url.endsWith("/rpc/select_ai_pool_deck")) {
+        return Response.json({ found: true });
+      }
+      if (url.includes("automation_sync_state")) {
+        return new Response(
+          JSON.stringify([
+            { last_success_at: "2026-12-12T17:00:00Z", lease_owner: null },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify([
+          { format_key: "commander" },
+          { format_key: "standard" },
+          { format_key: "modern" },
+        ]),
+        { status: 200 },
+      );
+    }) as typeof fetch;
+
+    const result = await ensureLocalAiDeckPool({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: "sec",
+      apiUrl: "http://127.0.0.1:58080",
+      reconcileSecret: LOCAL_DEV_RECONCILE_SECRET,
+      fetchImpl,
+    });
+    expect(result).toEqual({ status: "ready", formatCount: 3 });
+    expect(
+      calls.filter((u) => u.endsWith("/rpc/select_ai_pool_deck")).length,
+    ).toBe(5);
+    expect(calls.some((u) => u.includes("/v1/internal/reconcile"))).toBe(false);
+  });
+
+  test("triggers ai_system_pool reconcile when exact Commander Bracket 5 has no selectable deck", async () => {
+    const reconcileBodies: unknown[] = [];
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url.endsWith("/rpc/select_ai_pool_deck")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          p_query?: { targetBracket?: number };
+        };
+        return body.p_query?.targetBracket === 5
+          ? Response.json({ found: false, reason: "empty_pool" })
+          : Response.json({ found: true });
+      }
+      if (url.includes("automation_sync_state")) {
+        return new Response(
+          JSON.stringify([
+            { last_success_at: "2026-12-12T17:00:00Z", lease_owner: null },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("ai_system_pool_entry")) {
+        return new Response(
+          JSON.stringify([
+            { format_key: "commander" },
+            { format_key: "standard" },
+            { format_key: "modern" },
+          ]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("card_definition")) {
+        return new Response(JSON.stringify([{ id: "c1" }]), { status: 200 });
+      }
+      reconcileBodies.push(JSON.parse(String(init?.body ?? "{}")));
+      return new Response(JSON.stringify({ status: "success" }), {
+        status: 202,
+      });
+    }) as typeof fetch;
+
+    const result = await ensureLocalAiDeckPool({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: "sec",
+      apiUrl: "http://127.0.0.1:58080",
+      reconcileSecret: LOCAL_DEV_RECONCILE_SECRET,
+      fetchImpl,
+    });
+    expect(result).toEqual({ status: "triggered" });
+    expect(reconcileBodies).toEqual([
+      { domains: ["commander_brackets", "canlander_points", "ai_system_pool"] },
+    ]);
+  });
+
+  test("triggers scryfall_catalog then ai_system_pool when local catalog has 0 stage2_playable cards", async () => {
+    const reconcileBodies: unknown[] = [];
+    const fetchImpl = (async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = String(input);
+      if (url.includes("automation_sync_state")) {
+        return new Response(
+          JSON.stringify([{ last_success_at: null, lease_owner: null }]),
+          { status: 200 },
+        );
+      }
+      if (url.includes("ai_system_pool_entry")) {
+        return new Response(JSON.stringify([{ format_key: "commander" }]), {
+          status: 200,
+        });
+      }
+      if (url.includes("card_definition")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      reconcileBodies.push(JSON.parse(String(init?.body ?? "{}")));
+      return new Response(JSON.stringify({ status: "success" }), {
+        status: 202,
+      });
+    }) as typeof fetch;
+
+    const result = await ensureLocalAiDeckPool({
+      supabaseUrl: LOCAL_SUPABASE_URL,
+      secretKey: "sec",
+      apiUrl: "http://127.0.0.1:58080",
+      reconcileSecret: LOCAL_DEV_RECONCILE_SECRET,
+      fetchImpl,
+    });
+    expect(result).toEqual({ status: "triggered" });
+    expect(reconcileBodies).toEqual([
+      { domains: ["scryfall_catalog"] },
+      { domains: ["commander_brackets", "canlander_points", "ai_system_pool"] },
+    ]);
   });
 });

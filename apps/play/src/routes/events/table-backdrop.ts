@@ -10,6 +10,7 @@ const FORMAT_NAME_TO_SCRYFALL: Readonly<Record<string, string>> = {
   future: "future",
   modern: "modern",
   "pre-fire modern": "pre-fire-modern",
+  crucible: "crucible",
   pioneer: "pioneer",
   pauper: "pauper",
   premodern: "premodern",

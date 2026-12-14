@@ -24,10 +24,7 @@ import {
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { SetBadge } from "../../components/SetBadge";
-import {
-  MAGIC_CARD_BACK_URL,
-  SPELLWAKE_CARD_BACK_URL,
-} from "../../cosmetics/card-backs";
+import { MAGIC_CARD_BACK_URL } from "../../cosmetics/card-backs";
 import { visibleFinishLabel } from "../../cosmetics/card-foils";
 import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
@@ -48,6 +45,14 @@ import {
 } from "./SealedProductStill";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
+
+// Open another removes the focused button while the next pack resolves.
+// Keep keyboard commands in the modal without stealing focus from Close.
+function restoreOpeningFocus(button: HTMLButtonElement | null): void {
+  if (button?.closest("dialog")?.open && document.activeElement === document.body) {
+    button.focus({ preventScroll: true });
+  }
+}
 
 function isFoilFinish(finish: string | null | undefined): boolean {
   const normalized = (finish ?? "").trim().toLowerCase();
@@ -92,23 +97,22 @@ function PackCardSlot({
   onInspect: (rect: DOMRect) => void;
 }): ReactElement {
   const liRef = useRef<HTMLLIElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce || staged);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number; active: boolean }>({
-    rx: 0,
-    ry: 0,
-    active: false,
-  });
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (reduce) return;
+    const node = tiltRef.current;
+    if (!node) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    setTilt({ rx: -ny * 10, ry: nx * 12, active: true });
+    node.style.transform = `perspective(900px) rotateX(${(-ny * 10).toFixed(2)}deg) rotateY(${(nx * 12).toFixed(2)}deg) scale(1.045)`;
   };
 
   const handlePointerLeave = (): void => {
-    if (tilt.active) setTilt({ rx: 0, ry: 0, active: false });
+    const node = tiltRef.current;
+    if (node) node.style.transform = "";
   };
 
   const finishText = visibleFinishLabel(card.finish);
@@ -133,16 +137,10 @@ function PackCardSlot({
       }}
     >
       <div
+        ref={tiltRef}
         className={s.slotTilt}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
-        style={
-          tilt.active
-            ? {
-                transform: `perspective(900px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale(1.045)`,
-              }
-            : undefined
-        }
       >
         <motion.button
           type="button"
@@ -182,12 +180,6 @@ function PackCardSlot({
               className={s.backImage}
               src={MAGIC_CARD_BACK_URL}
               alt=""
-              onError={(event) => {
-                const image = event.currentTarget;
-                if (image.getAttribute("src") !== SPELLWAKE_CARD_BACK_URL) {
-                  image.src = SPELLWAKE_CARD_BACK_URL;
-                }
-              }}
             />
           </span>
           <span className={s.front}>
@@ -195,6 +187,9 @@ function PackCardSlot({
               url={card.faceUrl}
               name={card.name}
               finish={card.finish}
+              setCode={card.setCode}
+              collectorNumber={card.collectorNumber}
+              layout={card.layout}
               promoTypes={card.promoTypes}
               neonColor={card.neonColor}
               patternKind={card.patternKind}
@@ -202,6 +197,7 @@ function PackCardSlot({
               borderColor={card.borderColor}
               squareCorners={card.squareCorners}
               interactiveFoil={isUp && foil}
+              foilIdleMotion="hover-only"
               loading="eager"
             />
           </span>
@@ -246,23 +242,22 @@ function SealedGrantSlot({
   onInspect: (rect: DOMRect) => void;
 }): ReactElement {
   const liRef = useRef<HTMLLIElement>(null);
+  const tiltRef = useRef<HTMLDivElement>(null);
   const [hasSettled, setHasSettled] = useState(reduce);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number; active: boolean }>({
-    rx: 0,
-    ry: 0,
-    active: false,
-  });
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (reduce) return;
+    const node = tiltRef.current;
+    if (!node) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const nx = ((event.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
     const ny = ((event.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-    setTilt({ rx: -ny * 10, ry: nx * 12, active: true });
+    node.style.transform = `perspective(900px) rotateX(${(-ny * 10).toFixed(2)}deg) rotateY(${(nx * 12).toFixed(2)}deg) scale(1.045)`;
   };
 
   const handlePointerLeave = (): void => {
-    if (tilt.active) setTilt({ rx: 0, ry: 0, active: false });
+    const node = tiltRef.current;
+    if (node) node.style.transform = "";
   };
 
   return (
@@ -282,16 +277,10 @@ function SealedGrantSlot({
       }}
     >
       <div
+        ref={tiltRef}
         className={s.slotTilt}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
-        style={
-          tilt.active
-            ? {
-                transform: `perspective(900px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) scale(1.045)`,
-              }
-            : undefined
-        }
       >
         <button
           type="button"
@@ -334,7 +323,7 @@ function ZoomedSealedModel({
   const code = grant.setCode ?? "MTG";
   const symbol = useSetSymbol(code, grant.setName);
   const diceId = useActiveDiceId();
-  const showcase = useSetShowcaseArt(symbol.code ?? code, !grant.keyArtUrl);
+  const showcase = useSetShowcaseArt(symbol.code ?? code, grant.modelKind !== "booster_pack" || !grant.keyArtUrl);
   useEffect(() => {
     setModelReady(false);
   }, [grant.key]);
@@ -830,7 +819,7 @@ export function PackOpening({
                       {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
                       transition={{ duration: 0.18, ease: m.ease.arrive }}
                     >
-                      <ActionButton treatment="compact-form" onClick={skip}>
+                      <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={skip}>
                         Skip
                       </ActionButton>
                     </motion.div>
@@ -843,7 +832,7 @@ export function PackOpening({
                       {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
                       transition={{ duration: 0.2, ease: m.ease.arrive }}
                     >
-                      <ActionButton treatment="compact-form" onClick={revealAll}>
+                      <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={revealAll}>
                         Reveal all
                       </ActionButton>
                     </motion.div>
@@ -891,6 +880,9 @@ export function PackOpening({
                 url: inspectedCard.faceUrl,
                 name: inspectedCard.name,
                 finish: inspectedCard.finish,
+                setCode: inspectedCard.setCode,
+                layout: inspectedCard.layout,
+                collectorNumber: inspectedCard.collectorNumber,
                 promoTypes: inspectedCard.promoTypes,
                 neonColor: inspectedCard.neonColor,
                 patternKind: inspectedCard.patternKind,

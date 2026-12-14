@@ -147,19 +147,6 @@ export const footerSummary = style({
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-  selectors: {
-    '&[data-counting="true"]': {
-      color: t.ink.gold,
-      fontWeight: 500,
-    },
-  },
-});
-
-export const footerActions = style({
-  display: "flex",
-  alignItems: "center",
-  gap: "10px",
-  flexShrink: 0,
 });
 
 export const countdownTrack = style({
@@ -346,11 +333,18 @@ export const lobbyPrizeQty = qtyBadgeBase;
 
 /* Direction A: Spatial Seat Medallions (2–64 seats) & Team Containers */
 export const boxOptionStill = style({
-  width: "30px",
-  height: "30px",
+  width: "36px",
+  height: "36px",
   objectFit: "contain",
   flexShrink: 0,
   display: "block",
+  filter: "drop-shadow(0 3px 6px rgba(0, 0, 0, 0.45))",
+});
+
+export const deckOptionMeta = style({
+  fontSize: t.type.xs,
+  color: t.ink.muted,
+  lineHeight: 1.2,
 });
 
 // The search menu is portalled. Scope wrapping to the table's deck thumbnails.
@@ -564,7 +558,6 @@ export const checkRowSub = style({
 export const hostModalDialog = style({
   selectors: {
     "&&": {
-      maxHeight: "min(820px, calc(100dvh - 48px))",
       backgroundColor: stage.shellBg,
       background: stage.shellBg,
       border: `1px solid ${stage.shellBorder}`,

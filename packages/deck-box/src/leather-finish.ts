@@ -24,7 +24,9 @@ export function wearPattern(): HTMLCanvasElement {
   }));
   const total = octaves.reduce((sum, octave) => sum + octave.weight, 0);
   const ease = (t: number): number => t * t * (3 - 2 * t);
-  const context = surface(size, size);
+  // The ink mask reads these pixels back on the CPU. Keep the intermediate
+  // swatch CPU-backed so that read never drains unrelated WebGL work.
+  const context = surface(size, size, { willReadFrequently: true });
   const pixels = context.createImageData(size, size);
   for (let y = 0; y < size; y += 1) {
     for (let x = 0; x < size; x += 1) {
@@ -58,11 +60,15 @@ export function wearPattern(): HTMLCanvasElement {
   return wearCanvas;
 }
 
-export function surface(height = SIZE, width = SIZE): CanvasRenderingContext2D {
+export function surface(
+  height = SIZE,
+  width = SIZE,
+  options?: CanvasRenderingContext2DSettings,
+): CanvasRenderingContext2D {
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
-  const context = canvas.getContext("2d");
+  const context = canvas.getContext("2d", options);
   if (!context) throw new Error("Canvas textures are unavailable");
   return context;
 }
@@ -72,7 +78,7 @@ let abrasionMask: CanvasRenderingContext2D | undefined;
 export function leatherInkMask() {
   if (abrasionMask) return abrasionMask;
   const wear = wearPattern();
-  const inkMask = surface();
+  const inkMask = surface(SIZE, SIZE, { willReadFrequently: true });
   inkMask.drawImage(wear, 0, 0, SIZE, SIZE);
   const inkPixels = inkMask.getImageData(0, 0, SIZE, SIZE);
   for (let i = 0; i < inkPixels.data.length; i += 4) {

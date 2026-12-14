@@ -2590,15 +2590,13 @@ pub(super) fn parse_player_verb_frame(
             } else {
                 PlayerRef::TargetPlayer
             };
-            let set_to = |player, src| Effect::AdjustLife {
-                player,
-                amount: ValueExpr::PlayerStat {
-                    player: src,
-                    stat: crate::ast::PlayerStatKind::LifeTotal,
-                },
-                op: LifeOp::Set,
-            };
-            return Ok((vec![set_to(actor, other), set_to(other, actor)], ()));
+            return Ok((
+                vec![Effect::ExchangeLifeTotals {
+                    player_a: actor,
+                    player_b: other,
+                }],
+                (),
+            ));
         }
         // `exchange <player>'s life total with <subj>'s power/toughness`
         {
@@ -2635,49 +2633,12 @@ pub(super) fn parse_player_verb_frame(
                     None
                 };
                 if let Some(stat) = stat_opt {
-                    let stat_val = ValueExpr::ObjectStat {
-                        subject: Box::new(subj.clone()),
-                        stat,
-                    };
-                    let life_val = ValueExpr::PlayerStat {
-                        player: lp,
-                        stat: crate::ast::PlayerStatKind::LifeTotal,
-                    };
-                    let (p_expr, t_expr) = if stat == crate::ast::StatKind::Toughness {
-                        (
-                            ValueExpr::ObjectStat {
-                                subject: Box::new(subj.clone()),
-                                stat: crate::ast::StatKind::Power,
-                            },
-                            life_val,
-                        )
-                    } else {
-                        (
-                            life_val,
-                            ValueExpr::ObjectStat {
-                                subject: Box::new(subj.clone()),
-                                stat: crate::ast::StatKind::Toughness,
-                            },
-                        )
-                    };
                     return Ok((
-                        vec![
-                            Effect::AdjustLife {
-                                player: lp,
-                                amount: stat_val,
-                                op: LifeOp::Set,
-                            },
-                            mutate_obj(
-                                subj,
-                                ObjectMutation::SetDynamicBasePT {
-                                    power: p_expr,
-                                    toughness: t_expr,
-                                    add_types: crate::ast::CardTypeMask::EMPTY,
-                                    keep_existing_types: true,
-                                },
-                                Duration::Permanent,
-                            ),
-                        ],
+                        vec![Effect::ExchangeLifeWithStat {
+                            player: lp,
+                            subject: subj,
+                            stat,
+                        }],
                         (),
                     ));
                 }
@@ -3211,7 +3172,12 @@ pub(super) fn parse_player_verb_frame(
                 None
             }
         };
-        let _ = ts.eat_phrase(&["any", "number", "of", "times"]);
+        let any_times = ts.eat_phrase(&["any", "number", "of", "times"]);
+        let cost = if any_times {
+            Cost::PayCostAnyNumberOfTimes(Box::new(cost))
+        } else {
+            cost
+        };
         let pay_eff = mutate_player(actor, PlayerMutation::PayCost(cost), Duration::Instant);
         let mut out = if let Some(n) = up_to_times {
             vec![Effect::ForEach {
@@ -3868,6 +3834,50 @@ pub(super) fn parse_player_verb_frame(
                 }
             }
             return choose_char(CharacteristicKind::CardType);
+        }
+        // Bare card-type list without article (e.g. Turnabout: "Choose artifact, creature, or land.").
+        {
+            let ct_cp = ts.checkpoint();
+            let mut mask = crate::ast::CardTypeMask::EMPTY;
+            let mut count = 0usize;
+            let mut saw_or = false;
+            while let Some(w) = ts.peek_word() {
+                let low = w.to_ascii_lowercase();
+                let Some(bit) = crate::vocab::lookup_card_type(&low) else {
+                    break;
+                };
+                // Only singular bare card type names (never plural "artifacts", "creatures", etc.).
+                if low.ends_with('s') {
+                    break;
+                }
+                ts.next_word();
+                mask.0 |= bit.0;
+                count += 1;
+                let had_comma = ts.eat_comma();
+                if ts.eat_word("or") {
+                    saw_or = true;
+                    continue;
+                }
+                if had_comma {
+                    continue;
+                }
+                break;
+            }
+            let at_boundary = ts.is_eof() || {
+                let b_cp = ts.checkpoint();
+                let ok = ts.eat_period()
+                    || ts.eat_semicolon()
+                    || (ts.eat_comma()
+                        && ts
+                            .peek_word()
+                            .is_some_and(|w| w.eq_ignore_ascii_case("then")));
+                ts.restore(b_cp);
+                ok
+            };
+            if count >= 2 && saw_or && at_boundary {
+                return choose_char(CharacteristicKind::CardTypeFrom(mask));
+            }
+            ts.restore(ct_cp);
         }
         if ts.eat_phrase(&["a", "permanent", "type"]) {
             return choose_char(CharacteristicKind::PermanentType);
@@ -4844,13 +4854,10 @@ pub(super) fn parse_player_verb_frame(
                 (),
             ));
         }
-        if ts.eat_any_phrase(&[
-            &["those", "counters"],
-            &["those", "counter"],
-            &["all", "of", "them"],
-            &["them", "all"],
-            &["them"],
-        ]) {
+        let is_those_counters = ts.eat_any_phrase(&[&["those", "counters"], &["those", "counter"]]);
+        if is_those_counters
+            || ts.eat_any_phrase(&[&["all", "of", "them"], &["them", "all"], &["them"]])
+        {
             let subject = if ts.eat_word("from") {
                 parse_subject_ref(ts)?
             } else {
@@ -4860,7 +4867,11 @@ pub(super) fn parse_player_verb_frame(
                 vec![mutate_obj(
                     subject,
                     ObjectMutation::RemoveCounters {
-                        kind: CounterKind::Any,
+                        kind: if is_those_counters {
+                            CounterKind::ReferencedByObject
+                        } else {
+                            CounterKind::Any
+                        },
                         count: None,
                         all: true,
                     },

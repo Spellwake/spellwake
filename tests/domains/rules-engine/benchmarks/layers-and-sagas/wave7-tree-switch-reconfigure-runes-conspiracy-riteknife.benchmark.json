@@ -1,0 +1,598 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/wave7-tree-switch-reconfigure-runes-conspiracy-riteknife",
+  "title": "Wave 7 Layers & Attachments: Tree of Perdition P/T Switch, Reconfigure under Dress Down, Rune of Might + Dress Down Timestamps, Conspiracy vs Arcane Adaptation, Rakdos Riteknife GrantingSource",
+  "category": "layers-and-sagas",
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "301.5c",
+        "summary": "Reconfigure stops Equipment from being a creature in Layer 4 before Dress Down Layer 6."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Base P/T setting (Tree of Perdition) applies in Layer 7b before P/T switching in Layer 7d."
+      },
+      {
+        "rule": "613.7",
+        "summary": "Granted static abilities from Auras/Equipment obey Layer 6 timestamp order against Dress Down."
+      },
+      {
+        "rule": "205.3m",
+        "summary": "Conspiracy replaces creature types whereas Arcane Adaptation adds them."
+      },
+      {
+        "rule": "201.5",
+        "summary": "A granted ability naming the granting Equipment refers to that Equipment, not the equipped creature."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit)."
+  },
+  "required_capabilities": [
+    "layers.layer7d-switch",
+    "layers.reconfigure",
+    "layers.granted-static-timestamps",
+    "layers.creature-type-replace",
+    "abilities.granting-source"
+  ],
+  "cards": {
+    "tree": {
+      "name": "Tree of Perdition",
+      "oracle_id": "0cdece2a-0bdf-4e6d-9ddc-4a8d58b2ec29",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature \u2014 Plant",
+      "oracle_text": "Defender\n{T}: Exchange target opponent's life total with this creature's toughness.",
+      "power": "0",
+      "toughness": "13"
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "inside_out": {
+      "name": "Inside Out",
+      "oracle_id": "623d9db1-a3af-4a1c-9643-975de364e073",
+      "mana_cost": "{1}{U/R}",
+      "type_line": "Instant",
+      "oracle_text": "Switch target creature's power and toughness until end of turn.\nDraw a card."
+    },
+    "lizard": {
+      "name": "Lizard Blades",
+      "oracle_id": "f6314e50-a610-4fff-8f60-803d23460ff0",
+      "mana_cost": "{1}{R}",
+      "type_line": "Artifact Creature \u2014 Equipment Lizard",
+      "oracle_text": "Double strike\nEquipped creature has double strike.\nReconfigure {2} ({2}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "bear": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature \u2014 Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "greaves": {
+      "name": "Lightning Greaves",
+      "oracle_id": "ca204b66-8d0c-431a-8d34-282f7c2d17da",
+      "mana_cost": "{2}",
+      "type_line": "Artifact \u2014 Equipment",
+      "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}"
+    },
+    "rune": {
+      "name": "Rune of Might",
+      "oracle_id": "7826ce52-2fcc-422e-817e-6040de70f5f1",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment \u2014 Aura Rune",
+      "oracle_text": "Enchant permanent\nWhen this Aura enters, draw a card.\nAs long as enchanted permanent is a creature, it gets +1/+1 and has trample.\nAs long as enchanted permanent is an Equipment, it has \"Equipped creature gets +1/+1 and has trample.\""
+    },
+    "conspiracy": {
+      "name": "Conspiracy",
+      "oracle_id": "775d284d-0884-4ae3-a1b5-2b2a50a895b4",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a creature type.\nCreatures you control are the chosen type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield."
+    },
+    "riteknife": {
+      "name": "Rakdos Riteknife",
+      "oracle_id": "43a2bd01-3fce-4191-a08a-1e379c7770b0",
+      "mana_cost": "{2}",
+      "type_line": "Artifact \u2014 Equipment",
+      "oracle_text": "Equipped creature gets +1/+0 for each blood counter on this Equipment and has \"{T}, Sacrifice a creature: Put a blood counter on Rakdos Riteknife.\"\n{B}{R}, Sacrifice this Equipment: Target player sacrifices a permanent of their choice for each blood counter on this Equipment.\nEquip {2}"
+    },
+    "goblin": {
+      "name": "Raging Goblin",
+      "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
+      "mana_cost": "{R}",
+      "type_line": "Creature \u2014 Goblin Berserker",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "tree-of-perdition-switched-layer-7b-then-7d",
+      "name": "Switched Tree of Perdition (3/16 -> 16/3) exchanges toughness with 20-life P2 -> P2 at 3 life, Tree becomes 23/3",
+      "summary": "Exchanging toughness uses current toughness (3) for P2s new life, sets base toughness to 20 in Layer 7b (+3/+3 in 7c = 3/23), then Layer 7d switches P/T to 23/3.",
+      "rules": [
+        "119.5",
+        "613.4b",
+        "613.4c",
+        "613.4d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tree",
+            "card": "tree",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gg",
+            "card": "giant_growth",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "io",
+            "card": "inside_out",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "gg",
+            "target": "tree",
+            "description": "P1 casts Giant Growth on Tree of Perdition (3/16)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Giant Growth resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "io",
+            "target": "tree",
+            "description": "P1 casts Inside Out on Tree of Perdition (16/3)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Inside Out resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "tree",
+            "target": "p2",
+            "description": "P1 activates Tree of Perdition targeting P2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Exchange resolves."
+          },
+          "checkpoint": {
+            "id": "p2-at-3-tree-23-3",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p2",
+                "life": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "tree",
+                "power": 23,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "reconfigure-lizard-blades-stays-attached-under-dress-down",
+      "name": "Attached Reconfigure Lizard Blades stays attached under Dress Down (Layer 4 before Layer 6)",
+      "summary": "Attached Lizard Blades stops being a creature in Layer 4, so Dress Down in Layer 6 does not strip its abilities or unattach it.",
+      "rules": [
+        "301.5c",
+        "613.1d",
+        "613.1f",
+        "702.151a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lizard",
+            "card": "lizard",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear"
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "dd",
+            "description": "P1 casts Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Dress Down resolves."
+          },
+          "checkpoint": {
+            "id": "lizard-blades-still-attached",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "lizard",
+                "attached_to": "bear"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rune-of-might-granted-trample-removed-by-later-dress-down",
+      "name": "Later Dress Down removes Trample granted via Rune of Might on an Equipment (CR 613.7)",
+      "summary": "Rune of Might (T3) grants the Equipment a static ability granting Trample; Dress Down (T4) has a later timestamp in Layer 6 and strips Trample from the equipped creature while +1/+1 in Layer 7c remains.",
+      "rules": [
+        "613.1f",
+        "613.4c",
+        "613.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "timestamp_order": 1
+          },
+          {
+            "alias": "greaves",
+            "card": "greaves",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear",
+            "timestamp_order": 2
+          },
+          {
+            "alias": "rune",
+            "card": "rune",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "greaves",
+            "timestamp_order": 3
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "dd",
+            "description": "P1 casts Dress Down (T4 > Rune T3)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Dress Down resolves."
+          },
+          "checkpoint": {
+            "id": "bear-3-3-no-trample",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "bear",
+                "abilities": [
+                  "trample"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "conspiracy-replaces-creature-types-whereas-arcane-adaptation-adds",
+      "name": "Conspiracy (Goblin) replaces Grizzly Bears Bear subtype with Goblin only",
+      "summary": "Conspiracy says creatures are the chosen type (replacing existing creature types), unlike Arcane Adaptation which adds it.",
+      "rules": [
+        "205.3m",
+        "613.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "B": 5
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "consp",
+            "card": "conspiracy",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "consp",
+            "description": "P1 casts Conspiracy naming Goblin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Conspiracy enters naming Goblin."
+          },
+          "checkpoint": {
+            "id": "bear-is-only-goblin",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "bear",
+                "subtypes": [
+                  "Goblin"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rakdos-riteknife-blood-counter-on-equipment",
+      "name": "Activating Rakdos Riteknifes granted ability puts the blood counter on Rakdos Riteknife, not the equipped creature",
+      "summary": "CR 201.5: The name Rakdos Riteknife inside the granted ability refers to the granting Equipment (GrantingSource), not the equipped creature.",
+      "rules": [
+        "201.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "goblin",
+            "card": "goblin",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "knife",
+            "card": "riteknife",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "bear",
+            "sacrifice": "goblin",
+            "description": "P1 activates Grizzly Bears granted Rakdos Riteknife ability sacrificing Raging Goblin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Ability resolves putting a blood counter on Rakdos Riteknife."
+          },
+          "checkpoint": {
+            "id": "blood-counter-on-riteknife",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "knife",
+                "counter": "blood",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "bear",
+                "counter": "blood",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

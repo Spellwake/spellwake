@@ -349,10 +349,13 @@ impl EffectWindow {
         let mut journal = RulesJournal::default();
         let shuffled = if should_shuffle {
             let shuffle_before = next.rules_snapshot(None)?;
-            let (window, next_entropy, shuffle) = next
-                .window
-                .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
+            let shuffle_owner = bound.search_exile_owner().unwrap_or(actor);
+            let (window, next_entropy, shuffle) =
+                next.window.search_shuffle(shuffle_owner, entropy)?;
             next.window = window;
+            if let Some(cur) = next.resolution_cursor_mut() {
+                cur.env.invalidate_look_only_library(shuffle_owner);
+            }
             next.emit_from(
                 EventCause::Instruction {
                     entry: bound.entry(),
@@ -865,9 +868,7 @@ impl EffectWindow {
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
         use crate::program::{AffectedPlayers, ResolvingPlayer};
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), searcher)?;
+        let opponents = self.opponents_of(searcher)?;
         let mut limit: Option<usize> = None;
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
             let StaticContinuousAbility::EventReplacement {
@@ -960,9 +961,7 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), searcher)?;
+        let opponents = self.opponents_of(searcher)?;
         let mut best: Option<(u64, SeatId)> = None;
         for perm in evaluated
             .objects
@@ -1045,9 +1044,7 @@ impl EffectWindow {
         use crate::characteristics::{
             ReplaceableEvent, StaticContinuousAbility, StaticReplacementAction,
         };
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), searcher)?;
+        let opponents = self.opponents_of(searcher)?;
         let mut best: Option<(u64, SeatId, bool, bool)> = None;
         for perm in evaluated
             .objects
@@ -1199,6 +1196,7 @@ impl EffectWindow {
                     one_shot_group: None,
                     alt_cost: None,
                     exile_if_would_go_to_graveyard: false,
+                    cost_reduction: None,
                 });
             }
             next.emit_from(
@@ -1227,6 +1225,9 @@ impl EffectWindow {
             let shuffle_before = next.rules_snapshot(None)?;
             let (window, next_entropy, shuffle_rec) = next.window.search_shuffle(owner, entropy)?;
             next.window = window;
+            if let Some(cur) = next.resolution_cursor_mut() {
+                cur.env.invalidate_look_only_library(owner);
+            }
             next.emit_from(
                 EventCause::Instruction {
                     entry: bound.entry(),
@@ -1346,12 +1347,14 @@ impl EffectWindow {
                 let mut journal = RulesJournal::default();
                 let shuffled = if filter.shuffle {
                     let shuffle_before = next.rules_snapshot(None)?;
-                    let (window, next_entropy, shuffle) = next.window.search_shuffle_to_top(
-                        bound.search_exile_owner().unwrap_or(actor),
-                        selected,
-                        entropy,
-                    )?;
+                    let shuffle_owner = bound.search_exile_owner().unwrap_or(actor);
+                    let (window, next_entropy, shuffle) =
+                        next.window
+                            .search_shuffle_to_top(shuffle_owner, selected, entropy)?;
                     next.window = window;
+                    if let Some(cur) = next.resolution_cursor_mut() {
+                        cur.env.invalidate_look_only_library(shuffle_owner);
+                    }
                     next.emit_from(
                         EventCause::Instruction {
                             entry: bound.entry(),
@@ -1545,10 +1548,13 @@ impl EffectWindow {
         );
         let shuffled = if should_shuffle {
             let shuffle_before = next.rules_snapshot(None)?;
-            let (window, next_entropy, shuffle) = next
-                .window
-                .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
+            let shuffle_owner = bound.search_exile_owner().unwrap_or(actor);
+            let (window, next_entropy, shuffle) =
+                next.window.search_shuffle(shuffle_owner, entropy)?;
             next.window = window;
+            if let Some(cur) = next.resolution_cursor_mut() {
+                cur.env.invalidate_look_only_library(shuffle_owner);
+            }
             next.emit_from(
                 EventCause::Instruction {
                     entry: bound.entry(),
@@ -1866,6 +1872,9 @@ impl EffectWindow {
                     let (window, next_entropy, shuffle) =
                         next.window.search_shuffle_to_top(owner, None, entropy)?;
                     next.window = window;
+                    if let Some(cur) = next.resolution_cursor_mut() {
+                        cur.env.invalidate_look_only_library(owner);
+                    }
                     next.emit_from(
                         EventCause::Instruction {
                             entry: bound.entry(),
@@ -2814,10 +2823,13 @@ impl EffectWindow {
         );
         let shuffled = if should_shuffle {
             let shuffle_before = self.rules_snapshot(None)?;
-            let (window, next_entropy, shuffle) = self
-                .window
-                .search_shuffle(bound.search_exile_owner().unwrap_or(actor), entropy)?;
+            let shuffle_owner = bound.search_exile_owner().unwrap_or(actor);
+            let (window, next_entropy, shuffle) =
+                self.window.search_shuffle(shuffle_owner, entropy)?;
             self.window = window;
+            if let Some(cur) = self.resolution_cursor_mut() {
+                cur.env.invalidate_look_only_library(shuffle_owner);
+            }
             self.emit_from(
                 EventCause::Instruction {
                     entry: bound.entry(),

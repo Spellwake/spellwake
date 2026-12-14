@@ -22,12 +22,13 @@ import {
   Upload,
 } from "@spellwake/ui/icons";
 import {
-  renderCardFrameToPngBytes,
+  supportsNyxFrame,
   type CardFrameBorder,
   type CardFrameEffect,
   type CardFrameStyle,
   type CardSecurityStamp,
   type CardWatermarkId,
+  type CardShowcaseFamily,
 } from "@spellwake/card-renderer";
 import {
   ActionButton,
@@ -35,6 +36,7 @@ import {
   ConfirmationDialog,
   MultiSelect,
   SelectMenu,
+  isLongOptionList,
   SplitStageBackdrop,
   TextField,
   Tooltip,
@@ -60,7 +62,9 @@ import {
 } from "@spellwake/application-contracts";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { UnsavedChangesDialog } from "../../components/UnsavedChangesDialog";
-import { visibleFinishLabel } from "../../cosmetics/card-foils";
+import { exportPrintingPng } from "../../custom-cards/export-printing";
+import { supportsOriginalFoil, updatePrintingStyle } from "../../custom-cards/card-printing";
+import { ORIGINAL_FRAME_FOIL, visibleFinishLabel } from "../../cosmetics/card-foils";
 import { embedMetadataInPng } from "../../custom-cards/codec";
 import {
   hasActiveSetRulesPlugin,
@@ -95,9 +99,11 @@ import {
   CUSTOM_FOIL_FINISHES,
   CUSTOM_FRAME_EFFECTS,
   CUSTOM_FRAME_STYLES,
+  CUSTOM_SHOWCASE_FAMILIES,
   CUSTOM_SECURITY_STAMPS,
   CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
+  DEFAULT_PICKER_BUILTIN_ICON_ID,
   bakeAndSaveCustomCardFaces,
   buildCustomCardFrameInput,
   countCardsInCustomSet,
@@ -244,6 +250,7 @@ export function CustomCardBuilderPage({
       return [
         createDefaultPrintingFromRevision({
           cardId: existingCard.id,
+          primaryPrinting: existingCard.currentRevision.primaryPrinting,
           visualFrameAccents: existingCard.currentRevision.visualFrameAccents,
           flavorTexts: existingCard.currentRevision.flavorTexts,
           artist: existingCard.currentRevision.art[0]?.artist ?? "",
@@ -296,6 +303,7 @@ export function CustomCardBuilderPage({
           : [
               createDefaultPrintingFromRevision({
                 cardId: existingCard.id,
+                primaryPrinting: existingCard.currentRevision.primaryPrinting,
                 visualFrameAccents:
                   existingCard.currentRevision.visualFrameAccents,
                 flavorTexts: existingCard.currentRevision.flavorTexts,
@@ -339,7 +347,7 @@ export function CustomCardBuilderPage({
     "builtin",
   );
   const [newSetBuiltinIcon, setNewSetBuiltinIcon] =
-    useState<BuiltinSetIconId>("gem");
+    useState<BuiltinSetIconId>(DEFAULT_PICKER_BUILTIN_ICON_ID);
   const [newSetUploadedIcon, setNewSetUploadedIcon] = useState<string | null>(
     null,
   );
@@ -402,6 +410,7 @@ export function CustomCardBuilderPage({
     (nextLayout: CustomCardLayout) => {
       const nextIsTwoFaced = TWO_FACE_CUSTOM_CARD_LAYOUTS.has(nextLayout);
       setLayout(nextLayout);
+      setPrintings((prev) => prev.map((p) => updatePrintingStyle(p, {}, nextLayout)));
       setFaces((prev) => {
         const nextFace0 = applyLayoutDefaultsToFace0(
           prev[0] ?? createEmptyDraftFace("Untitled Card"),
@@ -439,11 +448,11 @@ export function CustomCardBuilderPage({
   const updateActivePrinting = useCallback(
     (patch: Partial<CustomCardPrinting>) => {
       setPrintings((prev) =>
-        prev.map((p) => (p.id === activePrinting.id ? { ...p, ...patch } : p)),
+        prev.map((p) => (p.id === activePrinting.id ? updatePrintingStyle(p, patch, layout) : p)),
       );
       setIsDirty(true);
     },
-    [activePrinting.id],
+    [activePrinting.id, layout],
   );
 
   // Live Stage 1 + Stage 2 compilation as rules or set plugin change
@@ -571,6 +580,10 @@ export function CustomCardBuilderPage({
     [layout, rarity, resolvedFaces, faceIndex, effectiveActivePrinting, activeSet],
   );
   const previewUrl = useCustomCardPreviewUrl(frameInput, 150);
+  const nyxAvailable = supportsNyxFrame(frameInput);
+  const frameTreatments = CUSTOM_FRAME_EFFECTS.filter(
+    (effect) => effect.value !== "nyxtouched" || nyxAvailable,
+  );
 
   const hasRulesText = faces.some(
     (f) => stripCardRichMarkup(f.oracleText).trim().length > 0,
@@ -766,7 +779,7 @@ export function CustomCardBuilderPage({
     setNewSetName("");
     setNewSetCode("");
     setNewSetIconKind("builtin");
-    setNewSetBuiltinIcon("gem");
+    setNewSetBuiltinIcon(DEFAULT_PICKER_BUILTIN_ICON_ID);
     setNewSetUploadedIcon(null);
     setNewSetCreatureTypes([]);
     setNewSetCustomSubtypes([]);
@@ -1013,6 +1026,7 @@ export function CustomCardBuilderPage({
       ...(activePrinting.securityStamp !== undefined
         ? { securityStamp: activePrinting.securityStamp }
         : {}),
+      showcaseFamily: activePrinting.showcaseFamily ?? null,
       watermark: activePrinting.watermark ?? null,
       flavorTexts: [...activePrinting.flavorTexts] as [string, string],
       artist: activePrinting.artist,
@@ -1062,6 +1076,7 @@ export function CustomCardBuilderPage({
         defense: f.defense,
         colorIndicator: f.colorIndicator,
       })),
+      primaryPrinting: { finish: primaryPrinting.finish, frameStyle: primaryPrinting.frameStyle ?? "modern" },
       visualFrameAccents: faces.map((f, idx) =>
         resolvePrintingFaceAccent(
           primaryPrinting,
@@ -1170,7 +1185,7 @@ export function CustomCardBuilderPage({
       rarity,
       faces: resolvedFaces,
       printing: sanitizedPrintings[0] ?? primaryPrinting,
-      customSet: activeSet,
+      customSet: availableSets.find((set) => set.id === primaryPrinting.setId) ?? availableSets[0] ?? null,
       apiOrigin: source.apiOrigin,
       bearer: source.bearer,
     });
@@ -1195,6 +1210,7 @@ export function CustomCardBuilderPage({
       collectorNote: activeSet
         ? `${activeSet.code.toUpperCase()} #${primaryPrinting.collectorNumber}`
         : null,
+      finish: primaryPrinting.finish,
       frameStyle: primaryPrinting.frameStyle ?? "modern",
       borderColor: primaryPrinting.borderColor ?? "black",
       ...(primaryPrinting.frameEffects && primaryPrinting.frameEffects.length > 0
@@ -1203,6 +1219,7 @@ export function CustomCardBuilderPage({
       ...(primaryPrinting.securityStamp && primaryPrinting.securityStamp !== "auto"
         ? { securityStamp: primaryPrinting.securityStamp }
         : {}),
+      showcaseFamily: primaryPrinting.showcaseFamily ?? null,
       watermark: primaryPrinting.watermark ?? null,
       setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
       collectorNumber: primaryPrinting.collectorNumber?.trim() || null,
@@ -1358,6 +1375,7 @@ export function CustomCardBuilderPage({
         defense: f.defense,
         colorIndicator: f.colorIndicator,
       })),
+      primaryPrinting: { finish: primaryPrinting.finish, frameStyle: primaryPrinting.frameStyle ?? "modern" },
       visualFrameAccents: faces.map((f, idx) =>
         resolvePrintingFaceAccent(
           primaryPrinting,
@@ -1416,7 +1434,7 @@ export function CustomCardBuilderPage({
         idx === 0 ? { ...f, name: `${f.name.trim() || "Untitled Card"} (Copy)` } : f,
       ),
       printing: sanitizedPrintings[0] ?? primaryPrinting,
-      customSet: activeSet,
+      customSet: availableSets.find((set) => set.id === primaryPrinting.setId) ?? availableSets[0] ?? null,
       apiOrigin: source.apiOrigin,
       bearer: source.bearer,
     });
@@ -1430,9 +1448,7 @@ export function CustomCardBuilderPage({
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-");
     try {
-      const pngBytes = await renderCardFrameToPngBytes(frameInput, {
-        width: 1062,
-      });
+      const pngBytes = await exportPrintingPng(frameInput, effectiveActivePrinting.finish);
       const embedded = embedMetadataInPng(pngBytes, buildCardFile());
       const copy = new Uint8Array(embedded.byteLength);
       copy.set(embedded);
@@ -1529,7 +1545,7 @@ export function CustomCardBuilderPage({
   };
 
   return (
-    <section className={builderCss.page} aria-label="Custom card builder">
+    <section className={`${builderCss.page} ${s.studioPage}`} aria-label="Custom card builder">
       <TaskHeader
         back={{ label: "Custom Cards", onActivate: leave }}
         title={faces[0]?.name || "Untitled Card"}
@@ -1569,7 +1585,7 @@ export function CustomCardBuilderPage({
                 }
               >
                 <span className={s.headerPlayabilityDot} aria-hidden="true" />
-                <span>{statusLabel}</span>
+                <span className={s.headerPlayabilityText}>{statusLabel}</span>
               </span>
               {showCompileSpinner && (
                 <span
@@ -1673,6 +1689,7 @@ export function CustomCardBuilderPage({
                 <div className={s.printingPickerWrap}>
                   <SelectMenu
                     label="Printing"
+                    searchable={isLongOptionList(printings.length)}
                     size="compact"
                     value={activePrinting.id}
                     options={(() => {
@@ -1708,6 +1725,7 @@ export function CustomCardBuilderPage({
                           return {
                             value: p.id,
                             label,
+                            keywords: [pSet?.code, numPart, p.finish, p.label].join(" "),
                             ...(pSet
                               ? {
                                   leading: (
@@ -1723,6 +1741,7 @@ export function CustomCardBuilderPage({
                         }),
                         {
                           value: ADD_PRINTING_VALUE,
+                          action: true,
                           label: "Add new printing",
                           leading: <Plus size={14} />,
                           dividerBefore: true,
@@ -2162,6 +2181,7 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Set</span>
                       <SelectMenu
                         label="Custom Set"
+                        searchable={isLongOptionList(availableSets.length)}
                         value={activePrinting.setId ?? activeSet?.id ?? NO_SET_VALUE}
                         options={[
                           ...availableSets.map((set) => ({
@@ -2181,6 +2201,7 @@ export function CustomCardBuilderPage({
                             ? [
                                 {
                                   value: EDIT_SET_VALUE,
+                                  action: true,
                                   label: `Edit ${activeSet.name}`,
                                   leading: <Pencil size={14} />,
                                   dividerBefore: true,
@@ -2189,6 +2210,7 @@ export function CustomCardBuilderPage({
                             : []),
                           {
                             value: CREATE_SET_VALUE,
+                            action: true,
                             label: "Create new set",
                             leading: <Plus size={14} />,
                             dividerBefore: !activeSet,
@@ -2262,6 +2284,19 @@ export function CustomCardBuilderPage({
                         }
                       />
                     </div>
+                    {activePrinting.frameStyle === "showcase" && layout === "normal" && (
+                      <div className={s.fieldGroup}>
+                        <span className={s.fieldLabel}>Showcase treatment</span>
+                        <SelectMenu
+                          label="Showcase treatment"
+                          value={activePrinting.showcaseFamily ?? ""}
+                          options={CUSTOM_SHOWCASE_FAMILIES}
+                          onValueChange={(val) =>
+                            updateActivePrinting({ showcaseFamily: val ? (val as CardShowcaseFamily) : null })
+                          }
+                        />
+                      </div>
+                    )}
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame color</span>
                       <SelectMenu
@@ -2306,8 +2341,6 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Border</span>
                       <SelectMenu
                         label="Border color"
-                        searchable
-                        searchPlaceholder="Search borders…"
                         value={activePrinting.borderColor ?? "black"}
                         disabled={
                           activePrinting.frameStyle === "borderless" ||
@@ -2328,8 +2361,6 @@ export function CustomCardBuilderPage({
                       <span className={s.fieldLabel}>Security stamp</span>
                       <SelectMenu
                         label="Security stamp"
-                        searchable
-                        searchPlaceholder="Search security stamps…"
                         value={activePrinting.securityStamp ?? "auto"}
                         options={CUSTOM_SECURITY_STAMPS.map((item) => ({
                           value: item.value,
@@ -2349,11 +2380,11 @@ export function CustomCardBuilderPage({
                     <MultiSelect
                       label="Frame treatments"
                       placeholder="None"
-                      options={CUSTOM_FRAME_EFFECTS.map((effect) => effect.label)}
+                      options={frameTreatments.map((effect) => effect.label)}
                       values={(activePrinting.frameEffects ?? [])
                         .map(
                           (val) =>
-                            CUSTOM_FRAME_EFFECTS.find((e) => e.value === val)
+                            frameTreatments.find((e) => e.value === val)
                               ?.label ?? null,
                         )
                         .filter((lbl): lbl is string => lbl !== null)}
@@ -2361,10 +2392,14 @@ export function CustomCardBuilderPage({
                         const next: CardFrameEffect[] = selectedLabels
                           .map(
                             (lbl) =>
-                              CUSTOM_FRAME_EFFECTS.find((e) => e.label === lbl)
+                              frameTreatments.find((e) => e.label === lbl)
                                 ?.value ?? null,
                           )
                           .filter((val): val is CardFrameEffect => val !== null);
+                        // Retain a saved Nyx choice when switching styles temporarily.
+                        if (!nyxAvailable && activePrinting.frameEffects?.includes("nyxtouched")) {
+                          next.push("nyxtouched");
+                        }
                         updateActivePrinting({ frameEffects: next });
                       }}
                     />
@@ -2467,10 +2502,9 @@ export function CustomCardBuilderPage({
                         searchable
                         searchPlaceholder="Search finishes…"
                         value={activePrinting.finish}
-                        options={CUSTOM_FOIL_FINISHES.map((item) => ({
-                          value: item.value,
-                          label: item.label,
-                        }))}
+                        options={CUSTOM_FOIL_FINISHES.filter(
+                          ({ value }) => value !== ORIGINAL_FRAME_FOIL || supportsOriginalFoil(layout),
+                        )}
                         onValueChange={(finish) =>
                           updateActivePrinting({ finish })
                         }

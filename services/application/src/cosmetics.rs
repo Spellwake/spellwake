@@ -23,19 +23,43 @@ pub struct AppearanceSelection {
         skip_serializing_if = "Option::is_none"
     )]
     pub pet_id: Option<Uuid>,
+    /// Optional card wear effect ID (omitted when Near Mint / default).
+    #[serde(
+        default,
+        deserialize_with = "crate::identifiers::nullable_uuid",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub card_effect_id: Option<Uuid>,
+    /// Optional sleeve wear effect ID (omitted when Near Mint / default).
+    #[serde(
+        default,
+        deserialize_with = "crate::identifiers::nullable_uuid",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sleeve_effect_id: Option<Uuid>,
+    /// Optional playmat effect ID (omitted when Clean / default).
+    #[serde(
+        default,
+        deserialize_with = "crate::identifiers::nullable_uuid",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub playmat_effect_id: Option<Uuid>,
 }
 
 impl AppearanceSelection {
     /// Validate catalogue identities before invoking a canonical writer.
     ///
     /// # Errors
-    /// Returns an error for a nil cosmetic identity, including an explicit sleeve, playmat or pet.
+    /// Returns an error for a nil cosmetic identity, including any explicit optional slot.
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.back_id.is_nil()
             || self.sleeve_id.is_some_and(|id| id.is_nil())
             || self.dice_id.is_nil()
             || self.pet_id.is_some_and(|id| id.is_nil())
             || self.playmat_id.is_some_and(|id| id.is_nil())
+            || self.card_effect_id.is_some_and(|id| id.is_nil())
+            || self.sleeve_effect_id.is_some_and(|id| id.is_nil())
+            || self.playmat_effect_id.is_some_and(|id| id.is_nil())
         {
             return Err("invalid cosmetic selection");
         }
@@ -114,6 +138,18 @@ mod tests {
         );
         with_pet["appearance"]["petId"] = json!(Uuid::nil());
         assert!(serde_json::from_value::<ChangeProfileDefaults>(with_pet).is_err());
+        let mut with_effects = defaults.clone();
+        with_effects["appearance"]["cardEffectId"] = json!(Uuid::new_v4());
+        with_effects["appearance"]["sleeveEffectId"] = json!(Uuid::new_v4());
+        with_effects["appearance"]["playmatEffectId"] = json!(Uuid::new_v4());
+        assert!(
+            serde_json::from_value::<ChangeProfileDefaults>(with_effects.clone())
+                .unwrap()
+                .validate()
+                .is_ok()
+        );
+        with_effects["appearance"]["cardEffectId"] = json!(Uuid::nil());
+        assert!(serde_json::from_value::<ChangeProfileDefaults>(with_effects).is_err());
         let mut missing = defaults.clone();
         missing.as_object_mut().unwrap().remove("expected");
         assert!(serde_json::from_value::<ChangeProfileDefaults>(missing).is_err());

@@ -16,11 +16,17 @@ export const dialog = style({
   minWidth: "680px",
   backgroundColor: stage.shellBg,
   background: stage.shellBg,
+  backdropFilter: "none",
+  WebkitBackdropFilter: "none",
   border: `1px solid ${stage.shellBorder}`,
   borderRadius: stage.shellRadius,
   boxShadow: stage.shellShadow,
   padding: 0,
   selectors: {
+    "&&": {
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+    },
     [compact]: { width: "min(460px, calc(100% - 24px))", minWidth: 0 },
   },
 });
@@ -109,12 +115,11 @@ export const backdropVignette = style({
 export const glow = style({
   position: "absolute",
   zIndex: 1,
-  width: "210px",
-  height: "270px",
-  borderRadius: "28px",
+  width: "280px",
+  height: "340px",
+  borderRadius: "50%",
   background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.18) 0%, rgba(168, 86, 62, 0.08) 48%, transparent 74%)",
-  filter: "blur(24px)",
+    "radial-gradient(ellipse at center, rgba(215, 183, 124, 0.16) 0%, rgba(168, 86, 62, 0.07) 42%, rgba(168, 86, 62, 0.02) 66%, transparent 82%)",
   pointerEvents: "none",
 });
 

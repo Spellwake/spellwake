@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/mdfc-graveyard-flicker-nameless-objects-animate-dead-stifle-and-suspend-haste",
   "title": "MDFC graveyard land lock under Weathered Runestone, Courser/Sun Titan/Flickerwisp MDFC faces, nameless Cybermen vs Maelstrom Pulse, Stifled cross-zone Animate Dead and Quintorius flicker, and Suspend indefinite haste",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

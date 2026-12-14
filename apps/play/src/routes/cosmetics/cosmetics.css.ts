@@ -29,6 +29,10 @@ export const modalShell = style({
   background: "#191d27",
   borderColor: "rgba(255, 255, 255, 0.11)",
   selectors: {
+    "&&": {
+      backdropFilter: "none",
+      WebkitBackdropFilter: "none",
+    },
     '&&:not([data-presentation="drawer"])': {
       width: "min(1060px, 92vw)",
       minWidth: "min(760px, 92vw)",
@@ -102,12 +106,11 @@ export const showcaseChamber = style({
 export const showcaseGlow = style({
   position: "absolute",
   zIndex: 1,
-  width: "220px",
-  height: "280px",
-  borderRadius: "28px",
+  width: "296px",
+  height: "356px",
+  borderRadius: "50%",
   background:
-    "radial-gradient(circle, rgba(215, 183, 124, 0.16) 0%, rgba(168, 86, 62, 0.07) 48%, transparent 74%)",
-  filter: "blur(26px)",
+    "radial-gradient(ellipse at center, rgba(215, 183, 124, 0.14) 0%, rgba(168, 86, 62, 0.06) 42%, rgba(168, 86, 62, 0.015) 66%, transparent 82%)",
   pointerEvents: "none",
 });
 export const stageTiltInner = style({
@@ -118,7 +121,9 @@ export const stageTiltInner = style({
   transform:
     "perspective(840px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
+  selectors: {
+    "&:hover": { willChange: "transform" },
+  },
 });
 export const catalogPane = style({
   position: "relative",
@@ -231,13 +236,8 @@ export const stageBottomOverlay = style({
       zIndex: -1,
       pointerEvents: "none",
       background:
-        "radial-gradient(72% 84% at 50% 74%, rgba(16, 19, 26, 0.5) 0%, rgba(16, 19, 26, 0.22) 56%, transparent 100%)",
-      backdropFilter: "blur(16px) saturate(1.06)",
-      WebkitBackdropFilter: "blur(16px) saturate(1.06)",
-      WebkitMaskImage:
-        "radial-gradient(74% 82% at 50% 74%, #000 42%, rgba(0, 0, 0, 0.55) 68%, transparent 100%)",
-      maskImage:
-        "radial-gradient(74% 82% at 50% 74%, #000 42%, rgba(0, 0, 0, 0.55) 68%, transparent 100%)",
+        /* token-allow: radial bottom scrim over live 3D canvas (no backdrop-filter blur to keep orbit drag smooth) */
+        "radial-gradient(78% 92% at 50% 82%, rgba(11, 14, 21, 0.82) 0%, rgba(11, 14, 21, 0.44) 56%, transparent 100%)",
     },
   },
   "@media": {
@@ -503,38 +503,6 @@ export const filterRow = style({
   justifyContent: "space-between",
   gap: "14px",
   flexWrap: "wrap",
-});
-export const filterToggle = style({
-  position: "relative",
-  display: "inline-flex",
-  alignItems: "center",
-  padding: "3px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  background: "rgba(12, 15, 22, 0.68)",
-  flexShrink: 0,
-});
-export const filterTab = style({
-  position: "relative",
-  appearance: "none",
-  minHeight: "36px",
-  padding: "0 20px",
-  border: "1px solid transparent",
-  borderRadius: "999px",
-  background: "transparent",
-  color: "rgba(226, 224, 214, 0.72)",
-  font: `500 14.5px/1 ${shellTokens.sans}`,
-  cursor: "pointer",
-  transition: "color 150ms ease",
-  selectors: {
-    "&:hover:not([aria-selected='true'])": {
-      color: "#f2deb0",
-    },
-    '&[aria-selected="true"]': {
-      color: "#fff3d2",
-    },
-    "&:focus-visible": focus,
-  },
 });
 export const searchWrap = style({
   flex: "1 1 200px",

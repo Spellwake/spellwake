@@ -14,6 +14,7 @@ import { ImageOff } from "@spellwake/ui/icons";
 import { CardsIcon } from "@spellwake/ui";
 import { loadFoilCardStage } from "@spellwake/booster-pack";
 import {
+  originalFoilFrame,
   parseCardTreatment,
   type CardBorderColor,
   type NeonInkColor,
@@ -92,6 +93,9 @@ export function CardFace({
   url,
   name,
   finish,
+  setCode,
+  layout,
+  collectorNumber,
   promoTypes,
   neonColor,
   patternKind,
@@ -100,6 +104,7 @@ export function CardFace({
   squareCorners = false,
   contentWarning = false,
   interactiveFoil = false,
+  foilIdleMotion,
   reportStatus = false,
   pending = false,
   onStateChange,
@@ -109,6 +114,9 @@ export function CardFace({
   name: string;
   /** Optional card finish label covering all 18 WebGL2 foil treatments. */
   finish?: string | null | undefined;
+  setCode?: string | null | undefined;
+  layout?: string | null | undefined;
+  collectorNumber?: string | null | undefined;
   /** Optional Scryfall/MTGJSON promoTypes (neonink*, stepandcompleat, manafoil, serialized, etc.). */
   promoTypes?: readonly string[] | null | undefined;
   /** Optional explicit Neon Ink color override. */
@@ -125,6 +133,8 @@ export function CardFace({
   contentWarning?: boolean | undefined;
   /** Mounts the real interactive 3D WebGL2 foil shader (used in CardInspector & Live Opener). */
   interactiveFoil?: boolean;
+  /** Controls passive idle animation when `interactiveFoil` is enabled. */
+  foilIdleMotion?: "shimmer" | "hover-only";
   /** Suppresses the small corner finish tag when the host renders its own stage badge. */
   hideFinishTag?: boolean;
   /** Says "Loading artwork…" over the frame while the face loads, as the inspector does. */
@@ -147,6 +157,7 @@ export function CardFace({
   const retryTimerRef = useRef<number | null>(null);
   const treatment = parseCardTreatment(finish, promoTypes, serialNumber);
   const foilId = treatment.finish;
+  const originalFrame = treatment.originalFrame ?? originalFoilFrame(foilId, setCode, layout, collectorNumber);
   const resolvedNeon = neonColor ?? treatment.neonColor;
   const resolvedPattern = patternKind ?? treatment.patternKind;
   const isFoil = foilId !== "nonfoil";
@@ -269,7 +280,7 @@ export function CardFace({
 
   const stillKey =
     source && isFoil
-      ? `${source}|${foilId}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}|${resolvedSerial ?? ""}|${borderColor ?? ""}|${squareCorners ? "1" : "0"}`
+      ? `${source}|${foilId}|${originalFrame ?? ""}|${resolvedNeon ?? ""}|${resolvedPattern ?? ""}|${resolvedSerial ?? ""}|${borderColor ?? ""}|${squareCorners ? "1" : "0"}`
       : null;
   const cachedStill = stillKey ? (FOIL_STILL_CACHE.get(stillKey) ?? null) : null;
   const activeStill =
@@ -297,6 +308,7 @@ export function CardFace({
         mod.renderFoilCardStill({
           url: source,
           finish: foilId,
+          originalFrame,
           ...(resolvedNeon ? { neonColor: resolvedNeon } : {}),
           ...(resolvedPattern ? { patternKind: resolvedPattern } : {}),
           ...(resolvedSerial ? { serialNumber: resolvedSerial } : {}),
@@ -321,6 +333,7 @@ export function CardFace({
     state,
     wantsInteractiveStage,
     foilId,
+    originalFrame,
     resolvedNeon,
     resolvedPattern,
     resolvedSerial,
@@ -354,7 +367,7 @@ export function CardFace({
   const handleCssTiltMove = wantsCssTilt
     ? (event: PointerEvent<HTMLSpanElement>) => {
         const el = faceRef.current;
-        if (!el || event.pointerType === "touch") return;
+        if (!el || (event.pointerType === "touch" && !el.closest("[data-zoom-card]"))) return;
         if (
           typeof window !== "undefined" &&
           window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -363,8 +376,8 @@ export function CardFace({
         }
         const rect = el.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) return;
-        const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        const ny = ((event.clientY - rect.top) / rect.height) * 2 - 1;
+        const nx = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
+        const ny = Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height) * 2 - 1));
         const rx = (-ny * 10).toFixed(2);
         const ry = (nx * 12).toFixed(2);
         el.style.transition = "transform 70ms ease-out";
@@ -446,11 +459,13 @@ export function CardFace({
           <FoilCardCanvas
             url={source}
             finish={foilId}
+            originalFrame={originalFrame}
             {...(resolvedNeon ? { neonColor: resolvedNeon } : {})}
             {...(resolvedPattern ? { patternKind: resolvedPattern } : {})}
             {...(resolvedSerial ? { serialNumber: resolvedSerial } : {})}
             {...(borderColor ? { borderColor } : {})}
             {...(squareCorners ? { squareCorners } : {})}
+            {...(foilIdleMotion ? { idleMotion: foilIdleMotion } : {})}
             {...(wantsHoverFoilStage ? { pointerTarget: hoverContainer } : {})}
             onReady={() => setStageReady(true)}
           />

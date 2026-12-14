@@ -1,3 +1,4 @@
+import { loadSleeveFilm, applySleeveFilm } from "../benchmarks/browser-rendering/src/sleeve-film";
 import * as THREE from "../packages/rank-emblem/node_modules/three";
 import { OrbitControls } from "../packages/rank-emblem/node_modules/three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "../packages/rank-emblem/node_modules/three/examples/jsm/environments/RoomEnvironment.js";
@@ -13,7 +14,7 @@ import {
 } from "../benchmarks/browser-rendering/src/playmats";
 import { createTabletopMicroDetailSet } from "../packages/game-scene/src/micro-detail-maps";
 
-type CameraPresetId = "overview" | "sleeve" | "deck" | "playmat" | "felt";
+type CameraPresetId = "overview" | "sleeve" | "deck" | "playmat";
 type CompareMode = "split" | "upgraded" | "original";
 
 const CAMERA_PRESETS: Record<
@@ -44,54 +45,7 @@ const CAMERA_PRESETS: Record<
     label: "Neoprene Playmat Bevel",
     note: "Beveled black neoprene base: flat rubber edge (left) vs. stippled anti-slip rubber normal map (right). Playmat artwork top stays crisp and deep obsidian with zero milky wash.",
   },
-  felt: {
-    pos: [0.0, 1.85, 6.65],
-    target: [0.0, 0.0, 3.65],
-    label: "Woven Felt Tabletop Close-Up",
-    note: "Procedural wool-baize felt fallback table: flat color gradient (left) vs. woven cloth warp/weft normal map (right).",
-  },
 };
-
-function createFeltCanvasTexture(): THREE.CanvasTexture {
-  const size = 512;
-  const canvas = document.createElement("canvas");
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext("2d");
-  if (ctx) {
-    const gradient = ctx.createRadialGradient(
-      size * 0.5,
-      size * 0.42,
-      size * 0.04,
-      size * 0.5,
-      size * 0.5,
-      size * 0.72,
-    );
-    gradient.addColorStop(0, "#506149");
-    gradient.addColorStop(0.52, "#42503e");
-    gradient.addColorStop(1, "#303d31");
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, size, size);
-
-    const image = ctx.getImageData(0, 0, size, size);
-    const data = image.data;
-    let seed = 7319;
-    for (let i = 0; i < data.length; i += 4) {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
-      const noise = ((seed >>> 24) / 255 - 0.5) * 10;
-      data[i] = Math.min(255, Math.max(0, (data[i] ?? 0) + noise));
-      data[i + 1] = Math.min(255, Math.max(0, (data[i + 1] ?? 0) + noise));
-      data[i + 2] = Math.min(255, Math.max(0, (data[i + 2] ?? 0) + noise));
-    }
-    ctx.putImageData(image, 0, 0);
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(2, 2);
-  return texture;
-}
 
 function createOrnateSleeveBackTexture(): THREE.CanvasTexture {
   const w = 512;
@@ -159,7 +113,6 @@ function buildPlaymatShape(unitW: number, unitH: number, cornerR: number): THREE
 }
 
 interface SideMaterials {
-  felt: THREE.MeshStandardMaterial;
   playmatBase: THREE.MeshStandardMaterial;
   playmatTop: THREE.MeshPhysicalMaterial;
   sleeveBack: THREE.MeshPhysicalMaterial;
@@ -207,16 +160,15 @@ function bootstrap() {
   const genMs = performance.now() - t0;
   genTimeEl.textContent = `${genMs.toFixed(2)} ms`;
 
-  // Tune felt normal tiling for this close-up table patch (mirrors 180x120 table density)
-  microDetail.feltWeaveNormal.repeat.set(9.0, 9.0);
 
+  const loader = new THREE.TextureLoader();
+  const film = loadSleeveFilm("matte", (url) => loader.load(url));
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
   for (const t of [
-    microDetail.matteSleeveNormal,
-    microDetail.matteSleeveRoughness,
+    film.normal,
+    film.surface,
     microDetail.deckStackEdgeNormal,
     microDetail.neopreneRubberNormal,
-    microDetail.feltWeaveNormal,
   ]) {
     t.anisotropy = maxAniso;
   }
@@ -247,8 +199,6 @@ function bootstrap() {
   scene.add(sweepLight);
 
   // Shared textures
-  const feltTex = createFeltCanvasTexture();
-  feltTex.anisotropy = maxAniso;
   const sleeveArtTex = createOrnateSleeveBackTexture();
   sleeveArtTex.anisotropy = maxAniso;
 
@@ -289,20 +239,7 @@ function bootstrap() {
     const group = new THREE.Group();
     const xCenter = sideSign * 2.55;
 
-    // 1. Procedural felt tabletop half
-    const feltMat = new THREE.MeshStandardMaterial({
-      map: feltTex,
-      roughness: 0.94,
-      metalness: 0.0,
-      normalScale: new THREE.Vector2(0.14, 0.14),
-    });
-    const feltMesh = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 11.5), feltMat);
-    feltMesh.rotation.x = -Math.PI / 2;
-    feltMesh.position.set(xCenter, 0, 0.6);
-    feltMesh.receiveShadow = true;
-    group.add(feltMesh);
-
-    // 2. Real 3D beveled neoprene playmat (exact ExtrudeGeometry + mapped top from live-match-scene.ts)
+    // 1. Real 3D beveled neoprene playmat (exact ExtrudeGeometry + mapped top from live-match-scene.ts)
     const playmatBaseMat = new THREE.MeshStandardMaterial({
       color: 0x0e1116,
       roughness: 0.92,
@@ -337,7 +274,7 @@ function bootstrap() {
     playmatGroup.add(topMesh);
     group.add(playmatGroup);
 
-    // 3. Near Mint Matte TCG Sleeve Back (propped at a gentle 24-deg inspection easel angle + flat partner)
+    // 2. Near Mint Matte TCG Sleeve Back (propped at a gentle 24-deg inspection easel angle + flat partner)
     const sleeveStockMat = new THREE.MeshStandardMaterial({
       color: 0x182233,
       roughness: 0.68,
@@ -373,7 +310,7 @@ function bootstrap() {
     sleeveSpecimen.add(backMesh);
     group.add(sleeveSpecimen);
 
-    // 4. 60-Card Library Stack (exact instanced deckLayerGeo stack + top sleeve back)
+    // 3. 60-Card Library Stack (exact instanced deckLayerGeo stack + top sleeve back)
     const deckEdgeMat = new THREE.MeshStandardMaterial({
       color: 0x263144,
       roughness: 0.72,
@@ -418,7 +355,6 @@ function bootstrap() {
     return {
       group,
       mats: {
-        felt: feltMat,
         playmatBase: playmatBaseMat,
         playmatTop: playmatTopMat,
         sleeveBack: sleeveBackMat,
@@ -432,15 +368,16 @@ function bootstrap() {
   const rightSide = buildTableSide(1);
 
   function applyMicroDetail(mats: SideMaterials, enabled: boolean) {
-    mats.felt.normalMap = enabled ? microDetail.feltWeaveNormal : null;
     mats.playmatBase.normalMap = enabled ? microDetail.neopreneRubberNormal : null;
     mats.playmatTop.sheen = 0.0;
-    mats.sleeveBack.normalMap = enabled ? microDetail.matteSleeveNormal : null;
-    mats.sleeveBack.roughnessMap = enabled ? microDetail.matteSleeveRoughness : null;
-    mats.sleeveStock.normalMap = enabled ? microDetail.matteSleeveNormal : null;
+    if (enabled) applySleeveFilm(mats.sleeveBack, film);
+    else {
+      mats.sleeveBack.normalMap = null;
+      mats.sleeveBack.roughnessMap = mats.sleeveBack.aoMap = null;
+    }
+    mats.sleeveStock.normalMap = enabled ? film.normal : null;
     mats.deckEdge.normalMap = enabled ? microDetail.deckStackEdgeNormal : null;
 
-    mats.felt.needsUpdate = true;
     mats.playmatBase.needsUpdate = true;
     mats.playmatTop.needsUpdate = true;
     mats.sleeveBack.needsUpdate = true;

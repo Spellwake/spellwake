@@ -8,7 +8,7 @@ import { SelectMenu, type SelectOption } from "@spellwake/ui";
 import type { LobbyDeckOption } from "./TableLobbyView";
 import * as s from "./table-lobby.css";
 
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
 
 export function TableDeckPicker({
@@ -43,6 +43,13 @@ export function TableDeckPicker({
               className={s.boxOptionStill}
             />
           ),
+          ...(d.lentByHost
+            ? {
+                secondary: (
+                  <span className={s.deckOptionMeta}>Borrowed from host</span>
+                ),
+              }
+            : {}),
           ...(d.hasIssues
             ? {
                 trailing: <span className={s.deckOptionIssue}>Issues</span>,
@@ -61,6 +68,7 @@ export function TableDeckPicker({
       searchPlaceholder="Search decks…"
       placeholder="Select a deck…"
       emptyMessage={decks.length ? "No matching decks" : "No eligible decks"}
+      menuOffset={inLobby ? 30 : 5}
       value={value}
       options={deckOptions}
       disabled={disabled}

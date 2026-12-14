@@ -139,6 +139,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@spellwake/application-contracts": "workspace:*",
+        "@spellwake/booster-pack": "workspace:*",
         "@spellwake/stage-3d": "workspace:*",
         "spellwake-renderer-benchmark": "workspace:*",
         "three": "0.186.0",

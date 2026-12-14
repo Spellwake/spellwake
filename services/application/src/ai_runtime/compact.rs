@@ -786,6 +786,30 @@ pub fn compact_prompt_with_knowledge(
                         }
                     }
                 }
+                // Pre-register any stack targets (including currently-resolving stack entries
+                // omitted from `snapshot.stack`) under the `st` prefix so `expand_target_string`
+                // preserves `PlayerTarget::Stack`.
+                fn pre_register_stack_targets(val: &Value, codec: &mut HandleCodec) {
+                    match val {
+                        Value::Array(arr) => {
+                            for item in arr {
+                                pre_register_stack_targets(item, codec);
+                            }
+                        }
+                        Value::Object(map) => {
+                            if map.get("kind").and_then(Value::as_str) == Some("stack")
+                                && let Some(sh) = map.get("handle").and_then(Value::as_str)
+                            {
+                                codec.alias(sh, "st");
+                            }
+                            for child in map.values() {
+                                pre_register_stack_targets(child, codec);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                pre_register_stack_targets(domain, &mut codec);
             }
             let mut d_obj = Map::new();
             d_obj.insert("id".into(), Value::String(short));
@@ -1279,7 +1303,7 @@ fn schema_mode_for_domain(domain: &PlayerDomain, kind: DecisionKind) -> SchemaMo
             PlayerPromptDomain::Text { .. }
             | PlayerPromptDomain::Artist
             | PlayerPromptDomain::ArtistExcluding { .. } => SchemaMode::DecisionPromptText,
-            PlayerPromptDomain::Targets { .. } => SchemaMode::DecisionOnly,
+            PlayerPromptDomain::Targets { .. } => SchemaMode::DecisionPromptTargets,
         },
     }
 }
@@ -1339,6 +1363,7 @@ enum SchemaMode {
     DecisionPromptPartition,
     DecisionPromptDistribution,
     DecisionPromptText,
+    DecisionPromptTargets,
     PriorityOnly,
 }
 
@@ -1638,6 +1663,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
         )],
     );
     let prompt_reply_text = variant("text", vec![("value", s())]);
+    let prompt_reply_targets = variant("targets", vec![("targets", arr(target.clone(), 1000))]);
     let prompt_reply_all = json!({
         "anyOf": [
             prompt_reply_objects.clone(),
@@ -1648,6 +1674,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             prompt_reply_partition.clone(),
             prompt_reply_distribution.clone(),
             prompt_reply_text.clone(),
+            prompt_reply_targets.clone(),
         ]
     });
     let choice_prompt = |reply: Value| variant("prompt-choice", vec![("reply", reply)]);
@@ -1906,6 +1933,27 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
                 ("payment", opt_payment.clone()),
             ],
         ),
+        variant(
+            "pay-to-ignore-static",
+            vec![
+                ("source", s()),
+                ("ability", json!({ "type": "integer", "minimum": 0 })),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
+        variant("reveal-companion", vec![("card", s())]),
+        variant(
+            "companion-put-into-hand",
+            vec![("card", s()), ("payment", opt_payment.clone())],
+        ),
+        variant(
+            "augment",
+            vec![
+                ("source", s()),
+                ("host", s()),
+                ("payment", opt_payment.clone()),
+            ],
+        ),
         variant("discard-special-action", vec![("source", s())]),
         variant(
             "activate-ability",
@@ -2075,6 +2123,7 @@ fn build_compact_reply_schema(mode: SchemaMode) -> Value {
             choose_with(choice_prompt(prompt_reply_distribution))
         }
         SchemaMode::DecisionPromptText => choose_with(choice_prompt(prompt_reply_text)),
+        SchemaMode::DecisionPromptTargets => choose_with(choice_prompt(prompt_reply_targets)),
         SchemaMode::PriorityOnly => json!({ "anyOf": priority_variants }),
         SchemaMode::All => {
             let mut all = priority_variants;
@@ -2254,6 +2303,8 @@ mod tests {
             stack: vec![],
             decisions: vec![],
             cast_offers: None,
+            land_play_offers: None,
+            has_priority_action: None,
         }
     }
 
@@ -2450,7 +2501,7 @@ mod tests {
     }
 
     #[test]
-    fn compact_schema_covers_all_34_actions_and_all_31_choices() {
+    fn compact_schema_covers_all_38_actions_and_all_31_choices() {
         let all_schema = compact_reply_json_schema();
         let action_variants = all_schema["properties"]["action"]["anyOf"]
             .as_array()
@@ -2490,19 +2541,23 @@ mod tests {
             "play-land-with-entry-color",
             "play-land-with-entry-reveal",
             "discard-special-action",
+            "pay-to-ignore-static",
+            "reveal-companion",
+            "companion-put-into-hand",
+            "augment",
             "pass",
             "choose",
             "concede",
             "cast-batch",
         ];
-        assert_eq!(expected_actions.len(), 34);
+        assert_eq!(expected_actions.len(), 38);
         for k in expected_actions {
             assert!(
                 action_kinds.contains(k),
                 "missing action kind in schema: {k}"
             );
         }
-        assert_eq!(action_kinds.len(), 34);
+        assert_eq!(action_kinds.len(), 38);
 
         let dec_schema = compact_decision_reply_schema();
         let choice_variants = dec_schema["properties"]["action"]["properties"]["response"]["anyOf"]
@@ -2621,6 +2676,7 @@ mod tests {
             (
                 DecisionKind::Modes,
                 PlayerDomain::TriggerModes {
+                    source: None,
                     minimum: 0,
                     maximum: 0,
                     distinct_targets: false,
@@ -2721,6 +2777,7 @@ mod tests {
                     objects: vec![h(611)],
                     minimum: rc("1"),
                     maximum: rc("1"),
+                    untap_constraints: None,
                 },
                 "objects",
             ),
@@ -2912,6 +2969,7 @@ mod tests {
                 legal_targets: vec![],
                 cost_text: "{2}{R}".into(),
                 pay_sources: vec![],
+                taps: vec![],
                 payment: None,
                 sample_action: Some(PlayerAction::CastWithResources {
                     adventure: false,

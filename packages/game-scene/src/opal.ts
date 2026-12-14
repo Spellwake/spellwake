@@ -27,7 +27,7 @@ export const opal = companion({
       create(table) {
         const scene = new T.Group();
         const innerCamera = new T.PerspectiveCamera(29, 1, 0.04, 24);
-        const side = table ? 192 : 594;
+        const side = table ? 128 : 256;
         const contents = new T.Scene();
         contents.add(...petLights());
         contents.background = new T.Color(0.006, 0.084, 0.101);
@@ -129,10 +129,25 @@ export const opal = companion({
         // Project the treasure from the viewer's direction into the gel in local coordinates.
         // Keep this pass independent of the shared preview atlas and of other seats.
         const focus = V(0, 0.9, 0);
+        const lastRenderedEye = V(Infinity, Infinity, Infinity);
+        let lastRenderedT = -Infinity;
+        let lastDrawT = 0;
+        let lastDrawFlaring = false;
+        let innerDirty = true;
         shell.onBeforeRender = (renderer, host, camera) => {
           const eye = uniforms.observer.value;
           camera.getWorldPosition(eye);
           shell.worldToLocal(eye);
+          if (
+            !innerDirty &&
+            contents.environment === host.environment &&
+            eye.distanceToSquared(lastRenderedEye) < 1e-4
+          ) {
+            return;
+          }
+          innerDirty = false;
+          lastRenderedT = lastDrawT;
+          lastRenderedEye.copy(eye);
           innerCamera.position
             .copy(eye)
             .sub(focus)
@@ -151,12 +166,15 @@ export const opal = companion({
           contents.environment = host.environment;
           const previous = renderer.getRenderTarget();
           const clear = renderer.autoClear;
+          const scissorTest = renderer.getScissorTest();
           try {
+            renderer.setScissorTest(false);
             renderer.setRenderTarget(target);
             renderer.autoClear = true;
             renderer.render(contents, innerCamera);
           } finally {
             renderer.setRenderTarget(previous);
+            renderer.setScissorTest(scissorTest);
             renderer.autoClear = clear;
           }
         };
@@ -184,6 +202,16 @@ export const opal = companion({
             bubble.dispose();
           },
           draw(t, a) {
+            const flaring = a > -0.25 && a < 3.46;
+            lastDrawT = t;
+            if (
+              flaring ||
+              flaring !== lastDrawFlaring ||
+              Math.abs(t - lastRenderedT) >= (table ? 0.06 : 0.033)
+            ) {
+              innerDirty = true;
+            }
+            lastDrawFlaring = flaring;
             const b = Math.max(0, a);
             const wave = (t0: number, omega: number, damp: number) => {
               const q = Math.max(0, b - t0);

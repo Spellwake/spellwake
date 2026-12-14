@@ -12,12 +12,13 @@ pub use commander_opening::{CommanderWorker, ReleaseOpeningWorker, open_commande
 mod config;
 mod controller;
 pub use controller::{
-    NativeControllerSnapshot, NativeControllerViewOutcome, NativeProbeOutcome,
+    NativeActingSeat, NativeControllerSnapshot, NativeControllerViewOutcome, NativeProbeOutcome,
     NativeScreenshotViewOutcome, probe_candidates_on_scope,
 };
 mod history;
 mod qualified_opening;
 pub use qualified_opening::open_qualified_game_from_env;
+pub(crate) use qualified_opening::{OpenGameOutcome, open_qualified_game_with_runtime};
 mod replay;
 pub(crate) use history::NativeHistoryRead;
 pub(crate) use replay::NativeReplayRead;
@@ -81,6 +82,7 @@ pub struct NativeGameRuntime {
     store: NativeArtifactStore,
     recovery: NativeRecoveryBudget,
     checkpoints: lifecycle::CheckpointCache,
+    views: view::VerifiedViewCache,
     revisions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<Uuid, tokio::sync::broadcast::Sender<u64>>>,
     >,
@@ -149,6 +151,7 @@ impl NativeGameRuntime {
             store,
             recovery,
             checkpoints: lifecycle::CheckpointCache::new(),
+            views: view::VerifiedViewCache::new(),
             revisions: std::sync::Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             #[cfg(test)]
             hook: None,
@@ -273,9 +276,7 @@ impl NativeGameRuntime {
             NativeReadOutcome::Refused(refusal) => Ok(refusal.into()),
         }
     }
-    /// Compose only within the actual recovered/SQL-issued View scope. The result
-    /// Project a live read-only spectator snapshot for an authorized non-participant
-    /// (e.g. an event Spectator Host or policy-authorized viewer).
+    /// Only the permitted checkpoint can supply spectator-visible state.
     pub(crate) fn with_spectator_view<T>(
         &self,
         repository: &NativeSourceRepository,
@@ -287,60 +288,78 @@ impl NativeGameRuntime {
         request.validate().map_err(|_| invalid())?;
         let access =
             match repository.spectator_access(actor, request.game_id, request.context_id)? {
-                NativeHumanAccessOutcome::Granted(access) => access,
-                NativeHumanAccessOutcome::Unauthorized => {
-                    return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unauthorized));
-                }
-                NativeHumanAccessOutcome::Unavailable => {
-                    return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
+                NativeReadOutcome::Ready(access) => access,
+                NativeReadOutcome::Refused(reason) => {
+                    return Ok(NativeReadOutcome::Refused(reason));
                 }
             };
-        let recovered = match repository.recover_cached(
-            request.game_id,
-            &self.store,
-            &self.programs,
-            self.recovery.clone(),
-            &self.checkpoints,
-        ) {
-            Ok(Some(recovered)) => recovered,
-            Ok(None) => return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable)),
-            Err(error) => return Err(error),
+        let project = |checkpoint: &NativeCheckpoint| {
+            let provenance = checkpoint.provenance().ok_or_else(invalid)?;
+            let display = NativeImmutableDisplay::new(&self.programs, provenance)
+                .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
+            let binding = checkpoint
+                .binding(access.seat())
+                .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+            NativeScope::new(checkpoint.state(), binding)
+                .map_err(|error| NativeSourceError(Failure::Bridge(error)))?
+                .project_spectator(access.through.clone(), &display, access.hands(every_hand))
+                .map_err(cuts::projection_error)
         };
-        if !access.matches_source(&recovered) {
+        let mut delayed = None;
+        let recovered = if access.at_tip() {
+            repository.recover_cached(
+                request.game_id,
+                &self.store,
+                &self.programs,
+                self.recovery.clone(),
+                &self.checkpoints,
+            )?
+        } else {
+            // Observe the verified walk without issuing or storing any seat views.
+            repository.recover_observed(
+                request.game_id,
+                &self.store,
+                &self.programs,
+                &mut self.recovery.clone(),
+                &mut |_, _, group, checkpoint, _| {
+                    let [event] = group.events.as_slice() else {
+                        return Err(invalid());
+                    };
+                    if event.sequence == access.through {
+                        if delayed.is_some()
+                            || group.state_ref != *checkpoint.reference()
+                            || group.accepted_revision != checkpoint.basis().revision
+                        {
+                            return Err(invalid());
+                        }
+                        delayed = Some(project(checkpoint)?);
+                    }
+                    Ok(())
+                },
+            )?
+        };
+        let Some(recovered) = recovered else {
+            return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable));
+        };
+        if !access.matches(&recovered) {
             return Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale));
         }
-        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
-        let display = NativeImmutableDisplay::new(&self.programs, provenance)
-            .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
-        let metadata = NativeProjectionMetadata {
-            through_event_sequence: recovered.source().last_event_sequence().clone(),
-            deadline_at: None,
-            disclosure: NativeDisclosure::LiveParticipant,
+        let snapshot = if access.at_tip() {
+            project(recovered.checkpoint())?
+        } else {
+            delayed.ok_or_else(invalid)?
         };
-        let _ = every_hand;
-        let issued =
-            repository.issue_human_view(&self.store, &access, &recovered, &metadata, &display)?;
-        let mut snapshot = issued.into_snapshot();
-        // Spectators never receive interactive action prompts.
-        snapshot.decisions.clear();
         let value = compose(snapshot)?;
-        // Recheck spectator authorization before releasing the snapshot.
         match repository.spectator_access(actor, request.game_id, request.context_id)? {
-            NativeHumanAccessOutcome::Granted(fresh) if fresh.matches_source(&recovered) => {
+            NativeReadOutcome::Ready(fresh) if fresh.still_permits(&access) => {
                 Ok(NativeReadOutcome::Ready(value))
             }
-            NativeHumanAccessOutcome::Granted(_) => {
-                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale))
-            }
-            NativeHumanAccessOutcome::Unauthorized => {
-                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unauthorized))
-            }
-            NativeHumanAccessOutcome::Unavailable => {
-                Ok(NativeReadOutcome::Refused(NativeReadRefusal::Unavailable))
-            }
+            NativeReadOutcome::Ready(_) => Ok(NativeReadOutcome::Refused(NativeReadRefusal::Stale)),
+            NativeReadOutcome::Refused(reason) => Ok(NativeReadOutcome::Refused(reason)),
         }
     }
 
+    /// Compose only within the actual recovered/SQL-issued View scope. The result
     /// is owned; borrowed native state/registry cannot escape this callback.
     /// Refresh complete access after composition, including on composition errors.
     pub(crate) fn with_human_view<T>(
@@ -395,12 +414,13 @@ impl NativeGameRuntime {
         };
         #[cfg(test)]
         self.observe_delivery(TestDeliveryStage::Issue, repository, &recovered);
-        let issued = match repository.issue_human_view(
+        let issued = match repository.issue_human_view_cached(
             &self.store,
             &access,
             &recovered,
             &metadata,
             &display,
+            Some((&self.views, self.programs.identity().hex())),
         ) {
             Ok(issued) => issued,
             Err(error) => {

@@ -139,18 +139,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     vec3 d1=dFdx(vViewPosition), d2=dFdy(vViewPosition);
     float plates=0.;
     if(vInfo.z<3.5||vInfo.z>8.5){
-      vec3 seed=vLocal*16.;
-      vec3 cell=floor(seed);
-      vec3 fractal=fract(seed);
-      float a=8.,b=8.;
-      for(int i=-1;i<2;i++)for(int j=-1;j<2;j++)for(int k=-1;k<2;k++){
-        vec3 stepCell=vec3(i,j,k), at=cell+stepCell;
-        vec3 d=stepCell-fractal+.23+.54*vec3(hash3(at),hash3(at-9.11),hash3(at+23.11));
-        float r=dot(d,d);
-        b=min(b,max(a,r));
-        a=min(a,r);
-      }
-      plates=smoothstep(.009,.269,b-a);
+      plates=smoothstep(.26,.74,noise3(vLocal*22.)*.65+noise3(vLocal*44.)*.35);
     }
     float h=.000286*plates+.000173*fine+.00007*noise3(vLocal*266.);
     h+=.00048*pow(noise3(vLocal*36.),1.6);
@@ -181,6 +170,8 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     #include <opaque_fragment>`,
         );
   };
+  mat.customProgramCacheKey = () =>
+    tabletop ? "cinder-body-tabletop-v1" : "cinder-body-studio-v1";
   const noise = `
 float hash3(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 float noise3(vec3 p){
@@ -238,10 +229,11 @@ mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x),mix(hash3(i+vec3(0,1,1)),
  vec3 r0=(-.5-cam)/rd,r1=(.5-cam)/rd;
  float t0=max(max(min(r0.x,r1.x),min(r0.y,r1.y)),min(r0.z,r1.z));
  float t1=min(min(max(r0.x,r1.x),max(r0.y,r1.y)),max(r0.z,r1.z));
- float stepSize=(t1-t0)/72.;
- vec3 q=cam+rd*(t0+.5*stepSize)+.5;
+ float stepSize=(t1-t0)/${tabletop ? "28." : "36."};
+ float jitter=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(0.06711056,0.00583715))));
+ vec3 q=cam+rd*(t0+jitter*stepSize)+.5;
  vec3 col=vec3(0.);
- for(int i=0;i<72;i++){
+ for(int i=0;i<${tabletop ? "28" : "36"};i++){
    vec3 uv=q;
    #ifndef TAIL
    uv.y+=.055*uv.x*sin(13.*uv.x-9.*time);
@@ -727,6 +719,9 @@ export async function loadCinder(base: string) {
         pick,
         flare(t: number) {
           if (t - start >= duration) start = t;
+        },
+        isFlaring(t: number) {
+          return start >= 0 && t - start < duration;
         },
         tick(time: number, reduced: boolean, offset: number) {
           const age = time - start;

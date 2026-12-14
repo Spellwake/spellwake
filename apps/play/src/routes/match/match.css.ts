@@ -129,16 +129,33 @@ export const sideDecisions = style({
 });
 
 /** Which source's damage is being assigned (DA-04 to DA-06): a chip each, with what it has assigned. */
+export const damageHeader = style({
+  position: "absolute",
+  top: "calc(env(safe-area-inset-top) + clamp(66PX, 10vh, 92PX))",
+  selectors: {
+    ':root[data-shell="compact"][data-orientation="portrait"] &': {
+      top: "calc(env(safe-area-inset-top) + 144PX)",
+    },
+  },
+  left: "50%",
+  transform: "translateX(-50%)",
+  maxWidth: "min(90vw, 640PX)",
+  width: "max-content",
+  zIndex: 5,
+  pointerEvents: "auto",
+});
 export const damageSources = style({
   display: "flex",
   flexWrap: "wrap",
-  justifyContent: "flex-end",
+  justifyContent: "center",
   gap: "8px",
   width: "100%",
+  maxHeight: "14vh",
+  overflowY: "auto",
 });
 export const damageChip = style({
   appearance: "none",
-  flex: "1 1 0",
+  flex: "1 1 140px",
   minWidth: 0,
   display: "flex",
   alignItems: "center",
@@ -189,6 +206,7 @@ export const damageThumb = style({
   boxShadow: `0 0 0 1px ${glassEdge}`,
 });
 export const damageReadout = style({
+  selectors: { [`${damageSources} + &`]: { display: "none" } },
   display: "flex",
   alignItems: "center",
   gap: "10px",
@@ -269,6 +287,148 @@ export const settingGroup = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   paddingInline: "4px",
+});
+export const controlsSectionHeading = style({
+  margin: "14px 6px 4px",
+  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
+  letterSpacing: "0.08em",
+  textTransform: "uppercase",
+  color: t.ink.muted,
+  selectors: {
+    "&:first-child": {
+      marginTop: "2px",
+    },
+  },
+});
+export const controlsDeviceBar = style({ margin: "2px 6px 10px" });
+export const controllerStatusValue = style({
+  font: `500 ${t.type.xs}/1.25 ${t.font.face}`,
+  color: t.ink.primary,
+  textAlign: "right",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  maxWidth: "56%",
+  selectors: {
+    '&[data-connected="false"]': {
+      color: t.ink.muted,
+    },
+  },
+});
+export const keybindRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "12px",
+  minHeight: "48px",
+  padding: "6px 6px",
+  borderBottom: `1px solid ${t.glass.divider}`,
+});
+export const keybindActions = style({
+  display: "flex",
+  alignItems: "center",
+  gap: "6px",
+  flexShrink: 0,
+});
+export const keybindButton = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: "112px",
+  height: "34px",
+  padding: "0 12px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.border}`,
+  background: t.glass.recessed,
+  color: t.ink.ivory,
+  font: `500 ${t.type.xs}/1.15 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
+  letterSpacing: "0.02em",
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: t.chrome.hover,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.ivoryHover,
+    },
+    '&[data-listening="true"]': {
+      background: t.chrome.selected,
+      borderColor: t.ink.goldBright,
+      color: t.ink.goldBright,
+    },
+    '&[data-unbound="true"]': {
+      color: t.ink.muted,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+  "@media": {
+    "(pointer: coarse)": {
+      minHeight: "40px",
+    },
+  },
+});
+export const keybindReset = style({
+  appearance: "none",
+  display: "grid",
+  placeItems: "center",
+  width: "32px",
+  height: "32px",
+  padding: 0,
+  borderRadius: t.radius.sm,
+  border: `1px solid transparent`,
+  background: "transparent",
+  color: t.ink.muted,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: t.chrome.hover,
+      borderColor: t.glass.border,
+      color: t.ink.ivory,
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
+});
+export const controlsFooter = style({
+  display: "flex",
+  justifyContent: "flex-end",
+  padding: "12px 6px 4px",
+});
+export const controlsResetAll = style({
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "6px",
+  height: "34px",
+  padding: "0 12px",
+  borderRadius: t.radius.sm,
+  border: `1px solid ${t.glass.border}`,
+  background: "transparent",
+  color: t.ink.secondary,
+  font: `500 ${t.type.xs}/1.15 ${t.font.face}`,
+  cursor: "pointer",
+  selectors: {
+    "&:hover:not(:disabled)": {
+      background: t.chrome.hover,
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.ivory,
+    },
+    "&:disabled": {
+      opacity: 0.4,
+      cursor: "default",
+    },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "2px",
+    },
+  },
 });
 export const devOverlayBar = style({
   position: "absolute",

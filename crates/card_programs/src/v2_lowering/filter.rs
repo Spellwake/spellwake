@@ -133,9 +133,10 @@ fn resolve_single_subtype(
     }
 
     // Deterministic category priority fallback when no explicit card-type hint matched.
-    if let Some(ct) = ctx.lookup_creature_type(raw) {
-        return Ok(SingleSubtype::Creature(ct));
-    }
+    // Check canonical closed non-creature subtype tables (CR 205.3g-k) before the open
+    // creature vocabulary so playtest/Un-set creature extras (e.g. `Locus` from Swarm of
+    // Locus) never shadow canonical land/artifact/enchantment/planeswalker/spell subtypes
+    // in unqualified phrases like "for each Locus you control".
     if let Some(lt) = LowerCtx::lookup_land_type(raw) {
         return Ok(SingleSubtype::Land(lt));
     }
@@ -150,6 +151,9 @@ fn resolve_single_subtype(
     }
     if let Some(sp) = LowerCtx::lookup_spell_subtype(raw) {
         return Ok(SingleSubtype::Spell(sp));
+    }
+    if let Some(ct) = ctx.lookup_creature_type(raw) {
+        return Ok(SingleSubtype::Creature(ct));
     }
 
     Err(LoweringError::Unsupported("v2:filter:unknown-subtype"))
@@ -1258,6 +1262,14 @@ fn apply_subtypes_to_clause(
             clause.flags = clause.flags.union(ObjectFilterFlags::IS_RING_BEARER);
             continue;
         }
+        if raw.eq_ignore_ascii_case("outlaw")
+            && (filter.subtypes.len() == 1 || !filter.subtypes_match_any)
+        {
+            clause.extra_flags = clause
+                .extra_flags
+                .union(spellwake_engine::program::ExtraObjectFlags::IS_OUTLAW);
+            continue;
+        }
         if raw.eq_ignore_ascii_case("scheme") {
             clause.required_types = clause.required_types.union(EngineCardTypeMask::SCHEME);
             continue;
@@ -2101,6 +2113,8 @@ fn apply_flags_to_clause(
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
     // `BOTH_COLORS` was already handled in `apply_colors_to_clause`.
     let _ = take(v2::FilterFlags::BOTH_COLORS);
+    // `EXILED_BY_ACTING_PLAYER` is consumed by `PlayPermission` owner scoping.
+    let _ = take(v2::FilterFlags::EXILED_BY_ACTING_PLAYER);
 
     if rem != 0 {
         return Err(LoweringError::Unsupported(flag_error_code(rem)));
@@ -2108,7 +2122,7 @@ fn apply_flags_to_clause(
     Ok(())
 }
 
-const fn flag_error_code(rem: u32) -> &'static str {
+const fn flag_error_code(rem: u64) -> &'static str {
     if (rem & v2::FilterFlags::DIFFERENT_NAMES.0) != 0 {
         "v2:filter:flag:different-names"
     } else if (rem & v2::FilterFlags::WARPED.0) != 0 {
@@ -2820,6 +2834,9 @@ fn apply_predicates_to_clause(
         match pred {
             v2::FilterPredicate::AnyOf(subs) => {
                 deferred_any_of.push(subs.as_slice());
+            }
+            v2::FilterPredicate::IsAttachedHost => {
+                clause.source_relation = SourceRelation::AttachedToSelf;
             }
             v2::FilterPredicate::AttachedTo(subj) => match subj.as_ref() {
                 v2::SubjectRef::SelfObject
@@ -8371,7 +8388,9 @@ fn apply_excluded_subject_to_clause(
     ctx: &LowerCtx<'_>,
 ) -> LowerResult<()> {
     match subj {
-        v2::SubjectRef::SelfObject | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
+        v2::SubjectRef::SelfObject
+        | v2::SubjectRef::GrantingSource
+        | v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatSource) => {
             apply_exclude_self(clause, ctx.in_trigger)
         }
         v2::SubjectRef::Anaphora(
@@ -10264,6 +10283,19 @@ pub(crate) fn lower_object_filter(
     {
         effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
         clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
+    } else if effective_flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        && let Some(ev_subtypes) = &ctx.intervening_if_non_self_subject_subtypes
+        && !filter.subtypes.is_empty()
+        && filter
+            .subtypes
+            .iter()
+            .any(|st| ev_subtypes.iter().any(|es| es.eq_ignore_ascii_case(st)))
+    {
+        // CR 603.4: Inside a trigger on a non-self subject with matching subtype (e.g.
+        // "Whenever a Mountain you control enters, if you control at least five other Mountains"),
+        // "other <subtype>" excludes the triggering object rather than the trigger source.
+        effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        apply_exclude_trigger_subject(&mut clause)?;
     }
     apply_flags_to_clause(&mut clause, effective_flags, ctx.in_trigger)?;
     let pred_clauses = apply_predicates_to_clause(
@@ -11474,11 +11506,28 @@ pub(crate) fn lower_filter_to_permanent_selector(
         SelectorZoneScope::Battlefield
     };
 
+    let mut any_types = lower_card_type_set(filter.any_types);
+    let required_types = lower_card_type_set(filter.all_types);
+    if filter.any_permanent
+        && required_types.is_empty()
+        && any_types.is_empty()
+        && zone_scope != SelectorZoneScope::Battlefield
+    {
+        any_types.extend([
+            CardType::Artifact,
+            CardType::Battle,
+            CardType::Creature,
+            CardType::Enchantment,
+            CardType::Land,
+            CardType::Planeswalker,
+        ]);
+    }
+
     let mut sel = PermanentSelector {
         zone_scope,
         // Card types.
-        required_types: lower_card_type_set(filter.all_types),
-        any_types: lower_card_type_set(filter.any_types),
+        required_types,
+        any_types,
         forbidden_types: lower_card_type_set(filter.forbidden_types),
         ..Default::default()
     };
@@ -11786,7 +11835,15 @@ pub(crate) fn lower_filter_to_permanent_selector(
         sel.equipped_by_at_least = sel.equipped_by_at_least.max(1);
     }
     if take(v2::FilterFlags::ENCHANTED) {
-        sel.requires_enchanted = true;
+        if ctx.source_is_multi_host_aura
+            && filter.controller.is_none()
+            && filter.owner.is_none()
+            && filter.predicates.is_empty()
+        {
+            sel.attached_to_source = true;
+        } else {
+            sel.requires_enchanted = true;
+        }
     }
     if take(v2::FilterFlags::FACE_DOWN) {
         sel.face_down = Some(true);
@@ -11843,6 +11900,7 @@ pub(crate) fn lower_filter_to_permanent_selector(
     }
     let _ = take(v2::FilterFlags::BOTH_COLORS);
     let _ = take(v2::FilterFlags::LKI_PAST_TENSE);
+    let _ = take(v2::FilterFlags::EXILED_BY_ACTING_PLAYER);
     if rem != 0 {
         return Err(LoweringError::Unsupported("v2:selector:unsupported-flag"));
     }
@@ -13106,10 +13164,26 @@ pub(crate) fn lower_spell_filter(
     let mut ordinal_this_turn: Option<NonZeroU32> = None;
     let mut special = SpellSpecialFilter::None;
 
-    // Inspect cast-origin zone constraint.
+    // Inspect cast-origin zone constraint (preserving explicit ZoneOwner on owner-scoped zones).
     if cleaned.zones.len() > 1 {
         let mut mask = 0u8;
+        let mut shared_owner: Option<v2::ZoneOwner> = None;
+        let mut owner_mixed = false;
         for zone in cleaned.zones.drain(..) {
+            match zone.owner {
+                v2::ZoneOwner::Default => {}
+                v2::ZoneOwner::Any => {
+                    if shared_owner.is_some() {
+                        owner_mixed = true;
+                    }
+                    shared_owner = Some(v2::ZoneOwner::Any);
+                }
+                specific => match shared_owner {
+                    None => shared_owner = Some(specific),
+                    Some(prev) if prev == specific => {}
+                    Some(_) => owner_mixed = true,
+                },
+            }
             mask |= match zone.zone {
                 v2::ZoneKind::Hand => SpellCastZoneFilter::ZONE_HAND,
                 v2::ZoneKind::Graveyard => SpellCastZoneFilter::ZONE_GRAVEYARD,
@@ -13133,10 +13207,36 @@ pub(crate) fn lower_spell_filter(
                 }
             };
         }
+        if !owner_mixed && cleaned.owner.is_none() {
+            match shared_owner {
+                Some(v2::ZoneOwner::You) => {
+                    cleaned.owner = Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+                }
+                Some(v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents) => {
+                    cleaned.owner =
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent);
+                }
+                _ => {}
+            }
+        }
         if mask != 0 {
             cast_zone = SpellCastZoneFilter::ZoneMask(mask);
         }
     } else if let Some(zone) = cleaned.zones.pop() {
+        if cleaned.owner.is_none()
+            && !matches!(zone.zone, v2::ZoneKind::Stack | v2::ZoneKind::Library)
+        {
+            match zone.owner {
+                v2::ZoneOwner::You => {
+                    cleaned.owner = Some(spellwake_oracle_compiler::ast::ControllerRelation::You);
+                }
+                v2::ZoneOwner::Opponent | v2::ZoneOwner::Opponents => {
+                    cleaned.owner =
+                        Some(spellwake_oracle_compiler::ast::ControllerRelation::Opponent);
+                }
+                _ => {}
+            }
+        }
         cast_zone = match zone.zone {
             v2::ZoneKind::Stack => SpellCastZoneFilter::Any,
             v2::ZoneKind::Library => match zone.owner {
@@ -13450,6 +13550,8 @@ pub(crate) fn lower_spell_filter(
         target_shape,
         ordinal_this_turn,
         special,
+        card_only: filter.any_card && !filter.any_spell,
+        triggered_only: filter.is_triggered_ability,
     })
 }
 

@@ -392,6 +392,16 @@ describe("a modal spell (MC-01 to MC-06)", () => {
     });
   });
 
+  test("Back returns to the single chosen mode and changing it offers only new targets", () => {
+    const damage = draftOf(chooseCastMode([abrade], choosing, 0));
+    const edit = draftOf(backCast(damage));
+    expect(edit).toMatchObject({ stage: "mode", modes: [0] });
+    expect(canGoBack(edit)).toBe(false);
+    const destroy = draftOf(chooseCastMode([abrade], edit, 1));
+    expect(castTargets([abrade], destroy)).toEqual([ball]);
+    expect(destroy.targets).toEqual([null]);
+  });
+
   test("the target sends the cast with the mode and its target together", () => {
     const destroy = draftOf(chooseCastMode([abrade], choosing, 1));
     const step = chooseCastTarget([abrade], destroy, ball);
@@ -577,7 +587,8 @@ describe("a spell that asks for two modes (MM-00 to MM-07)", () => {
     );
     expect(targeting).toMatchObject({ stage: "target", step: 0 });
     expect(currentStep(quiet, targeting)?.ask).toBe("Choose a permanent");
-    expect(canGoBack(targeting)).toBe(false);
+    expect(canGoBack(targeting)).toBe(true);
+    expect(draftOf(backCast(targeting))).toMatchObject({ stage: "mode", modes: [1, 3] });
     const step = chooseCastTarget(quiet, targeting, island);
     expect(step).toMatchObject({
       kind: "submit",
@@ -627,11 +638,22 @@ describe("a spell that asks for two modes (MM-00 to MM-07)", () => {
       expect(currentStep(loud, second)?.ask).toBe("Choose a permanent");
       const again = draftOf(backCast(second));
       expect(again).toMatchObject({ step: 0, targets: [boltSpell, null] });
-      expect(canGoBack(again)).toBe(false);
+      expect(canGoBack(again)).toBe(true);
       // Another spell replaces the first choice and goes on.
       expect(draftOf(chooseCastTarget(loud, again, growthSpell))).toMatchObject(
         { step: 1, targets: [growthSpell, null] },
       );
+    });
+
+    test("editing modes keeps retained targets and never transfers one to a different effect", () => {
+      const second = draftOf(chooseCastTarget(loud, first, boltSpell));
+      const editing = draftOf(backCast(draftOf(backCast(second))));
+      expect(editing.stage).toBe("mode");
+      const retained = draftOf(confirmCastModes(loud, mark(loud, editing, 1, 3)));
+      expect(retained.targets).toEqual([boltSpell]);
+      const changed = draftOf(confirmCastModes(loud, mark(loud, editing, 0, 3)));
+      expect(changed.targets).toEqual([null]);
+      expect(castTargets(loud, changed)).toContainEqual(island);
     });
 
     test("the last target casts, each mode with its own target", () => {

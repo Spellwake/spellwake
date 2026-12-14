@@ -533,6 +533,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         )
         .unwrap();
     state.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
+        pending_zone_op_entry_frame: None,
         revealed_piles: None,
         chosen_opponent: None,
         chosen_damage_recipient: None,
@@ -546,6 +547,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         chosen_effect_color: None,
         chosen_option_index: None,
         pending_sticker_kind: None,
+        pending_sticker_targets: Default::default(),
         chosen_distinct_colors: Vec::new(),
         chosen_mana_split: None,
         tempting_token_offer: None,

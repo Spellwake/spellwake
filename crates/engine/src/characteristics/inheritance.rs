@@ -108,6 +108,10 @@ pub(crate) fn inherit_activated_abilities<'a>(
             terms.origin.via.push((donor, ability));
             let mut granted = definition.clone();
             granted.id = ActivatedAbilityId(0);
+            // CR 607.1 / 607.2a / 607.5: An individually borrowed Layer 6 activated ability is
+            // not linked to the recipient permanent's printed linked abilities, so cards it exiles
+            // must not be recorded into the recipient's `linked_exiles`.
+            strip_linked_exile_on_borrowed_body(&mut granted.body);
             result.activated.insert(key(ordinal), (granted, terms));
         }
         for (ordinal, reference) in other.mana_abilities().into_iter().enumerate() {
@@ -193,7 +197,7 @@ impl ObjectCharacteristics {
     }
 
     /// Output associated with a currently available activated or triggered mana ability.
-    pub(crate) fn mana_output(
+    pub fn mana_output(
         &self,
         reference: ManaAbilityRef,
     ) -> Option<std::borrow::Cow<'_, ManaOutput>> {
@@ -225,6 +229,32 @@ impl ObjectCharacteristics {
             ManaAbilityRef::Inherited(key) => self.inherited_mana.get(&key).map(Cow::Borrowed),
             ManaAbilityRef::PayLifeRule(_) | ManaAbilityRef::Emblem(_, _) => None,
             _ => None,
+        }
+    }
+}
+
+/// CR 607.1 / 607.2a / 607.5: Clear `link_to_source` on exile instructions inside an
+/// individually borrowed Layer 6 activated ability so cards exiled by it are not linked to
+/// the recipient permanent's own printed linked abilities.
+fn strip_linked_exile_on_borrowed_body(body: &mut crate::program::ExecutableBody) {
+    for ins in &mut body.instructions {
+        match ins {
+            crate::program::Instruction::ZoneOp(spec) => {
+                if let crate::toolbox::ZoneDest::Exile { link_to_source, .. } =
+                    &mut spec.destination
+                {
+                    *link_to_source = false;
+                }
+            }
+            crate::program::Instruction::ForEach { body, .. }
+            | crate::program::Instruction::ForEachPlayerQuery { body, .. }
+            | crate::program::Instruction::EmitReflexiveTrigger { body } => {
+                strip_linked_exile_on_borrowed_body(body);
+            }
+            crate::program::Instruction::RepeatLoop(spec) => {
+                strip_linked_exile_on_borrowed_body(&mut spec.body);
+            }
+            _ => {}
         }
     }
 }

@@ -3,7 +3,7 @@
   "id": "casting-and-costs/panglacial-wurm-selvala-rollback",
   "title": "Panglacial Wurm mid-search library order, Selvala 605.1a mana-ability exclusion, and Treasonous Ogre + Ashiok 733.1 partial rollback",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

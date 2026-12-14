@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
+  CardMetadata,
   PredictionMarketSummary,
   PredictionPosition,
 } from "@spellwake/application-contracts";
@@ -13,11 +14,19 @@ import { useAccount } from "../auth/AccountProvider";
 import { useDebouncedValue } from "../lib/use-debounced-value";
 import { friendlyErrorMessage, friendlyFailMessage } from "../lib/friendly-errors";
 import { ownerBearer, useAccountSummary } from "../data/account";
+import {
+  formatDisplayNameFromSlug,
+  parseCardCharacteristics,
+} from "../data/card-metadata-adapter";
 import { usePredictionCommand } from "../data/prediction-commands";
 import type { PredictionJournal } from "../data/prediction-commands";
 import { scryfallImage } from "../data/scryfall-images";
 import { formatPrintingTreatment } from "../cosmetics/card-foils";
-import { usePageLabels } from "../collection/connected-cards";
+import { RARITIES, type Rarity } from "../collection/card-sources";
+import {
+  usePageCardMetadata,
+  usePageLabels,
+} from "../collection/connected-cards";
 import {
   READ_ATTEMPTS,
   useInventoryGap,
@@ -47,6 +56,9 @@ const CREATE_FAILED = "Couldn’t create prediction.";
 const LOOKUP_SIZE = 100;
 const PREPARE_POLLS = 10;
 const PREPARE_PAUSE_MS = 2000;
+
+const rarityOf = (rarity: string): Rarity | null =>
+  (RARITIES as readonly string[]).includes(rarity) ? (rarity as Rarity) : null;
 
 /** A wire amount as a number, or null when it is too large to show exactly. */
 const exact = (amount: bigint): number | null =>
@@ -444,10 +456,20 @@ export function useConnectedPredictions(): PredictionsSource {
     return pages;
   }, [allTerms]);
   const labels = usePageLabels(printingPages);
+  const metadataList = usePageCardMetadata(printingPages);
+  const metadataIndex = useMemo(() => {
+    const byDef = new Map<string, CardMetadata>();
+    const byPrinting = new Map<string, CardMetadata>();
+    for (const meta of metadataList) {
+      byDef.set(meta.definitionId, meta);
+      byPrinting.set(meta.printingId, meta);
+    }
+    return { byDef, byPrinting };
+  }, [metadataList]);
   const toPrediction = useCallback(
     (terms: PredictionMarketSummary): Prediction | null => {
       let printing = null;
-      let name = null;
+      let cardMeta = null;
       for (const page of labels.pages) {
         printing ??=
           page?.printings.find((entry) => entry.id === terms.printingId) ??
@@ -455,10 +477,9 @@ export function useConnectedPredictions(): PredictionsSource {
       }
       if (!printing) return null;
       for (const page of labels.pages)
-        name ??=
-          page?.cards.find((card) => card.id === printing.definitionId)?.name ??
-          null;
-      if (!name) return null;
+        cardMeta ??=
+          page?.cards.find((card) => card.id === printing.definitionId) ?? null;
+      if (!cardMeta) return null;
       const own = positionList.filter(
         (position) => position.marketId === terms.id,
       );
@@ -469,11 +490,24 @@ export function useConnectedPredictions(): PredictionsSource {
         !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
           ? printing.promoTypes
           : null;
+      const richMeta =
+        metadataIndex.byPrinting.get(printing.id) ??
+        metadataIndex.byDef.get(printing.definitionId);
+      const parsed = richMeta ? parseCardCharacteristics(richMeta) : null;
+      let legality: Record<string, string> | null = cardMeta.legalities ?? null;
+      if (richMeta && Object.keys(richMeta.legalities).length > 0) {
+        legality = { ...(legality ?? {}) };
+        for (const [k, v] of Object.entries(richMeta.legalities)) {
+          const display = formatDisplayNameFromSlug(k);
+          legality[display.toLowerCase()] = v.toLowerCase();
+          legality[k.toLowerCase()] = v.toLowerCase();
+        }
+      }
       return {
         id: terms.id,
         card: {
           printingId: terms.printingId,
-          name,
+          name: cardMeta.name,
           setCode: printing.set.code?.toUpperCase() ?? null,
           setName: printing.set.name,
           collectorNumber: printing.collectorNumber,
@@ -484,7 +518,18 @@ export function useConnectedPredictions(): PredictionsSource {
             borderColor: printing.borderColor ?? null,
           }),
           ...(promoTypes ? { promoTypes } : {}),
-          faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+          faceUrl:
+            richMeta?.imageUrl ??
+            scryfallImage(printing.externalPrintingRef, "normal"),
+          rarity: rarityOf(printing.rarity),
+          type: cardMeta.typeLine ?? parsed?.typeLine ?? null,
+          manaValue: cardMeta.manaValue ?? parsed?.manaValue ?? null,
+          colors: cardMeta.colors ?? parsed?.colors ?? null,
+          identity: cardMeta.colorIdentity ?? parsed?.colorIdentity ?? null,
+          legality,
+          ...(printing.isUniversesBeyond != null
+            ? { isUniversesBeyond: printing.isUniversesBeyond }
+            : {}),
         },
         targetUsd: terms.targetUsd,
         currentUsd:
@@ -507,6 +552,7 @@ export function useConnectedPredictions(): PredictionsSource {
     },
     [
       labels.pages,
+      metadataIndex,
       positionList,
       positionsComplete,
       bookMap,

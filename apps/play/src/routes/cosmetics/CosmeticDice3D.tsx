@@ -1,102 +1,104 @@
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { useMemo, useRef, useState } from "react";
+import { Model3D } from "@spellwake/stage-3d";
 import {
-  mountCosmeticDice3D,
-  type CosmeticDice3DHandle,
+  createDicePreview,
   type CosmeticDice3DSpec,
+  type DicePreviewInput,
 } from "@spellwake/game-scene";
+import * as s from "./dice-preview.css";
 
-export type { CosmeticDice3DSpec };
+const choices = [20, 12, 10, 8, 6, 4, 2] as const;
 
-export function CosmeticDice3D({
-  spec,
-  autoRotate = true,
-  height = 340,
-  transparent = false,
-  showPedestal = true,
-  showCoinButton = true,
-}: {
-  spec: CosmeticDice3DSpec;
-  autoRotate?: boolean;
-  height?: number;
-  transparent?: boolean;
-  showPedestal?: boolean;
-  showCoinButton?: boolean;
-}): ReactElement {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<CosmeticDice3DHandle | null>(null);
-  const [coinSide, setCoinSide] = useState<"heads" | "tails">("heads");
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const handle = mountCosmeticDice3D({
-      container,
-      spec,
-      autoRotate,
-      height,
-      coinSide: "heads",
-      showPedestal,
-    });
-    handleRef.current = handle;
-    setCoinSide("heads");
-    return () => {
-      handle.dispose();
-      handleRef.current = null;
-    };
-  }, [spec, height, showPedestal]);
-
-  useEffect(() => {
-    handleRef.current?.setAutoRotate(autoRotate);
-  }, [autoRotate]);
-
+export function CosmeticDice3D({ spec }: { spec: CosmeticDice3DSpec }) {
+  const [sides, select] = useState<DicePreviewInput["sides"]>(20);
+  const [result, setResult] = useState("");
+  const input = useRef<DicePreviewInput>({
+    sides: 20,
+    dragX: 0,
+    dragY: 0,
+    action: 0,
+    onResult: setResult,
+  });
+  const createSubject = useMemo(
+    () => () => createDicePreview(spec, input.current),
+    [spec],
+  );
+  const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const action = sides === 2 ? "Flip" : "Roll";
+  const label = sides === 2 ? "Flip coin" : `Roll D${sides}`;
+  function roll() {
+    setResult("…");
+    input.current.action++;
+  }
   return (
-    <div
-      style={{
-        position: "relative",
-        width: "100%",
-        height: "100%",
-        ...(transparent ? {} : { maxHeight: height, borderRadius: 12 }),
-        overflow: "hidden",
-        background: transparent
-          ? "transparent"
-          : "radial-gradient(circle at 50% 38%, #1d2232 0%, #0b0d14 78%)",
-      }}
-    >
-      <div
-        ref={containerRef}
-        style={{
-          width: "100%",
-          height: "100%",
-          cursor: "grab",
-        }}
-      />
-      {showCoinButton && (
-        <button
-          type="button"
-          onClick={() => {
-            const next = coinSide === "heads" ? "tails" : "heads";
-            setCoinSide(next);
-            handleRef.current?.setCoinSide(next);
-          }}
-          style={{
-            position: "absolute",
-            right: 10,
-            bottom: 10,
-            padding: "5px 10px",
-            borderRadius: 999,
-            border: "1px solid rgba(215, 183, 124, 0.42)",
-            background: "rgba(12, 15, 22, 0.78)",
-            color: "#ece4d6",
-            fontSize: 11,
-            fontWeight: 600,
-            letterSpacing: "0.02em",
-            cursor: "pointer",
-            backdropFilter: "blur(6px)",
+    <div className={s.preview}>
+      <div className={s.tools}>
+        <select
+          className={s.choice}
+          aria-label="Preview piece"
+          value={sides}
+          onChange={(event) => {
+            const next = choices.find((n) => String(n) === event.target.value)!;
+            input.current.sides = next;
+            select(next);
+            setResult("");
           }}
         >
-          Flip Coin: {coinSide === "heads" ? "Heads" : "Tails"}
+          {choices.map((n) => (
+            <option key={n} value={n}>
+              {n === 2 ? "Coin" : `D${n}`}
+            </option>
+          ))}
+        </select>
+        <button type="button" className={s.roll} onClick={roll}>
+          {action}
         </button>
-      )}
+        <output className={s.result} aria-label="Roll result">
+          {result || "—"}
+        </output>
+      </div>
+      <button
+        type="button"
+        className={s.stage}
+        aria-label={label}
+        title={`Drag to rotate or click to ${action.toLowerCase()}`}
+        onPointerDown={(event) => {
+          if (!event.isPrimary || event.button !== 0) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          press.current = { x: event.clientX, y: event.clientY, moved: false };
+        }}
+        onPointerMove={(event) => {
+          const p = press.current;
+          if (!p || !event.currentTarget.hasPointerCapture(event.pointerId))
+            return;
+          const dx = event.clientX - p.x,
+            dy = event.clientY - p.y;
+          if (!p.moved && Math.hypot(dx, dy) < 6) return;
+          p.moved = true;
+          p.x = event.clientX;
+          p.y = event.clientY;
+          input.current.dragX += dx;
+          input.current.dragY += dy;
+        }}
+        onPointerCancel={() => {
+          press.current = null;
+        }}
+        onClick={(event) => {
+          if (event.detail === 0 || (press.current && !press.current.moved))
+            roll();
+          press.current = null;
+        }}
+      >
+        <Model3D
+          style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          subjectKey={`dice-preview:${spec.id}`}
+          createSubject={createSubject}
+          lighting="dice"
+          continuous
+          hoverTilt={false}
+          exposure={1.15}
+        />
+      </button>
     </div>
   );
 }

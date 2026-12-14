@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { hasCollectorPrint } from "./collector-playmats";
 import {
   ALL_PLAYMATS,
   ART_PLAYMATS,
@@ -23,6 +24,16 @@ describe("playmats catalogue", () => {
     expect(PLAYMAT_ART_ASSET_PATHS).toHaveLength(21);
   });
 
+  test("matches physical edges to surface maps across the whole catalogue", () => {
+    const counts = { merrowed: 0, none: 0, saddle: 0 };
+    for (const mat of ALL_PLAYMATS) {
+      const edge = mat.edge.kind;
+      counts[edge]++;
+      expect(resolvePlaymatPbrProfile(mat).edge).toBe(edge === "none" ? null : `pm_edge_${edge}`);
+    }
+    expect(counts).toEqual({ merrowed: 45, none: 12, saddle: 3 });
+  });
+
   test("has unique slugs, canonical UUIDs, preview IDs, and asset refs", () => {
     const slugs = new Set(ALL_PLAYMATS.map((m) => m.slug));
     const ids = new Set(ALL_PLAYMATS.map((m) => m.canonicalId));
@@ -34,17 +45,24 @@ describe("playmats catalogue", () => {
     expect(refs.size).toBe(60);
   });
 
-  test("prices every store playmat between $0.99 and $3.99 and marks Patreon playmats exclusive", () => {
+  test("prices every store playmat between $0.99 and $4.99 and marks Patreon playmats exclusive", () => {
     for (const mat of ALL_PLAYMATS) {
       if (mat.group === "patreon") {
         expect(mat.priceCents).toBeNull();
         expect(mat.priceLabel).toMatch(/^Patreon Tier (I|II|III|IV|V)$/);
       } else {
         expect(mat.priceCents).toBeGreaterThanOrEqual(99);
-        expect(mat.priceCents).toBeLessThanOrEqual(399);
-        expect(mat.priceLabel).toMatch(/^\$[0-3]\.99$/);
+        expect(mat.priceCents).toBeLessThanOrEqual(499);
+        expect(mat.priceLabel).toBe("$" + (mat.priceCents! / 100).toFixed(2));
       }
     }
+  });
+
+  test("only the five Patreon and two featured store mats have collector prints", () => {
+    for (const mat of ALL_PLAYMATS) {
+      expect(hasCollectorPrint(mat.slug)).toBe(mat.group === "store" || mat.group === "patreon");
+    }
+    expect(hasCollectorPrint("unknown")).toBe(false);
   });
 
   test("resolves all 5 Patreon playmats and 2 featured Store playmats with matching PBR families", () => {
@@ -96,11 +114,17 @@ describe("playmats catalogue", () => {
   });
 
   test("generates official Spellwake SVG markup without wordmarks for all 18 brand playmats", () => {
+    const designs = new Set<string>();
     for (const brand of BRAND_PLAYMATS) {
       const svg = buildBrandPlaymatSvg(brand.slug);
       expect(svg).not.toBeNull();
       expect(svg).toContain("<svg");
       expect(svg).not.toMatch(/SPELLWAKE/i);
+      if (svg) designs.add(svg);
+    }
+    expect(designs.size).toBe(18);
+    for (const other of ALL_PLAYMATS.filter((mat) => mat.group !== "brand")) {
+      expect(buildBrandPlaymatSvg(other.slug)).toBeNull();
     }
   });
 
@@ -115,20 +139,18 @@ describe("playmats catalogue", () => {
     expect(resolvePlaymat("raw-indigo-canvas")?.edge.kind).toBe("merrowed");
   });
 
-  test("preserves exact approved stitching on flagship artworks", () => {
-    const edgeKey = (slug: string) => {
-      const e = resolvePlaymat(slug)?.edge;
-      return e && e.kind === "merrowed" ? e.key : e?.kind;
-    };
-    expect(edgeKey("windswept-castle")).toBe("dark");
-    expect(edgeKey("dragon-and-tiger")).toBe("dark");
-    expect(edgeKey("twilight-in-the-wilderness")).toBe("dark");
-    expect(edgeKey("rocky-wooded-landscape")).toBe("light");
-    expect(edgeKey("landscape-with-castle-and-shepherds")).toBe("light");
-    expect(edgeKey("under-the-wave-off-kanagawa")).toBe("light");
-    expect(edgeKey("burning-of-houses-of-parliament")).toBe("gold");
-    expect(edgeKey("tiger-in-bamboo")).toBe("light");
-    expect(edgeKey("cliff-walk-at-pourville")).toBe("light");
-    expect(edgeKey("the-petite-creuse-river")).toBe("light");
+  test("reserves $4.99 for Windswept Castle and caps museum prints at $3.49", () => {
+    expect(ALL_PLAYMATS.filter((mat) => mat.priceCents === 499).map((mat) => mat.slug))
+      .toEqual(["windswept-castle"]);
+    expect(ART_PLAYMATS.filter((mat) => mat.priceCents === 349)).toHaveLength(8);
+    expect(ART_PLAYMATS.filter((mat) => mat.priceCents === 299)).toHaveLength(12);
+  });
+
+  test("uses the approved art bindings and jersey finish", () => {
+    for (const mat of ART_PLAYMATS) {
+      expect(mat.edge).toMatchObject({ kind: "merrowed", key: mat.slug });
+      expect(resolvePlaymatPbrProfile(mat)).toMatchObject({ normalScale: 1.32, sheen: 0.19 });
+    }
+    expect(resolvePlaymat("windswept-castle")?.edge.label).toBe("Sea blue merrowed stitch");
   });
 });

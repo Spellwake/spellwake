@@ -110,6 +110,8 @@ pub(super) struct ResolvingCast<'a> {
     pub(super) kind: ExileCastAbility,
     pub(super) mana_abilities: &'a [crate::mana::CastManaActivation],
     pub(super) immediate_override: Option<&'a ImmediateCastOverride>,
+    /// CR 723.5: Optional decision-maker controlling the casting player (e.g. Opposition Agent).
+    pub(super) chooser_override: Option<SeatId>,
 }
 impl EffectWindow {
     pub(super) fn activate_cast_mana(
@@ -391,10 +393,9 @@ impl EffectWindow {
         let Some(card) = self.window.cards().get(spell).filter(|c| {
             if ability == ExileCastAbility::Commander {
                 self.commander_in_command(c, caster).is_some()
-            } else if matches!(
-                ability,
-                ExileCastAbility::Miracle | ExileCastAbility::MatchingHand
-            ) {
+            } else if ability == ExileCastAbility::Miracle {
+                c.zone() == ObjectZone::Hand(c.owner())
+            } else if ability == ExileCastAbility::MatchingHand {
                 c.zone() == ObjectZone::Hand(caster)
             } else if ability == ExileCastAbility::TargetedGraveyard {
                 c.zone() == ObjectZone::Graveyard(caster)
@@ -558,8 +559,7 @@ impl EffectWindow {
                         )
                 )
         ) && (!self
-            .combat_rules
-            .opponents(self.window.participants(), caster)?
+            .opponents_of(caster)?
             .contains(&self.window.active_player())
             || self
                 .current_step
@@ -590,13 +590,10 @@ impl EffectWindow {
                 .times(&2.into());
             Some(ManaCost::generic(tax))
         } else if ability == ExileCastAbility::Miracle {
+            let ev = self.evaluated_characteristics()?;
             Some(
-                program
-                    .miracle
-                    .as_ref()
-                    .ok_or(EffectError::InconsistentProgram)?
-                    .mana
-                    .clone(),
+                self.miracle_cost_for_card(card.owner(), card.id(), &ev)
+                    .ok_or(EffectError::InconsistentProgram)?,
             )
         } else if matches!(
             ability,

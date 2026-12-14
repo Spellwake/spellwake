@@ -3,7 +3,7 @@
   "id": "casting-and-costs/cost-lockin-601-2f-and-phyrexian-compleated-601-2b",
   "title": "CR 601.2f Affinity cost lock-in across 601.2g KCI sacrifices and CR 601.2b Phyrexian life announcement with Compleated and Trinisphere",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

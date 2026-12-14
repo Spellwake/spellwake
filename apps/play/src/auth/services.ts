@@ -1,13 +1,22 @@
 /** Public client configuration only. SDK persistence is separate from demo state. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApplicationApi } from "../data/application-api";
+import { matchSideboardClient } from "../data/match-sideboard";
+import { rankedQueueTimingClient } from "../data/ranked-queue-timing";
+import { openingThrowClient } from "../data/opening-throw";
+import { announcementClient } from "../data/system-announcements";
 import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
+import { createSessionFetch } from "./session-recovery";
 
 export type ApplicationServices = {
   auth: SupabaseClient["auth"];
   api: ApplicationApi;
+  matchSideboard: ReturnType<typeof matchSideboardClient>;
+  rankedQueueTiming: ReturnType<typeof rankedQueueTimingClient>;
+  openingThrow?: ReturnType<typeof openingThrowClient>;
+  announcements?: ReturnType<typeof announcementClient>;
   tableInvites: ReturnType<typeof tableInvitationClient>;
   authOrigin: string;
   persistence: AuthPersistence;
@@ -57,6 +66,7 @@ export function createApplicationServices(
   if (!api) return { status: "unconfigured" };
   const persistence = createAuthPersistence(authUrl);
   const client = createClient(authUrl, key, {
+    global: { fetch: createSessionFetch() },
     auth: {
       flowType: "pkce",
       detectSessionInUrl: false,
@@ -72,6 +82,10 @@ export function createApplicationServices(
     services: {
       auth: client.auth,
       api,
+      matchSideboard: matchSideboardClient(client),
+      rankedQueueTiming: rankedQueueTimingClient(client),
+      openingThrow: openingThrowClient(client),
+      announcements: announcementClient(client),
       tableInvites: tableInvitationClient(client),
       authOrigin: authUrl,
       persistence,

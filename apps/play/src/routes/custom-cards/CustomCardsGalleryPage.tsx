@@ -41,7 +41,7 @@ import type {
   CustomCardCompileResult,
   CustomCardFileV1,
 } from "@spellwake/application-contracts";
-import { renderCardFrameToPngBytes } from "@spellwake/card-renderer";
+import { exportPrintingPng } from "../../custom-cards/export-printing";
 import {
   InspectorArtStage,
   InspectorStage,
@@ -466,6 +466,8 @@ export function CustomCardsGalleryPage({
     rarities: params.rarity,
     manaMin: params.mvmin,
     manaMax: params.mvmax,
+    finish: "any",
+    includeUniversesBeyond: true,
   };
   const queryKey = JSON.stringify(query);
   const deferredQueryKey = useDeferredValue(queryKey);
@@ -483,6 +485,7 @@ export function CustomCardsGalleryPage({
       map.set(card.id, [
         createDefaultPrintingFromRevision({
           cardId: card.id,
+          primaryPrinting: card.currentRevision.primaryPrinting,
           visualFrameAccents: card.currentRevision.visualFrameAccents,
           flavorTexts: card.currentRevision.flavorTexts,
           artist: card.currentRevision.art[0]?.artist ?? "",
@@ -501,6 +504,7 @@ export function CustomCardsGalleryPage({
       return [
         createDefaultPrintingFromRevision({
           cardId: card.id,
+          primaryPrinting: card.currentRevision.primaryPrinting,
           visualFrameAccents: card.currentRevision.visualFrameAccents,
           flavorTexts: card.currentRevision.flavorTexts,
           artist: card.currentRevision.art[0]?.artist ?? "",
@@ -821,12 +825,18 @@ export function CustomCardsGalleryPage({
       // Never block import if auto-standardize is unavailable.
     }
 
+    const { printing: importedPrinting, createdSet } = hydrateImportedPrintingAndSet({
+      cardId: "imported",
+      imported: payload,
+      existingSets: customSets,
+    });
     const res = await source.saveCard({
       cardId: null,
       expectedRevisionId: null,
       layout: payload.layout,
       rarity: payload.rarity,
       faces: importFaces,
+      primaryPrinting: { finish: importedPrinting.finish, frameStyle: importedPrinting.frameStyle ?? "modern" },
       visualFrameAccents: payload.faces.map((f) => f.frameAccent),
       flavorTexts: payload.faces.map((f) => f.flavorText || null),
       collectorNote: payload.collectorNote,
@@ -848,12 +858,6 @@ export function CustomCardsGalleryPage({
       ...(activePlugin ? { setPlugin: activePlugin } : {}),
     });
     if (res.ok) {
-      const { printing: importedPrinting, createdSet } =
-        hydrateImportedPrintingAndSet({
-          cardId: res.cardId,
-          imported: payload,
-          existingSets: customSets,
-        });
       const targetSetId = importedPrinting.setId ?? DEFAULT_CUSTOM_SET.id;
       if (createdSet || cardPluginDelta) {
         setCustomSets((prev) => {
@@ -882,7 +886,7 @@ export function CustomCardsGalleryPage({
       }
       setPrintingsMap((prev) => ({
         ...prev,
-        [res.cardId]: [importedPrinting],
+        [res.cardId]: [{ ...importedPrinting, id: res.cardId + "-default" }],
       }));
       if (autoStandardizedNote) {
         toast.success(autoStandardizedNote);
@@ -967,6 +971,10 @@ export function CustomCardsGalleryPage({
       faces: rev.faces.map((f, idx) =>
         idx === 0 ? { ...f, name: `${f.name} (Copy)` } : f,
       ),
+      primaryPrinting: {
+        finish: sourcePrintings[0]?.finish ?? "Nonfoil",
+        frameStyle: sourcePrintings[0]?.frameStyle ?? "modern",
+      },
       visualFrameAccents: rev.visualFrameAccents,
       flavorTexts: rev.flavorTexts,
       collectorNote: rev.collectorNote,
@@ -1052,9 +1060,7 @@ export function CustomCardsGalleryPage({
     };
     try {
       const [pngBytes, embeddedArt0, embeddedArt1] = await Promise.all([
-        renderCardFrameToPngBytes(frameInput, {
-          width: 1062,
-        }),
+        exportPrintingPng(frameInput, printing.finish),
         resolveEmbeddedArtDataUrl(
           printing.artDataUrls[0] ?? faces[0]?.artUrl ?? null,
         ),
@@ -1074,8 +1080,10 @@ export function CustomCardsGalleryPage({
         layout: card.currentRevision.layout,
         rarity: card.currentRevision.rarity,
         collectorNote: card.currentRevision.collectorNote,
+        finish: printing.finish,
         frameStyle: printing.frameStyle ?? "modern",
         borderColor: printing.borderColor ?? "black",
+        showcaseFamily: printing.showcaseFamily ?? null,
         watermark: printing.watermark ?? null,
         setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
         collectorNumber: printing.collectorNumber?.trim() || null,
@@ -1224,7 +1232,10 @@ export function CustomCardsGalleryPage({
           onClick={() => setIsFilterOpen((open) => !open)}
         >
           <SlidersHorizontal className={cardsCss.chevron} aria-hidden="true" />
-          <span>{filterCount > 0 ? `Filters (${filterCount})` : "Filters"}</span>
+          <span>Filters</span>
+          {filterCount > 0 && (
+            <span className={cardsCss.filtersCount}>{filterCount}</span>
+          )}
         </button>
         <div className={cardsCss.toolbarSpacer} />
         <div className={cardsCss.sortWrap}>
@@ -1381,6 +1392,8 @@ export function CustomCardsGalleryPage({
                 type: true,
                 rarity: true,
                 manaValue: true,
+                finish: false,
+                universesBeyond: false,
               }}
               sets={customSetOptions}
               customSetsOnly
@@ -1451,6 +1464,8 @@ export function CustomCardsGalleryPage({
               type: true,
               rarity: true,
               manaValue: true,
+              finish: false,
+              universesBeyond: false,
             }}
             sets={customSetOptions}
             customSetsOnly

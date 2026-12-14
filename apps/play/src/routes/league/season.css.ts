@@ -552,6 +552,34 @@ export const inspectorBadgeRow = style({
   marginTop: "6px",
 });
 
+export const unplayedCard = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  textAlign: "center",
+  gap: "14px",
+  padding: "22px 20px",
+  borderRadius: t.radius.lg,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.recessed,
+});
+
+export const unplayedCopy = style({
+  margin: 0,
+  maxWidth: "28ch",
+  fontFamily: t.font.face,
+  fontSize: t.type.sm,
+  lineHeight: 1.45,
+  color: t.ink.muted,
+  textWrap: "balance",
+});
+
+export const inspectorActionRow = style({
+  display: "flex",
+  justifyContent: "center",
+});
+
 export const journeyEndpoints = style({
   display: "flex",
   alignItems: "center",
@@ -841,19 +869,35 @@ export const nextMilestoneRight = style({
  * Skeletons
  * -------------------------------------------------------------------------- */
 const shimmer = keyframes({
-  "0%": { backgroundPosition: "100% 0" },
-  "100%": { backgroundPosition: "-100% 0" },
+  "0%": { transform: "translateX(-100%)" },
+  "100%": { transform: "translateX(100%)" },
 });
 
 export const skeleton = style({
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
   display: "block",
   height: "14px",
   borderRadius: "7px",
-  background:
-    "linear-gradient(90deg,#ffffff0d 30%,#ffffff1f 50%,#ffffff0d 70%)",
-  backgroundSize: "200% 100%",
+  background: "#ffffff0d",
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background:
+        "linear-gradient(90deg, transparent 20%, #ffffff1f 50%, transparent 80%)",
+      transform: "translateX(-100%)",
+      pointerEvents: "none",
+    },
+  },
   "@media": {
-    [standardMotion]: { animation: `${shimmer} 1.6s linear infinite` },
+    [standardMotion]: {
+      selectors: {
+        "&::after": { animation: `${shimmer} 1.6s linear infinite` },
+      },
+    },
   },
 });
 

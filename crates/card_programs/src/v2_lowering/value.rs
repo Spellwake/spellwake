@@ -343,6 +343,26 @@ pub(crate) fn lower_value_object_ref(
                     && ctx.last_moved_binding.is_none()
                 {
                     Ok(ValueObjectRef::LastAmassedArmy)
+                } else if ctx.last_sacrificed_selected_cost
+                    && !ctx.has_object_target
+                    && (ctx.last_moved_binding.is_none()
+                        || (ctx.last_moved_binding == ctx.bindings.last_drawn_binding
+                            && !matches!(anaph, v2::AnaphoraRef::ThatCard)))
+                    && matches!(
+                        anaph,
+                        v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatObject
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::It
+                    )
+                {
+                    if matches!(anaph, v2::AnaphoraRef::ThatCreature) {
+                        Ok(ValueObjectRef::SacrificedCreature)
+                    } else {
+                        Ok(ValueObjectRef::SacrificedPermanent)
+                    }
                 } else if ctx.has_object_target {
                     Ok(ValueObjectRef::TargetObject)
                 } else if let Some(slot) = ctx.last_moved_binding {
@@ -712,7 +732,9 @@ pub(crate) fn lower_value_expr(
                 subject.as_ref(),
                 v2::SubjectRef::Anaphora(v2::AnaphoraRef::SacrificedObject)
             ) {
-                if let Some(binding) = ctx.last_moved_binding {
+                if let Some(binding) = ctx.last_moved_binding
+                    && Some(binding) != ctx.bindings.last_drawn_binding
+                {
                     return Ok(EngineValueExpr::BoundStat {
                         binding,
                         stat: stat_kind,
@@ -823,7 +845,44 @@ pub(crate) fn lower_value_expr(
                     op: StatAggregate::Sum,
                 });
             }
-            if let Some(binding) = ctx.last_moved_binding
+            if ctx.last_moved_binding.is_some()
+                && ctx.last_moved_binding == ctx.bindings.last_drawn_binding
+                && let Some(rev_b) = ctx.last_reveal_binding
+                && Some(rev_b) != ctx.bindings.last_drawn_binding
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::RevealedCard
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                )
+            {
+                return Ok(EngineValueExpr::BoundStat {
+                    binding: rev_b,
+                    stat: stat_kind,
+                    op: StatAggregate::Sum,
+                });
+            }
+            let drawn_hijacks_sacrificed = ctx.last_sacrificed_selected_cost
+                && !ctx.has_object_target
+                && ctx.last_moved_binding.is_some()
+                && ctx.last_moved_binding == ctx.bindings.last_drawn_binding
+                && matches!(
+                    subject.as_ref(),
+                    v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::ThatCreature
+                            | v2::AnaphoraRef::ThatPermanent
+                            | v2::AnaphoraRef::ThatLand
+                            | v2::AnaphoraRef::ThatObject
+                    )
+                );
+            if !drawn_hijacks_sacrificed
+                && let Some(binding) = ctx.last_moved_binding
                 && ((!ctx.in_trigger
                     && !ctx.has_object_target
                     && matches!(
@@ -3219,6 +3278,13 @@ fn lower_prior_action_count(
 ) -> LowerResult<EngineValueExpr> {
     match kind {
         v2::PriorActionKind::ThatMany => {
+            if ctx.in_mana_spent_branch {
+                return Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellManaSpent
+                } else {
+                    EventValueKind::ManaSpentToCast
+                }));
+            }
             if ctx.had_counters_target {
                 return Ok(EngineValueExpr::CounterCount {
                     subject: CounterSubjectRef::TargetObject,
@@ -3254,7 +3320,11 @@ fn lower_prior_action_count(
                     Ok(EngineValueExpr::EventValue(EventValueKind::PaidEnergy))
                 } else if matches!(
                     ctx.trigger_event_kind,
-                    Some(TriggerEventKind::Counter | TriggerEventKind::SpellCast)
+                    Some(
+                        TriggerEventKind::Counter
+                            | TriggerEventKind::SpellCast
+                            | TriggerEventKind::StatusChange
+                    )
                 ) {
                     Ok(EngineValueExpr::EventValue(
                         EventValueKind::TriggerEventCount,
@@ -3301,7 +3371,13 @@ fn lower_prior_action_count(
             EventValueKind::DamagePreventedThisWay,
         )),
         v2::PriorActionKind::DealtDamageThisWay => {
-            if ctx.last_damage_was_self {
+            if ctx.in_mana_spent_branch {
+                Ok(EngineValueExpr::EventValue(if ctx.trigger_is_spell_cast {
+                    EventValueKind::TriggeringSpellManaSpent
+                } else {
+                    EventValueKind::ManaSpentToCast
+                }))
+            } else if ctx.last_damage_was_self {
                 Ok(EngineValueExpr::EventValue(
                     EventValueKind::DamageDealtThisResolution,
                 ))
@@ -4610,6 +4686,15 @@ fn try_lower_spells_cast_this_turn_count(
     cleaned.controller = None;
     let players = lower_world_affected_players(player, ctx)?;
     let obj_filter = lower_object_filter(&cleaned, ctx)?;
+    if subtract_triggering && ctx.in_trigger && ctx.trigger_is_spell_cast {
+        return Ok(Some(EngineValueExpr::PlayerStat(
+            PlayerStatExpr::SpellsCastBeforeTriggerMatchingThisTurn {
+                players,
+                filter: Box::new(obj_filter),
+                from_zone,
+            },
+        )));
+    }
     let count_expr = EngineValueExpr::PlayerStat(PlayerStatExpr::SpellsCastMatchingThisTurn {
         players,
         filter: Box::new(obj_filter),
@@ -5128,6 +5213,7 @@ fn lower_counter_count_expr(
     };
     let subj_ref = match subject {
         v2::SubjectRef::SelfObject => CounterSubjectRef::AbilitySource,
+        v2::SubjectRef::GrantingSource => CounterSubjectRef::GrantingSource,
         v2::SubjectRef::TargetObject { .. } if ctx.has_object_target => {
             CounterSubjectRef::TargetObject
         }

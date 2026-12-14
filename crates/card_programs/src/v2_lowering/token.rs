@@ -226,6 +226,10 @@ fn lower_copy_object_inner(
             ObjectQuery::Bound(slot)
         } else if acc.target_set && atoms::target_is_object_like(&acc.target) {
             ObjectQuery::Targets
+        } else if ctx.in_trigger && ctx.trigger_is_spell_cast {
+            ObjectQuery::TriggeringSpellTargets {
+                filter: ctx.intervening_if_object_filter.map(Box::new),
+            }
         } else if ctx.in_trigger && ctx.trigger_has_object_subject {
             ObjectQuery::TriggerSubject
         } else if ctx.link_exiles_to_source {
@@ -258,6 +262,15 @@ fn lower_copy_object_inner(
             },
         )));
         ObjectQuery::Bound(chosen_slot)
+    } else if matches!(subject, v2::SubjectRef::Anaphora(_))
+        && let Some(loop_slot) = ctx.in_loop_object
+        && attach_to.as_deref() == Some(&ObjectQuery::Bound(loop_slot))
+        && (ctx.last_moved_binding.is_some() || acc.target_set)
+    {
+        let prev_loop = ctx.in_loop_object.take();
+        let res = atoms::lower_subject_to_query(subject, acc, ctx);
+        ctx.in_loop_object = prev_loop;
+        res?
     } else {
         atoms::lower_subject_to_query(subject, acc, ctx)?
     };
@@ -575,7 +588,7 @@ pub(crate) fn lower_copy_exceptions(
                 return Err(LoweringError::Unsupported("v2:copy-exception-no-mana-cost"));
             }
             v2::CopyException::SetName(name) => {
-                out.override_name = Some(name.clone());
+                out.override_name = Some(expand_copy_override_name(name, ctx.face_name));
             }
             v2::CopyException::SetColorWithKeep {
                 colors,
@@ -697,6 +710,43 @@ pub(crate) fn lower_copy_exceptions(
     Ok(out)
 }
 
+fn lower_token_combat_scope(
+    modifiers: &v2::EntryModifiers,
+    acc: &mut BodyAcc,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<Option<AttackingDefenderScope>> {
+    if let Some(attacker) = &modifiers.blocking {
+        return match attacker.as_ref() {
+            v2::SubjectRef::TargetObject { .. } => {
+                let (bt, tc) = atoms::lower_subject_to_target(attacker, ctx)?;
+                acc.register_target(bt, tc)?;
+                ctx.has_object_target = true;
+                Ok(Some(AttackingDefenderScope::BlockingTarget))
+            }
+            v2::SubjectRef::Anaphora(_) if acc.target_set => {
+                Ok(Some(AttackingDefenderScope::BlockingTarget))
+            }
+            v2::SubjectRef::Anaphora(_) if ctx.in_trigger && ctx.trigger_has_object_subject => {
+                Ok(Some(AttackingDefenderScope::BlockingTriggerSubject))
+            }
+            _ => Ok(None),
+        };
+    }
+    if !modifiers.attacking {
+        return Ok(None);
+    }
+    if let Some((def_player, or_pw)) = modifiers.attacking_defender
+        && let Ok(rp) = atoms::lower_resolving_player(def_player, acc, ctx)
+    {
+        return Ok(Some(if or_pw {
+            AttackingDefenderScope::PlayerOrTheirPlaneswalker(rp)
+        } else {
+            AttackingDefenderScope::Player(rp)
+        }));
+    }
+    Ok(Some(AttackingDefenderScope::AnyLegal))
+}
+
 fn lower_predefined_token_creation(
     controller: v2::PlayerRef,
     count: &v2::ValueExpr,
@@ -727,9 +777,7 @@ fn lower_predefined_token_creation(
 
     effect::register_value_expr_player_targets(count, acc, ctx)?;
     let amount = value::lower_value_expr(count, ctx)?;
-    let attacking_defender = modifiers
-        .attacking
-        .then_some(AttackingDefenderScope::AnyLegal);
+    let attacking_defender = lower_token_combat_scope(modifiers, acc, ctx)?;
 
     ctx.bindings.has_created_tokens = true;
     emit_with_token_recipients(controller, acc, ctx, |recipients| {
@@ -810,9 +858,7 @@ fn lower_custom_token_creation(
             } else {
                 effect::register_value_expr_player_targets(count, &mut branch_acc, ctx)?;
                 let amount = value::lower_value_expr(count, ctx)?;
-                let attacking_defender = modifiers
-                    .attacking
-                    .then_some(AttackingDefenderScope::AnyLegal);
+                let attacking_defender = lower_token_combat_scope(modifiers, &mut branch_acc, ctx)?;
                 emit_with_token_recipients(controller, &mut branch_acc, ctx, |recipients| {
                     Instruction::CreateTokens {
                         creations: vec![TokenCreation {
@@ -872,9 +918,7 @@ fn lower_custom_token_creation(
 
     effect::register_value_expr_player_targets(count, acc, ctx)?;
     let amount = value::lower_value_expr(count, ctx)?;
-    let attacking_defender = modifiers
-        .attacking
-        .then_some(AttackingDefenderScope::AnyLegal);
+    let attacking_defender = lower_token_combat_scope(modifiers, acc, ctx)?;
 
     ctx.bindings.has_created_tokens = true;
     emit_with_token_recipients(controller, acc, ctx, |recipients| {
@@ -2145,7 +2189,8 @@ fn apply_copy_exceptions_to_token_copy(
                 if name.trim().is_empty() {
                     return Err(LoweringError::Unsupported("v2:token-copy-set-name"));
                 }
-                spec.override_name = Some(name.clone().into_boxed_str());
+                spec.override_name =
+                    Some(expand_copy_override_name(name, ctx.face_name).into_boxed_str());
             }
             v2::CopyException::DontCopyColor => {
                 return Err(LoweringError::Unsupported(
@@ -3542,4 +3587,20 @@ fn build_role_token_program(kind: v2::PredefinedToken) -> LowerResult<(Program, 
     let name = EnglishCardName::new(role_name.to_string())
         .map_err(|_| LoweringError::Unsupported("v2:predefined-token-name-invalid"))?;
     Ok((p, TokenName::Specified(name)))
+}
+
+/// Expand card self-reference tilde `~` inside a `CopyException::SetName` payload
+/// (e.g., `"~'s Warform"` on `"Mishra, Eminent One"` -> `"Mishra's Warform"`).
+fn expand_copy_override_name(raw: &str, face_name: &str) -> String {
+    if !raw.contains('~') {
+        return raw.to_string();
+    }
+    let replacement = if raw.contains("~'s") {
+        face_name
+            .split_once(',')
+            .map_or(face_name, |(short, _)| short.trim())
+    } else {
+        face_name
+    };
+    raw.replace('~', replacement)
 }

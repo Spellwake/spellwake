@@ -8,6 +8,7 @@ import {
 export interface AttachedCosmeticD20 {
   /** Pivot group mounted in the placeholder's parent at its exact center. */
   readonly node: THREE.Group;
+  readonly ready: Promise<void>;
   /** Local base position of the pivot inside its parent (for opening lift/spin). */
   readonly basePos: THREE.Vector3;
   /** Dispose all GPU resources owned by the cosmetic D20 assembly. */
@@ -101,6 +102,7 @@ export function replaceWithCosmeticD20(
 
   return {
     node: pivot,
+    ready: assembly.ready,
     basePos: center.clone(),
     dispose() {
       assembly.dispose();

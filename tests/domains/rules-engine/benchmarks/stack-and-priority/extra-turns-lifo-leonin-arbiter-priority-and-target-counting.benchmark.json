@@ -3,7 +3,7 @@
   "id": "stack-and-priority/extra-turns-lifo-leonin-arbiter-priority-and-target-counting",
   "title": "Extra turn LIFO ordering (Nexus of Fate + Twincast), Leonin Arbiter special-action priority reset + Cloudshift, Return the Favor target counting vs Bolt Bend, and Dualcaster loop exit",
   "category": "stack-and-priority",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

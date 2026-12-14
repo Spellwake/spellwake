@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { contactShadow } from "./leather-finish";
-import { createBoxSurface } from "./box-renderer";
+import { createBoxSurface, prepareBoxRoom } from "./box-renderer";
 import {
   createBoxTextures,
   preloadSharedBoxInputs,
@@ -37,13 +37,15 @@ export async function mountBoxMotion(
     signal?: AbortSignal;
     /** Called after the 2D canvas receives a freshly rendered 3D frame. */
     onDraw?: (cacheable: boolean) => void;
+    onArtworkError?: (error: unknown) => void;
   },
 ): Promise<BoxMotion> {
   options.signal?.throwIfAborted();
   // Every box is drawn by the page's one renderer into its own canvas.
-  const surface = createBoxSurface(
+  const surface = await createBoxSurface(
     Math.min(window.devicePixelRatio, options.collection ? 1.5 : 2),
     () => draw(),
+    options.signal,
   );
   const canvas = surface.canvas;
   canvas.setAttribute(
@@ -111,10 +113,12 @@ export async function mountBoxMotion(
   const guides: THREE.Object3D[] = [];
   let frame = 0;
   const renderFrame = (): void => {
-    surface.render(scene, camera);
     const state = textures?.frameState();
-    if (body && canvas.width > 0 && canvas.height > 0 && state !== "pending") {
-      options.onDraw?.(state === "ready" && progress === 0);
+    if (state !== "ready") return;
+    canvas.style.visibility = "visible";
+    surface.render(scene, camera);
+    if (body && canvas.width > 0 && canvas.height > 0) {
+      options.onDraw?.(progress === 0);
     }
   };
   const draw = (): void => {
@@ -203,7 +207,10 @@ export async function mountBoxMotion(
   };
   const setAppearance = (appearance: BoxAppearance): void => {
     if (disposed) return;
-    if (textures?.repaint(appearance)) {
+    textures?.repaint(appearance);
+    if (textures?.frameState() === "pending") {
+      canvas.style.visibility = "hidden";
+    } else {
       draw();
     }
   };
@@ -390,6 +397,7 @@ export async function mountBoxMotion(
       options.signal,
       draw,
       options.appearance,
+      options.onArtworkError,
     );
     if (disposed) {
       options.signal?.throwIfAborted();
@@ -397,6 +405,8 @@ export async function mountBoxMotion(
     }
     options.signal?.throwIfAborted();
     scene.add(model);
+    await surface.prepare(scene, camera, textures.uploads);
+    options.signal?.throwIfAborted();
     flap.add(rear, front);
     addJointGuide(rear, 0xe4b66c);
     addJointGuide(front, 0x83d9e4);
@@ -485,6 +495,7 @@ export async function preloadDeckBoxAssets(
   artworkUrl: string,
 ): Promise<void> {
   await Promise.all([
+    prepareBoxRoom(),
     preparedModel(modelUrl),
     preloadSharedBoxInputs(artworkUrl),
   ]);

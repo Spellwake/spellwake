@@ -1415,6 +1415,8 @@ impl ObjectFilterFlags {
     pub const HAS_OFFSPRING: Self = Self::lo_bit(123);
     /// Shares at least one card type with a card exiled with (linked to) the ability source.
     pub const SHARES_CARD_TYPE_WITH_LINKED_EXILE: Self = Self::lo_bit(124);
+    /// Require an exact keyword match (e.g. plain `Hexproof` vs CR 702.11d-e `HexproofFrom(_)`).
+    pub const EXACT_KEYWORD_MATCH: Self = Self::lo_bit(125);
 
     pub const DOUBLE_FACED: Self = Self::hi_bit(0);
     pub const FORETOLD: Self = Self::hi_bit(1);
@@ -2975,6 +2977,10 @@ impl ExtraObjectFlags {
     pub const OR_ATTRACTION_VISIT: Self = Self(1 << 5);
     /// Stack object caused the roller to roll the triggering die (`Goblin Blastronauts`).
     pub const CAUSED_DIE_ROLL: Self = Self(1 << 6);
+    /// Object is an outlaw (CR 700.12: Assassin, Mercenary, Pirate, Rogue, or Warlock).
+    /// Stored as a batch flag rather than expanded creature subtypes so Layer 3 text changes
+    /// (e.g. Artificial Evolution, CR 612.2) do not rewrite the batching term.
+    pub const IS_OUTLAW: Self = Self(1 << 7);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
@@ -4066,7 +4072,11 @@ impl ObjectClause {
             return false;
         }
         if let Some(keyword) = self.keyword
-            && !keywords_match_ability(&p.keywords, keyword)
+            && !(if self.flags.contains(ObjectFilterFlags::EXACT_KEYWORD_MATCH) {
+                p.keywords.contains(&keyword)
+            } else {
+                keywords_match_ability(&p.keywords, keyword)
+            })
         {
             return false;
         }
@@ -4142,6 +4152,9 @@ impl ObjectClause {
             return false;
         }
         if self.extra_flags.contains(ExtraObjectFlags::IS_COMBINED) && !p.is_combined {
+            return false;
+        }
+        if self.extra_flags.contains(ExtraObjectFlags::IS_OUTLAW) && !p.is_outlaw {
             return false;
         }
         if let Some(kind) = self.required_counter_kind
@@ -4557,6 +4570,13 @@ impl ObjectFilter {
                     .contains(ObjectFilterFlags::MATCHES_CHOSEN_CARD_TYPE)
                 || c.flags.contains(ObjectFilterFlags::MATCHES_CHOSEN_NAME)
         })
+    }
+
+    /// Whether every matching branch of this filter requires the object to be in
+    /// `last_moved_objects` (CR 608.2c / "a card discarded/exiled/sacrificed this way").
+    #[must_use]
+    pub fn requires_in_last_moved(self) -> bool {
+        self.all_clauses(|c| c.flags.contains(ObjectFilterFlags::IN_LAST_MOVED))
     }
 
     #[must_use]
@@ -6498,7 +6518,11 @@ impl ObjectFilter {
                 return false;
             }
             if let Some(keyword) = c.keyword
-                && !keywords_match_ability(&object.keywords, keyword)
+                && !(if c.flags.contains(ObjectFilterFlags::EXACT_KEYWORD_MATCH) {
+                    object.keywords.contains(&keyword)
+                } else {
+                    keywords_match_ability(&object.keywords, keyword)
+                })
             {
                 return false;
             }
@@ -6688,7 +6712,44 @@ pub(crate) fn keywords_match_ability(
         KeywordAbility::AnyLandwalk => keywords
             .iter()
             .any(|k| k.is_landwalk() || matches!(k, KeywordAbility::AnyLandwalk)),
+        // CR 702.11d-e: "with hexproof" matches plain hexproof and any hexproof-from-[quality] variant.
+        KeywordAbility::Hexproof => keywords.iter().any(|k| {
+            matches!(
+                k,
+                KeywordAbility::Hexproof | KeywordAbility::HexproofFrom(_)
+            )
+        }),
         _ => keywords.contains(&kw),
+    }
+}
+
+impl ObjectFilter {
+    /// Rewrite any `KeywordAbility::Hexproof` clause predicate to `to` (CR 702.1c / 702.11g),
+    /// optionally enabling `EXACT_KEYWORD_MATCH` so plain hexproof does not also match
+    /// `HexproofFrom(_)` variants.
+    pub fn replace_hexproof_keyword(&mut self, to: KeywordAbility, exact: bool) {
+        let patch = |c: &mut ObjectClause| {
+            if c.keyword == Some(KeywordAbility::Hexproof) {
+                c.keyword = Some(to);
+                if exact {
+                    c.flags = c.flags.union(ObjectFilterFlags::EXACT_KEYWORD_MATCH);
+                } else {
+                    c.flags = c.flags.without(ObjectFilterFlags::EXACT_KEYWORD_MATCH);
+                }
+            }
+        };
+        match self {
+            Self::Clause(a) => patch(a),
+            Self::Either(a, b) => {
+                patch(a);
+                patch(b);
+            }
+            Self::AnyOf { clauses, len } => {
+                for c in clauses.iter_mut().take(usize::from(*len)) {
+                    patch(c);
+                }
+            }
+        }
     }
 }
 

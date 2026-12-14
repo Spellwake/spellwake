@@ -3,7 +3,7 @@
   "id": "copy-effects/preparation-room-and-prototype-copy-semantics",
   "title": "Preparation copy exceptions (CR 722.3c), exile copy lifecycle (CR 704.5e), Room spell-copy vs permanent-copy locked doors (CR 709.5b/d/e/h), and Prototype spell/permanent copies vs flicker (CR 718.3c/d)",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

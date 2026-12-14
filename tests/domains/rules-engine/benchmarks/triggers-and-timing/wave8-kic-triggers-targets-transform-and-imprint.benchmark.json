@@ -1,0 +1,1259 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/wave8-kic-triggers-targets-transform-and-imprint",
+  "title": "Wave 8 KIC Triggers: Mirrorwing 115.9c vs Specimen 115.9a, Mirrorhall+Grub+Cauldron, Rishkar+Helix, Flagstones/Sefris, Quandrix+Witherbloom 601.2h",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.9a",
+        "summary": "'With a single target' counts target instances, rejecting spells with multiple target instances on the same object."
+      },
+      {
+        "rule": "115.9c",
+        "summary": "'Targets only [X]' checks the number of different objects chosen as targets; multiple target instances pointing to the same object still qualify."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost reductions (Affinity) lock in before costs are paid at 601.2h."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "Cast triggers (Cascade) require the granting permanent to still exist when the spell becomes cast."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers look back in time; graveyard-from-anywhere triggers do not."
+      },
+      {
+        "rule": "701.28a",
+        "summary": "A physical TDFC copying another creature can transform while retaining its Layer 1 copy face."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Legend rule SBA runs before ETB triggers go on the stack and select targets."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #16 Gcis4A-DOFQ-01, #23/#24 gNGnZFve2KY-01/02, #49 0MD2ckQeiJg-01, #13 00dGTTQEdbM-01 & #95 g9RJ26lwvcg-02, #41 Pfl9krC-Xs8-02)."
+  },
+  "required_capabilities": [
+    "targeting.only-target-115-9c-vs-single-target-115-9a",
+    "copy.tdfc-transform-retains-layer1-copy-face",
+    "triggers.imprint-sees-just-resolved-casting-spell",
+    "triggers.graveyard-replacement-and-from-anywhere-no-lookback",
+    "casting.601-2f-affinity-locked-vs-601-2i-cascade-lost"
+  ],
+  "cards": {
+    "mirrorwing": {
+      "name": "Mirrorwing Dragon",
+      "oracle_id": "9ea14a03-c6a2-49ec-953d-4249a2c27e1d",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nWhenever a player casts an instant or sorcery spell that targets only this creature, that player copies that spell for each other creature they control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "seeds": {
+      "name": "Seeds of Strength",
+      "oracle_id": "dd3d4d96-1e88-49e1-8276-7f62c22ad91a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +1/+1 until end of turn.\nTarget creature gets +1/+1 until end of turn.\nTarget creature gets +1/+1 until end of turn."
+    },
+    "specimen": {
+      "name": "Hydroelectric Specimen",
+      "oracle_id": "573151f0-00d4-4a8a-8a09-745c5f376532",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Weird",
+      "oracle_text": "Flash\nWhen this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mirrorhall": {
+      "name": "Mirrorhall Mimic",
+      "oracle_id": "5768fe50-a134-492c-a725-5ed02610c39f",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it's a Spirit in addition to its other types.\nDisturb {3}{U}{U} (You may cast this card from your graveyard transformed for its disturb cost.)",
+      "power": "0",
+      "toughness": "0"
+    },
+    "grub": {
+      "name": "Grub, Storied Matriarch",
+      "oracle_id": "180286e4-67fa-44d5-9e90-4a4e99c016a7",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Creature — Goblin Warlock",
+      "oracle_text": "Menace\nWhenever this creature enters or transforms into Grub, Storied Matriarch, return up to one target Goblin card from your graveyard to your hand.\nAt the beginning of your first main phase, you may pay {R}. If you do, transform Grub.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "cauldron": {
+      "name": "Agatha's Soul Cauldron",
+      "oracle_id": "c259e16f-2a44-4552-8678-815f757a02e8",
+      "mana_cost": "{2}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "You may spend mana as though it were mana of any color to activate abilities of creatures you control.\nCreatures you control with +1/+1 counters on them have all activated abilities of all creature cards exiled with Agatha's Soul Cauldron.\n{T}: Exile target card from a graveyard. When a creature card is exiled this way, put a +1/+1 counter on target creature you control."
+    },
+    "scholar": {
+      "name": "Civilized Scholar",
+      "oracle_id": "8662c9be-2244-4ea3-bf80-31a117f40a59",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Advisor",
+      "oracle_text": "{T}: Draw a card, then discard a card. If a creature card is discarded this way, untap this creature, then transform it.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "rishkar": {
+      "name": "Rishkar's Expertise",
+      "oracle_id": "97407cd0-2bd2-4074-94d3-4ec3d243fa78",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw cards equal to the greatest power among creatures you control.\nYou may cast a spell with mana value 5 or less from your hand without paying its mana cost."
+    },
+    "helix": {
+      "name": "Spellweaver Helix",
+      "oracle_id": "9aa8eef1-fc67-4d54-9783-4d0175a76741",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — When this artifact enters, you may exile two target sorcery cards from a single graveyard.\nWhenever a player casts a card, if it has the same name as one of the cards exiled with this artifact, you may copy the other. If you do, you may cast the copy without paying its mana cost."
+    },
+    "slime": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "flagstones": {
+      "name": "Flagstones of Trokair",
+      "oracle_id": "f73979bb-91a5-4388-b70b-0cd7a4e14291",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {W}.\nWhen Flagstones of Trokair is put into a graveyard from the battlefield, you may search your library for a Plains card, put it onto the battlefield tapped, then shuffle."
+    },
+    "stone_rain": {
+      "name": "Stone Rain",
+      "oracle_id": "6e880df6-fc00-43d2-a9c8-f575f40b78c6",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target land."
+    },
+    "rip": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "sefris": {
+      "name": "Sefris of the Hidden Ways",
+      "oracle_id": "9b21e056-57e7-4e39-b2b4-2fdf8719d0d2",
+      "mana_cost": "{W}{U}{B}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Whenever one or more creature cards are put into your graveyard from anywhere, venture into the dungeon. This ability triggers only once each turn. (To venture into the dungeon, enter the first room or advance to the next room.)\nCreate Undead — Whenever you complete a dungeon, return target creature card from your graveyard to the battlefield.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "quandrix": {
+      "name": "Quandrix, the Proof",
+      "oracle_id": "2cbccc46-bdef-4dfb-90a4-0278c5c8488a",
+      "mana_cost": "{4}{G}{U}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying, trample\nCascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nInstant and sorcery spells you cast from your hand have cascade.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "witherbloom": {
+      "name": "Witherbloom, the Balancer",
+      "oracle_id": "fbb04a21-e513-4317-aac8-fa6df91c3438",
+      "mana_cost": "{6}{B}{G}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Affinity for creatures (This spell costs {1} less to cast for each creature you control.)\nFlying, deathtouch\nInstant and sorcery spells you cast have affinity for creatures.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "fling": {
+      "name": "Fling",
+      "oracle_id": "24227761-b50e-4b9e-93a2-e82d053b3e3d",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nFling deals damage equal to the sacrificed creature's power to any target."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "mirrorwing-dragon-115-9c-triggers-on-seeds-of-strength-while-hydroelectric-specimen-115-9a-cannot",
+      "name": "Seeds of Strength targeting Mirrorwing Dragon three times triggers Mirrorwing (CR 115.9c) while Hydroelectric Specimen cannot target it (CR 115.9a)",
+      "summary": "Casting Seeds of Strength with all three target instances pointing to Mirrorwing Dragon has 3 target instances (so Hydroelectric Specimen's 'single target' check fails under CR 115.9a) yet only 1 distinct target object (so Mirrorwing Dragon's 'targets only' trigger fires under CR 115.9c and copies Seeds of Strength for Grizzly Bears).",
+      "rules": [
+        "115.9a",
+        "115.9c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mirrorwing",
+            "card": "mirrorwing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "seeds",
+            "card": "seeds",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "specimen",
+            "card": "specimen",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "seeds",
+            "targets": [
+              "mirrorwing",
+              "mirrorwing",
+              "mirrorwing"
+            ],
+            "description": "Player A casts Seeds of Strength targeting Mirrorwing Dragon with all three targets, triggering Mirrorwing Dragon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "specimen",
+            "description": "Player B flashes in Hydroelectric Specimen; its ETB trigger cannot legally target Seeds of Strength (3 target instances, CR 115.9a)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Specimen enters without redirecting Seeds; Mirrorwing's trigger copies Seeds for Grizzly Bears, and both resolve."
+          },
+          "checkpoint": {
+            "id": "both-dragon-and-bears-get-plus-3-3",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "mirrorwing",
+                "power": 7,
+                "toughness": 8
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-stats",
+                "object": "specimen",
+                "power": 1,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "mirrorhall-mimic-copies-grub-legend-rule-etb-and-soul-cauldron-transform-loop",
+      "name": "Mirrorhall Mimic copying Grub keeps copy under legend rule so ETB returns Grub, and Civilized Scholar via Soul Cauldron transforms physical TDFC while keeping Grub face",
+      "summary": "Mirrorhall Mimic enters as a copy of Grub, Storied Matriarch. Legend Rule SBA puts original Grub in the graveyard BEFORE Mimic's ETB stacks, letting Mimic return Grub to hand. After Agatha's Soul Cauldron exiles Civilized Scholar and puts a +1/+1 counter on Mimic, activating the borrowed ability next turn and discarding Grub untaps and transforms physical TDFC Mirrorhall Mimic while retaining its Layer 1 Grub copy face (CR 701.28a, 707.8), triggering 'transforms into Grub, Storied Matriarch' to return Grub to hand again.",
+      "rules": [
+        "704.5j",
+        "701.28a",
+        "707.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "grub",
+            "card": "grub",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cauldron",
+            "card": "cauldron",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "scholar",
+            "card": "scholar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "mimic",
+            "card": "mirrorhall",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "blib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mimic",
+            "copy_target": "grub",
+            "description": "Player A casts Mirrorhall Mimic entering as a copy of grub, keeping mimic, so original grub goes to graveyard and ETB returns grub to hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimic enters, keeping mimic, binning grub, and Mimic's ETB returns grub to Player A's hand."
+          },
+          "checkpoint": {
+            "id": "grub-returned-to-hand-by-mimic-etb",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mimic",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "mimic",
+                "name": "Grub, Storied Matriarch"
+              },
+              {
+                "kind": "object-zone",
+                "object": "grub",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "cauldron",
+            "target": "scholar",
+            "description": "Player A activates Agatha's Soul Cauldron exiling Civilized Scholar and putting a +1/+1 counter on mimic."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimic gets a +1/+1 counter and Civilized Scholar's {T} ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's next turn."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter Player A's Precombat Main so Mimic loses summoning sickness."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimic",
+            "ability": "civilized-scholar-loot",
+            "description": "Player A activates mimic's borrowed Civilized Scholar {T} ability, discarding grub so mimic untaps, physically transforms, keeps Grub's Layer 1 copy face, and triggers to return grub to hand."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Transform trigger returns grub to hand while mimic remains untapped Grub."
+          },
+          "checkpoint": {
+            "id": "mimic-transformed-and-returned-grub-again",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "grub",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-name",
+                "object": "mimic",
+                "name": "Grub, Storied Matriarch"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mimic",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rishkars-expertise-casts-spellweaver-helix-imprints-resolved-expertise-and-slime",
+      "name": "Rishkar's Expertise moves to graveyard before Spellweaver Helix's ETB Imprint stacks, enabling Slime Against Humanity copy chain",
+      "summary": "Rishkar's Expertise resolves, casting Spellweaver Helix from hand and finishing into the graveyard before Helix's ETB trigger chooses two sorcery cards to imprint. Helix exiles Rishkar's Expertise and Slime Against Humanity, and casting a second Slime triggers Helix to cast a copy of Rishkar's Expertise.",
+      "rules": [
+        "608.2n",
+        "603.3b",
+        "607.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rishkar",
+            "card": "rishkar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "helix",
+            "card": "helix",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "slime_gy",
+            "card": "slime",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "slime_hand",
+            "card": "slime",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g9",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l9",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l10",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l11",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l12",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rishkar",
+            "description": "Player A casts Rishkar's Expertise, drawing 6 and free-casting Spellweaver Helix; Helix imprints just-resolved Rishkar's Expertise and Slime Against Humanity."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rishkar's Expertise resolves, Helix enters and exiles rishkar and slime_gy."
+          },
+          "checkpoint": {
+            "id": "helix-imprinted-rishkar-and-slime",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "helix",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "rishkar",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "slime_gy",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime_hand",
+            "description": "Player A casts a second Slime Against Humanity, triggering Helix to cast a copy of Rishkar's Expertise (drawing 6 more -> 12 total drawn)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Helix casts copy of Rishkar's Expertise and both resolve."
+          },
+          "checkpoint": {
+            "id": "helix-triggered-rishkar-copy",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 12
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "flagstones-under-rip-no-graveyard-trigger",
+      "name": "Rest in Peace replaces Flagstones of Trokair's graveyard move with exile so its trigger never fires",
+      "summary": "Stone Rain destroys Flagstones of Trokair while Rest in Peace is on board; under CR 614.6 Flagstones is exiled instead of going to the graveyard, so its 'put into a graveyard from the battlefield' trigger never fires.",
+      "rules": [
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "flagstones",
+            "card": "flagstones",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_plains",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "rip",
+            "card": "rip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "stone_rain",
+            "card": "stone_rain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "r1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stone_rain",
+            "target": "flagstones",
+            "description": "Player A casts Stone Rain targeting Flagstones of Trokair under Rest in Peace."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flagstones is exiled instead of going to graveyard; Plains stays in library."
+          },
+          "checkpoint": {
+            "id": "flagstones-exiled-and-no-plains-fetched",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "flagstones",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_plains",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "flagstones"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sefris-no-lookback-vs-blood-artist-on-simultaneous-wrath",
+      "name": "On simultaneous Wrath of God, Blood Artist looks back (CR 603.10a) and drains 2 while Sefris's graveyard-from-anywhere trigger does not fire",
+      "summary": "Wrath of God destroys Sefris of the Hidden Ways and Blood Artist simultaneously. Under CR 603.10a, Blood Artist's leaves-the-battlefield ('dies') trigger looks back in time and triggers twice (draining Player B for 2 and healing Player A for 2), while Sefris's 'put into your graveyard from anywhere' trigger does not look back and does not fire.",
+      "rules": [
+        "603.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sefris",
+            "card": "sefris",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "artist",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wrath",
+            "card": "wrath",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "w1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "w4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wrath",
+            "description": "Player A casts Wrath of God destroying Sefris and Blood Artist together."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Both die; Blood Artist triggers twice targeting Player B, while Sefris does not trigger."
+          },
+          "checkpoint": {
+            "id": "blood-artist-drained-2-and-sefris-did-not-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sefris",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "artist",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "sefris"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sacrificing-quandrix-and-witherbloom-in-601-2h-cascade-lost-affinity-locked",
+      "name": "Sacrificing Quandrix to Fling loses Cascade before CR 601.2i while Witherbloom's Affinity cost reduction stays locked from CR 601.2f",
+      "summary": "Player A controls Witherbloom, the Balancer (grants Affinity for creatures to instants/sorceries) and Quandrix, the Proof (6/6, grants Cascade to instants/sorceries cast from hand), plus 1 Mountain. Casting Fling ({1}{R} + sac a creature) locks Affinity reduction ({1}{R} -> {R}) in CR 601.2f, then sacrifices Quandrix in CR 601.2h; Quandrix leaves before CR 601.2i so Cascade never triggers (Opt stays in library), while Fling resolves dealing 6 damage.",
+      "rules": [
+        "601.2f",
+        "601.2h",
+        "601.2i",
+        "702.85a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "witherbloom",
+            "card": "witherbloom",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "quandrix",
+            "card": "quandrix",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fling",
+            "card": "fling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "r1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fling",
+            "target": "B",
+            "sacrifice": "quandrix",
+            "description": "Player A casts Fling for {R} (Affinity locked in 601.2f), sacrificing Quandrix in 601.2h targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cascade does not trigger; Fling deals 6 damage to Player B."
+          },
+          "checkpoint": {
+            "id": "fling-dealt-6-and-opt-stayed-in-library",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "object-zone",
+                "object": "quandrix",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opt",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

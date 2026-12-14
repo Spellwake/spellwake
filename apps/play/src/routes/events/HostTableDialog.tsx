@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { formatOption } from "../../data/formats";
+import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowRight, ArrowUpDown, ChevronDown, Lock, X } from "@spellwake/ui/icons";
 import { CubeBoxStill } from "@spellwake/deck-box";
@@ -72,7 +73,6 @@ export interface LimitedPackOption {
   entryEligibility?: "draft_and_sealed" | "sealed_only" | "prize_only";
 }
 
-const CUBE_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 export interface LimitedCubeOption {
   id: string;
@@ -222,10 +222,10 @@ function computedTotalRounds(
 const BRACKET_OPTIONS: readonly SelectOption[] = [
   { value: "none", label: "Any bracket" },
   { value: "1", label: "B1 · Exhibition" },
-  { value: "2", label: "B2 · Core" },
-  { value: "3", label: "B3 · Upgraded" },
-  { value: "4", label: "B4 · Optimized" },
-  { value: "5", label: "B5 · cEDH" },
+  { value: "2", label: "B2 · Battlecruiser" },
+  { value: "3", label: "B3 · Clash" },
+  { value: "4", label: "B4 · High-Power" },
+  { value: "5", label: "B5 · Unlimited" },
 ];
 
 const ROI_OPTIONS: readonly SelectOption[] = [
@@ -404,6 +404,7 @@ export function HostTableDialog({
   mode,
   profiles,
   formats,
+  initialFormat = null,
   packs,
   cubes,
   hostPrizeAssets = [],
@@ -416,6 +417,8 @@ export function HostTableDialog({
   mode: EventPlayMode;
   profiles: readonly TableProfileOption[];
   formats: readonly FormatOption[];
+  /** Optional deck format name to pre-select when opened from a deck's Play dialog. */
+  initialFormat?: string | null;
   packs: readonly LimitedPackOption[];
   cubes: readonly LimitedCubeOption[];
   hostPrizeAssets?: readonly HostPrizeAssetOption[];
@@ -432,8 +435,15 @@ export function HostTableDialog({
     selectableProfiles.find((p) => p.key === "free_for_all") ??
     selectableProfiles[0] ??
     profiles[0];
+  const matchedInitialFormat = initialFormat
+    ? formats.find(
+        (f) => f.name.toLowerCase() === initialFormat.trim().toLowerCase(),
+      )
+    : undefined;
   const defaultFormat =
-    formats.find((f) => /\bcommander\b/i.test(f.name)) ?? formats[0];
+    matchedInitialFormat ??
+    formats.find((f) => /\bcommander\b/i.test(f.name)) ??
+    formats[0];
   const defaultPack = packs[0];
 
   const [topMode, setTopMode] = useState<TopPlayMode>("constructed");
@@ -461,7 +471,9 @@ export function HostTableDialog({
   const [hostIsSpectator, setHostIsSpectator] = useState(false);
   const [hostKeepsAll, setHostKeepsAll] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(true);
-  const [entryPrizesOpen, setEntryPrizesOpen] = useState(true);
+  const [entryPrizesOpen, setEntryPrizesOpen] = useState(false);
+  const entrySection = useRef<HTMLElement>(null);
+  const revealEntry = useRef(false);
   const [zoomedCard, setZoomedCard] = useState<{
     card: CardZoomCard;
     origin: CardZoomOrigin;
@@ -726,7 +738,7 @@ export function HostTableDialog({
   const formatOptions = useMemo<SelectOption[]>(
     () =>
       formats
-        .map((f) => ({ value: f.id, label: f.name }))
+        .map((f) => formatOption(f.name, f.id))
         .sort((a, b) => a.label.localeCompare(b.label)),
     [formats],
   );
@@ -824,7 +836,7 @@ export function HostTableDialog({
             leading: (
               <CubeBoxStill
                 faceArt={c.faceArtUrl ?? null}
-                modelUrl={CUBE_BOX_MODEL_URL}
+                assetBaseUrl={import.meta.env.BASE_URL}
                 className={s.boxOptionStill}
               />
             ),
@@ -1279,7 +1291,7 @@ export function HostTableDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Host Table"
+      title="Create table"
       className={s.hostModalDialog}
       actions={
         <div className={s.hostModalActions}>
@@ -1293,7 +1305,7 @@ export function HostTableDialog({
             disabled={!selectedProfile || missingCube || missingPack}
             onClick={handleSubmit}
           >
-            <span>Create Table</span>
+            <span>Create table</span>
             <ArrowRight size={15} aria-hidden="true" />
           </ActionButton>
         </div>
@@ -1333,7 +1345,12 @@ export function HostTableDialog({
         <TabBar
           label="Table mode"
           value={topMode}
-          onValueChange={setTopMode}
+          onValueChange={(mode) => {
+            revealEntry.current = false;
+            setTopMode(mode);
+            // Limited needs pack or cube selection. Keep configured prizes visible.
+            setEntryPrizesOpen(mode === "limited" || prizeSlots.length > 0 || Number(prizeFee) > 0);
+          }}
           tabs={[
             { value: "constructed", label: "Constructed" },
             { value: "limited", label: "Limited" },
@@ -1388,8 +1405,6 @@ export function HostTableDialog({
                 <span className={s.modalFieldLabel}>Limited event</span>
                 <SelectMenu
                   label="Limited event"
-                  searchable
-                  searchPlaceholder="Search events…"
                   value={limitedType}
                   options={LIMITED_EVENT_OPTIONS}
                   onValueChange={(v) => setLimitedType(v as LimitedEventType)}
@@ -1419,8 +1434,6 @@ export function HostTableDialog({
               <span className={s.modalFieldLabel}>Structure</span>
               <SelectMenu
                 label="Structure"
-                searchable={supportsTournament}
-                searchPlaceholder="Search structure…"
                 value={effectiveStructure}
                 options={STRUCTURE_OPTIONS}
                 disabled={!supportsTournament}
@@ -1432,8 +1445,6 @@ export function HostTableDialog({
               <span className={s.modalFieldLabel}>Seats</span>
               <SelectMenu
                 label="Seats"
-                searchable={hasVariableSeats}
-                searchPlaceholder="Search seats…"
                 value={seatsValue}
                 options={seatOptions}
                 disabled={!hasVariableSeats}
@@ -1483,13 +1494,16 @@ export function HostTableDialog({
         </section>
 
         {/* Container 2: Entry & prizes (both Open Play and Collection Play) */}
-        <section className={s.sectionCard} aria-label="Entry and prizes">
+        <section ref={entrySection} className={s.sectionCard} aria-label="Entry and prizes">
           <button
             type="button"
             className={s.sectionHeaderBtn}
             data-open={entryPrizesOpen ? "true" : "false"}
             aria-expanded={entryPrizesOpen}
-            onClick={() => setEntryPrizesOpen((v) => !v)}
+            onClick={() => {
+              revealEntry.current = !entryPrizesOpen;
+              setEntryPrizesOpen(!entryPrizesOpen);
+            }}
           >
             <span className={s.sectionTitle}>Entry &amp; prizes</span>
             <ChevronDown
@@ -1505,6 +1519,11 @@ export function HostTableDialog({
             {entryPrizesOpen && (
               <motion.div
                 key="entry-prizes-body"
+                onAnimationComplete={() => {
+                  if (!revealEntry.current) return;
+                  revealEntry.current = false;
+                  entrySection.current?.scrollIntoView({ block: "nearest" });
+                }}
                 className={s.collapsibleBody}
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
@@ -1550,7 +1569,7 @@ export function HostTableDialog({
                     <div className={s.cubeShowcaseArt} aria-hidden="true">
                       <CubeBoxStill
                         faceArt={selectedCube.faceArtUrl ?? null}
-                        modelUrl={CUBE_BOX_MODEL_URL}
+                        assetBaseUrl={import.meta.env.BASE_URL}
                         className={s.cubeShowcaseStill}
                       />
                     </div>

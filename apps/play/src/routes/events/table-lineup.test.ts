@@ -4,6 +4,7 @@ import {
   canUseBasic,
   hasIncomingMessage,
   seatPages,
+  seatReady,
 } from "./table-lineup";
 import {
   parseParticipant,
@@ -17,6 +18,17 @@ const eventId = "22222222-2222-4222-8222-222222222222";
 const participantId = "33333333-3333-4333-8333-333333333333";
 
 describe("table lineup", () => {
+  test("only checked Open Play bot seats and submitted human decks are ready", () => {
+    const table = parseTableSummary({ play_mode: "open", card_source: "constructed" });
+    const bot = parseParticipant({ controller_kind: "ai" });
+    expect(seatReady(table, bot)).toBe(false);
+    expect(seatReady(table, { ...bot, isReady: true })).toBe(true);
+    expect(seatReady({ ...table, cardSource: "booster_draft" }, bot)).toBe(true);
+    expect(seatReady({ ...table, playMode: "collection" }, bot)).toBe(true);
+    const human = parseParticipant({ is_ready: true, deck_submitted: false });
+    expect(seatReady(table, human)).toBe(false);
+    expect(seatReady(table, { ...human, deckSubmitted: true })).toBe(true);
+  });
   test("preserves vacancies, including a gap between two occupied seats", () => {
     const table = parseTableSummary({ target_seats: 6 });
     const players = [0, 2, 4].map((seat_index) =>

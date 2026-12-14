@@ -3,7 +3,7 @@
   "id": "casting-and-costs/trinisphere-kci-and-bone-splinters",
   "title": "Spell casting sequence: Trinisphere cost order, KCI mana-ability trigger delay, and Bone Splinters self-target",
   "category": "casting-and-costs",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

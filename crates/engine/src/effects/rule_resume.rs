@@ -136,10 +136,7 @@ impl EffectWindow {
                                 crate::toolbox::PromptDomain::Players { .. }
                             )
                     ) || matches!(current_instruction, Instruction::MutatePlayer(_)))
-                    || self
-                        .combat_rules
-                        .opponents(self.window.participants(), actor)?
-                        != bound.opponents
+                    || self.opponents_of(actor)? != bound.opponents
                     || !bound.opponents.contains(&player)
                 {
                     return Err(EffectError::WrongResolutionFrame);
@@ -261,6 +258,29 @@ impl EffectWindow {
                         }
                         cursor.chosen_mana_split = Some(portion);
                     }
+                    (
+                        _,
+                        Some(crate::program::EffectManaYield::AnyCombination {
+                            colors,
+                            amount,
+                            ..
+                        }),
+                        DecisionReply::SplitMana(portion),
+                    ) if colors.len() == 2 => {
+                        let mut iter = colors.iter().copied();
+                        let (Some(first), Some(second)) = (iter.next(), iter.next()) else {
+                            return Err(EffectError::InconsistentProgram);
+                        };
+                        let total = self.resolve_value_expr(actual.controller(), amount)?;
+                        if !total.is_positive()
+                            || portion < 0.into()
+                            || portion > total
+                            || bound.split() != Some((first, second, &total))
+                        {
+                            return Err(EffectError::WrongResolutionFrame);
+                        }
+                        cursor.chosen_mana_split = Some(portion);
+                    }
                     (instruction, effective_mana_yield, DecisionReply::ManaColor(color)) => {
                         if bound.split().is_some()
                             || !bound.colors.contains(&color)
@@ -340,6 +360,11 @@ impl EffectWindow {
                     DrawJournal::default(),
                     RulesJournal::default(),
                 )
+            }
+            EffectDecision::PromptChoice(bound)
+                if self.pending_token_replacement_decision().as_ref() == Some(frame) =>
+            {
+                self.resume_token_replacement_order(expected, bound, actor, reply)
             }
             EffectDecision::PromptChoice(bound)
                 if matches!(self.pending_work, Some(PendingWork::AsEntersBody(_))) =>
@@ -546,23 +571,24 @@ impl EffectWindow {
                     .deferred_mana_cast
                     .take()
                     .ok_or(EffectError::InconsistentProgram)?;
-                let mut cursor = deferred
-                    .parent_cursor
-                    .take()
-                    .ok_or(EffectError::InconsistentProgram)?;
+                let mut cursor = deferred.parent_cursor.take();
                 let mut append = RulesJournal::default();
                 match choice {
                     CastRecoveryChoice::Retry(payment) => {
                         deferred.prepared.payment.mana = payment;
                         deferred.prepared.payment.restricted_mana.clear();
-                        if matches!(
-                            deferred.kind,
-                            ExileCastAbility::RevealedLibrary | ExileCastAbility::Impulse
-                        ) {
-                            cursor.impulse.decided = true;
-                            cursor.impulse.cast = true;
+                        if let Some(ref mut c) = cursor {
+                            if matches!(
+                                deferred.kind,
+                                ExileCastAbility::RevealedLibrary | ExileCastAbility::Impulse
+                            ) {
+                                c.impulse.decided = true;
+                                c.impulse.cast = true;
+                            }
+                            next.pending_work = Some(PendingWork::Resolution(c.clone()));
+                        } else {
+                            next.pending_work = None;
                         }
-                        next.pending_work = Some(PendingWork::Resolution(cursor));
                         let (state, receipt, cast_append) = next
                             .finish_cast_payment(
                                 deferred.prepared,
@@ -582,14 +608,18 @@ impl EffectWindow {
                     } => {
                         deferred.prepared.payment.mana = payment;
                         deferred.prepared.payment.restricted_mana = restricted_mana;
-                        if matches!(
-                            deferred.kind,
-                            ExileCastAbility::RevealedLibrary | ExileCastAbility::Impulse
-                        ) {
-                            cursor.impulse.decided = true;
-                            cursor.impulse.cast = true;
+                        if let Some(ref mut c) = cursor {
+                            if matches!(
+                                deferred.kind,
+                                ExileCastAbility::RevealedLibrary | ExileCastAbility::Impulse
+                            ) {
+                                c.impulse.decided = true;
+                                c.impulse.cast = true;
+                            }
+                            next.pending_work = Some(PendingWork::Resolution(c.clone()));
+                        } else {
+                            next.pending_work = None;
                         }
-                        next.pending_work = Some(PendingWork::Resolution(cursor));
                         let (state, receipt, cast_append) = next
                             .finish_cast_payment(
                                 deferred.prepared,
@@ -604,17 +634,57 @@ impl EffectWindow {
                         }
                     }
                     CastRecoveryChoice::Abandon => {
+                        if !deferred.library_moved_non_stack
+                            && let Some(mut restored) = deferred.pre_cast_snapshot.take()
+                        {
+                            // CR 733.1 full reversal: no card moved from a library to a
+                            // non-stack zone during CR 601.2g, so restore the exact pre-cast state.
+                            restored.revision = revision;
+                            if restored.pending_work.is_some() {
+                                return restored.progress_rules(
+                                    DamageJournal::default(),
+                                    vec![],
+                                    vec![],
+                                    DrawJournal::default(),
+                                    append,
+                                );
+                            }
+                            return Ok(RuleProgress::new(
+                                *restored,
+                                RuleResult::Complete {
+                                    checks: CheckJournal::default(),
+                                    completion: RuleCompletion::ManaAbility,
+                                    journal: DamageJournal::default(),
+                                    declarations: vec![],
+                                    assignments: vec![],
+                                    permanent_entry: None,
+                                    draws: DrawJournal::default(),
+                                },
+                                append,
+                            ));
+                        }
                         let original = deferred.prepared.original_spell;
-                        next.window = next.window.reverse_child_cast(
-                            deferred.parent_entry,
-                            deferred.prepared.entry,
-                            &original,
-                            &deferred.prepared.graveyard_below,
-                        )?;
+                        next.window = if let Some(parent) = deferred.parent_entry {
+                            next.window.reverse_child_cast(
+                                parent,
+                                deferred.prepared.entry,
+                                &original,
+                                &deferred.prepared.graveyard_below,
+                            )?
+                        } else {
+                            next.window.reverse_top_cast(
+                                deferred.prepared.entry,
+                                &original,
+                                &deferred.prepared.graveyard_below,
+                            )?
+                        };
                         next.payloads.remove(&deferred.prepared.entry);
                         next.typed_exile_pending.remove(&deferred.prepared.entry);
                         next.characteristics.suspend_haste.remove(&bound.spell);
                         next.characteristics.bestowed_spells.remove(&bound.spell);
+                        next.characteristics
+                            .flash_sac_cleanup_spells
+                            .remove(&bound.spell);
                         if let Some(value) = deferred.prepared.foretold_at {
                             next.characteristics.foretold.insert(original.id(), value);
                         }
@@ -638,18 +708,37 @@ impl EffectWindow {
                                 restored: original.id(),
                             },
                         );
-                        if matches!(
-                            deferred.kind,
-                            ExileCastAbility::RevealedLibrary | ExileCastAbility::Impulse
-                        ) {
-                            cursor.impulse.decided = true;
-                            cursor.impulse.cast = false;
+                        if let Some(mut c) = cursor {
+                            if matches!(
+                                deferred.kind,
+                                ExileCastAbility::RevealedLibrary | ExileCastAbility::Impulse
+                            ) {
+                                c.impulse.decided = true;
+                                c.impulse.cast = false;
+                            }
+                            if deferred.kind == ExileCastAbility::Madness {
+                                next.finish_declined_madness(&c, &mut append)?;
+                            }
+                            next.pending_work = Some(PendingWork::Resolution(c));
+                        } else {
+                            next.pending_work = None;
                         }
-                        if deferred.kind == ExileCastAbility::Madness {
-                            next.finish_declined_madness(&cursor, &mut append)?;
-                        }
-                        next.pending_work = Some(PendingWork::Resolution(cursor));
                     }
+                }
+                if next.pending_work.is_none() {
+                    return Ok(RuleProgress::new(
+                        next,
+                        RuleResult::Complete {
+                            checks: CheckJournal::default(),
+                            completion: RuleCompletion::ManaAbility,
+                            journal: DamageJournal::default(),
+                            declarations: vec![],
+                            assignments: vec![],
+                            permanent_entry: None,
+                            draws: DrawJournal::default(),
+                        },
+                        append,
+                    ));
                 }
                 next.progress_rules(
                     DamageJournal::default(),
@@ -1205,9 +1294,15 @@ impl EffectWindow {
                     && self.pending_attached_choice_decision()?.as_ref() == Some(bound);
                 let linked =
                     !scheme_choice && !attached_choice && self.linked_return_work.is_some();
-                if scheme_choice || attached_choice {
-                    // Validated by equality against `pending_scheme_choice_decision` /
-                    // `pending_attached_choice_decision`.
+                let zone_op_entry = !scheme_choice
+                    && !attached_choice
+                    && !linked
+                    && self
+                        .resolution_cursor()
+                        .and_then(|c| c.pending_zone_op_entry_frame.as_ref())
+                        == Some(bound);
+                if scheme_choice || attached_choice || zone_op_entry {
+                    // Validated by equality against pending scheme / attached / zone_op frame.
                 } else if linked {
                     if self.linked_return_decision()?.as_ref() != Some(frame) {
                         return Err(EffectError::WrongResolutionFrame);
@@ -1265,6 +1360,9 @@ impl EffectWindow {
                         .choices
                         .insert(bound.object, choice);
                     return next.continue_linked_returns(turn);
+                }
+                if zone_op_entry && let Some(cur) = next.resolution_cursor_mut() {
+                    cur.pending_zone_op_entry_frame = None;
                 }
                 next.resolution_entry_choices.insert(bound.object, choice);
                 if next.resolution_cursor().is_none() {

@@ -13,6 +13,7 @@ import {
   ActionMenu,
   Dialog,
   SplitStageBackdrop,
+  RadioGroup,
   TextField,
   type MenuCommand,
 } from "@spellwake/ui";
@@ -48,6 +49,7 @@ import {
 } from "./CosmeticPicker";
 import * as s from "./cosmetics.css";
 import * as pets from "./pets.css";
+import { previewFrame } from "./preview-layout.css";
 
 const PLAYMAT_GROUP_ORDER: Readonly<Record<string, number>> = {
   brand: 0,
@@ -112,11 +114,10 @@ export type CosmeticView = (typeof COSMETIC_VIEWS)[number];
 
 type FilterMode = "owned" | "all";
 
-const FILTER_MODES: readonly FilterMode[] = ["owned", "all"];
-const FILTER_LABEL: Readonly<Record<FilterMode, string>> = {
-  owned: "Owned",
-  all: "All",
-};
+const FILTER_OPTIONS = [
+  { value: "owned", label: "Owned" },
+  { value: "all", label: "All" },
+] as const;
 
 const TABLETOP_KINDS: readonly CosmeticKind[] = [
   "sleeve",
@@ -203,7 +204,6 @@ export function CosmeticsDialog({
   const dialogTitle = isAppearance ? "Appearance" : "Cosmetics";
   const panelId = useId();
   const catPlateId = useId();
-  const filterPlateId = useId();
   const [portalHost, setPortalHost] = useState<HTMLDivElement | null>(null);
   const [localView, setLocalView] = useState<CosmeticView>("owned");
   const resolvedView = view ?? localView;
@@ -262,8 +262,7 @@ export function CosmeticsDialog({
   const previewContext = useMemo<CosmeticPreviewContextValue>(
     () => ({
       cardFaceUrl: isAppearance ? (showcaseCardFaceUrl ?? null) : null,
-      backId: isAppearance ? (effectiveSelection?.back ?? null) : null,
-      sleeveId: isAppearance ? (effectiveSelection?.sleeve ?? null) : null,
+      ...(effectiveSelection ? { backId: effectiveSelection.back, sleeveId: effectiveSelection.sleeve } : {}),
       playmatId: isAppearance ? (effectiveSelection?.playmat ?? null) : null,
     }),
     [
@@ -515,7 +514,7 @@ export function CosmeticsDialog({
           <div className={s.splitShowcase}>
             {!isAppearance && <WearSeedControls item={selected} />}
             <div
-              className={s.splitPreviewFrame}
+              className={previewFrame}
               {...(stageTiltHandlers ?? {})}
             >
               <div className={s.stageTiltInner}>
@@ -609,36 +608,14 @@ export function CosmeticsDialog({
           </div>
 
           <div className={s.filterRow}>
-            <div
-              role="tablist"
-              aria-label="Catalog filter"
-              className={s.filterToggle}
-            >
-              {FILTER_MODES.map((mode) => {
-                const isActive = mode === filter;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="tab"
-                    className={s.filterTab}
-                    aria-selected={isActive}
-                    tabIndex={isActive ? 0 : -1}
-                    data-view={mode}
-                    onClick={() => handleViewChange(mode)}
-                  >
-                    {isActive && (
-                      <motion.span
-                        layoutId={`cosmetics-filter-${filterPlateId}`}
-                        className={s.pillPlate}
-                        transition={SPRING_PLATE}
-                      />
-                    )}
-                    <span className={s.pillLabel}>{FILTER_LABEL[mode]}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <RadioGroup
+              treatment="segmented"
+              segmentSize="compact"
+              label="Catalog filter"
+              value={filter}
+              onValueChange={handleViewChange}
+              options={FILTER_OPTIONS}
+            />
             <div className={s.searchWrap}>
               <TextField
                 label="Search cosmetics"

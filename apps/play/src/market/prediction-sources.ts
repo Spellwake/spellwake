@@ -5,6 +5,12 @@
  * date. Bets are whole coins on Yes or No; one accepted bet per prediction.
  */
 
+import {
+  cardMatchesFacets,
+  type CardColor,
+  type CardQuery,
+  type Rarity,
+} from "../collection/card-sources";
 import type { BookSummary } from "./prediction-book-quote";
 
 export type Side = "yes" | "no";
@@ -21,6 +27,13 @@ export interface PrintingLabel {
   finish: string;
   promoTypes?: readonly string[] | null;
   faceUrl: string | null;
+  rarity?: Rarity | null;
+  type?: string | null;
+  manaValue?: number | null;
+  colors?: readonly CardColor[] | null;
+  identity?: readonly CardColor[] | null;
+  legality?: Readonly<Record<string, string>> | null;
+  isUniversesBeyond?: boolean;
 }
 
 /**
@@ -178,6 +191,30 @@ export function questionStatus(
       : "Void";
 }
 
+/** The set key the set filter uses for predictions: code when known, else set name. */
+export const predictionSetKey = (card: PrintingLabel): string =>
+  card.setCode ?? card.setName ?? "";
+
+/** Unique sets present across predictions, sorted by display name. */
+export function predictionSets(
+  predictions: readonly Prediction[],
+): { key: string; name: string; code: string | null }[] {
+  const sets = new Map<
+    string,
+    { key: string; name: string; code: string | null }
+  >();
+  for (const { card } of predictions) {
+    const key = predictionSetKey(card);
+    if (!key) continue;
+    sets.set(key, {
+      key,
+      name: card.setName ?? card.setCode ?? key,
+      code: card.setCode,
+    });
+  }
+  return [...sets.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Search by card name, set code or the question itself. */
 export function matchPredictions(
   predictions: readonly Prediction[],
@@ -189,12 +226,43 @@ export function matchPredictions(
     [
       prediction.card.name,
       prediction.card.setCode ?? "",
+      prediction.card.setName ?? "",
       questionOf(prediction),
     ]
       .join(" ")
       .toLowerCase()
       .includes(needle),
   );
+}
+
+/** Apply search plus shared card facets (format, set, color, type, rarity, mana value, finish, UB). */
+export function filterPredictions(
+  predictions: readonly Prediction[],
+  query: Omit<CardQuery, "sort">,
+): Prediction[] {
+  const searched = matchPredictions(predictions, query.search);
+  return searched.filter((prediction) => {
+    const { card } = prediction;
+    if (
+      query.sets.length > 0 &&
+      !query.sets.includes(predictionSetKey(card))
+    ) {
+      return false;
+    }
+    return cardMatchesFacets(
+      {
+        type: card.type ?? null,
+        manaValue: card.manaValue ?? null,
+        colors: card.colors ?? null,
+        identity: card.identity ?? null,
+        legality: card.legality ?? null,
+        rarity: card.rarity ?? null,
+        finish: card.finish,
+        isUniversesBeyond: card.isUniversesBeyond ?? false,
+      },
+      query,
+    );
+  });
 }
 
 /** A bet is a positive whole number of coins the wallet can cover. */

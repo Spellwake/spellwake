@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   activeFilterCount,
+  buildCardFilterChips,
   matchCards,
   NEUTRAL_QUERY,
   orderPrintings,
@@ -152,5 +153,56 @@ describe("matchCards", () => {
   });
   test("printings list most copies first", () => {
     expect(bolt.printings.map((p) => p.copies)).toEqual([4, 2, 1]);
+  });
+  test("filters by finish and Universes Beyond toggle", () => {
+    const sephiroth = card(
+      "seph",
+      "Sephiroth",
+      [{ ...printing("seph-fin", "FIN", 1, "mythic", "Nonfoil"), isUniversesBeyond: true }],
+      { colors: ["B"], identity: ["B"], isUniversesBeyond: true },
+    );
+    const solRing = card("sol", "Sol Ring", [
+      { ...printing("sol-ltr", "LTR", 3, "uncommon", "Nonfoil"), isUniversesBeyond: true },
+      { ...printing("sol-cmm", "CMM", 1, "uncommon", "Traditional Foil"), isUniversesBeyond: false },
+    ]);
+    const pool = [...all, sephiroth, solRing];
+
+    expect(
+      matchCards(pool, { ...NEUTRAL_QUERY, finish: "traditional" }).map(
+        (m) => `${m.card.name}:${m.printing.id}`,
+      ),
+    ).toEqual(["Lightning Bolt:bolt-2x2f", "Sol Ring:sol-cmm"]);
+
+    const withoutUb = matchCards(pool, {
+      ...NEUTRAL_QUERY,
+      includeUniversesBeyond: false,
+    });
+    expect(withoutUb.map((m) => m.card.name)).not.toContain("Sephiroth");
+    // Sol Ring falls back to its non-UB printing when UB is toggled off.
+    expect(
+      withoutUb.find((m) => m.card.id === "sol")?.printing.id,
+    ).toBe("sol-cmm");
+
+    expect(
+      activeFilterCount({
+        ...NEUTRAL_QUERY,
+        finish: "traditional",
+        includeUniversesBeyond: false,
+      }),
+    ).toBe(2);
+
+    const chips = buildCardFilterChips(
+      {
+        ...NEUTRAL_QUERY,
+        finish: "traditional",
+        includeUniversesBeyond: false,
+      },
+      [],
+      () => undefined,
+    );
+    expect(chips.map((c) => c.label)).toEqual([
+      "No Universes Beyond",
+      "Traditional Foil",
+    ]);
   });
 });

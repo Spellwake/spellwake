@@ -17,6 +17,7 @@ import {
   CircleCheck,
   CircleUserRound,
   EllipsisVertical,
+  MessageSquare,
   Repeat2,
   Search,
   ShieldCheck,
@@ -64,6 +65,7 @@ import {
   STAMP_GAP_MS,
   type MessageGroupPosition,
 } from "./MessageThread";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import * as s from "./messages.css";
 
 /** What the panel shows: one person's thread, Updates, Requests or Find People. */
@@ -72,6 +74,11 @@ export type MessagesView =
   | { kind: "updates" }
   | { kind: "requests" }
   | { kind: "find" };
+
+export type ActiveLobbyInviteTarget = {
+  eventId: string;
+  title: string;
+};
 
 const COIN_ICON_SRC = `${import.meta.env.BASE_URL}coin.svg`;
 
@@ -148,6 +155,9 @@ export function MessagesPanel({
   onTrade,
   onJoin,
   onOpenProfile,
+  activeLobby = null,
+  onInviteToTable = null,
+  inLiveSession = false,
   presentation,
 }: {
   source: MessagingSource;
@@ -158,10 +168,16 @@ export function MessagesPanel({
   onClose: () => void;
   /** Opens the trade room with the person a trade card came from. */
   onTrade: (personId: string) => void;
-  /** Opens the shared lobby for a game card, targeting its exact room when supplied. */
-  onJoin: (roomId?: string) => void;
+  /** Opens the shared lobby for a game or table invite card. */
+  onJoin: (target?: { roomId?: string; eventId?: string }) => void;
   /** Opens a player's PublicProfileDialog (`?player=<id>`). */
   onOpenProfile: (personId: string) => void;
+  /** Active hosted lobby, when the current player can invite friends directly. */
+  activeLobby?: ActiveLobbyInviteTarget | null;
+  /** Sends a table invitation to the given friend for `activeLobby`. */
+  onInviteToTable?: ((personId: string, personName: string) => Promise<void>) | null;
+  /** True while inside a match, table lobby, or tournament hub — disables away-navigation actions. */
+  inLiveSession?: boolean;
   presentation: "panel" | "sheet";
 }): ReactElement {
   const ready = source.status === "ready" ? source : null;
@@ -285,10 +301,16 @@ export function MessagesPanel({
               </div>
             );
           })
+        ) : source.status === "loading" ? (
+          <p className={s.sideEmpty}>Loading…</p>
         ) : (
-          <p className={s.sideEmpty}>
-            {source.status === "loading" ? "Loading…" : "No friends yet"}
-          </p>
+          <div className={s.sideEmptyState}>
+            <EmptyState
+              illustration="players"
+              size="compact"
+              title="No friends yet"
+            />
+          </div>
         )}
       </div>
 
@@ -350,7 +372,12 @@ export function MessagesPanel({
       </p>
     </div>
   ) : view.kind === "updates" ? (
-    <UpdatesList updates={updates} back={backButton} close={close} />
+    <UpdatesList
+      updates={updates}
+      inLiveSession={inLiveSession}
+      back={backButton}
+      close={close}
+    />
   ) : view.kind === "requests" ? (
     <RequestsList
       source={ready}
@@ -362,7 +389,8 @@ export function MessagesPanel({
   ) : view.kind === "find" ? (
     <FindPeople
       source={ready}
-      onOpen={(id) => selectView({ kind: "person", id })}
+      onOpenProfile={onOpenProfile}
+      onOpenThread={(id) => selectView({ kind: "person", id })}
       back={backButton}
       close={close}
     />
@@ -374,6 +402,9 @@ export function MessagesPanel({
       onTrade={onTrade}
       onJoin={onJoin}
       onOpenProfile={onOpenProfile}
+      activeLobby={activeLobby}
+      onInviteToTable={onInviteToTable}
+      inLiveSession={inLiveSession}
     />
   );
 
@@ -410,6 +441,7 @@ const UPDATE_ICON: Record<UpdateKind, ReactElement> = {
   "trade-accepted": <CircleCheck fill="currentColor" stroke="#14120e" strokeWidth={1.8} aria-hidden="true" />,
   sold: <Tag fill="currentColor" strokeWidth={1.6} aria-hidden="true" />,
   "game-invite": <Swords strokeWidth={2.2} aria-hidden="true" />,
+  "crucible-update": <Bell fill="currentColor" strokeWidth={1.6} aria-hidden="true" />,
   other: <Bell fill="currentColor" strokeWidth={1.6} aria-hidden="true" />,
 };
 
@@ -418,6 +450,7 @@ const UPDATE_HINT: Partial<Record<UpdateKind, string>> = {
   "trade-accepted": "Open trade",
   sold: "View listings",
   "game-invite": "Join table",
+  "crucible-update": "View Crucible",
 };
 
 function UpdateRow({
@@ -454,10 +487,12 @@ function UpdateRow({
 
 function UpdatesList({
   updates,
+  inLiveSession,
   back,
   close,
 }: {
   updates: UpdatesSource;
+  inLiveSession: boolean;
   back: ReactElement | null;
   close: ReactElement;
 }): ReactElement {
@@ -509,7 +544,10 @@ function UpdatesList({
         <ul className={s.list}>
           {ready.items.map((update) => (
             <li key={update.id}>
-              <UpdateRow update={update} onOpen={ready.open} />
+              <UpdateRow
+                update={update}
+                onOpen={inLiveSession ? null : ready.open}
+              />
             </li>
           ))}
         </ul>
@@ -684,21 +722,34 @@ function PersonRow({
   );
 }
 
-/** One search for discoverable players. Choosing one opens their thread. */
+/** One search for discoverable players. Clicking a player opens their profile; quick icons add/message directly. */
 function FindPeople({
   source,
-  onOpen,
+  onOpenProfile,
+  onOpenThread,
   back,
   close,
 }: {
   source: Extract<MessagingSource, { status: "ready" }>;
-  onOpen: (id: string) => void;
+  onOpenProfile: (id: string) => void;
+  onOpenThread: (id: string) => void;
   back: ReactElement | null;
   close: ReactElement;
 }): ReactElement {
   const { search } = source;
   const listRef = useRef<HTMLUListElement>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   useScrollTopOnChange(listRef, search.query);
+
+  const handleAction = async (personId: string, action: "add" | "accept") => {
+    setBusyId(personId);
+    try {
+      const outcome = await source.act(personId, action);
+      if (outcome.status === "fail") toast.error(outcome.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   return (
     <div className={s.main}>
@@ -740,15 +791,69 @@ function FindPeople({
         </div>
       ) : (
         <ul ref={listRef} className={s.list}>
-          {search.results.map((person) => (
-            <li key={person.id}>
-              <PersonRow
-                person={person}
-                line={relationshipLabel(person) || null}
-                onOpen={onOpen}
-              />
-            </li>
-          ))}
+          {search.results.map((person) => {
+            const isBusy = busyId === person.id;
+            const subtitle =
+              person.relationship === "none" &&
+              !person.isBlocked &&
+              !person.isDeleted
+                ? null
+                : relationshipLabel(person) || null;
+            return (
+              <li key={person.id}>
+                <div className={s.requestRow}>
+                  <button
+                    type="button"
+                    className={s.requestIdentity}
+                    onClick={() => onOpenProfile(person.id)}
+                  >
+                    <PersonPortrait
+                      personId={person.id}
+                      fallbackPortrait={person.portrait}
+                      diameter={40}
+                    />
+                    <span className={s.rowBody}>
+                      <span className={s.rowName}>{person.name}</span>
+                      {subtitle && <span className={s.rowLine}>{subtitle}</span>}
+                    </span>
+                  </button>
+                  <span className={s.cardActions}>
+                    {person.isBlocked ? null : person.relationship === "none" ? (
+                      <button
+                        type="button"
+                        className={s.findActionBtn}
+                        disabled={busyId !== null}
+                        aria-label={`Add ${person.name} as friend`}
+                        title="Add friend"
+                        onClick={() => void handleAction(person.id, "add")}
+                      >
+                        <UserPlus size={16} aria-hidden="true" />
+                      </button>
+                    ) : person.relationship === "incoming" ? (
+                      <button
+                        type="button"
+                        className={s.pillPrimary}
+                        disabled={busyId !== null}
+                        onClick={() => void handleAction(person.id, "accept")}
+                      >
+                        {isBusy ? "…" : "Accept"}
+                      </button>
+                    ) : person.relationship === "friend" ? (
+                      <button
+                        type="button"
+                        className={s.findActionBtn}
+                        aria-label={`Message ${person.name}`}
+                        title="Message"
+                        onClick={() => onOpenThread(person.id)}
+                      >
+                        <MessageSquare size={16} aria-hidden="true" />
+                      </button>
+                    ) : null}
+                  </span>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -763,18 +868,25 @@ function Thread({
   onTrade,
   onJoin,
   onOpenProfile,
+  activeLobby,
+  onInviteToTable,
+  inLiveSession,
 }: {
   source: Extract<MessagingSource, { status: "ready" }>;
   back: ReactElement | null;
   close: ReactElement;
   onTrade: (personId: string) => void;
-  onJoin: (roomId?: string) => void;
+  onJoin: (target?: { roomId?: string; eventId?: string }) => void;
   onOpenProfile: (personId: string) => void;
+  activeLobby: ActiveLobbyInviteTarget | null;
+  onInviteToTable: ((personId: string, personName: string) => Promise<void>) | null;
+  inLiveSession: boolean;
 }): ReactElement {
   const thread = source.thread;
   const history = useRef<HTMLDivElement>(null);
   const command = useCommand();
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const lastEventId = thread?.events[thread.events.length - 1]?.id ?? null;
   const eventCount = thread?.events.length ?? 0;
   const restoreScrollRef = useRef<number | null>(null);
@@ -882,10 +994,21 @@ function Thread({
       : []),
     ...(person.relationship === "friend" && !person.isBlocked
       ? [
+          ...(activeLobby && onInviteToTable
+            ? [
+                {
+                  id: "invite-to-table",
+                  label: "Invite to table",
+                  leading: <UserPlus />,
+                },
+              ]
+            : []),
           {
             id: "start-trade",
             label: "Start trade",
             leading: <ArrowLeftRight />,
+            disabled: inLiveSession,
+            ...(inLiveSession ? { detail: "Unavailable during session" } : {}),
           },
         ]
       : []),
@@ -895,6 +1018,16 @@ function Thread({
       leading: actionIcon(action),
       ...(index === 0 && !person.isDeleted ? { dividerBefore: true } : {}),
     })),
+    ...(!person.isDeleted
+      ? [
+          {
+            id: "report-player",
+            label: "Report player",
+            leading: <Ban />,
+            dividerBefore: menuActions.length === 0,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -939,8 +1072,16 @@ function Thread({
                 onOpenProfile(person.id);
                 return;
               }
+              if (id === "invite-to-table") {
+                void onInviteToTable?.(person.id, person.name);
+                return;
+              }
               if (id === "start-trade") {
                 onTrade(person.id);
+                return;
+              }
+              if (id === "report-player") {
+                setReportOpen(true);
                 return;
               }
               const action = id as PersonAction;
@@ -1089,6 +1230,7 @@ function Thread({
                     respond={source.respond}
                     onTrade={onTrade}
                     onJoin={onJoin}
+                    inLiveSession={inLiveSession}
                   />
                 </div>
               );
@@ -1139,6 +1281,30 @@ function Thread({
         </>
       )}
 
+      {reportOpen && !person.isDeleted && (
+        <ReportPlayerDialog
+          open={reportOpen}
+          reportedAccountId={person.id}
+          reportedUsername={person.name}
+          sourceSurface="direct_message"
+          selectableMessages={thread.events
+            .filter(
+              (ev): ev is Extract<ThreadEvent, { kind: "message" }> =>
+                ev.kind === "message" && !ev.isMine,
+            )
+            .slice(-15)
+            .map((ev) => ({
+              id: ev.id,
+              body: ev.body,
+              sentAt: ev.sentAt,
+            }))}
+          onBlockSeparately={
+            !person.isBlocked ? () => act("block") : undefined
+          }
+          onClose={() => setReportOpen(false)}
+        />
+      )}
+
     </div>
   );
 }
@@ -1152,6 +1318,7 @@ const Event = memo(function Event({
   respond,
   onTrade,
   onJoin,
+  inLiveSession,
 }: {
   event: ThreadEvent;
   person: MessagingPerson;
@@ -1160,7 +1327,8 @@ const Event = memo(function Event({
   showAvatar: boolean;
   respond: Extract<MessagingSource, { status: "ready" }>["respond"];
   onTrade: (personId: string) => void;
-  onJoin: (roomId?: string) => void;
+  onJoin: (target?: { roomId?: string; eventId?: string }) => void;
+  inLiveSession: boolean;
 }): ReactElement {
   const command = useCommand();
   if (event.kind === "message") {
@@ -1183,49 +1351,80 @@ const Event = memo(function Event({
       />
     );
   }
+  const isMine = Boolean(event.isMine);
+  const isTableInvite = event.kind === "game" && Boolean(event.eventId);
   const isOpen = event.state === "open" && !person.isBlocked;
   const outcome =
     event.state === "completed"
       ? "Complete"
-      : event.state === "canceled"
-        ? "Cancelled"
-        : event.state === "declined"
-          ? "Declined"
-          : event.state === "expired"
-            ? "Expired"
-            : null;
-  const tradeTitle =
+      : event.state === "joined"
+        ? "Joined"
+        : event.state === "full"
+          ? "Table full"
+          : event.state === "started"
+            ? "Started"
+            : event.state === "canceled"
+              ? "Cancelled"
+              : event.state === "declined"
+                ? "Declined"
+                : event.state === "expired"
+                  ? "Expired"
+                  : null;
+  const cardTitle =
     event.kind === "trade"
       ? event.state === "completed"
         ? "Trade complete"
         : event.state === "open"
-          ? event.isMine
+          ? isMine
             ? "Trade open"
             : `${person.name} wants to trade`
           : "Trade"
-      : "Game invite";
-  const tradeDetail =
+      : event.state === "open"
+        ? isMine
+          ? isTableInvite
+            ? "Table invite sent"
+            : "Game invite sent"
+          : isTableInvite
+            ? `${person.name} invited you to a table`
+            : `${person.name} invited you to a game`
+        : isTableInvite
+          ? "Table invite"
+          : "Game invite";
+  const cardDetail =
     event.kind === "game"
       ? event.detail
       : event.state === "open"
         ? "Open trade room"
         : `With ${person.name}`;
-  return (
-    <div className={s.card}>
+  const showHostInvitedBadge =
+    !outcome && event.kind === "game" && isMine && inLiveSession;
+  const primaryLabel =
+    event.kind === "trade"
+      ? "Open trade"
+      : isTableInvite
+        ? isMine
+          ? "Open table"
+          : "Join table"
+        : "Join";
+  const cardBody = (
+    <div
+      className={isMine ? s.cardMine : s.cardTheirs}
+      title={exactTimeOf(event.sentAt)}
+    >
       <div className={s.cardInfo}>
         <span className={s.cardIcon} aria-hidden="true">
-          {event.kind === "trade" ? <Repeat2 /> : <UsersRound />}
+          {event.kind === "trade" ? <Repeat2 /> : <Swords />}
         </span>
         <span>
-          <span className={s.cardTitle}>{tradeTitle}</span>
-          <span className={s.cardDetail}>{tradeDetail}</span>
+          <span className={s.cardTitle}>{cardTitle}</span>
+          <span className={s.cardDetail}>{cardDetail}</span>
         </span>
       </div>
-      {outcome ? (
-        <p className={s.cardOutcome}>{outcome}</p>
+      {outcome || showHostInvitedBadge ? (
+        <p className={s.cardOutcome}>{outcome ?? "Invited"}</p>
       ) : (
         <div className={s.cardActions}>
-          {respond && (
+          {respond && !isMine && (
             <button
               type="button"
               className={s.pillGhost}
@@ -1240,17 +1439,35 @@ const Event = memo(function Event({
           <button
             type="button"
             className={s.pillPrimary}
-            disabled={!isOpen}
+            disabled={!isOpen || inLiveSession}
+            title={inLiveSession ? "Leave your current session first" : undefined}
             onClick={
               event.kind === "trade"
                 ? () => onTrade(person.id)
-                : () => onJoin(event.roomId)
+                : () =>
+                    onJoin({
+                      ...(event.eventId ? { eventId: event.eventId } : {}),
+                      ...(event.roomId ? { roomId: event.roomId } : {}),
+                    })
             }
           >
-            {event.kind === "trade" ? "Open trade" : "Join"}
+            {primaryLabel}
           </button>
         </div>
       )}
+    </div>
+  );
+  if (isMine) {
+    return <div className={s.cardMineRow}>{cardBody}</div>;
+  }
+  return (
+    <div className={s.cardIncomingRow}>
+      <PersonPortrait
+        personId={person.id}
+        fallbackPortrait={person.portrait}
+        diameter={30}
+      />
+      {cardBody}
     </div>
   );
 });

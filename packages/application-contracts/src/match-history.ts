@@ -122,6 +122,8 @@ export const matchSeatSchema = z
     id: identifierSchema,
     seatIndex: amountSchema.refine((s) => BigInt(s) < 6n),
     controllerKind: z.enum(["human", "ai"]),
+    lobbyParticipantId: identifierSchema.nullish(),
+    aiTier: z.enum(["normal", "advanced"]).nullish(),
     person: publicAccountIdentitySchema.nullable(),
     clock: clockSummarySchema.nullable(),
     cardArtProfile: z.unknown().nullable().optional(),
@@ -149,7 +151,8 @@ export const matchSeatSchema = z
       .nullable()
       .optional(),
   })
-  .refine((s) => (s.controllerKind === "human") === (s.person !== null));
+  .refine((s) => (s.controllerKind === "human") === (s.person !== null))
+  .refine((s) => s.controllerKind === "ai" || (!s.lobbyParticipantId && !s.aiTier));
 export const ownDecisionSchema = z
   .strictObject({
     id: identifierSchema,

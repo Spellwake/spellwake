@@ -7177,7 +7177,10 @@ impl Condition {
             ),
             Self::AttackAtLeastTwoAtController {} => TriggerSpec::attacks(
                 ObjectFilter::any(),
-                AttackTriggerMode::OpponentsAtController { minimum: 2 },
+                AttackTriggerMode::OpponentsAtController {
+                    minimum: 2,
+                    include_planeswalkers: true,
+                },
             ),
             Self::ControllerAttacksPlayerWithEquippedCreatures {} => {
                 TriggerSpec::attacks(ObjectFilter::any(), AttackTriggerMode::EquippedAtPlayer)
@@ -7337,7 +7340,10 @@ impl Condition {
                     by_controller_only: false,
                 },
             ),
-            Self::Dies { object } => TriggerSpec::dies(object_relation(&object)?),
+            Self::Dies { object } => TriggerSpec::new(TriggerEvent::Dies {
+                subject: object_relation(&object)?,
+                mode: DiesTriggerMode::Creature,
+            }),
             Self::BecomesTapped { object } => {
                 TriggerSpec::becomes_tapped(object_relation(&object)?)
             }
@@ -7384,7 +7390,10 @@ impl Condition {
             }
             Self::OpponentAttacksController {} => TriggerSpec::attacks(
                 ObjectFilter::any(),
-                AttackTriggerMode::OpponentsAtController { minimum: 1 },
+                AttackTriggerMode::OpponentsAtController {
+                    minimum: 1,
+                    include_planeswalkers: true,
+                },
             ),
             Self::OwnBeginningCombatTotalPowerAtLeast { minimum } => {
                 TriggerSpec::step_began(Step::BeginningCombat, PlayerRelation::Controller).only_if(
@@ -9862,6 +9871,7 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     filter,
                     life,
                     color,
+                    ..
                 } => json!({
                     "kind": "OptionalPayLifeColorDiscount",
                     "filter": format!("{filter:?}"),
@@ -10453,8 +10463,9 @@ pub fn static_ability(value: &StaticContinuousAbility) -> Value {
                     counter_kind,
                     add,
                     multiply,
+                    effect_only,
                 } => {
-                    json!({"tag":"ModifyCounters","id":id.0,"selector":format!("{selector:?}"),"counter_kind":format!("{counter_kind:?}"),"add":add,"multiply":multiply})
+                    json!({"tag":"ModifyCounters","id":id.0,"selector":format!("{selector:?}"),"counter_kind":format!("{counter_kind:?}"),"add":add,"multiply":multiply,"effect_only":effect_only})
                 }
                 StaticModifierRule::ModifyTokens {
                     controller,
@@ -13200,7 +13211,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         }
         (
             TriggerEvent::Attacks {
-                mode: AttackTriggerMode::OpponentsAtController { minimum: 2 },
+                mode: AttackTriggerMode::OpponentsAtController { minimum: 2, .. },
                 ..
             },
             _,
@@ -13210,7 +13221,7 @@ pub fn condition(value: &TriggerSpec) -> Value {
         }
         (
             TriggerEvent::Attacks {
-                mode: AttackTriggerMode::OpponentsAtController { minimum: 1 },
+                mode: AttackTriggerMode::OpponentsAtController { minimum: 1, .. },
                 ..
             },
             _,

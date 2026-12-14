@@ -248,7 +248,7 @@ fn choice<'a>(value: &'a PlayerChoice, out: &mut BTreeSet<&'a PlayerHandle>) {
         | PlayerChoice::Decline {} => {}
     }
 }
-pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
+pub(in crate::native_game) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
     let mut out = BTreeSet::new();
     match value {
         PlayerAction::CastFaceDown { source, .. } => {
@@ -307,6 +307,28 @@ pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
         | PlayerAction::DiscardSpecialAction { source } => {
             out.insert(source);
         }
+        PlayerAction::PayToIgnoreStatic {
+            source, payment, ..
+        } => {
+            out.insert(source);
+            payment_handle(payment.as_ref(), &mut out);
+        }
+        PlayerAction::RevealCompanion { card } => {
+            out.insert(card);
+        }
+        PlayerAction::CompanionPutIntoHand { card, payment } => {
+            out.insert(card);
+            payment_handle(payment.as_ref(), &mut out);
+        }
+        PlayerAction::Augment {
+            source,
+            host,
+            payment,
+        } => {
+            out.insert(source);
+            out.insert(host);
+            payment_handle(payment.as_ref(), &mut out);
+        }
         PlayerAction::PlayLandWithEntryReveal { source, reveal } => {
             out.insert(source);
             if let Some(card) = reveal {
@@ -336,12 +358,18 @@ pub(super) fn handles(value: &PlayerAction) -> BTreeSet<&PlayerHandle> {
             source,
             ability,
             targets,
+            slot_targets,
             ..
         } => {
             out.insert(source);
             out.insert(ability);
             for value in targets {
                 target(value, &mut out);
+            }
+            for slot in slot_targets {
+                for value in slot {
+                    target(value, &mut out);
+                }
             }
         }
         PlayerAction::ActivateModalAbility {

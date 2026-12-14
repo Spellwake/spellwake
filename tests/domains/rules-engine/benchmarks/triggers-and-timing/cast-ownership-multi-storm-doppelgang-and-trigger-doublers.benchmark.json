@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/cast-ownership-multi-storm-doppelgang-and-trigger-doublers",
   "title": "Cast ownership under Commandeer, multi-Storm Prismari, Doppelgang graveyard timing before ETB targets, Isshin plus Firebender Ascension, and Tivit sequential investigates",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

@@ -12,6 +12,7 @@ pub mod knowledge;
 pub mod langfuse;
 pub mod lifecycle;
 pub mod limited_driver;
+mod opening;
 pub mod provider;
 pub mod quota;
 pub mod scheduler;

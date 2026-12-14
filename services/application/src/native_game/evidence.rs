@@ -36,6 +36,21 @@ impl PreparedNativeEvidence {
         }
         Ok(reference)
     }
+    pub(super) fn retain_new(
+        &self,
+        store: &NativeArtifactStore,
+    ) -> Result<NativeArtifactRef, NativeCheckpointError> {
+        let reference = store.retain_new(
+            self.reference.game_id(),
+            self.reference.context_id(),
+            self.reference.role(),
+            &self.bytes,
+        )?;
+        if reference != self.reference {
+            return Err(NativeCheckpointError::Invalid);
+        }
+        Ok(reference)
+    }
     pub(super) fn verify_retained(
         &self,
         store: &NativeArtifactStore,

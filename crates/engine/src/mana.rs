@@ -233,12 +233,20 @@ pub struct CastingPayment {
     /// entering counters per mana paid (keyed by the granting permanent's `ObjectId`,
     /// e.g. Chorus of the Conclave).
     pub static_optional_mana: BTreeMap<crate::object_identity::ObjectId, RulesInteger>,
+    /// Battlefield sources whose optional pay-life additional cast cost (e.g. Defiler cycle)
+    /// the caster explicitly elects to pay even if the paired colored reduction reduces 0 mana
+    /// (CR 118.7c / 612.2).
+    pub static_optional_life: BTreeSet<crate::object_identity::ObjectId>,
     /// CR 702.132 Assist: another player chosen to pay some or all of this spell's generic mana cost.
     pub assist_player: Option<crate::priority::SeatId>,
     /// CR 702.132 Assist: mana spent by `assist_player` toward this spell's generic mana cost.
     pub assist_mana: Option<ManaPayment>,
     /// CR 702.174 Gift: opponent chosen to receive the promised gift when casting this spell.
     pub gift_recipient: Option<crate::priority::SeatId>,
+    /// CR 601.2f-g: Lock in total cost and pause before payment (CR 601.2h) to open the
+    /// CR 601.2g mana-ability window (`CastRecovery`), allowing mana abilities to resolve
+    /// without recalculating the locked cost or running SBAs until payment completes.
+    pub open_mana_window: bool,
 }
 
 /// An explicit cost; a zero cost is distinct from an absent, unpayable cost.
@@ -410,6 +418,7 @@ pub struct CastManaSummary {
     pub mana_by_source_object: BTreeMap<ObjectId, RulesInteger>,
     pub cast_from_exile: bool,
     pub cast_with_madness: bool,
+    pub cast_with_escape: bool,
     pub cast_with_flash_extra_cost: bool,
     pub cast_from_graveyard: bool,
     pub cast_from_outside_hand: bool,
@@ -441,6 +450,7 @@ impl Default for CastManaSummary {
             mana_by_source_object: BTreeMap::new(),
             cast_from_exile: false,
             cast_with_madness: false,
+            cast_with_escape: false,
             cast_with_flash_extra_cost: false,
             cast_from_graveyard: false,
             cast_from_outside_hand: false,
@@ -1610,6 +1620,9 @@ pub enum ManaSideEffect {
         each_player: bool,
         amount: RulesInteger,
     },
+    /// CR 605.3b: After adding mana, if there are no `kind` counters on the source permanent,
+    /// sacrifice it immediately as part of resolving the mana ability (e.g. Hickory Woodlot).
+    SacrificeIfNoCounters(crate::effects::CounterKind),
 }
 
 /// Orthogonal cost, condition, restriction, spend-effect, or side-effect modifier wrapping a [`ManaOutput`].
@@ -1623,6 +1636,12 @@ pub enum ManaOutputModifier {
     Sacrifice(ManaSacrificeCost),
     /// Tap an untapped controlled artifact instead of tapping the source.
     TapControlledArtifact,
+    /// Tap `count` untapped controlled permanents matching `filter` as part of the mana ability's cost (CR 605.1a).
+    TapControlledPermanents {
+        filter: Box<crate::program::ObjectFilter>,
+        count: u8,
+        tap_source: bool,
+    },
     /// Discard the activating player's hand as part of the mana ability's cost (Lion's Eye Diamond).
     DiscardHand,
     /// Pay this much life as part of the mana ability's cost (Horizon Canopy, Fiery Islet, Mana Confluence).
@@ -1844,6 +1863,21 @@ impl ManaOutput {
     pub fn tap_controlled_artifact(self) -> Self {
         self.with_modifier(ManaOutputModifier::TapControlledArtifact)
     }
+
+    /// Require tapping `count` untapped controlled permanents matching `filter`.
+    #[must_use]
+    pub fn tap_controlled_permanents(
+        self,
+        filter: crate::program::ObjectFilter,
+        count: u8,
+        tap_source: bool,
+    ) -> Self {
+        self.with_modifier(ManaOutputModifier::TapControlledPermanents {
+            filter: Box::new(filter),
+            count,
+            tap_source,
+        })
+    }
     pub fn discard_hand(self) -> Self {
         self.with_modifier(ManaOutputModifier::DiscardHand)
     }
@@ -1902,7 +1936,12 @@ impl ManaOutput {
             Self::Modified { modifier, output } => {
                 matches!(
                     modifier,
-                    ManaOutputModifier::TapControlledArtifact | ManaOutputModifier::SkipSourceTap
+                    ManaOutputModifier::TapControlledArtifact
+                        | ManaOutputModifier::SkipSourceTap
+                        | ManaOutputModifier::TapControlledPermanents {
+                            tap_source: false,
+                            ..
+                        }
                 ) || output.skips_source_tap()
             }
             _ => false,
@@ -2091,6 +2130,9 @@ impl ManaOutput {
                     ManaOutputModifier::TapControlledArtifact => {
                         matches!(output.as_ref(), Self::Fixed(_))
                     }
+                    ManaOutputModifier::TapControlledPermanents { filter, count, .. } => {
+                        *count > 0 && filter.validate_vocabulary(vocabulary).is_ok()
+                    }
                     ManaOutputModifier::DiscardHand => true,
                     ManaOutputModifier::PayLife(amount) => amount.is_positive(),
                     ManaOutputModifier::RemoveSelfCounters { count, .. } => *count > 0,
@@ -2114,7 +2156,9 @@ impl ManaOutput {
                         | ManaSideEffect::DamageController(n)
                         | ManaSideEffect::LoseLife { amount: n, .. },
                     ) => n.is_positive(),
-                    ManaOutputModifier::SideEffect(ManaSideEffect::SkipNextUntap) => true,
+                    ManaOutputModifier::SideEffect(
+                        ManaSideEffect::SkipNextUntap | ManaSideEffect::SacrificeIfNoCounters(_),
+                    ) => true,
                     ManaOutputModifier::SideEffect(ManaSideEffect::AddCounter {
                         count, ..
                     }) => *count > 0,

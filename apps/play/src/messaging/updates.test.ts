@@ -84,3 +84,16 @@ describe("the other person in a trade", () => {
     expect(otherParty(trade, id(51))).toBe(id(50));
   });
 });
+
+test("a Crucible format update opens the Crucible updates tab", () => {
+  const list = updates([
+    item(
+      9,
+      "crucible_update",
+      "Crucible — February 2, 2027 B&R Update: Nykthos, Shrine to Nyx is banned.",
+    ),
+  ]);
+  expect(list).toHaveLength(1);
+  expect(list[0]?.kind).toBe("crucible-update");
+  expect(targetOf(list[0]!)).toEqual({ to: "crucible" });
+});

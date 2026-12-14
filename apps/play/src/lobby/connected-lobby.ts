@@ -58,6 +58,7 @@ import {
 } from "../decks/deck-sources";
 import { useInventoryGap } from "../collection/connected-inventory";
 import { inviteCandidates, inviteRefusal } from "./invite-players";
+import { readyDisposition, readySeat } from "./ready-room";
 import {
   MATCH_LABEL,
   RANDOM_DECK,
@@ -658,13 +659,21 @@ export function useConnectedLobby(
     void chooseDeck(deckId);
   }, [room, deckId, detail.data, owner?.accountId, chooseDeck]);
 
+  const refetchRoom = detail.refetch;
+  const refreshRoom = useCallback(async () => {
+    if (!owner || !isCurrentSession(owner)) return null;
+    const latest = await refetchRoom();
+    return latest.isSuccess && isCurrentSession(owner) ? latest.data : null;
+  }, [owner, isCurrentSession, refetchRoom]);
+
   /** Ready, Not ready, force start or add an AI seat: one journaled action on this room. */
   const control = useCallback(
     (
       action: "ready" | "unready" | "force-start" | "ai",
       recoverOnly = false,
+      revision = room?.revision,
     ) => {
-      if (!room || !roomId)
+      if (!room || !roomId || !revision)
         return Promise.resolve({ state: "unknown" } as const);
       const kind: RoomActionKind =
         action === "force-start"
@@ -688,15 +697,19 @@ export function useConnectedLobby(
           ? null
           : () => ({
               requestId: crypto.randomUUID(),
-              expectedRevision: room.revision,
+              expectedRevision: revision,
             }),
         send: (token, command) =>
           api().roomControl(token, roomId, action, command),
-        lookup: (token, command) =>
-          api().roomControlDisposition(token, roomId, action, command),
+        lookup: (token, command) => {
+          const lookup = () => api().roomControlDisposition(token, roomId, action, command);
+          return action === "ready"
+            ? readyDisposition(command.expectedRevision, lookup, refreshRoom)
+            : lookup();
+        },
       });
     },
-    [room, roomId, act, api],
+    [room, roomId, act, api, refreshRoom],
   );
 
   // The room says how things stand; a started game opens the match.
@@ -747,6 +760,7 @@ export function useConnectedLobby(
   if (detail.data === null || detail.isError) return { status: "unavailable" };
   if (!detail.data || !room) return { status: "loading" };
   if (room.state === "closed") return { status: "closed" };
+  const shownRoom = detail.data;
 
   const roomFormat = formatNames.get(room.formatId) ?? "";
   const profile = profiles.data?.find((p) => p.id === room.profileId) ?? null;
@@ -1022,8 +1036,9 @@ export function useConnectedLobby(
     },
     reloadDecks: () => void library.refetch(),
     chooseDeck,
-    setReady: async (ready) =>
-      settle(await control(ready ? "ready" : "unready")),
+    setReady: async (ready) => settle(ready
+      ? await readySeat(shownRoom, refreshRoom, revision => control("ready", false, revision))
+      : await control("unready")),
     start: isHost ? () => startGame(false) : null,
     checkStart: () => void startGame(true),
     setController: isHost

@@ -8,6 +8,8 @@ import {
   MoonStars,
   Shield,
   SkipForward,
+  Undo2,
+  X,
   Sun,
   Sword,
   Swords,
@@ -56,7 +58,10 @@ export interface TurnPhaseRailProps {
   onToggleStop: (stopKey: string) => void;
   /** Primary priority or declaration action (Pass / Resolve / Attack / etc.). */
   primary?: RailAction | null | undefined;
-  /** Optional secondary action (Cancel / Back) floating above the phase track. */
+  /** Live server-confirmed wait in the same space as Pass. */
+  waitingLabel?: string | null;
+  /** An explicit step action takes precedence over turn-wide auto-pass. */
+  skip?: RailAction | null | undefined;
   secondary?: RailAction | null | undefined;
   /** Optional quiet status note (Full Control, Yield EOT, targeting note, or degraded connection). */
   status?: string | null | undefined;
@@ -66,7 +71,8 @@ export interface TurnPhaseRailProps {
   skipActive?: boolean;
   /** Disable Skip while resolving a mandatory decision or declaration (unless already armed so it can be cancelled). */
   skipDisabled?: boolean;
-  /** Toggle smart yield through turn (same behavior as F6). */
+  skipShortcut?: string;
+  /** Toggle smart yield through turn. */
   onToggleSkip?: () => void;
   /** True when viewer is eliminated and observing the table. */
   watching?: boolean;
@@ -86,47 +92,45 @@ export function TurnPhaseRail({
   stops,
   onToggleStop,
   primary,
+  waitingLabel,
   secondary,
+  skip,
   status,
   statusTone = "neutral",
   skipActive = false,
   skipDisabled = false,
+  skipShortcut,
   onToggleSkip,
   watching = false,
 }: TurnPhaseRailProps): ReactElement {
   const inCombat = phase === "combat";
   const trackSteps = inCombat ? COMBAT_STEPS : NORMAL_PHASES;
-  const activeKey = inCombat ? (step ?? "beginning-combat") : (phase ?? "beginning");
+  const activeKey = inCombat
+    ? (step ?? "beginning-combat")
+    : (phase ?? "beginning");
+
+  const skipLabel = skipActive ? "Cancel pass through turn" : "Pass through turn";
+  const skipHint = skipShortcut ? `${skipLabel} (${skipShortcut})` : skipLabel;
+  const cancelOnly =
+    primary?.label === "Cancel" || primary?.label === "Cancel Blocks";
+  const undo = secondary?.label === "Back" || secondary?.label === "Undo";
+  const side = skip ?? (cancelOnly ? primary : secondary);
+  const SideIcon = skip ? SkipForward : !cancelOnly && undo ? Undo2 : X;
+  const sideLabel = !skip && !cancelOnly && undo ? "Undo" : side?.label;
+  const action = cancelOnly ? secondary : primary;
+  const message =
+    cancelOnly && !action ? (status ?? "Choose a target") : waitingLabel;
 
   return (
     <section
       className={s.bottomHudWrap}
       aria-label="Turn phase and priority controls"
     >
-      {(status || secondary) && (
-        <div className={s.bottomHudMetaRow}>
-          {status && (
-            <span
-              className={s.bottomHudStatus}
-              role="status"
-              data-tone={statusTone}
-            >
-              {status}
-            </span>
-          )}
-          {secondary && (
-            <button
-              type="button"
-              className={s.bottomHudSecondaryBtn}
-              disabled={secondary.disabled || secondary.pending}
-              onClick={secondary.onActivate}
-            >
-              {secondary.label}
-            </button>
-          )}
-        </div>
+      {status && status !== message && (
+        <span className={s.tableStatus} role="status" data-tone={statusTone}>
+          {status}
+        </span>
       )}
-
       <div className={s.bottomHudDock}>
         <ol
           className={s.phaseTrack}
@@ -135,10 +139,8 @@ export function TurnPhaseRail({
           {trackSteps.map(({ id, label, icon: Icon }) => {
             const isActive = activeKey === id;
             const isCombatPhaseNode = !inCombat && id === "combat";
-            const hasStop = isCombatPhaseNode
-              ? COMBAT_STEPS.some((cs) => stops.has(cs.id))
-              : stops.has(id);
             const stopToggleKey = isCombatPhaseNode ? "beginning-combat" : id;
+            const hasStop = stops.has(stopToggleKey);
             return (
               <li key={id} className={s.phaseStepItem}>
                 <button
@@ -168,37 +170,49 @@ export function TurnPhaseRail({
         <div className={s.actionRow}>
           {watching ? (
             <span className={s.waitActionLabel}>Watching</span>
-          ) : primary ? (
+          ) : action ? (
             <button
               type="button"
               className={s.primaryActionBtn}
-              disabled={primary.disabled || primary.pending}
-              onClick={primary.onActivate}
+              disabled={action.disabled || action.pending}
+              aria-busy={action.pending || undefined}
+              onClick={action.onActivate}
             >
-              {primary.pending ? "…" : primary.label}
+              {cancelOnly && undo ? "Undo" : action.label}
             </button>
+          ) : message ? (
+            <span className={s.waitActionLabel} role="status">
+              {message}
+            </span>
           ) : null}
 
-          {!watching && onToggleSkip && (!skipDisabled || skipActive) && (
+          {!watching && side ? (
             <button
               type="button"
               className={s.skipBtn}
-              disabled={!skipActive && skipDisabled}
-              aria-label={
-                skipActive
-                  ? "Cancel pass through turn"
-                  : "Pass through turn (F6)"
-              }
-              aria-pressed={skipActive}
-              title={
-                skipActive
-                  ? "Cancel pass through turn (Esc)"
-                  : "Pass through turn (F6)"
-              }
-              onClick={onToggleSkip}
+              disabled={side.disabled || side.pending}
+              aria-label={sideLabel}
+              title={sideLabel}
+              onClick={side.onActivate}
             >
-              <SkipForward size={19} aria-hidden="true" />
+              <SideIcon size={20} aria-hidden="true" />
             </button>
+          ) : (
+            !watching &&
+            onToggleSkip &&
+            !skipDisabled && (
+              <button
+                type="button"
+                className={s.skipBtn}
+                disabled={!skipActive && skipDisabled}
+                aria-label={skipHint}
+                aria-pressed={skipActive}
+                title={skipHint}
+                onClick={onToggleSkip}
+              >
+                <SkipForward size={19} aria-hidden="true" />
+              </button>
+            )
           )}
         </div>
       </div>

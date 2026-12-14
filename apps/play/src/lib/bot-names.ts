@@ -170,8 +170,8 @@ export function botBaseName(seed: string): string {
 
 /**
  * Canonical bot display name (e.g. "Brass Automaton").
- * Bot tier is conveyed visually via the portrait and advanced-bot star icon
- * rather than parenthetical text.
+ * Bot tier is conveyed visually via the portrait frame rather than text suffixes
+ * or redundant inline icons.
  */
 export function formatBotName(seed: string, _tier?: string | null): string {
   return botBaseName(seed);

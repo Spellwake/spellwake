@@ -371,6 +371,9 @@ fn game(value: &GameError) -> Node {
         GameError::UnexpectedKernelPhase => {
             Node::leaf("GameError", "UnexpectedKernelPhase", Value::Null)
         }
+        GameError::FragmentedLoopMustDeviate => {
+            Node::leaf("GameError", "FragmentedLoopMustDeviate", Value::Null)
+        }
     }
 }
 fn render(domain: &str, value: impl std::fmt::Debug, node: Node) -> Value {

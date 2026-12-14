@@ -28,4 +28,25 @@ describe("@spellwake/stage-3d shared studio core", () => {
     mesh.geometry.dispose();
     mesh.material.dispose();
   });
+
+  test("tracks active drag interactions, resolves idle waiters, and caps preview DPR", async () => {
+    expect(sharedWebGLStudio.isInteracting()).toBe(false);
+    sharedWebGLStudio.setInteracting("test-stage-a", true);
+    expect(sharedWebGLStudio.isInteracting()).toBe(true);
+
+    let resolved = false;
+    const waiter = sharedWebGLStudio.waitUntilNotInteracting().then(() => {
+      resolved = true;
+    });
+    await Promise.resolve();
+    expect(resolved).toBe(false);
+
+    sharedWebGLStudio.setInteracting("test-stage-a", false);
+    await waiter;
+    expect(resolved).toBe(true);
+    expect(sharedWebGLStudio.isInteracting()).toBe(false);
+
+    expect(sharedWebGLStudio.previewDpr(true)).toBeLessThanOrEqual(1.25);
+    expect(sharedWebGLStudio.previewDpr(false)).toBeLessThanOrEqual(1.5);
+  });
 });

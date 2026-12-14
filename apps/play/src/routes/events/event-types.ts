@@ -24,6 +24,8 @@ export interface BasicLandSpec {
 }
 
 export interface HubStandingRow {
+  participantId: string;
+  accountId: string | null;
   rank: number | null;
   playerName: string;
   isSelf?: boolean;

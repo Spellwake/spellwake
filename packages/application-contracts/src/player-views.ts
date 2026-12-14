@@ -95,7 +95,26 @@ export const playerAbilityKindSchema = z.enum([
   "triggered",
   "continuous",
 ]);
+export const playerCastOfferSchema = z.strictObject({
+  source: playerHandleSchema,
+  targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
+  cost: playerDisplayTextSchema(256).default(""),
+  paySources: z
+    .array(playerHandleSchema)
+    .max(PLAYER_ITEMS)
+    .refine((xs) => uniquePlayerValues(xs, (x) => x))
+    .optional(),
+  taps: z.array(z.strictObject({
+    source: playerHandleSchema,
+    ability: playerHandleSchema,
+    chosenColor: playerManaColorSchema.optional(),
+  })).max(PLAYER_ITEMS).optional(),
+  payment: playerPaymentSchema.optional(),
+});
+export type PlayerCastOffer = z.infer<typeof playerCastOfferSchema>;
 export const playerAbilityViewSchema = z.strictObject({
+  activation: playerCastOfferSchema.optional(),
+  manaColor: playerManaColorSchema.optional(),
   powerUpCost: z.strictObject({
     generic: rulesCountSchema,
     required: z.array(playerManaSpendSchema).max(6).refine((rows) =>
@@ -274,6 +293,9 @@ export const playerObjectIdentitySchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({ kind: z.literal("concealed") }),
 ]);
+// Live projections include the engine's Aura and Plan subtypes even when
+// they aren't available in the custom-card editor.
+const playerEnchantmentTypes = [...ENCHANTMENT_SUBTYPES, "Aura", "Plan"] as const;
 export const playerPublicPropertiesSchema = z.strictObject({
   cardTypes: z
     .array(playerCardTypeSchema)
@@ -288,7 +310,7 @@ export const playerPublicPropertiesSchema = z.strictObject({
     .max(17)
     .refine((xs) => uniquePlayerValues(xs, (x) => x)),
   spellTypes: z.array(z.enum(SPELL_SUBTYPES)).max(SPELL_SUBTYPES.length).refine(xs=>new Set(xs).size===xs.length).optional(),
-  enchantmentTypes: z.array(z.enum(ENCHANTMENT_SUBTYPES)).max(ENCHANTMENT_SUBTYPES.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
+  enchantmentTypes: z.array(z.enum(playerEnchantmentTypes)).max(playerEnchantmentTypes.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
   planeswalkerTypes: z.array(z.enum(PLANESWALKER_SUBTYPES))
     .max(PLANESWALKER_SUBTYPES.length).refine((xs) => uniquePlayerValues(xs, (x) => x)).optional(),
   creatureTypes: z
@@ -461,18 +483,6 @@ export const playerStackEntrySchema = z.strictObject({
   modes: z.array(z.number().int().min(0).max(255)).max(255).optional(),
   visibleContributors: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
 });
-export const playerCastOfferSchema = z.strictObject({
-  source: playerHandleSchema,
-  targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).optional(),
-  cost: playerDisplayTextSchema(256).default(""),
-  paySources: z
-    .array(playerHandleSchema)
-    .max(PLAYER_ITEMS)
-    .refine((xs) => uniquePlayerValues(xs, (x) => x))
-    .optional(),
-  payment: playerPaymentSchema.optional(),
-});
-export type PlayerCastOffer = z.infer<typeof playerCastOfferSchema>;
 export const playerSnapshotSchema = z.strictObject({
   basis: playerBasisSchema,
   viewerSeatId: identifierSchema,
@@ -483,6 +493,8 @@ export const playerSnapshotSchema = z.strictObject({
   stack: z.array(playerStackEntrySchema).max(PLAYER_ITEMS),
   decisions: z.array(playerDecisionSchema).max(PLAYER_ITEMS),
   castOffers: z.array(playerCastOfferSchema).max(PLAYER_ITEMS).optional(),
+  landPlayOffers: z.array(playerHandleSchema).max(PLAYER_ITEMS).optional(),
+  hasPriorityAction: z.boolean().optional(),
   throughEventSequence: amountSchema,
 });
 export type PlayerSnapshot = z.infer<typeof playerSnapshotSchema>;
@@ -735,12 +747,34 @@ export function validPlayerSnapshot(
       !entry.targets.every((t) => playerTargetIn(t, objects, stack, f.roster))
     )
       return false;
+  if (
+    v.landPlayOffers !== undefined &&
+    (!uniquePlayerValues(v.landPlayOffers, (handle) => handle) ||
+      v.landPlayOffers.some((handle) => !objects.has(handle)))
+  )
+    return false;
+  const validTaps = (offer: PlayerCastOffer) => !offer.taps?.length ||
+    (offer.taps.length === offer.paySources?.length &&
+      offer.taps.every((tap, index) => tap.source === offer.paySources?.[index] &&
+        v.visibleObjects.some((obj) => obj.handle === tap.source &&
+          obj.abilities.some((ability) => ability.handle === tap.ability && ability.kind === "mana"))));
+  for (const obj of v.visibleObjects) {
+    for (const ability of obj.abilities) {
+      if (ability.manaColor && ability.kind !== "mana") return false;
+      const offer = ability.activation;
+      if (offer && (offer.source !== obj.handle || offer.cost !== "" ||
+        (offer.taps?.length ?? 0) !== (offer.paySources?.length ?? 0) || !validTaps(offer) ||
+        offer.targets?.length === 0 || offer.targets?.some((t) => !playerTargetIn(t, objects, stack, f.roster))))
+        return false;
+    }
+  }
   if (v.castOffers !== undefined) {
     if (!uniquePlayerValues(v.castOffers, (offer) => offer.source))
       return false;
     for (const offer of v.castOffers) {
       if (
         !objects.has(offer.source) ||
+        !validTaps(offer) ||
         !(offer.paySources ?? []).every((handle) => objects.has(handle)) ||
         !(offer.targets ?? []).every((t) =>
           playerTargetIn(t, objects, stack, f.roster),

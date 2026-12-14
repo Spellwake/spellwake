@@ -1,4 +1,7 @@
-import type { CSSProperties, ReactElement } from "react";
+import type { ReactElement, RefCallback } from "react";
+import { motion } from "motion/react";
+import { useAllowsControlMotion } from "@spellwake/ui";
+import { controlMotion } from "@spellwake/ui/motion";
 import {
   CircleDot,
   Radiation,
@@ -9,12 +12,17 @@ import {
 } from "@spellwake/ui/icons";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
 import {
-  collectPlayerCounters,
+  collectSeatResources,
   type DisplaySeatCounter,
 } from "../../match/seat-counters";
+import { seatManaImg, seatMicroIcon } from "./match-hud.css";
 import * as s from "./match-table.css";
 
-function CounterIcon({ counter }: { counter: DisplaySeatCounter }): ReactElement {
+function CounterIcon({
+  counter,
+}: {
+  counter: DisplaySeatCounter;
+}): ReactElement {
   const size = 12;
   switch (counter.tone) {
     case "poison":
@@ -34,14 +42,11 @@ function CounterIcon({ counter }: { counter: DisplaySeatCounter }): ReactElement
 }
 
 export interface BoardSeatCrestProps {
-  name: string;
   player: PlayerSnapshot["players"][number] | undefined;
   /** Exact projected pixel diameter of the native 3D portrait seal on the tabletop. */
   diameter: number;
   size?: "regular" | "compact";
-  /** Hide the name caption (e.g. for your own lower-left seal when you don't need "You" repeated). */
-  hideName?: boolean;
-  style: CSSProperties;
+  anchorRef: RefCallback<HTMLElement>;
   canTarget?: boolean;
   isTargeted?: boolean;
   ariaLabel?: string | undefined;
@@ -52,57 +57,79 @@ export interface BoardSeatCrestProps {
  * Lightweight interactive overlay anchored directly over each seat's native 3D
  * Portrait Seal in the WebGL tabletop scene:
  * - Transparent circular hitbox matching the 3D seal (portrait stays 100% unobstructed)
- * - One shared name and life caption beneath the seal
- * - Icon-only player counter chips (Skull, Zap, Sparkles, Radiation, etc. + count)
+ * - Life on the lower rim. The player bar owns the visible name.
+ * - Floating mana to the left and player counters to the right.
  */
 export function BoardSeatCrest({
-  name,
   player,
   diameter,
   size = "regular",
-  hideName = false,
-  style,
+  anchorRef,
   canTarget = false,
   isTargeted = false,
   ariaLabel,
   onClick,
 }: BoardSeatCrestProps): ReactElement {
-  const counters = collectPlayerCounters(player);
+  const { counters, mana } = player
+    ? collectSeatResources(player)
+    : { counters: [], mana: [] };
+  const animate = useAllowsControlMotion();
+  const reveal = {
+    initial: animate ? { opacity: 0, y: 3 } : (false as const),
+    animate: { opacity: 1, y: 0 },
+    transition: { duration: animate ? controlMotion.feedback : 0, ease: controlMotion.ease },
+  };
   const showLife = Boolean(player && !player.eliminated);
   const interactive = Boolean(onClick);
-  const hitDiameter = Math.max(40, Math.round(diameter));
+  // The player bar already carries this information. At a distance, the
+  // minimum-size caption and counters would cover cards on the mat.
+  const showDetails = diameter >= 44;
 
   const inner = (
     <>
       {/* Transparent circular hitbox aligned directly over the native 3D seal */}
-      <span
-        className={s.seatCrestHitbox}
-        style={{ width: hitDiameter, height: hitDiameter }}
-      />
-      {(!hideName || showLife) && (
-        <span className={s.seatCrestCaption}>
-          {!hideName && <span className={s.seatCrestName}>{name}</span>}
-          {showLife && player && (
-            <span className={s.seatCrestLifeBadge} aria-label={`${player.life} life`}>
-              {player.life}
-            </span>
-          )}
+      <span className={s.seatCrestHitbox} />
+      {showDetails && showLife && player && (
+        <span
+          className={s.seatCrestLifeBadge}
+          aria-label={`${player.life} life`}
+        >
+          {player.life}
         </span>
       )}
-      {/* Icon-only player counters flanking neatly to the right of the 3D seal */}
-      {counters.length > 0 && (
+      {showDetails && mana.length > 0 && (
+        <span className={s.seatCrestMana} aria-label="Floating mana">
+          {mana.map(({ symbol, label, count }) => (
+            <motion.span
+              {...reveal}
+              key={symbol}
+              data-mana-seat={player?.seatId}
+              data-mana-symbol={symbol}
+              className={s.seatCrestChip}
+              aria-label={`${count} ${label}`}
+            >
+              <img className={seatManaImg} src={`/mana-symbols/${symbol}.svg`} alt="" />
+              <span className={s.seatCrestCount}>{count}</span>
+            </motion.span>
+          ))}
+        </span>
+      )}
+      {showDetails && counters.length > 0 && (
         <span className={s.seatCrestCounters} aria-label="Player counters">
           {counters.map((counter) => (
-            <span
+            <motion.span
+              {...reveal}
               key={counter.key}
-              className={s.seatCrestCounterChip}
+              className={s.seatCrestChip}
               data-tone={counter.tone}
               title={`${counter.count} ${counter.label}`}
               aria-label={`${counter.count} ${counter.label} counters`}
             >
-              <CounterIcon counter={counter} />
-              <span className={s.seatCrestCounterCount}>{counter.count}</span>
-            </span>
+              <span className={seatMicroIcon} data-tone={counter.tone}>
+                <CounterIcon counter={counter} />
+              </span>
+              <span className={s.seatCrestCount}>{counter.count}</span>
+            </motion.span>
           ))}
         </span>
       )}
@@ -117,7 +144,7 @@ export function BoardSeatCrest({
         data-size={size}
         data-targetable={canTarget ? "true" : undefined}
         data-targeted={isTargeted ? "true" : undefined}
-        style={style}
+        ref={anchorRef}
         aria-label={ariaLabel}
         onClick={onClick}
       >
@@ -133,7 +160,7 @@ export function BoardSeatCrest({
       data-inert="true"
       data-targetable={canTarget ? "true" : undefined}
       data-targeted={isTargeted ? "true" : undefined}
-      style={style}
+      ref={anchorRef}
     >
       {inner}
     </span>

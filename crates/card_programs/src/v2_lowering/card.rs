@@ -691,8 +691,9 @@ fn replacement_chooses_card_type(rep: &v2::Replacement) -> bool {
             matches!(
                 eff,
                 v2::Effect::PromptChoice {
-                    kind: v2::ChoiceKind::ChooseCharacteristic(v2::CharacteristicKind::CardType)
-                        | v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. },
+                    kind: v2::ChoiceKind::ChooseCharacteristic(
+                        v2::CharacteristicKind::CardType | v2::CharacteristicKind::CardTypeFrom(_),
+                    ) | v2::ChoiceKind::ChooseSharedCardTypeAmongCraftCards { .. },
                     ..
                 }
             )
@@ -827,7 +828,19 @@ fn face_reads_exiled_with_self(face: &CompiledFaceV2) -> bool {
                     || subject_reads_exiled(target)
                     || value_reads_exiled(amount)
             }
-            v2::Effect::CreateToken { count, .. } => value_reads_exiled(count),
+            v2::Effect::CreateToken { count, spec, .. } => {
+                value_reads_exiled(count)
+                    || match spec {
+                        v2::TokenSpec::CopyOf { source, .. } => subject_reads_exiled(source),
+                        v2::TokenSpec::Creature {
+                            power, toughness, ..
+                        } => {
+                            power.as_ref().is_some_and(value_reads_exiled)
+                                || toughness.as_ref().is_some_and(value_reads_exiled)
+                        }
+                        _ => false,
+                    }
+            }
             v2::Effect::Optional { body, .. }
             | v2::Effect::ScopedDuration { body, .. }
             | v2::Effect::IfPrevious { body, .. }
@@ -2145,6 +2158,10 @@ fn normalize_effects_v2(
                         ) | v2::ObjectMutation::GainThatAbility,
                         ..
                     } if subject == target_subject
+                        || matches!(
+                            subject,
+                            v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget)
+                        )
                 )
             })
             && modes.iter().all(|mode| {
@@ -2668,6 +2685,7 @@ fn clear_ctx_body_state(ctx: &mut LowerCtx<'_>) {
     ctx.last_succeeded_binding = None;
     ctx.self_antecedent = false;
     ctx.attached_host_antecedent = false;
+    ctx.trigger_host_is_attached = false;
     ctx.delayed_tag_key = None;
     ctx.is_spell_body = false;
     ctx.last_damage_was_self = false;
@@ -2760,6 +2778,28 @@ fn body_moves_self_from_hand(body: &[v2::Effect]) -> bool {
             else_body,
             ..
         } => body_moves_self_from_hand(then_body) || body_moves_self_from_hand(else_body),
+        _ => false,
+    })
+}
+
+fn body_moves_self_from_command_zone(body: &[v2::Effect]) -> bool {
+    body.iter().any(|eff| match eff {
+        v2::Effect::ZoneOp { subject, from, .. } => {
+            matches!(subject, v2::SubjectRef::SelfObject)
+                && from.iter().any(|z| z.zone == v2::ZoneKind::CommandZone)
+        }
+        v2::Effect::Optional { body, .. }
+        | v2::Effect::IfPrevious { body, .. }
+        | v2::Effect::ScopedDuration { body, .. }
+        | v2::Effect::BindVariable { body, .. } => body_moves_self_from_command_zone(body),
+        v2::Effect::BranchCondition {
+            then_body,
+            else_body,
+            ..
+        } => {
+            body_moves_self_from_command_zone(then_body)
+                || body_moves_self_from_command_zone(else_body)
+        }
         _ => false,
     })
 }
@@ -3147,6 +3187,11 @@ fn lower_face_v2_inner(
         && let Ok(parsed_tl) = parse_type_line(tl, vocab)
     {
         ctx.source_is_aura = parsed_tl.is_aura;
+        ctx.source_is_multi_host_aura = parsed_tl.is_aura
+            && compiled.keywords.iter().any(|k| {
+                k.kind == v2::KeywordKind::Enchant
+                    && matches!(k.param, Some(v2::KeywordParam::EnchantMultiple { .. }))
+            });
         ctx.source_is_equipment = parsed_tl.is_equipment;
     }
     ctx.meld_partner_name = layout_flags
@@ -3356,6 +3401,77 @@ fn lower_face_v2_inner(
                 }
             ) {
                 program.cannot_be_copied = true;
+            } else if let v2::Effect::BranchCondition {
+                condition: v2::ConditionExpr::Flag(v2::ConditionFlag::WasKicked),
+                then_body,
+                else_body,
+            } = eff
+                && else_body.is_empty()
+                && let Some(kws) = {
+                    let inner: &[v2::Effect] = match then_body.as_slice() {
+                        [v2::Effect::ScopedDuration { body, .. }] => body.as_slice(),
+                        other => other,
+                    };
+                    match inner {
+                        [
+                            v2::Effect::MutateObject {
+                                subject:
+                                    v2::SubjectRef::SelfObject
+                                    | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                                mutation: v2::ObjectMutation::GrantKeywords(kws),
+                                ..
+                            },
+                        ] => Some(kws.as_slice()),
+                        [v2::Effect::ApplyContinuous { effect, .. }] => match effect.as_ref() {
+                            v2::StaticAbility::GrantKeywords {
+                                subject:
+                                    v2::SubjectRef::SelfObject
+                                    | v2::SubjectRef::Anaphora(v2::AnaphoraRef::It),
+                                keywords,
+                                condition: None,
+                            } => Some(keywords.as_slice()),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                }
+            {
+                let mut kw_set = BTreeSet::new();
+                for kw in kws {
+                    if let Ok(ek) = super::atoms::lower_keyword_ability(kw, &ctx) {
+                        kw_set.insert(ek);
+                    }
+                }
+                if !kw_set.is_empty() {
+                    let sid = ctx.alloc_static_id();
+                    program.additional_battlefield_abilities.push(
+                        StaticContinuousAbility::Battlefield {
+                            id: sid,
+                            selector: spellwake_engine::characteristics::PermanentSelector {
+                                controller:
+                                    spellwake_engine::characteristics::ControllerSelector::SourceItself,
+                                ..Default::default()
+                            },
+                            parts: spellwake_engine::characteristics::StaticParts(vec![
+                                spellwake_engine::characteristics::StaticPart::Abilities(
+                                    spellwake_engine::characteristics::AbilityChange::grant_keywords(
+                                        kw_set,
+                                    ),
+                                ),
+                            ]),
+                        },
+                    );
+                    program.static_conditions.insert(
+                        sid,
+                        spellwake_engine::toolbox::ConditionExpr::Compare {
+                            left: Box::new(spellwake_engine::program::ValueExpr::EventValue(
+                                spellwake_engine::program::EventValueKind::KickerCount(0),
+                            )),
+                            op: spellwake_engine::program::Comparison::GreaterOrEqual,
+                            right: Box::new(spellwake_engine::program::ValueExpr::literal(1)),
+                        },
+                    );
+                }
             } else if let v2::Effect::BranchCondition {
                 condition,
                 then_body,
@@ -3960,9 +4076,17 @@ fn lower_face_v2_inner(
                     _ => false,
                 }
             }
+            fn cost_has_sacrifice(cost: &v2::Cost) -> bool {
+                match cost {
+                    v2::Cost::Sacrifice { .. } => true,
+                    v2::Cost::Or(a, b) => cost_has_sacrifice(a) || cost_has_sacrifice(b),
+                    _ => false,
+                }
+            }
             let prev_is_spell = ctx.is_spell_body;
             let prev_exiled_cost = ctx.has_exiled_cost_card;
             let prev_revealed_cost = ctx.has_revealed_cost_card;
+            let prev_sacrificed_selected_cost = ctx.last_sacrificed_selected_cost;
             ctx.is_spell_body = true;
             ctx.has_exiled_cost_card = compiled.statics.iter().any(|s| {
                 matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_exile))
@@ -3970,6 +4094,11 @@ fn lower_face_v2_inner(
             ctx.has_revealed_cost_card = compiled.statics.iter().any(|s| {
                 matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_reveal_or_choose))
             });
+            if compiled.statics.iter().any(|s| {
+                matches!(s, v2::StaticAbility::AdditionalCost { costs, .. } if costs.iter().any(cost_has_sacrifice))
+            }) {
+                ctx.last_sacrificed_selected_cost = true;
+            }
             // Fold trailing `If it enters as <filter>, it enters with N <kind> counters`
             // directly into the preceding delayed return trigger so the counter applies to
             // the returning permanent (e.g. Teferi's Time Twist) rather than a future spell.
@@ -4225,6 +4354,7 @@ fn lower_face_v2_inner(
                 ctx.is_spell_body = prev_is_spell;
                 ctx.has_exiled_cost_card = prev_exiled_cost;
                 ctx.has_revealed_cost_card = prev_revealed_cost;
+                ctx.last_sacrificed_selected_cost = prev_sacrificed_selected_cost;
                 let first = lowered_modes.remove(0);
                 if let ProgramKind::Spell(spell) = &mut program.kind {
                     spell.body = first;
@@ -4259,6 +4389,7 @@ fn lower_face_v2_inner(
                 ctx.is_spell_body = prev_is_spell;
                 ctx.has_exiled_cost_card = prev_exiled_cost;
                 ctx.has_revealed_cost_card = prev_revealed_cost;
+                ctx.last_sacrificed_selected_cost = prev_sacrificed_selected_cost;
                 let (body, modes) = spell_res?;
                 if let ProgramKind::Spell(spell) = &mut program.kind {
                     spell.body = body;
@@ -4329,9 +4460,15 @@ fn lower_face_v2_inner(
                 return Err(LoweringError::Unsupported("v2:kw:overload"));
             }
             let prev_is_spell = ctx.is_spell_body;
+            let prev_has_obj_target = ctx.has_object_target;
+            let prev_last_moved = ctx.last_moved_binding;
             ctx.is_spell_body = true;
+            ctx.has_object_target = false;
+            ctx.last_moved_binding = None;
             let each_res = crate::v2_lowering::effect::lower_effect_body(&rewritten, &mut ctx);
             ctx.is_spell_body = prev_is_spell;
+            ctx.has_object_target = prev_has_obj_target;
+            ctx.last_moved_binding = prev_last_moved;
             let each_body = each_res?;
             if each_body.target != BodyTarget::None
                 || each_body
@@ -4779,6 +4916,108 @@ fn lower_face_v2_inner(
         }
     }
 
+    // Fold card-level "If a spell cast this way would be put into your graveyard, exile it instead"
+    // zone replacements directly onto an accompanying graveyard cast permission (CR 614.1, e.g.
+    // Kess, Dissident Mage) so the replacement stays bound to that cast even if the source leaves
+    // the battlefield and does not leak onto unrelated spells cast from outside hand.
+    {
+        let mut fold_indices: Vec<usize> = Vec::new();
+        for (idx, zr) in program.zone_replacements.iter().enumerate() {
+            let is_cast_this_way_gy_exile = zr.destination
+                == spellwake_engine::program::PublicZoneDestination::Graveyard
+                && zr.replace_with == spellwake_engine::program::PublicZoneDestination::Exile
+                && zr.choice == spellwake_engine::program::ZoneReplacementChoice::Mandatory
+                && matches!(
+                    &zr.subject,
+                    spellwake_engine::program::ZoneReplacementSubject::Matching { filter, .. }
+                        if matches!(
+                            &**filter,
+                            spellwake_engine::program::ObjectFilter::Clause(c)
+                                if c.flags.contains(
+                                    spellwake_engine::program::ObjectFilterFlags::CAST_FROM_OUTSIDE_HAND
+                                )
+                        )
+                );
+            if !is_cast_this_way_gy_exile {
+                continue;
+            }
+            let mut folded = false;
+            for st in program
+                .continuous
+                .iter_mut()
+                .chain(program.additional_battlefield_abilities.iter_mut())
+            {
+                if let StaticContinuousAbility::CastPermission { permission, .. } = st {
+                    match permission {
+                        spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec)
+                            if spec.zones.contains(
+                                &spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                            ) =>
+                        {
+                            spec.exile_on_gy = true;
+                            folded = true;
+                        }
+                        spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
+                            lands_allowed,
+                            filter,
+                            once_each_turn,
+                        } => {
+                            *permission =
+                                spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(
+                                    Box::new(
+                                        spellwake_engine::characteristics::ZoneCastPermissionSpec {
+                                            zones: vec![
+                                                spellwake_engine::characteristics::CastPermissionZone::Graveyard,
+                                            ],
+                                            filter: filter.clone(),
+                                            lands_allowed: *lands_allowed,
+                                            once_each_turn: *once_each_turn,
+                                            own_turn_only: false,
+                                            without_paying_mana_cost: false,
+                                            pay_life_equal_to_mv: false,
+                                            spend_mana_as_any_color: false,
+                                            linked_to_source: false,
+                                            exiled_this_turn: false,
+                                            additional_cost: None,
+                                            max_mv: None,
+                                            enters_tapped: false,
+                                            entry_counter: None,
+                                            grant_haste_eot: false,
+                                            put_into_gy_this_turn_non_bf: false,
+                                            milled_this_turn: false,
+                                            from_library_this_turn: false,
+                                            any_player: false,
+                                            snow_mana_as_any_color: false,
+                                            on_cast_trigger: None,
+                                            alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::None,
+                                            enters_with_counter: None,
+                                            exile_on_gy: true,
+                                            exile_on_leave_battlefield: false,
+                                            any_type: false,
+                                            bound_zone_owner: false,
+                                            any_zone_owner: false,
+                                            plot_from_zone: false,
+                                            grant_plot_equal_to_mana_cost: false,
+                                            per_permanent_type_each_turn: false,
+                                            exiled_with_source_named: None,
+                                        },
+                                    ),
+                                );
+                            folded = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if folded {
+                fold_indices.push(idx);
+            }
+        }
+        for idx in fold_indices.into_iter().rev() {
+            program.zone_replacements.remove(idx);
+        }
+    }
+
     // 5. Lower abilities (activated, triggered, loyalty, saga chapters, class levels, table rows).
     let mut current_class_level: Option<u8> = None;
     let mut table_rows: Vec<(u16, Option<u16>, bool, &v2::TableRowPayload)> = Vec::new();
@@ -4840,7 +5079,20 @@ fn lower_face_v2_inner(
                 }
                 let prev_act_len = program.activated.len();
                 lower_activated_ability(cost, &fused_body, restrictions, &mut program, &mut ctx)?;
-                if body_moves_self_from_exile(&fused_body)
+                if body_moves_self_from_command_zone(&fused_body)
+                    && !body_moves_self_from_graveyard(&fused_body)
+                {
+                    for added in &program.activated[prev_act_len..] {
+                        let existing = program.activation_tables.restrictions.remove(&added.id);
+                        program.activation_tables.restrictions.insert(
+                            added.id,
+                            combine_restrictions(
+                                existing,
+                                ActivationRestriction::OnlyFromCommandZone,
+                            ),
+                        );
+                    }
+                } else if body_moves_self_from_exile(&fused_body)
                     && !body_moves_self_from_graveyard(&fused_body)
                 {
                     for added in &program.activated[prev_act_len..] {
@@ -5636,13 +5888,383 @@ pub fn compile_v2_with_reason(
 
 /// Strictly compile and lower a card via `v2`, optionally consulting `inventory` for
 /// source-authenticated planeswalker loyalty, battle defense, and back-face color indicators.
+fn query_reads_linked_exile(q: &ObjectQuery) -> bool {
+    match q {
+        ObjectQuery::LinkedExile { .. } => true,
+        ObjectQuery::Union(parts) => parts.iter().any(query_reads_linked_exile),
+        ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+            query_reads_linked_exile(a) || query_reads_linked_exile(b)
+        }
+        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+            query_reads_linked_exile(source)
+        }
+        _ => false,
+    }
+}
+
+fn instructions_read_linked_exile(insns: &[Instruction]) -> bool {
+    insns.iter().any(|ins| match ins {
+        Instruction::ZoneOp(spec) => query_reads_linked_exile(&spec.source),
+        Instruction::MutateObject(spec) => query_reads_linked_exile(&spec.source),
+        Instruction::PromptChoice(spec) => match &spec.domain {
+            spellwake_engine::toolbox::PromptDomain::Objects { query, .. }
+            | spellwake_engine::toolbox::PromptDomain::Partition { query, .. } => {
+                query_reads_linked_exile(query)
+            }
+            _ => spec
+                .option_branches
+                .iter()
+                .any(|b| instructions_read_linked_exile(&b.instructions)),
+        },
+        Instruction::ApplyContinuous(spec) => {
+            spec.selector.as_ref().is_some_and(query_reads_linked_exile)
+                || match &spec.payload {
+                    spellwake_engine::toolbox::ContinuousPayload::BecomeCopy { donor, .. } => {
+                        query_reads_linked_exile(donor)
+                    }
+                    _ => false,
+                }
+        }
+        Instruction::RepeatLoop(spec) => instructions_read_linked_exile(&spec.body.instructions),
+        Instruction::ForEach { query, body, .. } => {
+            query_reads_linked_exile(query) || instructions_read_linked_exile(&body.instructions)
+        }
+        Instruction::ForEachPlayerQuery { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body) => {
+            instructions_read_linked_exile(&body.instructions)
+        }
+        Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::ScheduleDelayedEventTrigger { body, .. } => {
+            instructions_read_linked_exile(&body.instructions)
+        }
+        Instruction::StackOp(spec) => match &spec.op {
+            spellwake_engine::toolbox::StackOpKind::ImmediateCast(ic) => {
+                query_reads_linked_exile(&ic.query)
+            }
+            _ => false,
+        },
+        Instruction::MutatePlayer(spec) => match &spec.op {
+            spellwake_engine::toolbox::PlayerMutation::OfferAnyPlayer {
+                cost_body,
+                paid_body,
+                declined_body,
+            } => {
+                instructions_read_linked_exile(&cost_body.instructions)
+                    || instructions_read_linked_exile(&paid_body.instructions)
+                    || declined_body
+                        .as_ref()
+                        .is_some_and(|b| instructions_read_linked_exile(&b.instructions))
+            }
+            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                spellwake_engine::toolbox::RandomEventOp::RollDie { bands, .. },
+            ) => bands
+                .iter()
+                .any(|b| instructions_read_linked_exile(&b.body.instructions)),
+            spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                spellwake_engine::toolbox::RandomEventOp::FlipCoins {
+                    win_body,
+                    lose_body,
+                    ..
+                },
+            ) => {
+                win_body
+                    .as_deref()
+                    .is_some_and(|b| instructions_read_linked_exile(&b.instructions))
+                    || lose_body
+                        .as_deref()
+                        .is_some_and(|b| instructions_read_linked_exile(&b.instructions))
+            }
+            _ => false,
+        },
+        _ => false,
+    })
+}
+
+fn static_ability_reads_linked_exile(s: &StaticContinuousAbility) -> bool {
+    match s {
+        StaticContinuousAbility::CastPermission { permission, .. } => matches!(
+            permission,
+            spellwake_engine::characteristics::CastPermissionRule::LookAtSourceExiledCards
+                | spellwake_engine::characteristics::CastPermissionRule::ExileMatching {
+                    linked_to_source: true,
+                    ..
+                }
+        ),
+        StaticContinuousAbility::Modifier { rule, .. } => matches!(
+            rule,
+            spellwake_engine::characteristics::StaticModifierRule::HasTextBoxOfExiledWithSelf(_)
+        ),
+        StaticContinuousAbility::DrawRule { rule, .. } => matches!(
+            rule,
+            spellwake_engine::characteristics::StaticDrawRule::DrawFromExiledPile { .. }
+        ),
+        StaticContinuousAbility::Battlefield { parts, .. } => parts.0.iter().any(|p| match p {
+            spellwake_engine::characteristics::StaticPart::InheritExiledCreatureAbilities => true,
+            spellwake_engine::characteristics::StaticPart::Abilities(ab) => ab
+                .granted_triggers
+                .iter()
+                .any(|t| instructions_read_linked_exile(&t.body.instructions)),
+            spellwake_engine::characteristics::StaticPart::GrantTrigger(tr) => {
+                instructions_read_linked_exile(&tr.body.instructions)
+            }
+            spellwake_engine::characteristics::StaticPart::GrantActivated(ab) => {
+                instructions_read_linked_exile(&ab.body.instructions)
+            }
+            spellwake_engine::characteristics::StaticPart::GrantActivatedRestricted {
+                ability,
+                ..
+            } => instructions_read_linked_exile(&ability.body.instructions),
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+fn program_reads_linked_exile(program: &Program) -> bool {
+    if let ProgramKind::Spell(spell) = &program.kind
+        && instructions_read_linked_exile(&spell.body.instructions)
+    {
+        return true;
+    }
+    if let ProgramKind::Permanent(perm) = &program.kind
+        && perm
+            .as_enters_body
+            .as_deref()
+            .is_some_and(|b| instructions_read_linked_exile(&b.body.instructions))
+    {
+        return true;
+    }
+    if program
+        .continuous
+        .iter()
+        .chain(&program.additional_battlefield_abilities)
+        .any(static_ability_reads_linked_exile)
+    {
+        return true;
+    }
+    if program
+        .triggered
+        .iter()
+        .any(|t| instructions_read_linked_exile(&t.body.instructions))
+        || program
+            .activated
+            .iter()
+            .any(|a| instructions_read_linked_exile(&a.body.instructions))
+    {
+        return true;
+    }
+    for sub in [
+        program.transform_back.as_deref(),
+        program.nightbound_back.as_deref(),
+        program.modal_back.as_deref(),
+        program.flip_back.as_deref(),
+        program.auxiliary_back.as_deref(),
+        program.siege_back.as_deref(),
+        program.disturb.as_deref().map(|d| &d.back),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if program_reads_linked_exile(sub) {
+            return true;
+        }
+    }
+    false
+}
+
+fn instructions_have_linked_exile_write(insns: &[Instruction]) -> bool {
+    insns.iter().any(|ins| match ins {
+        Instruction::ZoneOp(spec) => matches!(
+            spec.destination,
+            spellwake_engine::toolbox::ZoneDest::Exile {
+                link_to_source: true,
+                ..
+            }
+        ),
+        Instruction::RepeatLoop(spec) => {
+            instructions_have_linked_exile_write(&spec.body.instructions)
+        }
+        Instruction::ForEach { body, .. }
+        | Instruction::ForEachPlayerQuery { body, .. }
+        | Instruction::EmitReflexiveTrigger { body }
+        | Instruction::FixedTargetClause(body)
+        | Instruction::ScheduleDelayedStepTrigger { body, .. }
+        | Instruction::ScheduleDelayedEventTrigger { body, .. } => {
+            instructions_have_linked_exile_write(&body.instructions)
+        }
+        Instruction::PromptChoice(spec) => spec
+            .option_branches
+            .iter()
+            .any(|b| instructions_have_linked_exile_write(&b.instructions)),
+        _ => false,
+    })
+}
+
+fn program_has_linked_exile_write(program: &Program) -> bool {
+    if let ProgramKind::Spell(spell) = &program.kind
+        && instructions_have_linked_exile_write(&spell.body.instructions)
+    {
+        return true;
+    }
+    if let ProgramKind::Permanent(perm) = &program.kind
+        && perm
+            .as_enters_body
+            .as_deref()
+            .is_some_and(|b| instructions_have_linked_exile_write(&b.body.instructions))
+    {
+        return true;
+    }
+    if program
+        .triggered
+        .iter()
+        .any(|t| instructions_have_linked_exile_write(&t.body.instructions))
+        || program
+            .activated
+            .iter()
+            .any(|a| instructions_have_linked_exile_write(&a.body.instructions))
+    {
+        return true;
+    }
+    for sub in [
+        program.transform_back.as_deref(),
+        program.nightbound_back.as_deref(),
+        program.modal_back.as_deref(),
+        program.flip_back.as_deref(),
+        program.auxiliary_back.as_deref(),
+        program.siege_back.as_deref(),
+        program.disturb.as_deref().map(|d| &d.back),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if program_has_linked_exile_write(sub) {
+            return true;
+        }
+    }
+    false
+}
+
+fn mark_exiles_linked_in_instructions(insns: &mut [Instruction]) {
+    for ins in insns {
+        match ins {
+            Instruction::ZoneOp(spec) => {
+                if let spellwake_engine::toolbox::ZoneDest::Exile { link_to_source, .. } =
+                    &mut spec.destination
+                {
+                    *link_to_source = true;
+                }
+            }
+            Instruction::RepeatLoop(spec) => {
+                mark_exiles_linked_in_instructions(&mut spec.body.instructions);
+            }
+            Instruction::ForEach { body, .. }
+            | Instruction::ForEachPlayerQuery { body, .. }
+            | Instruction::EmitReflexiveTrigger { body }
+            | Instruction::FixedTargetClause(body)
+            | Instruction::ScheduleDelayedStepTrigger { body, .. }
+            | Instruction::ScheduleDelayedEventTrigger { body, .. } => {
+                mark_exiles_linked_in_instructions(&mut body.instructions);
+            }
+            Instruction::PromptChoice(spec) => {
+                for b in &mut spec.option_branches {
+                    mark_exiles_linked_in_instructions(&mut b.instructions);
+                }
+            }
+            Instruction::MutatePlayer(spec) => match &mut spec.op {
+                spellwake_engine::toolbox::PlayerMutation::OfferAnyPlayer {
+                    cost_body,
+                    paid_body,
+                    declined_body,
+                } => {
+                    mark_exiles_linked_in_instructions(&mut cost_body.instructions);
+                    mark_exiles_linked_in_instructions(&mut paid_body.instructions);
+                    if let Some(b) = declined_body.as_mut() {
+                        mark_exiles_linked_in_instructions(&mut b.instructions);
+                    }
+                }
+                spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::RollDie { bands, .. },
+                ) => {
+                    for b in bands {
+                        mark_exiles_linked_in_instructions(&mut b.body.instructions);
+                    }
+                }
+                spellwake_engine::toolbox::PlayerMutation::RandomEvent(
+                    spellwake_engine::toolbox::RandomEventOp::FlipCoins {
+                        win_body,
+                        lose_body,
+                        ..
+                    },
+                ) => {
+                    if let Some(b) = win_body.as_deref_mut() {
+                        mark_exiles_linked_in_instructions(&mut b.instructions);
+                    }
+                    if let Some(b) = lose_body.as_deref_mut() {
+                        mark_exiles_linked_in_instructions(&mut b.instructions);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+}
+
+fn mark_exiles_linked_in_program(program: &mut Program) {
+    if let ProgramKind::Spell(spell) = &mut program.kind {
+        mark_exiles_linked_in_instructions(&mut spell.body.instructions);
+    }
+    if let ProgramKind::Permanent(perm) = &mut program.kind
+        && let Some(b) = perm.as_enters_body.as_deref_mut()
+    {
+        mark_exiles_linked_in_instructions(&mut b.body.instructions);
+    }
+    for t in &mut program.triggered {
+        mark_exiles_linked_in_instructions(&mut t.body.instructions);
+    }
+    for a in &mut program.activated {
+        mark_exiles_linked_in_instructions(&mut a.body.instructions);
+    }
+    if let Some(sub) = program.transform_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.nightbound_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.modal_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.flip_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.auxiliary_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(sub) = program.siege_back.as_deref_mut() {
+        mark_exiles_linked_in_program(sub);
+    }
+    if let Some(d) = program.disturb.as_deref_mut() {
+        mark_exiles_linked_in_program(&mut d.back);
+    }
+}
+
+/// Post-lowering multi-face linked-exile pass: if any face of a compiled `Program` reads
+/// cards exiled with source (`LinkedExile` / `EXILED_WITH_SOURCE`) and no face marked its
+/// exile instructions `link_to_source: true`, mark those exile destinations linked.
+fn finalize_linked_exile_flags(program: &mut Program) {
+    if program_reads_linked_exile(program) && !program_has_linked_exile_write(program) {
+        mark_exiles_linked_in_program(program);
+    }
+}
+
 pub fn compile_v2_with_inventory(
     card: &InventoryCard,
     inventory: Option<&Inventory>,
     vocab: &CreatureTypeVocabulary,
     loyalty_source_verified: bool,
 ) -> LowerResult<Program> {
-    match card.layout.as_str() {
+    let mut program = match card.layout.as_str() {
         "split" => compile_v2_split(card, vocab),
         "adventure" => compile_v2_adventure(card, vocab),
         "transform" => {
@@ -5678,7 +6300,9 @@ pub fn compile_v2_with_inventory(
             compile_v2_single_face(card, inventory, vocab, loyalty_source_verified)
         }
         _ => Err(LoweringError::InvalidMetadata("v2:meta:unsupported-layout")),
-    }
+    }?;
+    finalize_linked_exile_flags(&mut program);
+    Ok(program)
 }
 
 /// Strictly compile a transforming double-faced card via `v2` with source-authenticated back-face
@@ -5691,14 +6315,16 @@ pub fn compile_v2_transforming(
     indicator: Option<&[String]>,
     loyalty_source_verified: bool,
 ) -> Option<Program> {
-    compile_v2_transforming_inner(
+    let mut program = compile_v2_transforming_inner(
         card,
         Some(inventory),
         vocab,
         indicator,
         loyalty_source_verified,
     )
-    .ok()
+    .ok()?;
+    finalize_linked_exile_flags(&mut program);
+    Some(program)
 }
 
 /// Strictly compile a modal double-faced card via `v2` with optional source-authenticated loyalty
@@ -5711,14 +6337,16 @@ pub fn compile_v2_modal_dfc(
     indicator: Option<&[String]>,
     loyalty_source_verified: bool,
 ) -> Option<Program> {
-    compile_v2_modal_dfc_inner(
+    let mut program = compile_v2_modal_dfc_inner(
         card,
         Some(inventory),
         vocab,
         indicator,
         loyalty_source_verified,
     )
-    .ok()
+    .ok()?;
+    finalize_linked_exile_flags(&mut program);
+    Some(program)
 }
 
 /// Strictly compile a single-face planeswalker card via `v2` with source-authenticated loyalty.
@@ -5743,7 +6371,10 @@ pub fn compile_v2_planeswalker(
     if !parsed_tl.card_types.contains(&CardType::Planeswalker) {
         return None;
     }
-    compile_v2_single_face(card, Some(inventory), vocab, loyalty_source_verified).ok()
+    let mut program =
+        compile_v2_single_face(card, Some(inventory), vocab, loyalty_source_verified).ok()?;
+    finalize_linked_exile_flags(&mut program);
+    Some(program)
 }
 
 fn compile_v2_single_face(
@@ -7091,6 +7722,11 @@ fn lower_loyalty_ability(
     for eff in body {
         if let v2::Effect::Restriction(rs) = eff {
             inline_restrictions.extend(rs.iter().cloned());
+        } else if matches!(
+            eff,
+            v2::Effect::RestrictionNote(v2::EffectRestrictionNote::DoThisOnlyOnceEachTurn)
+        ) {
+            inline_restrictions.push(v2::ActivationRestriction::OnceEachTurn);
         } else {
             exec_effects.push(eff.clone());
         }
@@ -8563,6 +9199,7 @@ fn rewrite_player_for_overload(player: v2::PlayerRef, changed: &mut bool) -> v2:
 fn rewrite_subject_for_overload(
     subj: &v2::SubjectRef,
     changed: &mut bool,
+    last_overloaded_filter: &mut Option<Box<v2::ObjectFilter>>,
 ) -> LowerResult<v2::SubjectRef> {
     match subj {
         v2::SubjectRef::TargetObject {
@@ -8574,7 +9211,16 @@ fn rewrite_subject_for_overload(
                 return Err(LoweringError::Unsupported("v2:kw:overload"));
             }
             *changed = true;
+            *last_overloaded_filter = Some(filter.clone());
             Ok(v2::SubjectRef::All(filter.clone()))
+        }
+        v2::SubjectRef::Anaphora(v2::AnaphoraRef::SameTarget) => {
+            if let Some(filter) = last_overloaded_filter.as_ref() {
+                *changed = true;
+                Ok(v2::SubjectRef::All(filter.clone()))
+            } else {
+                Ok(subj.clone())
+            }
         }
         v2::SubjectRef::TargetPlayer {
             opponent_only,
@@ -8599,7 +9245,7 @@ fn rewrite_subject_for_overload(
         v2::SubjectRef::Compound(parts) => {
             let rewritten = parts
                 .iter()
-                .map(|p| rewrite_subject_for_overload(p, changed))
+                .map(|p| rewrite_subject_for_overload(p, changed, last_overloaded_filter))
                 .collect::<LowerResult<Vec<_>>>()?;
             Ok(v2::SubjectRef::Compound(rewritten))
         }
@@ -8642,36 +9288,45 @@ fn rewrite_effects_for_overload(effects: &[v2::Effect]) -> LowerResult<(Vec<v2::
         ));
     }
     let mut changed = false;
+    let mut last_overloaded_filter: Option<Box<v2::ObjectFilter>> = None;
     let mut out = Vec::with_capacity(effects.len());
     for eff in effects {
-        out.push(rewrite_effect_for_overload(eff, &mut changed)?);
+        out.push(rewrite_effect_for_overload(
+            eff,
+            &mut changed,
+            &mut last_overloaded_filter,
+        )?);
     }
     Ok((out, changed))
 }
 
-fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerResult<v2::Effect> {
+fn rewrite_effect_for_overload(
+    eff: &v2::Effect,
+    changed: &mut bool,
+    last_overloaded_filter: &mut Option<Box<v2::ObjectFilter>>,
+) -> LowerResult<v2::Effect> {
     let mut cloned = eff.clone();
     match &mut cloned {
         v2::Effect::ZoneOp { actor, subject, .. } => {
             *actor = rewrite_player_for_overload(*actor, changed);
-            *subject = rewrite_subject_for_overload(subject, changed)?;
+            *subject = rewrite_subject_for_overload(subject, changed, last_overloaded_filter)?;
         }
         v2::Effect::MutateObject { subject, .. } => {
-            *subject = rewrite_subject_for_overload(subject, changed)?;
+            *subject = rewrite_subject_for_overload(subject, changed, last_overloaded_filter)?;
         }
         v2::Effect::DealDamage { source, target, .. } => {
-            *source = rewrite_subject_for_overload(source, changed)?;
-            *target = rewrite_subject_for_overload(target, changed)?;
+            *source = rewrite_subject_for_overload(source, changed, last_overloaded_filter)?;
+            *target = rewrite_subject_for_overload(target, changed, last_overloaded_filter)?;
         }
         v2::Effect::AdjustLife { player, .. } | v2::Effect::MutatePlayer { player, .. } => {
             *player = rewrite_player_for_overload(*player, changed);
         }
         v2::Effect::PreventDamage { source, target, .. } => {
             if let Some(s) = source {
-                *s = rewrite_subject_for_overload(s, changed)?;
+                *s = rewrite_subject_for_overload(s, changed, last_overloaded_filter)?;
             }
             if let Some(t) = target {
-                *t = rewrite_subject_for_overload(t, changed)?;
+                *t = rewrite_subject_for_overload(t, changed, last_overloaded_filter)?;
             }
         }
         v2::Effect::CreateToken { controller, .. } => {
@@ -8680,7 +9335,7 @@ fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerRes
         v2::Effect::Optional { actor, body } => {
             *actor = rewrite_player_for_overload(*actor, changed);
             for inner in body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
         }
         v2::Effect::BranchCondition {
@@ -8689,17 +9344,17 @@ fn rewrite_effect_for_overload(eff: &v2::Effect, changed: &mut bool) -> LowerRes
             ..
         } => {
             for inner in then_body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
             for inner in else_body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
         }
         v2::Effect::ScopedDuration { body, .. }
         | v2::Effect::IfPrevious { body, .. }
         | v2::Effect::BindVariable { body, .. } => {
             for inner in body.iter_mut() {
-                *inner = rewrite_effect_for_overload(inner, changed)?;
+                *inner = rewrite_effect_for_overload(inner, changed, last_overloaded_filter)?;
             }
         }
         _ => {}
@@ -9477,7 +10132,7 @@ fn try_lower_triggered_mana_rule(
     let bonus = match spec {
         v2::ManaSpec::ColorFromDomain {
             amount: v2::ValueExpr::Const(1),
-            domain: v2::ManaColorDomain::ProducedBySubject(_),
+            domain: v2::ManaColorDomain::ProducedBySubject { .. },
         }
         | v2::ManaSpec::ThatColor(v2::ValueExpr::Const(1)) => None,
         v2::ManaSpec::Exact(mc) => {

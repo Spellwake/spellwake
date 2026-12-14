@@ -5,6 +5,7 @@
     "type":  "module",
     "exports":  {
                     ".":  "./src/index.ts",
+                    "./table-foil":  "./src/table-foil.ts",
                     "./three":  "./src/three-primitives.ts"
                 },
     "dependencies":  {

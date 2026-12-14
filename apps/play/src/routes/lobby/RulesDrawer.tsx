@@ -1,6 +1,7 @@
+import { formatOption } from "../../data/formats";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { ChevronDown, ChevronUp, X } from "@spellwake/ui/icons";
-import { ActionButton, Dialog, SelectMenu, toast } from "@spellwake/ui";
+import { ActionButton, Dialog, RadioGroup, SelectMenu, toast } from "@spellwake/ui";
 import {
   COMMANDER_BRACKETS,
   isCommanderFormatLabel,
@@ -60,6 +61,7 @@ export function RulesDrawer({
     value: string,
     options: readonly string[],
     onPick: (value: string) => void,
+    kind: "format" | "setting" = "setting",
   ): ReactElement => (
     <div className={s.field}>
       <span>{label}</span>
@@ -67,7 +69,10 @@ export function RulesDrawer({
         <SelectMenu
           label={label}
           value={value}
-          options={options.map((option) => ({ value: option, label: option }))}
+          searchable={kind === "format"}
+          options={options.map((option) =>
+            kind === "format" ? formatOption(option) : { value: option, label: option },
+          )}
           onValueChange={onPick}
           disabled={command.isBusy}
         />
@@ -76,14 +81,36 @@ export function RulesDrawer({
       )}
     </div>
   );
+  const toggle = (
+    label: string,
+    key: "allowCustomCards" | "shareHostDecks" | "planechase",
+    canEnable: boolean,
+  ) => (
+    <RadioGroup
+      treatment="segmented"
+      label={label}
+      value={draft[key] ? "on" : "off"}
+      disabled={command.isBusy}
+      options={[
+        { value: "off", label: "Off" },
+        { value: "on", label: "On", disabled: !canEnable },
+      ]}
+      onValueChange={(value) => change({ [key]: value === "on" })}
+    />
+  );
   const body = (
     <>
-      {select("Format", draft.format, choices.formats, (format) =>
-        change(
-          isCommanderFormatLabel(format)
-            ? { format }
-            : { format, targetBracket: null, bracketIntentNotes: null },
-        ),
+      {select(
+        "Format",
+        draft.format,
+        choices.formats,
+        (format) =>
+          change(
+            isCommanderFormatLabel(format)
+              ? { format }
+              : { format, targetBracket: null, bracketIntentNotes: null },
+          ),
+        "format",
       )}
       {select(
         "Table rules",
@@ -154,28 +181,11 @@ export function RulesDrawer({
                   Allow custom cards
                   {!choices.canEnableSupporterOptions && " (Patron host)"}
                 </span>
-                <span
-                  className={s.toggle}
-                  role="radiogroup"
-                  aria-label="Allow custom cards"
-                >
-                  {([false, true] as const).map((on) => (
-                    <button
-                      key={String(on)}
-                      type="button"
-                      role="radio"
-                      aria-checked={Boolean(draft.allowCustomCards) === on}
-                      className={s.toggleOption}
-                      disabled={
-                        command.isBusy ||
-                        (on && !choices.canEnableSupporterOptions)
-                      }
-                      onClick={() => change({ allowCustomCards: on })}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </span>
+                {toggle(
+                  "Allow custom cards",
+                  "allowCustomCards",
+                  !!choices.canEnableSupporterOptions,
+                )}
               </div>
             )}
             {choices.shareHostDecks && (
@@ -184,51 +194,17 @@ export function RulesDrawer({
                   Lend my Open Play decks
                   {!choices.canEnableSupporterOptions && " (Patron host)"}
                 </span>
-                <span
-                  className={s.toggle}
-                  role="radiogroup"
-                  aria-label="Lend my Open Play decks"
-                >
-                  {([false, true] as const).map((on) => (
-                    <button
-                      key={String(on)}
-                      type="button"
-                      role="radio"
-                      aria-checked={Boolean(draft.shareHostDecks) === on}
-                      className={s.toggleOption}
-                      disabled={
-                        command.isBusy ||
-                        (on && !choices.canEnableSupporterOptions)
-                      }
-                      onClick={() => change({ shareHostDecks: on })}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </span>
+                {toggle(
+                  "Lend my Open Play decks",
+                  "shareHostDecks",
+                  !!choices.canEnableSupporterOptions,
+                )}
               </div>
             )}
             {choices.planechase && (
               <div className={s.field}>
                 <span>Planechase</span>
-                <span
-                  className={s.toggle}
-                  role="radiogroup"
-                  aria-label="Planechase"
-                >
-                  {([false, true] as const).map((on) => (
-                    <button
-                      key={String(on)}
-                      type="button"
-                      role="radio"
-                      aria-checked={draft.planechase === on}
-                      className={s.toggleOption}
-                      onClick={() => change({ planechase: on })}
-                    >
-                      {on ? "On" : "Off"}
-                    </button>
-                  ))}
-                </span>
+                {toggle("Planechase", "planechase", true)}
               </div>
             )}
             {choices.influences.length > 0 &&

@@ -17,10 +17,12 @@ import {
   buildBroadcastOverlayModel,
   type SpectatorWindowPolicy,
 } from "../../match/spectator-overlay";
+import { useTableCameraHotkeys } from "../../match/camera-hotkeys";
 import { seatBoard, type TableView } from "../../match/table-model";
-import { useMatchTableSettings } from "../../match/use-match-table-settings";
+import { RequiredRoom, type TableRoom } from "./RequiredRoom";
 import { CardInspectOverlay } from "./CardInspectOverlay";
-import { FoldedStackBrowser, type StackBrowserCard } from "./FoldedStackBrowser";
+import { browsePile, groupPile, type BrowsedPile } from "../../match/browsed-pile";
+import { FoldedStackBrowser } from "./FoldedStackBrowser";
 import { MatchGlobalTrailing } from "./MatchGlobalTrailing";
 import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
@@ -58,21 +60,19 @@ function SpectatorConnectingScreen({ label }: { label: string }): ReactElement {
 }
 
 function ReadySpectator({
+  room,
   source,
   onBack,
   serverPolicy,
 }: {
   source: Extract<ReplaySource, { status: "ready" }>;
+  room: TableRoom;
   onBack: () => void;
   serverPolicy: SpectatorWindowPolicy;
 }): ReactElement {
   const dock = useLowerDock();
   const snapshot = source.snapshot;
-  const { preferences, roomRequest, roomCatalogLoading } =
-    useMatchTableSettings({
-      seed: source.games[0]?.id ?? source.title,
-      seatCount: snapshot?.players.length,
-    });
+  const { preferences, request: roomRequest } = room;
   const [showHands, setShowHands] = useState(false);
   const [tableReady, setTableReady] = useState(false);
   const [loadProgress, setLoadProgress] = useState(0.14);
@@ -81,18 +81,13 @@ function ReadySpectator({
       Math.max(curr, 0.16 + Math.min(1, Math.max(0, fraction)) * 0.78),
     );
   };
-  const handleTableReady = (): void => {
-    setLoadProgress(1);
-    setTableReady(true);
-  };
-  const [inspectedCard, setInspectedCard] = useState<PlayerObject | null>(null);
-  const [browsedPile, setBrowsedPile] = useState<{
-    seatId: string;
-    zone: "library" | "graveyard" | "exile";
-  } | null>(null);
+  const [inspection, setInspection] = useState<{card: PlayerObject; rect?: DOMRect | undefined} | null>(null);
+  const inspectedCard = inspection?.card ?? null;
+  const inspect = (card: PlayerObject, rect?: DOMRect) => setInspection({card, rect});
+  const [browsedPile, setBrowsedPile] = useState<BrowsedPile | null>(null);
 
   useEffect(() => {
-    setInspectedCard(null);
+    setInspection(null);
     setBrowsedPile(null);
   }, [source.gameIndex, source.step, source.everyHand]);
 
@@ -106,9 +101,19 @@ function ReadySpectator({
     }
   }, [canRevealHands, showHands, source]);
 
+  const [view, setView] = useState<TableView | null>(null);
   const shownView: TableView | null = snapshot
-    ? { kind: "seat", seatId: snapshot.viewerSeatId }
+    ? view && (view.kind === "overview" || snapshot.players.some((player) => player.seatId === view.seatId))
+      ? view
+      : { kind: "seat", seatId: snapshot.viewerSeatId }
     : null;
+  const camera = useTableCameraHotkeys({
+    seats: snapshot?.players ?? [],
+    viewerSeatId: snapshot?.viewerSeatId ?? "",
+    currentView: shownView ?? { kind: "overview" },
+    onChangeView: setView,
+    disabled: !snapshot || !tableReady || Boolean(inspectedCard) || Boolean(browsedPile),
+  });
 
   const policy: SpectatorWindowPolicy = useMemo(
     () => ({
@@ -164,34 +169,27 @@ function ReadySpectator({
     showHands,
   ]);
 
-  const pileCards = useMemo((): {
-    title: string;
-    cards: StackBrowserCard[];
-  } | null => {
-    if (!browsedPile || !snapshot) return null;
-    const board = seatBoard(snapshot, browsedPile.seatId);
-    const seatName = source.seatNames.get(browsedPile.seatId) ?? "";
-    const zoneLabel = browsedPile.zone === "library" ? "Library" : browsedPile.zone === "exile" ? "Exile" : "Graveyard";
-    return {
-      title: seatName ? `${seatName} · ${zoneLabel}` : zoneLabel,
-      cards:
-        browsedPile.zone === "library"
-          ? Array.from({ length: board.libraryCount }, (_, idx) => ({
-              id: `spec-lib-${browsedPile.seatId}-${idx}`,
-              object: null,
-              faceUp: false,
-            }))
-          : board[browsedPile.zone].map((obj) => ({
-              id: obj.handle,
-              object: obj,
-              faceUp: obj.identity.kind === "known",
-            })),
-    };
-  }, [browsedPile, snapshot, source.seatNames]);
+  const pileCards = useMemo(
+    () => browsedPile && snapshot ? browsePile(snapshot, browsedPile, source.seatNames) : null,
+    [browsedPile, snapshot, source.seatNames],
+  );
+
+  const spectatorSnapshot = useMemo(
+    () =>
+      snapshot
+        ? {
+            ...snapshot,
+            decisions: [],
+            turn: snapshot.turn && { ...snapshot.turn, prioritySeatIds: [] },
+          }
+        : null,
+    [snapshot],
+  );
 
   return (
     <>
       <ImmersiveFrame
+        inert={Boolean(snapshot) && !tableReady}
         playersLabel="Players"
         trayHeight={dock.trayHeight}
         leading={
@@ -206,28 +204,30 @@ function ReadySpectator({
         }
         trailing={<MatchGlobalTrailing onLeaveTable={onBack} />}
       >
-        {snapshot && shownView ? (
+        {spectatorSnapshot && shownView ? (
           <MatchTable
-            snapshot={{
-              ...snapshot,
-              decisions: [],
-              turn: snapshot.turn && { ...snapshot.turn, prioritySeatIds: [] },
-            }}
+            prints={source.prints}
+            snapshot={spectatorSnapshot}
             view={shownView}
             seatNames={source.seatNames}
             seatBadges={source.seatBadges}
             faceOf={source.faceOf}
             clearBottom={dock.clearBottom}
+            handRightInset={dock.handRightInset}
             graphicsQuality={preferences.graphicsQuality}
             cameraAngle={preferences.cameraAngle}
             fastMode={preferences.spikeFastMode}
             roomRequest={roomRequest}
-            roomCatalogLoading={roomCatalogLoading}
-            onTableReady={handleTableReady}
+            onRoomFailure={room.onFailure}
+            onReadyChange={setTableReady}
             onLoadProgress={handleLoadProgress}
-            onCard={(obj) => setInspectedCard(obj)}
-            onCardInspect={(obj) => setInspectedCard(obj)}
-            onPile={(zone, seatId) => setBrowsedPile({ seatId, zone })}
+            onCard={(obj, _zone, rect) => inspect(obj, rect)}
+            onCardInspect={inspect}
+            onSelectSeat={(seatId) => camera.visit({ kind: "seat", seatId })}
+            onChangeView={camera.visit}
+            cameraDisabled={!tableReady || Boolean(inspectedCard || browsedPile)}
+            onGroup={(title, objects) => setBrowsedPile(groupPile(title, objects))}
+            onPile={(zone, seatId, back) => setBrowsedPile({ seatId, zone, back })}
           />
         ) : (
           <SpectatorConnectingScreen label="Connecting to live spectator stream…" />
@@ -261,22 +261,26 @@ function ReadySpectator({
         />
       )}
       <CardInspectOverlay
+        fromPile={Boolean(browsedPile)}
+        prints={source.prints}
         object={inspectedCard}
+        sourceRect={inspection?.rect}
         artUrl={inspectedCard ? source.faceOf(inspectedCard) : undefined}
         hasPriority={false}
         commandPending={false}
         onActivateAbility={noop}
-        onClose={() => setInspectedCard(null)}
+        onClose={() => setInspection(null)}
       />
       <FoldedStackBrowser
         open={pileCards !== null}
         title={pileCards?.title ?? ""}
         cards={pileCards?.cards ?? []}
+        prints={source.prints}
         faceOf={source.faceOf}
-        onSelectCard={(obj) => {
-          setBrowsedPile(null);
-          setInspectedCard(obj);
-        }}
+        inspecting={Boolean(inspectedCard)}
+        libraryBack={browsedPile && "zone" in browsedPile ? browsedPile.back : undefined}
+        reducedMotion={preferences.spikeFastMode}
+        onSelectCard={inspect}
         onClose={() => setBrowsedPile(null)}
       />
     </>
@@ -306,11 +310,21 @@ function AuthorizedConnectedSpectator({
     );
   }
   return (
-    <ReadySpectator
-      source={source}
-      serverPolicy={serverPolicy}
+    <RequiredRoom
+      seed={matchId}
+      seatCount={source.snapshot?.players.length ?? source.seatNames.size}
       onBack={() => void navigate("/open-play/tables")}
-    />
+    >
+      {(room) => (
+        <ReadySpectator
+          key={matchId}
+          room={room}
+          source={source}
+          serverPolicy={serverPolicy}
+          onBack={() => void navigate("/open-play/tables")}
+        />
+      )}
+    </RequiredRoom>
   );
 }
 

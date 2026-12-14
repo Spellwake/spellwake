@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/multiplayer-departure-800-4-phased-exilers-piles-700-3-and-bare-subtypes-109-2",
   "title": "Multiplayer departure cleanup (CR 800.4a/d/j), phased-out Lagrella departure vs CR 610.3, CR 700.3 piles vs CR 406.5 exile tracking, and CR 109.2 bare-subtype permanent targeting",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

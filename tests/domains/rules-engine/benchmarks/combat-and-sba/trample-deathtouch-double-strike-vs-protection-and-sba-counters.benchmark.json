@@ -3,7 +3,7 @@
   "id": "combat-and-sba/trample-deathtouch-double-strike-vs-protection-and-sba-counters",
   "title": "Trample + Deathtouch + Double Strike vs Protection, removed blockers, +1/+1 & -1/-1 annihilation, Regeneration, and Phasing",
   "category": "combat-and-sba",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

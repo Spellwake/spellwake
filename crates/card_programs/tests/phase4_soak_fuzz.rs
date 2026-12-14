@@ -1236,6 +1236,13 @@ fn build_decision_replies(
                     ));
                 }
             }
+            DrawReplacementDomain::OrderSources(sources) => {
+                if let Some(&src) = sources.first() {
+                    replies.push(DecisionReply::DrawReplacement(
+                        DrawReplacementChoice::Source(src),
+                    ));
+                }
+            }
             _ => {
                 replies.push(DecisionReply::DrawReplacement(DrawReplacementChoice::Draw));
             }

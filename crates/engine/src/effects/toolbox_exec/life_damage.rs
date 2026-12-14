@@ -295,9 +295,17 @@ impl EffectWindow {
                         (self.life.get(p1).cloned(), self.life.get(p2).cloned())
                 {
                     let evaluated = self.evaluated_characteristics()?;
-                    let prohibited = self.life_gain_prohibitions(&evaluated)?;
-                    let blocked = (l2 > l1 && prohibited.contains(&p1))
-                        || (l1 > l2 && prohibited.contains(&p2));
+                    let gain_prohibited = self.life_gain_prohibitions(&evaluated)?;
+                    let loss_prohibited = self.life_loss_prohibitions();
+                    let cant_change = self.life_total_cant_change_players(&evaluated);
+                    // CR 119.7 / 701.12a: An exchange is atomic; if either player cannot gain,
+                    // lose, or change their life total as required, neither life total changes.
+                    let blocked = (l1 != l2
+                        && (cant_change.contains(&p1) || cant_change.contains(&p2)))
+                        || (l2 > l1
+                            && (gain_prohibited.contains(&p1) || loss_prohibited.contains(&p2)))
+                        || (l1 > l2
+                            && (gain_prohibited.contains(&p2) || loss_prohibited.contains(&p1)));
                     if !blocked {
                         self.adjust_players_at_cut(
                             entry.id(),
@@ -340,16 +348,18 @@ impl EffectWindow {
                         {
                             let use_power = *stat == crate::program::ObjectStatKind::Power;
                             let stat_val = if use_power { pwr } else { tgh.clone() };
-                            let blocked = stat_val > life
-                                && self.life_gain_prohibitions(current)?.contains(&seat);
+                            let gain_prohibited = self.life_gain_prohibitions(current)?;
+                            let loss_prohibited = self.life_loss_prohibitions();
+                            let cant_change = self.life_total_cant_change_players(current);
+                            // CR 119.7 / 701.12a: An exchange is atomic; if the player cannot
+                            // gain, lose, or change their life total to match the stat, neither
+                            // the player's life total nor the creature's stat changes.
+                            let blocked = (stat_val != life && cant_change.contains(&seat))
+                                || (stat_val > life && gain_prohibited.contains(&seat))
+                                || (stat_val < life && loss_prohibited.contains(&seat));
                             if !blocked {
                                 let part = if use_power {
-                                    crate::characteristics::ResolvedPart::SetPT(
-                                        crate::characteristics::PowerToughness {
-                                            power: life,
-                                            toughness: tgh,
-                                        },
-                                    )
+                                    crate::characteristics::ResolvedPart::SetPower(life)
                                 } else {
                                     crate::characteristics::ResolvedPart::SetToughness(life)
                                 };
@@ -359,12 +369,6 @@ impl EffectWindow {
                                     crate::characteristics::ResolvedParts(vec![part]),
                                     crate::characteristics::ResolvedDuration::NoStatedDuration,
                                 )?;
-                                let life_changes = self
-                                    .life
-                                    .apply_adjustments(
-                                        &[(seat, LifeAdjustment::Set(stat_val))].into(),
-                                    )
-                                    .map_err(|_| EffectError::InconsistentProgram)?;
                                 self.emit_from(
                                     EventCause::Instruction {
                                         entry: entry.id(),
@@ -380,16 +384,20 @@ impl EffectWindow {
                                                 new,
                                                 effect.affected.iter().copied(),
                                             )?;
-                                        let mut occs = life_changes
-                                            .into_iter()
-                                            .map(RulesOccurrence::LifeChanged)
-                                            .collect::<Vec<_>>();
-                                        occs.push(RulesOccurrence::ContinuousEffectCreated {
+                                        Ok(vec![RulesOccurrence::ContinuousEffectCreated {
                                             effect,
                                             appearances,
-                                        });
-                                        Ok(occs)
+                                        }])
                                     },
+                                )?;
+                                // CR 119.5 / 701.12a: Setting a player's life total during an
+                                // exchange is life gain or life loss and applies life replacements
+                                // (e.g. Boon Reflection, Rain of Gore, Tainted Remedy).
+                                self.adjust_players_at_cut(
+                                    entry.id(),
+                                    index,
+                                    BTreeMap::from([(seat, LifeAdjustment::Set(stat_val))]),
+                                    ctx.append,
                                 )?;
                             }
                         }
@@ -407,17 +415,29 @@ impl EffectWindow {
                 if let Some(assigned) = assigned
                     && assigned.len() == seats.len()
                 {
+                    let evaluated = self.evaluated_characteristics()?;
+                    let gain_prohibited = self.life_gain_prohibitions(&evaluated)?;
+                    let loss_prohibited = self.life_loss_prohibitions();
+                    let cant_change = self.life_total_cant_change_players(&evaluated);
                     let mut adjustments = BTreeMap::new();
+                    let mut forbidden = false;
                     for (&recipient, &donor) in seats.iter().zip(assigned.iter()) {
                         if let (Some(old_life), Some(new_life)) = (
                             self.life.get(recipient).cloned(),
                             self.life.get(donor).cloned(),
                         ) && old_life != new_life
                         {
+                            if cant_change.contains(&recipient)
+                                || (new_life > old_life && gain_prohibited.contains(&recipient))
+                                || (new_life < old_life && loss_prohibited.contains(&recipient))
+                            {
+                                forbidden = true;
+                                break;
+                            }
                             adjustments.insert(recipient, LifeAdjustment::Set(new_life));
                         }
                     }
-                    if !adjustments.is_empty() {
+                    if !forbidden && !adjustments.is_empty() {
                         self.adjust_players_at_cut(entry.id(), index, adjustments, ctx.append)?;
                     }
                 }
@@ -1632,9 +1652,15 @@ impl EffectWindow {
                                 .map(DamageRecipient::Player)
                                 .collect(),
                             DamageRecipientsRef::EachOtherOpponent => self
-                                .combat_rules
-                                .opponents(self.window.participants(), src_controller)?
+                                .opponents_of(src_controller)?
                                 .into_iter()
+                                .filter(|&p| {
+                                    !crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        src_controller,
+                                        p,
+                                    )
+                                })
                                 .map(DamageRecipient::Player)
                                 .collect(),
                             DamageRecipientsRef::EachSourceToItself => current
@@ -2011,7 +2037,14 @@ impl EffectWindow {
                                             ..
                                         } if match rel {
                                             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
-                                            AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                            AffectedPlayers::EachOtherPlayer => player != ctrl,
+                                            AffectedPlayers::EachOpponent => {
+                                                !crate::variants::are_teammates(
+                                                    &self.seat_teams,
+                                                    ctrl,
+                                                    player,
+                                                )
+                                            }
                                             AffectedPlayers::YourTeam => crate::variants::are_teammates(&self.seat_teams, ctrl, player),
                                             AffectedPlayers::StonedPlayers => self.is_player_stoned(player),
                                             AffectedPlayers::OpponentsOf(_) | AffectedPlayers::EachPlayerExcept(_) => true,
@@ -2159,8 +2192,20 @@ impl EffectWindow {
                     };
                     restore_moves.push((obj_id, dest));
                 }
-                if !restore_moves.is_empty() {
-                    let _ = self.move_zone_op_batch(&restore_moves);
+                if !restore_moves.is_empty()
+                    && let Ok(movements) = self.move_zone_op_batch(&restore_moves)
+                {
+                    let entered: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|mv| {
+                            mv.before.zone() != ObjectZone::Battlefield
+                                && mv.after.zone() == ObjectZone::Battlefield
+                        })
+                        .map(|mv| mv.after.id())
+                        .collect();
+                    if !entered.is_empty() {
+                        let _ = self.characteristics.register_battlefield_entries(&entered);
+                    }
                 }
                 let life_snap = self.characteristics.ext.turn_start_life.clone();
                 for (seat, orig_life) in life_snap {
@@ -2983,6 +3028,7 @@ impl EffectWindow {
             PlayerMutation::TurnFlow(TurnFlowOp::ControlPlayerTurn {
                 controller: ctrl_sel,
                 scope,
+                extra_turn_after,
             }) => {
                 let ctrl_seats = self.eval_player_selector_at(
                     controller,
@@ -2995,8 +3041,12 @@ impl EffectWindow {
                     crate::toolbox::TurnControlScope::NextTurn
                     | crate::toolbox::TurnControlScope::NextCombatPhase => {
                         for target_seat in seats {
-                            self.pending_turn_controls
-                                .push((target_seat, ctrl_seat, *scope));
+                            self.pending_turn_controls.push((
+                                target_seat,
+                                ctrl_seat,
+                                *scope,
+                                *extra_turn_after,
+                            ));
                         }
                     }
                     crate::toolbox::TurnControlScope::UntilSourceFinishesResolving => {
@@ -3101,6 +3151,7 @@ impl EffectWindow {
 
                 // Clear all transient/game-scoped state for the restarted game.
                 let preserve_damage_track = self.characteristics.track_damage_dealt_by;
+                let preserve_commander_cards = self.characteristics.commander_cards.clone();
                 let preserve_commander_colors =
                     self.characteristics.commander_chosen_colors.clone();
                 let preserve_nonlegendary_creature_names = self
@@ -3109,6 +3160,7 @@ impl EffectWindow {
                     .clone();
                 *self.characteristics = crate::characteristics::CharacteristicState::default();
                 self.characteristics.track_damage_dealt_by = preserve_damage_track;
+                self.characteristics.commander_cards = preserve_commander_cards;
                 self.characteristics.commander_chosen_colors = preserve_commander_colors;
                 self.characteristics.nonlegendary_creature_card_names =
                     preserve_nonlegendary_creature_names;
@@ -3142,6 +3194,7 @@ impl EffectWindow {
                 self.triggers.clear_waiting_at_end_turn();
                 self.current_turn_number = 1;
                 self.cards_drawn_this_turn.clear();
+                self.characteristics.objects_drawn_this_turn.clear();
                 self.extra_draws_this_turn.clear();
                 self.creatures_died_this_turn = 0.into();
                 self.token_creators_this_turn.clear();
@@ -3156,6 +3209,8 @@ impl EffectWindow {
                 self.state_tracks = Default::default();
                 self.contraption_sprockets.clear();
                 self.crank_counters.clear();
+                self.revealed_companions.clear();
+                self.used_companion_action.clear();
                 self.characteristics.turns_started_by_seat.clear();
                 self.characteristics
                     .turns_started_by_seat
@@ -4191,7 +4246,9 @@ impl EffectWindow {
             }
             PlayerMutation::LibraryTop(_)
             | PlayerMutation::Designation(
-                PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou,
+                PlayerDesignationOp::TakeInitiative
+                | PlayerDesignationOp::CompleteDungeon(_)
+                | PlayerDesignationOp::RingTemptsYou,
             )
             | PlayerMutation::VentureIntoDungeon { .. }
             | PlayerMutation::ChooseOneLastMoved
@@ -4421,6 +4478,18 @@ impl EffectWindow {
                 if !to_move.is_empty() {
                     let before = self.rules_snapshot(None)?;
                     let movements = self.move_zone_op_batch(&to_move)?;
+                    let entered: Vec<ObjectId> = movements
+                        .iter()
+                        .filter(|mv| {
+                            mv.before.zone() != ObjectZone::Battlefield
+                                && mv.after.zone() == ObjectZone::Battlefield
+                        })
+                        .map(|mv| mv.after.id())
+                        .collect();
+                    if !entered.is_empty() {
+                        self.characteristics
+                            .register_battlefield_entries(&entered)?;
+                    }
                     self.emit_zone_op_moves(
                         entry,
                         index,
@@ -4767,6 +4836,7 @@ impl EffectWindow {
                                 one_shot_group: None,
                                 alt_cost: None,
                                 exile_if_would_go_to_graveyard: false,
+                                cost_reduction: None,
                             });
                             granted_ids.push(new_id);
                         }

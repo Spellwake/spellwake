@@ -3,7 +3,7 @@
   "id": "zones-and-special-actions/zone-transitions-and-instant-suspend",
   "title": "Zone transition origin tracking (Zask, Living End), instant-speed Suspend, and Zur bypassing Hexproof",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

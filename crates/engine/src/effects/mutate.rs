@@ -119,11 +119,11 @@ impl EffectWindow {
         let host_base = host
             .base_program(&self.programs)
             .ok_or(EffectError::InconsistentProgram)?;
-        // If a face-up spell goes over a face-down component, the latter
-        // supplies its face-down characteristics. Underneath a face-down host,
-        // the actual face remains available when the permanent is turned up.
-        let face_down_under = host.face_down().filter(|_| on_top);
-        let base = face_down_under.map_or(host_base, |kind| kind.definition());
+        // CR 730.2e: A merged permanent has the face-up/face-down status of its topmost
+        // component. When a face-up mutating spell merges on top of a face-down creature,
+        // the resulting permanent is face up and retains the underlying component's printed
+        // face-up abilities (including Morph/Disguise costs).
+        let base = host_base;
         let combine = |old: &Program| {
             if on_top {
                 spell.with_component_abilities(old)
@@ -139,13 +139,11 @@ impl EffectWindow {
         let combined = combine(base)?;
         let mut next = self.clone();
         next.revision = revision;
-        if face_down_under.is_none() {
-            next.characteristics.update_copy_components(
-                frame.host,
-                on_top.then_some(spell),
-                combine,
-            )?;
-        }
+        next.characteristics.update_copy_components(
+            frame.host,
+            on_top.then_some(spell),
+            combine,
+        )?;
         next.window.merge_resolving_spell(
             frame.entry,
             frame.spell,

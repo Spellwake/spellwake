@@ -3,7 +3,7 @@
   "id": "copy-effects/copiable-exceptions-face-down-layer1b-morph-mutate-and-tdfc-tokens",
   "title": "CR 707.9 copiable exceptions vs Layer 6/delayed triggers, Layer 1b face-down Cyberman copies vs Darksteel Mutation, Morph-Mutate with Ixidron, and transforming tokens vs TDFC clones and CR 712.15/712.16",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {
@@ -1428,16 +1428,16 @@
             "zone": "BATTLEFIELD"
           },
           {
-            "alias": "tovolar_lib",
-            "card": "tovolar",
+            "alias": "lib_b1",
+            "card": "bears",
             "owner": "B",
             "controller": "B",
             "zone": "LIBRARY",
             "library_index": 0
           },
           {
-            "alias": "lib_b1",
-            "card": "bears",
+            "alias": "tovolar_lib",
+            "card": "tovolar",
             "owner": "B",
             "controller": "B",
             "zone": "LIBRARY",
@@ -1450,6 +1450,14 @@
             "controller": "B",
             "zone": "LIBRARY",
             "library_index": 2
+          },
+          {
+            "alias": "lib_b3",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
           },
           {
             "alias": "supplant_form",

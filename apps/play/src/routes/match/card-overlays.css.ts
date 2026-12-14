@@ -14,26 +14,20 @@ import { shellTokens } from "../../components/shell/shell.css";
 export const inspectBackdrop = style({
   position: "fixed",
   inset: 0,
-  zIndex: 40,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "14px",
-  padding: "24px",
-  background: t.glass.recessed,
-  backdropFilter: t.glass.blurControl,
-});
-
-export const inspectCardFrame = style({
-  position: "relative",
-  width: "min(480px, 84vw, 72vh)",
-  aspectRatio: "63 / 88",
-  borderRadius: t.radius.lg,
-  boxShadow: t.shadow.modal,
-  overflow: "hidden",
-  background: t.ink.inverse,
-  flexShrink: 0,
+  width: "100vw",
+  height: "100dvh",
+  maxWidth: "none",
+  maxHeight: "none",
+  boxSizing: "border-box",
+  border: 0,
+  margin: 0,
+  outline: "none",
+  color: t.ink.ivory,
+  background: "transparent",
+  overflow: "visible",
+  selectors: {
+    "&::backdrop": { background: "transparent" },
+  },
 });
 
 export const inspectCardImg = style({
@@ -46,8 +40,11 @@ export const inspectCardImg = style({
 });
 
 export const inspectFallbackFace = style({
-  position: "absolute",
-  inset: 0,
+  position: "relative",
+  width: "100%",
+  aspectRatio: "488 / 680",
+  borderRadius: t.radius.lg,
+  overflow: "hidden",
   display: "flex",
   flexDirection: "column",
   padding: "18px",
@@ -84,135 +81,137 @@ export const inspectFallbackRules = style({
   overflowY: "auto",
 });
 
-/** Interactive ability overlay anchored directly inside the printed rules-text box on the card face. */
-export const onCardAbilityLayer = style({
-  position: "absolute",
-  left: "6.5%",
-  right: "6.5%",
-  top: "62%",
-  bottom: "8.5%",
-  display: "flex",
-  flexDirection: "column",
-  justifyContent: "center",
-  gap: "6px",
-  pointerEvents: "auto",
-});
-
-export const onCardAbilityBand = style({
-  appearance: "none",
-  width: "100%",
-  textAlign: "left",
-  padding: "8px 10px",
-  borderRadius: t.radius.sm,
-  border: `1.5px solid ${t.ink.gold}`,
-  ...navigationGlass,
-  boxShadow: t.shadow.card,
-  color: t.ink.ivoryHover,
-  font: `500 ${t.type.xs}/1.3 ${t.font.face}`,
-  cursor: "pointer",
-  transition:
-    "border-color 140ms ease, background 140ms ease, box-shadow 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: t.status.infoInk,
-      background: t.glass.elevated,
-    },
-    "&:disabled": {
-      opacity: 0.55,
-      cursor: "default",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
-});
-
-export const onCardAbilityTag = style({
-  display: "inline-block",
-  marginRight: "6px",
-  padding: "1px 5px",
-  borderRadius: t.radius.sm,
-  background: t.chrome.selected,
-  border: `1px solid ${glassEdge}`,
-  color: t.ink.gold,
-  fontSize: t.type.xs,
-  fontWeight: 600,
-  letterSpacing: "0.06em",
-  textTransform: "uppercase",
-  verticalAlign: "middle",
-});
-
-/* Universal Folded-Fan Stack Browser (S1-06 Rev 2) ----------------------- */
-
+/* All table piles share the same modal, including mixed libraries. */
 export const fanBackdrop = style({
   position: "fixed",
   inset: 0,
-  zIndex: 35,
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "18px",
-  padding: "68px 24px 28px",
-  overscrollBehavior: "contain",
-  outline: "none",
-  userSelect: "none",
-  background: t.glass.recessed,
-  backdropFilter: t.glass.blurControl,
-});
-
-export const fanStage = style({
-  position: "relative",
-  width: "min(1240px, 94vw)",
-  height: "min(410px, 54vh)",
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  perspective: "1200px",
-  overflow: "visible",
-  pointerEvents: "none",
-});
-
-export const fanCardButton = style({
-  appearance: "none",
-  position: "absolute",
-  left: "50%",
-  top: "50%",
-  width: "min(206px, 26vh)",
-  aspectRatio: "63 / 88",
   padding: 0,
-  borderRadius: t.radius.md,
-  border: `1px solid ${glassEdge}`,
-  background: t.ink.inverse,
-  boxShadow: t.shadow.panel,
+  margin: 0,
+  border: 0,
+  width: "100vw",
+  height: "100dvh",
+  maxWidth: "none",
+  maxHeight: "none",
   overflow: "hidden",
-  cursor: "pointer",
-  pointerEvents: "auto",
-  willChange: "transform",
-  transition: "border-color 140ms ease, box-shadow 140ms ease",
+  overscrollBehavior: "contain",
+  userSelect: "none",
+  background: "transparent",
+  color: t.ink.ivory,
   selectors: {
-    '&[data-focused="true"]': {
-      borderColor: t.ink.gold,
-      boxShadow: t.shadow.panel,
-    },
-    '&[data-hidden-face="true"]': {
-      cursor: "default",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+    "&::backdrop": {
+      background: `radial-gradient(ellipse at center, ${t.glass.recessed}, ${t.glass.elevated})`,
+      "@media": {
+        "(max-height: 480px)": {
+          background: `radial-gradient(ellipse at center, ${t.glass.panel}, ${t.glass.elevated})`,
+        },
+      },
     },
   },
 });
 
-export const fanCardImg = style({
-  display: "block",
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
+export const fanTitle = style({
+  position: "absolute",
+  left: "50%",
+  top: "11%",
+  transform: "translate(-50%, -50%)",
+  margin: 0,
+  maxWidth: "calc(100% - 132PX)",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  color: t.ink.ivory,
+  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.3 ${t.font.display}`,
   pointerEvents: "none",
-  userSelect: "none",
+  "@media": { "(max-aspect-ratio:3/4)": { top: "22%", maxWidth: "90vw" } },
+});
+
+export const pileHeader = style({
+  position: "absolute",
+  zIndex: 1,
+  left: "50%",
+  top: "11%",
+  transform: "translate(-50%, -50%)",
+  display: "grid",
+  justifyItems: "center",
+  gap: t.space.xs,
+  maxWidth: "94vw",
+  "@media": {
+    "(max-aspect-ratio:3/4)": { top: "18%" },
+    "(max-height: 520px)": {
+      display: "flex",
+      gap: t.space.md,
+      alignItems: "center",
+      maxWidth: "calc(100vw - 120PX)",
+    },
+  },
+});
+
+export const pileOwner = style({
+  maxWidth: "min(65vw, 360PX)",
+  minWidth: 0,
+  margin: 0,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  color: t.ink.ivory,
+  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.2 ${t.font.display}`,
+});
+
+export const fanClose = style({
+  position: "absolute",
+  top: t.space.md,
+  right: t.space.md,
+  zIndex: 1,
+});
+
+export const fanStage = style({
+  position: "absolute",
+  width: "100%",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%,-50%)",
+  touchAction: "none",
+  outline: "none",
+  cursor: "grab",
+  selectors: { "&:active": { cursor: "grabbing" } },
+});
+
+export const fanCard = style({
+  position: "absolute",
+  left: "50%",
+  top: "50%",
+  aspectRatio: "63 / 88",
+  borderRadius: "5%",
+  overflow: "hidden",
+  background: t.ink.inverse,
+  boxShadow: t.shadow.card,
+  filter: "brightness(.84)",
+  "@media": {
+    [standardMotion]: {
+      transition: `transform ${feedbackTransition}, filter ${feedbackTransition}`,
+    },
+  },
+  selectors: {
+    [`${fanBackdrop}[data-still] &`]: { transition: "none" },
+    '&[data-table-back]': {
+      filter: "none",
+      borderRadius: "4.2% / 3%",
+      background: "transparent",
+    },
+    '&[aria-selected="true"]': {
+      filter: "none",
+      boxShadow: `0 0 0 1px ${t.color.goldEdge}, ${t.shadow.panel}`,
+    },
+    '&[aria-selected="true"]:not([data-hidden-face])': { cursor: "zoom-in" },
+    [`${fanStage}:focus-visible &[data-current]`]: {
+      outline: `2px solid ${t.ink.goldBright}`,
+      outlineOffset: "3px",
+    },
+    [`${fanStage} &[data-playable]`]: {
+      /* token-allow: exile permission halo matching the playable exile shortcut */
+      boxShadow: `0 0 0 2px #d6baff, 0 0 23px #af76ffd9, ${t.shadow.panel}`,
+    },
+  },
 });
 
 export const fanCardFallback = style({
@@ -221,33 +220,52 @@ export const fanCardFallback = style({
   display: "flex",
   flexDirection: "column",
   justifyContent: "space-between",
-  padding: "10px",
+  padding: "6%",
   background: t.glass.elevated,
   color: t.ink.ivory,
   textAlign: "left",
-  fontFamily: shellTokens.serif,
-  fontSize: t.type.xs,
+  fontFamily: t.font.display,
+  fontSize: t.type.md,
+  overflowWrap: "anywhere",
+  pointerEvents: "none",
 });
 
 export const fanScrubWrap = style({
-  width: "min(392px, 84vw)",
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  padding: "8px 16px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  boxShadow: t.shadow.card,
+  position: "absolute",
+  left: "50%",
+  transform: "translate(-50%,-50%)",
+  width: "clamp(300PX,30vw,560PX)",
+  "@media": { "(max-width:560px)": { width: "80vw" } },
 });
 
 export const fanEmpty = style({
-  padding: "22px 28px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
+  position: "absolute",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%,-50%)",
+  margin: 0,
   color: t.ink.secondary,
-  font: `400 ${t.type.sm}/1.3 ${t.font.face}`,
+  font: `400 ${t.type.lg}/1.3 ${t.font.face}`,
+  pointerEvents: "none",
+});
+
+export const fanAbility = style({
+  ...navigationGlass,
+  position: "absolute",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%,-50%)",
+  display: "grid",
+  gap: t.space.md,
+  width: "min(80vw,420px)",
+  maxHeight: "65dvh",
+  overflowY: "auto",
+  padding: t.space.lg,
+  borderRadius: t.radius.lg,
+  border: `1px solid ${glassEdge}`,
+  color: t.ink.ivory,
+  font: `400 ${t.type.lg}/1.45 ${t.font.display}`,
+  cursor: "zoom-out",
 });
 
 /** Anchor below the tallest resource strip, even as it grows or disappears. */

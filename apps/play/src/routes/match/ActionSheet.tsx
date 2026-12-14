@@ -5,7 +5,8 @@ import {
   type PlayerSnapshot,
   type PlayerTarget,
 } from "@spellwake/application-contracts";
-import { ActionButton } from "@spellwake/ui";
+import { ColorChoices, Stepper } from "./DecisionCard";
+import { DecisionWorkspace, RulesText } from "./DecisionStage";
 import {
   buildActivateEmblemAction,
   buildActivateLoyaltyXAction,
@@ -77,12 +78,12 @@ export type ActionSheetRequest =
       object: PlayerObject;
     };
 
-const ENTRY_COLORS: readonly { color: EntryManaColor; label: string }[] = [
-  { color: "white", label: "White (W)" },
-  { color: "blue", label: "Blue (U)" },
-  { color: "black", label: "Black (B)" },
-  { color: "red", label: "Red (R)" },
-  { color: "green", label: "Green (G)" },
+const ENTRY_COLORS: readonly EntryManaColor[] = [
+  "white",
+  "blue",
+  "black",
+  "red",
+  "green",
 ];
 
 function cardTitle(object: PlayerObject): string {
@@ -119,6 +120,7 @@ function describeTarget(
  */
 export function ActionSheet({
   request,
+  faceOf,
   snapshot,
   seatNames,
   pending,
@@ -126,6 +128,7 @@ export function ActionSheet({
   onClose,
 }: {
   request: ActionSheetRequest | null;
+  faceOf?: (object: PlayerObject) => string | undefined;
   snapshot: PlayerSnapshot;
   seatNames: ReadonlyMap<string, string>;
   pending: boolean;
@@ -135,26 +138,18 @@ export function ActionSheet({
   const [chosenX, setChosenX] = useState(0);
   const [selectedTargets, setSelectedTargets] = useState<PlayerTarget[]>([]);
   const [selectedHandles, setSelectedHandles] = useState<string[]>([]);
-  const [selectedColor, setSelectedColor] = useState<EntryManaColor>("white");
+  const [selectedColor, setSelectedColor] = useState<EntryManaColor | null>(
+    null,
+  );
+  const [normal, setNormal] = useState(false);
 
   useEffect(() => {
     setChosenX(0);
     setSelectedTargets([]);
     setSelectedHandles([]);
-    setSelectedColor("white");
+    setSelectedColor(null);
+    setNormal(false);
   }, [request]);
-
-  useEffect(() => {
-    if (!request) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [request, onClose]);
 
   const objectByHandle = useMemo(
     () => new Map(snapshot.visibleObjects.map((o) => [o.handle, o] as const)),
@@ -166,7 +161,10 @@ export function ActionSheet({
   );
 
   const zoneObjects = useMemo(() => {
-    const byType = (type: string, ownerSeatId: string | null): PlayerObject[] => {
+    const byType = (
+      type: string,
+      ownerSeatId: string | null,
+    ): PlayerObject[] => {
       const zone = snapshot.zones.find(
         (z) => z.zoneType === type && z.ownerSeatId === ownerSeatId,
       );
@@ -257,16 +255,12 @@ export function ActionSheet({
   let title = "Choose action";
   let subtitle = "";
   let canConfirm = false;
-  let confirmLabel = "Confirm";
   let onConfirm: () => void = () => {};
 
   if (request.kind === "target") {
     title = cardTitle(request.object);
     subtitle = request.ability.label;
     canConfirm = selectedTargets.length > 0;
-    confirmLabel = request.multi
-      ? `Activate (${selectedTargets.length})`
-      : "Activate";
     onConfirm = () => {
       if (selectedTargets.length === 0) return;
       if (request.multi) {
@@ -291,7 +285,6 @@ export function ActionSheet({
     title = cardTitle(request.object);
     subtitle = request.ability.label;
     canConfirm = chosenX >= 0;
-    confirmLabel = `Cycle (X = ${chosenX})`;
     onConfirm = () =>
       submitAndClose(
         buildCycleAction(
@@ -304,7 +297,6 @@ export function ActionSheet({
     title = cardTitle(request.object);
     subtitle = request.ability.label;
     canConfirm = chosenX >= 0;
-    confirmLabel = `Activate (X = ${chosenX})`;
     onConfirm = () =>
       submitAndClose(
         buildActivateUntargetedXAction(
@@ -317,7 +309,6 @@ export function ActionSheet({
     title = cardTitle(request.object);
     subtitle = request.ability.label;
     canConfirm = chosenX >= 0 && selectedTargets.length > 0;
-    confirmLabel = `Activate (X = ${chosenX})`;
     onConfirm = () => {
       if (selectedTargets.length === 0) return;
       submitAndClose(
@@ -333,7 +324,6 @@ export function ActionSheet({
     title = `${request.actionLabel} — ${cardTitle(request.object)}`;
     subtitle = request.ability.label;
     canConfirm = selectedHandles.length > 0;
-    confirmLabel = `${request.actionLabel} (${selectedHandles.length})`;
     onConfirm = () =>
       submitAndClose(
         buildActivateWithCreaturesAction(
@@ -348,7 +338,6 @@ export function ActionSheet({
     canConfirm =
       selectedHandles.length > 0 &&
       (!request.needsTarget || selectedTargets.length > 0);
-    confirmLabel = "Activate";
     onConfirm = () =>
       submitAndClose(
         buildActivateWithCostObjectsAction(
@@ -362,7 +351,6 @@ export function ActionSheet({
     title = `Ninjutsu — ${cardTitle(request.object)}`;
     subtitle = "Choose an unblocked attacker you control to return to hand.";
     canConfirm = selectedHandles.length === 1;
-    confirmLabel = "Activate Ninjutsu";
     onConfirm = () => {
       const attacker = selectedHandles[0];
       if (!attacker) return;
@@ -378,34 +366,37 @@ export function ActionSheet({
     title = request.label;
     subtitle = "Choose a creature you control to sacrifice.";
     canConfirm = selectedHandles.length === 1;
-    confirmLabel = "Activate emblem";
     onConfirm = () => {
       const creature = selectedHandles[0];
       if (!creature) return;
       submitAndClose(buildActivateEmblemAction(request.emblemIndex, creature));
     };
   } else if (request.kind === "land-entry-color") {
-    title = cardTitle(request.object);
-    subtitle = "Choose a color as this land enters the battlefield.";
-    canConfirm = true;
-    confirmLabel = "Play land";
-    onConfirm = () =>
-      submitAndClose(
-        buildPlayLandWithEntryColorAction(request.object.handle, selectedColor),
-      );
+    title = "Choose a color";
+    canConfirm = normal || !!selectedColor;
+    onConfirm = () => {
+      if (normal) submitAndClose(buildPlayLandAction(request.object.handle));
+      else if (selectedColor)
+        submitAndClose(
+          buildPlayLandWithEntryColorAction(
+            request.object.handle,
+            selectedColor,
+          ),
+        );
+    };
   } else if (request.kind === "land-entry-reveal") {
     title = cardTitle(request.object);
     subtitle = "Optionally reveal a card from your hand as this land enters.";
     canConfirm = true;
-    confirmLabel =
-      selectedHandles.length > 0 ? "Play & reveal" : "Play without revealing";
     onConfirm = () =>
-      submitAndClose(
-        buildPlayLandWithEntryRevealAction(
-          request.object.handle,
-          selectedHandles[0] ?? null,
-        ),
-      );
+      normal
+        ? submitAndClose(buildPlayLandAction(request.object.handle))
+        : submitAndClose(
+            buildPlayLandWithEntryRevealAction(
+              request.object.handle,
+              selectedHandles[0] ?? null,
+            ),
+          );
   }
 
   const creatureCandidates =
@@ -432,244 +423,223 @@ export function ActionSheet({
       ? zoneObjects.myHand.filter((c) => c.handle !== request.object.handle)
       : [];
 
+  const face =
+    "object" in request && request.object.identity.kind === "known"
+      ? { name: cardTitle(request.object), src: faceOf?.(request.object) }
+      : null;
+  const variable =
+    request.kind === "untargeted-x" ||
+    request.kind === "cycle-x" ||
+    request.kind === "loyalty-x";
   return (
-    <div
-      className={s.sheetBackdrop}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <DecisionWorkspace
+      title={variable ? "Choose X" : title}
+      face={face}
+      pending={pending}
+      onCancel={onClose}
+      enabled={canConfirm}
+      onConfirm={onConfirm}
     >
-      <div className={s.sheetPanel}>
-        <div className={s.sheetHeader}>
-          <h2 className={s.sheetTitle}>{title}</h2>
-          {subtitle && <p className={s.sheetSubtitle}>{subtitle}</p>}
-        </div>
-
-        {(request.kind === "untargeted-x" ||
-          request.kind === "cycle-x" ||
-          request.kind === "loyalty-x") && (
-          <div className={s.sheetSection}>
-            <span className={s.sheetLabel}>Value for X</span>
-            <div className={s.stepperRow}>
-              <button
-                type="button"
-                className={s.stepperButton}
-                aria-label="Decrease X"
-                disabled={pending || chosenX <= 0}
-                onClick={() => setChosenX((v) => Math.max(0, v - 1))}
-              >
-                -
-              </button>
-              <span className={s.stepperValue}>{chosenX}</span>
-              <button
-                type="button"
-                className={s.stepperButton}
-                aria-label="Increase X"
-                disabled={pending}
-                onClick={() => setChosenX((v) => v + 1)}
-              >
-                +
-              </button>
-            </div>
-          </div>
+      {subtitle &&
+        !(
+          variable &&
+          /^choose (the )?value (of|for) x\.?$/i.test(subtitle.trim())
+        ) && (
+          <p className={s.sheetSubtitle}>
+            <RulesText text={subtitle} />
+          </p>
         )}
-
-        {(request.kind === "creatures" ||
-          request.kind === "ninjutsu" ||
-          request.kind === "emblem") && (
-          <div className={s.sheetSection}>
-            <span className={s.sheetLabel}>
-              {request.kind === "ninjutsu"
-                ? "Attacker to return"
-                : request.kind === "emblem"
-                  ? "Creature to sacrifice"
-                  : "Creatures to tap"}
-            </span>
-            {creatureCandidates.length === 0 ? (
-              <p className={s.emptyNote}>No eligible creatures on battlefield.</p>
-            ) : (
-              <div className={s.optionGrid}>
-                {creatureCandidates.map((creature) => {
-                  const selected = selectedHandles.includes(creature.handle);
-                  return (
-                    <button
-                      key={creature.handle}
-                      type="button"
-                      className={s.chipButton}
-                      data-selected={selected ? "true" : undefined}
-                      disabled={pending}
-                      onClick={() =>
-                        toggleHandle(
-                          creature.handle,
-                          request.kind === "creatures",
-                        )
-                      }
-                    >
-                      {cardTitle(creature)}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {request.kind === "cost-objects" && (
-          <div className={s.sheetSection}>
-            <span className={s.sheetLabel}>Cost objects</span>
-            {costObjectCandidates.length === 0 ? (
-              <p className={s.emptyNote}>No eligible objects found.</p>
-            ) : (
-              <div className={s.optionGrid}>
-                {costObjectCandidates.map((obj) => {
-                  const selected = selectedHandles.includes(obj.handle);
-                  return (
-                    <button
-                      key={obj.handle}
-                      type="button"
-                      className={s.chipButton}
-                      data-selected={selected ? "true" : undefined}
-                      disabled={pending}
-                      onClick={() => toggleHandle(obj.handle, true)}
-                    >
-                      {cardTitle(obj)}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {(request.kind === "target" ||
-          request.kind === "loyalty-x" ||
-          (request.kind === "cost-objects" && request.needsTarget)) && (
-          <div className={s.sheetSection}>
-            <span className={s.sheetLabel}>
-              {request.kind === "target" && request.multi
-                ? "Targets"
-                : "Target"}
-            </span>
-            {allTargets.length === 0 ? (
-              <p className={s.emptyNote}>No visible targets.</p>
-            ) : (
-              <div className={s.optionList}>
-                {allTargets.map((target) => {
-                  const key = playerTargetKey(target);
-                  const selected = selectedTargets.some(
-                    (entry) => playerTargetKey(entry) === key,
-                  );
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      className={s.optionButton}
-                      data-selected={selected ? "true" : undefined}
-                      disabled={pending}
-                      onClick={() =>
-                        toggleTarget(
-                          target,
-                          request.kind === "target" && request.multi,
-                        )
-                      }
-                    >
-                      <span>
-                        {describeTarget(
-                          target,
-                          objectByHandle,
-                          seatNames,
-                          stackLabelByHandle,
-                          zoneObjects.graveyardHandles,
-                        )}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {request.kind === "land-entry-color" && (
-          <div className={s.sheetSection}>
-            <span className={s.sheetLabel}>Color</span>
+      {variable && (
+        <Stepper
+          label="Value of X"
+          value={chosenX}
+          most={Number.MAX_SAFE_INTEGER}
+          canAdd
+          disabled={pending}
+          onStep={(delta) => setChosenX((value) => value + delta)}
+        />
+      )}
+      {(request.kind === "creatures" ||
+        request.kind === "ninjutsu" ||
+        request.kind === "emblem") && (
+        <div className={s.sheetSection}>
+          <span className={s.sheetLabel}>
+            {request.kind === "ninjutsu"
+              ? "Attacker to return"
+              : request.kind === "emblem"
+                ? "Creature to sacrifice"
+                : "Creatures to tap"}
+          </span>
+          {creatureCandidates.length === 0 ? (
+            <p className={s.emptyNote}>No eligible creatures on battlefield.</p>
+          ) : (
             <div className={s.optionGrid}>
-              {ENTRY_COLORS.map((entry) => (
-                <button
-                  key={entry.color}
-                  type="button"
-                  className={s.chipButton}
-                  data-selected={
-                    selectedColor === entry.color ? "true" : undefined
-                  }
-                  disabled={pending}
-                  onClick={() => setSelectedColor(entry.color)}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {request.kind === "land-entry-reveal" && (
-          <div className={s.sheetSection}>
-            <span className={s.sheetLabel}>Reveal from hand (optional)</span>
-            <div className={s.optionGrid}>
-              <button
-                type="button"
-                className={s.chipButton}
-                data-selected={selectedHandles.length === 0 ? "true" : undefined}
-                disabled={pending}
-                onClick={() => setSelectedHandles([])}
-              >
-                Don’t reveal
-              </button>
-              {revealCandidates.map((card) => {
-                const selected = selectedHandles.includes(card.handle);
+              {creatureCandidates.map((creature) => {
+                const selected = selectedHandles.includes(creature.handle);
                 return (
                   <button
-                    key={card.handle}
+                    key={creature.handle}
                     type="button"
                     className={s.chipButton}
                     data-selected={selected ? "true" : undefined}
                     disabled={pending}
-                    onClick={() => toggleHandle(card.handle, false)}
+                    onClick={() =>
+                      toggleHandle(
+                        creature.handle,
+                        request.kind === "creatures",
+                      )
+                    }
                   >
-                    {cardTitle(card)}
+                    {cardTitle(creature)}
                   </button>
                 );
               })}
             </div>
-          </div>
-        )}
-
-        <div className={s.sheetFooter}>
-          {(request.kind === "land-entry-color" ||
-            request.kind === "land-entry-reveal") && (
-            <ActionButton
-              disabled={pending}
-              onClick={() =>
-                submitAndClose(buildPlayLandAction(request.object.handle))
-              }
-            >
-              Play normally
-            </ActionButton>
           )}
-          <ActionButton disabled={pending} onClick={onClose}>
-            Cancel
-          </ActionButton>
-          <ActionButton
-            disabled={pending || !canConfirm}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </ActionButton>
         </div>
-      </div>
-    </div>
+      )}
+
+      {request.kind === "cost-objects" && (
+        <div className={s.sheetSection}>
+          <span className={s.sheetLabel}>Cost objects</span>
+          {costObjectCandidates.length === 0 ? (
+            <p className={s.emptyNote}>No eligible objects found.</p>
+          ) : (
+            <div className={s.optionGrid}>
+              {costObjectCandidates.map((obj) => {
+                const selected = selectedHandles.includes(obj.handle);
+                return (
+                  <button
+                    key={obj.handle}
+                    type="button"
+                    className={s.chipButton}
+                    data-selected={selected ? "true" : undefined}
+                    disabled={pending}
+                    onClick={() => toggleHandle(obj.handle, true)}
+                  >
+                    {cardTitle(obj)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {(request.kind === "target" ||
+        request.kind === "loyalty-x" ||
+        (request.kind === "cost-objects" && request.needsTarget)) && (
+        <div className={s.sheetSection}>
+          <span className={s.sheetLabel}>
+            {request.kind === "target" && request.multi ? "Targets" : "Target"}
+          </span>
+          {allTargets.length === 0 ? (
+            <p className={s.emptyNote}>No visible targets.</p>
+          ) : (
+            <div className={s.optionList}>
+              {allTargets.map((target) => {
+                const key = playerTargetKey(target);
+                const selected = selectedTargets.some(
+                  (entry) => playerTargetKey(entry) === key,
+                );
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={s.optionButton}
+                    data-selected={selected ? "true" : undefined}
+                    disabled={pending}
+                    onClick={() =>
+                      toggleTarget(
+                        target,
+                        request.kind === "target" && request.multi,
+                      )
+                    }
+                  >
+                    <span>
+                      {describeTarget(
+                        target,
+                        objectByHandle,
+                        seatNames,
+                        stackLabelByHandle,
+                        zoneObjects.graveyardHandles,
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {request.kind === "land-entry-color" && (
+        <ColorChoices
+          options={ENTRY_COLORS.map((color) => ({ id: color, label: color }))}
+          value={normal ? null : selectedColor}
+          onChange={(id) => {
+            const option = ENTRY_COLORS.find((color) => color === id);
+            if (option) {
+              setNormal(false);
+              setSelectedColor(option);
+            }
+          }}
+          disabled={pending}
+        />
+      )}
+      {request.kind === "land-entry-reveal" && (
+        <div className={s.sheetSection}>
+          <span className={s.sheetLabel}>Reveal from hand (optional)</span>
+          <div className={s.optionGrid}>
+            <button
+              type="button"
+              className={s.chipButton}
+              data-selected={
+                !normal && selectedHandles.length === 0 ? "true" : undefined
+              }
+              disabled={pending}
+              onClick={() => {
+                setNormal(false);
+                setSelectedHandles([]);
+              }}
+            >
+              Don’t reveal
+            </button>
+            {revealCandidates.map((card) => {
+              const selected = !normal && selectedHandles.includes(card.handle);
+              return (
+                <button
+                  key={card.handle}
+                  type="button"
+                  className={s.chipButton}
+                  data-selected={selected ? "true" : undefined}
+                  disabled={pending}
+                  onClick={() => {
+                    setNormal(false);
+                    setSelectedHandles([card.handle]);
+                  }}
+                >
+                  {cardTitle(card)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {(request.kind === "land-entry-color" ||
+        request.kind === "land-entry-reveal") && (
+        <button
+          className={s.optionButton}
+          type="button"
+          aria-pressed={normal}
+          data-selected={normal}
+          disabled={pending}
+          onClick={() => setNormal(!normal)}
+        >
+          Play normally
+        </button>
+      )}
+    </DecisionWorkspace>
   );
 }

@@ -13,10 +13,10 @@ use spellwake_card_programs::{
 };
 use spellwake_content::{CatalogFace, InventoryCard};
 use spellwake_engine::{
-    characteristics::{Color, PrintedStat},
+    characteristics::Color,
     effects::SeedCard,
     object_identity::{CardId, ObjectDestination},
-    program::{CardType, Instruction, Program, ProgramKind},
+    program::{Instruction, Program, ProgramKind},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -256,7 +256,7 @@ impl NativeProgramOverlay {
                         .materialize(vocabulary)
                         .map_err(RegistryError::TokenDefinition)?;
                     if &materialized == definition {
-                        return general_token_description(definition, vocabulary).map(Some);
+                        return token_display::describe(definition, vocabulary).map(Some);
                     }
                 }
             }
@@ -319,99 +319,4 @@ fn match_card_face(
         .map(Some);
     }
     Ok(None)
-}
-
-fn general_token_description(
-    program: &Program,
-    vocabulary: &CreatureTypeVocabulary,
-) -> Result<PlayerCharacteristics, NativeInitialError> {
-    let ProgramKind::Permanent(permanent) = &program.kind else {
-        return Err(NativeInitialError::Invalid);
-    };
-    let name = program
-        .names
-        .iter()
-        .next()
-        .map(|n| n.as_str().to_owned())
-        .unwrap_or_else(|| "Token".to_owned());
-
-    let mut type_words = vec!["Token".to_owned()];
-    for ct in &program.card_types {
-        type_words.push(match ct {
-            CardType::Artifact => "Artifact".to_owned(),
-            CardType::Battle => "Battle".to_owned(),
-            CardType::Creature => "Creature".to_owned(),
-            CardType::Enchantment => "Enchantment".to_owned(),
-            CardType::Instant => "Instant".to_owned(),
-            CardType::Kindred => "Kindred".to_owned(),
-            CardType::Land => "Land".to_owned(),
-            CardType::Planeswalker => "Planeswalker".to_owned(),
-            CardType::Sorcery => "Sorcery".to_owned(),
-            CardType::Stickers => "Stickers".to_owned(),
-            CardType::Emblem => "Emblem".to_owned(),
-            CardType::Plane => "Plane".to_owned(),
-            CardType::Phenomenon => "Phenomenon".to_owned(),
-            CardType::Scheme => "Scheme".to_owned(),
-            CardType::Conspiracy => "Conspiracy".to_owned(),
-            CardType::Dungeon => "Dungeon".to_owned(),
-            CardType::HelperCard => "Card".to_owned(),
-            CardType::Boss => "Boss".to_owned(),
-            CardType::Event => "Event".to_owned(),
-        });
-    }
-
-    let mut subtypes = Vec::new();
-    for id in &program.creature_subtypes {
-        if let Some(label) = vocabulary.label(*id) {
-            subtypes.push(label.to_owned());
-        }
-    }
-    for art_sub in &program.artifact_subtypes {
-        subtypes.push(format!("{art_sub:?}"));
-    }
-    for ench_sub in &program.enchantment_subtypes {
-        subtypes.push(format!("{ench_sub:?}"));
-    }
-    let type_line = if subtypes.is_empty() {
-        type_words.join(" ")
-    } else {
-        format!("{} \u{2014} {}", type_words.join(" "), subtypes.join(" "))
-    };
-
-    let (printed_power, printed_toughness) = match permanent.printed_pt.as_ref() {
-        Some(stats) => {
-            let p = match &stats.power {
-                PrintedStat::Number(n) => Some(String::from(n.clone())),
-                _ => Some("*".to_owned()),
-            };
-            let t = match &stats.toughness {
-                PrintedStat::Number(n) => Some(String::from(n.clone())),
-                _ => Some("*".to_owned()),
-            };
-            (p, t)
-        }
-        None => (None, None),
-    };
-
-    // Effective token keywords are projected separately via `publicProperties.keywords`.
-    let rules_text = String::new();
-
-    let result = PlayerCharacteristics {
-        name,
-        type_line,
-        rules_text,
-        mana_cost: None,
-        printed_power,
-        printed_toughness,
-        printed_loyalty: if program.loyalty_is_x {
-            Some("X".to_owned())
-        } else {
-            program.printed_loyalty.clone().map(String::from)
-        },
-        printed_defense: program.printed_defense.clone().map(String::from),
-    };
-    if !result.valid() {
-        return Err(NativeInitialError::Invalid);
-    }
-    Ok(result)
 }

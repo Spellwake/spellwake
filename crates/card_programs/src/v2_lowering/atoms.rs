@@ -716,9 +716,12 @@ fn lower_mana_color_from_domain(
             controller: AffectedPlayers::EachOpponent,
             amount,
         }),
-        v2::ManaColorDomain::ProducedBySubject(subj) => match subj.as_ref() {
+        v2::ManaColorDomain::ProducedBySubject {
+            subject: subj,
+            include_colorless,
+        } => match subj.as_ref() {
             v2::SubjectRef::Group(f) | v2::SubjectRef::Each(f) | v2::SubjectRef::All(f)
-                if is_plain_land_filter_for_mana(f) =>
+                if !*include_colorless && is_plain_land_filter_for_mana(f) =>
             {
                 let controller = match f.controller {
                     Some(ast::ControllerRelation::You) => {
@@ -739,7 +742,7 @@ fn lower_mana_color_from_domain(
                 Ok(EffectManaYield::FilterProducible {
                     filter: Box::new(ef),
                     amount,
-                    include_colorless: true,
+                    include_colorless: *include_colorless,
                 })
             }
             v2::SubjectRef::Anaphora(
@@ -748,6 +751,15 @@ fn lower_mana_color_from_domain(
                 | v2::AnaphoraRef::ThatObject
                 | v2::AnaphoraRef::ThatLand,
             ) if ctx.in_trigger => Ok(EffectManaYield::TriggerProducedMana { amount }),
+            v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatLand) => {
+                let mut clause = spellwake_engine::program::ObjectClause::any();
+                clause.any_types = spellwake_engine::program::CardTypeMask::LAND;
+                Ok(EffectManaYield::FilterProducible {
+                    filter: Box::new(EngineObjectFilter::Clause(clause)),
+                    amount,
+                    include_colorless: *include_colorless,
+                })
+            }
             _ => Err(LoweringError::Unsupported("v2:mana-spec:color-from-domain")),
         },
         v2::ManaColorDomain::Among(f) => {
@@ -863,13 +875,26 @@ fn lower_scaled_bundles(
     let Some(unit) = uniform_unit else {
         return Err(LoweringError::Unsupported("v2:mana-spec:empty-scaled"));
     };
-    let amount = if unit == RulesInteger::from(1) {
-        scale
-    } else {
-        EngineValueExpr::Scale {
-            expr: Box::new(scale),
-            factor: unit,
+    if unit == RulesInteger::from(1) {
+        let mut iter = colors.iter().copied();
+        if colors.len() == 2
+            && let (Some(first), Some(second)) = (iter.next(), iter.next())
+        {
+            return Ok(EffectManaYield::Split {
+                first,
+                second,
+                amount: scale,
+            });
         }
+        return Ok(EffectManaYield::AnyCombination {
+            colors,
+            amount: Box::new(scale),
+            restriction: None,
+        });
+    }
+    let amount = EngineValueExpr::Scale {
+        expr: Box::new(scale),
+        factor: unit,
     };
     Ok(EffectManaYield::Choice { colors, amount })
 }
@@ -5130,6 +5155,7 @@ pub(crate) fn lower_subject_to_target(
             Ok((target, count))
         }
         v2::SubjectRef::SelfObject
+        | v2::SubjectRef::GrantingSource
         | v2::SubjectRef::Anaphora(_)
         | v2::SubjectRef::Player(_)
         | v2::SubjectRef::BothPairedCreatures
@@ -5299,12 +5325,16 @@ fn lower_target_object_filter(
                 source_filter,
             }));
         }
-        if source_filter.is_none() && !single_target_only && controller == ControllerFilter::You {
+        if !filter.is_triggered_ability
+            && source_filter.is_none()
+            && !single_target_only
+            && controller == ControllerFilter::You
+        {
             return Ok(BodyTarget::controlled_ability(false));
         }
         return Ok(BodyTarget::StackEntry(StackTargetKind::FilteredAbility {
             activated_only: false,
-            triggered_only: false,
+            triggered_only: filter.is_triggered_ability,
             controller,
             source_filter,
             single_target_only,
@@ -5321,6 +5351,33 @@ fn lower_target_object_filter(
         let mut spell_f = filter.clone();
         spell_f.any_permanent = false;
         let spell = lower_spell_filter(&spell_f, ctx)?;
+        return Ok(BodyTarget::SpellOrPermanent { spell, permanent });
+    }
+
+    // Disjunctive `"target spell or <permanent-type>"` (e.g. `"target spell or creature"`):
+    // `AnyOf([spell_branch, permanent_branch])` on an otherwise-empty outer filter.
+    if !filter.any_spell
+        && !filter.any_permanent
+        && !filter.any_card
+        && !filter.is_ability
+        && filter.zones.is_empty()
+        && filter.all_types.is_empty()
+        && filter.any_types.is_empty()
+        && filter.forbidden_types.is_empty()
+        && filter.required_supertypes.is_empty()
+        && filter.forbidden_supertypes.is_empty()
+        && filter.subtypes.is_empty()
+        && filter.forbidden_subtypes.is_empty()
+        && filter.predicates.len() == 1
+        && let v2::FilterPredicate::AnyOf(branches) = &filter.predicates[0]
+        && branches.len() == 2
+        && branches[0].any_spell
+        && !branches[0].is_ability
+        && !branches[1].any_spell
+        && !branches[1].is_ability
+    {
+        let spell = lower_spell_filter(&branches[0], ctx)?;
+        let permanent = lower_object_filter(&branches[1], ctx)?;
         return Ok(BodyTarget::SpellOrPermanent { spell, permanent });
     }
 
@@ -5379,19 +5436,22 @@ fn lower_target_object_filter(
                 && f.flags.is_empty()
                 && f.predicates.is_empty()
         };
-        let spell_branch = if is_bare_ability(&branches[0])
+        let (ability_branch, spell_branch) = if is_bare_ability(&branches[0])
             && branches[1].any_spell
             && !branches[1].is_ability
         {
-            Some(&branches[1])
+            (Some(&branches[0]), Some(&branches[1]))
         } else if is_bare_ability(&branches[1]) && branches[0].any_spell && !branches[0].is_ability
         {
-            Some(&branches[0])
+            (Some(&branches[1]), Some(&branches[0]))
         } else {
-            None
+            (None, None)
         };
-        if let Some(sb) = spell_branch {
-            let lowered = lower_spell_filter(sb, ctx)?;
+        if let (Some(ab), Some(sb)) = (ability_branch, spell_branch) {
+            let mut lowered = lower_spell_filter(sb, ctx)?;
+            if ab.is_triggered_ability {
+                lowered.triggered_only = true;
+            }
             return Ok(BodyTarget::single_stack_object(lowered));
         }
     }
@@ -5581,30 +5641,33 @@ fn lower_target_object_filter(
         };
     }
 
-    if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
-        if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
-            || filter.flags.contains(v2::FilterFlags::SUSPENDED)
-        {
-            let obj = lower_object_filter(filter, ctx)?;
-            return Ok(BodyTarget::filtered_exiled(obj));
-        }
-        let has_exiled_pred = filter.predicates.iter().any(|p| {
-            matches!(
+    // Any filter explicitly scoped to cards exiled with self, suspended, or exiled by a prior
+    // action targets Exile even when typed (e.g., "target creature card exiled with ~").
+    if filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        || filter.flags.contains(v2::FilterFlags::SUSPENDED)
+    {
+        let obj = lower_object_filter(filter, ctx)?;
+        return Ok(BodyTarget::filtered_exiled(obj));
+    }
+    let has_exiled_pred = filter.predicates.iter().any(|p| {
+        matches!(
+            p,
+            v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+        )
+    });
+    if has_exiled_pred {
+        let mut cleaned = filter.clone();
+        cleaned.predicates.retain(|p| {
+            !matches!(
                 p,
                 v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
             )
         });
-        if has_exiled_pred {
-            let mut cleaned = filter.clone();
-            cleaned.predicates.retain(|p| {
-                !matches!(
-                    p,
-                    v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
-                )
-            });
-            let obj = lower_object_filter(&cleaned, ctx)?;
-            return Ok(BodyTarget::filtered_exiled(obj));
-        }
+        let obj = lower_object_filter(&cleaned, ctx)?;
+        return Ok(BodyTarget::filtered_exiled(obj));
+    }
+
+    if filter.any_card && filter.all_types.is_empty() && filter.any_types.is_empty() {
         if filter.zones.is_empty()
             && let Some(lifted_zones) = filter.predicates.iter().find_map(|p| match p {
                 v2::FilterPredicate::Exclude(subj) => match subj.as_ref() {
@@ -5899,6 +5962,7 @@ pub(crate) fn lower_subject_to_query(
     ctx.has_spell_target = acc.target_set && target_is_spell_like(&acc.target);
     match subject {
         v2::SubjectRef::SelfObject => Ok(ObjectQuery::Source),
+        v2::SubjectRef::GrantingSource => Ok(ObjectQuery::GrantingSource),
         v2::SubjectRef::Anaphora(v2::AnaphoraRef::OnePile) => {
             if let Some((chosen, _)) = ctx.bindings.last_chosen_pile {
                 Ok(ObjectQuery::Bound(chosen))
@@ -6154,9 +6218,30 @@ pub(crate) fn lower_subject_to_query(
                 subject
             };
             let (target, count) = lower_subject_to_target(effective_subj, ctx)?;
-            if matches!(acc.target, BodyTarget::MultiTarget(_))
+            if !acc.target_set {
+                acc.first_target_effect_seq = Some(ctx.effect_statement_seq);
+            }
+            // CR 115.3: Each distinct occurrence of an identical `"target <filter>"` across
+            // separate top-level effect statements (e.g. Seeds of Strength's three "Target
+            // creature gets +1/+1" paragraphs) is an independent target slot. References within
+            // the same statement or distinct two-target templates (Fight, MustBlock) keep their
+            // dedicated lowerers.
+            let is_distinct_target_statement = acc.target_set
+                && (matches!(acc.target, BodyTarget::MultiTarget(_))
+                    || (ctx.inside_control_flow_depth == 0
+                        && !*another
+                        && acc.target == target
+                        && matches!(count, v2::TargetCount::Exact(1))
+                        && acc
+                            .first_target_effect_seq
+                            .is_some_and(|first| first != ctx.effect_statement_seq)));
+            if is_distinct_target_statement
                 && let Some(kind) = SingleTargetKind::from_body_target(&target)
             {
+                if !matches!(acc.target, BodyTarget::MultiTarget(_)) {
+                    let prev_bind = ctx.alloc_binding()?;
+                    acc.promote_legacy_target_to_multi(prev_bind)?;
+                }
                 let (min, max) = lower_target_count_bounds(count)?;
                 let slot_id = ctx.alloc_binding()?;
                 let mut slot = TargetSlotSpec::new(kind, min, max, slot_id);
@@ -6240,7 +6325,7 @@ pub(crate) fn lower_subject_to_query(
             if acc.target_set {
                 Ok(ObjectQuery::TargetsWithPairedPartner)
             } else if ctx.in_trigger && ctx.trigger_has_object_subject {
-                if ctx.attached_host_antecedent {
+                if ctx.attached_host_antecedent || ctx.trigger_host_is_attached {
                     Ok(ObjectQuery::Union(vec![
                         ObjectQuery::AttachedHost,
                         ObjectQuery::TriggerSubject,
@@ -6547,6 +6632,31 @@ fn binding_origin_is_object_choice(instructions: &[Instruction], binding: Bindin
     })
 }
 
+fn instruction_creates_tokens(ins: &Instruction) -> bool {
+    match ins {
+        Instruction::CreateTokens { .. } => true,
+        Instruction::MutateObject(spec)
+            if matches!(
+                spec.op,
+                spellwake_engine::toolbox::ObjectMutation::TokenAttach(
+                    spellwake_engine::toolbox::TokenAttachOp::CreateCopy(_)
+                )
+            ) =>
+        {
+            true
+        }
+        Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+            body.instructions.iter().any(instruction_creates_tokens)
+        }
+        Instruction::RepeatLoop(spec) => spec
+            .body
+            .instructions
+            .iter()
+            .any(instruction_creates_tokens),
+        _ => false,
+    }
+}
+
 fn immediately_preceded_by_create_tokens(instructions: &[Instruction]) -> bool {
     for ins in instructions.iter().rev() {
         match ins {
@@ -6641,6 +6751,22 @@ pub(crate) fn lower_anaphora_to_query(
             if has_obj_target && !acc.instructions.iter().any(Instruction::uses_mode_target) {
                 return Ok(ObjectQuery::Targets);
             }
+            // An immediate follow-up `"it"` after an in-place tap/untap self-mutation (e.g. "untap
+            // this creature, then transform it" on Civilized Scholar) refers to `Source` rather than
+            // an earlier moved-card binding such as a discarded card.
+            if matches!(anaph, v2::AnaphoraRef::It)
+                && matches!(
+                    acc.instructions.last(),
+                    Some(Instruction::MutateObject(spec))
+                        if matches!(spec.source, ObjectQuery::Source)
+                            && matches!(
+                                spec.op,
+                                spellwake_engine::toolbox::ObjectMutation::TapState(_)
+                            )
+                )
+            {
+                return Ok(ObjectQuery::Source);
+            }
             if let Some(binding) = ctx.last_moved_binding {
                 if binding_origin_is_draw(&acc.instructions, binding)
                     && let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding
@@ -6690,9 +6816,6 @@ pub(crate) fn lower_anaphora_to_query(
                 }
                 return Ok(ObjectQuery::Bound(binding));
             }
-            if has_obj_target {
-                return Ok(ObjectQuery::Targets);
-            }
             if let BodyTarget::MultiTarget(spec) = &acc.target
                 && let Some(slot) = spec
                     .slots
@@ -6701,6 +6824,9 @@ pub(crate) fn lower_anaphora_to_query(
                     .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
             {
                 return Ok(ObjectQuery::Bound(slot.bind_to));
+            }
+            if has_obj_target {
+                return Ok(ObjectQuery::Targets);
             }
             if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
                 return Ok(ObjectQuery::Tagged {
@@ -6754,6 +6880,62 @@ pub(crate) fn lower_anaphora_to_query(
                     Instruction::ZoneOp(spec) => matches!(spec.source, ObjectQuery::AttachedHost),
                     _ => false,
                 })
+            {
+                return Ok(ObjectQuery::AttachedHost);
+            }
+            if matches!(anaph, v2::AnaphoraRef::ThatToken)
+                && (ctx.bindings.has_created_tokens
+                    || ctx.player_created_tokens_track.is_some()
+                    || acc.instructions.iter().any(instruction_creates_tokens))
+            {
+                if let Some(ref key) = ctx.player_created_tokens_track {
+                    return Ok(ObjectQuery::StateTrackObjects {
+                        key: Box::new(key.clone()),
+                        index: None,
+                    });
+                }
+                return Ok(ObjectQuery::CreatedTokens);
+            }
+            if ctx.bindings.has_created_tokens
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatObject
+                )
+                && acc
+                    .instructions
+                    .iter()
+                    .rev()
+                    .find(|ins| {
+                        !matches!(
+                            ins,
+                            Instruction::BindEnv { .. }
+                                | Instruction::OptionalSequence { .. }
+                                | Instruction::BranchCondition { .. }
+                        )
+                    })
+                    .is_some_and(|ins| matches!(ins, Instruction::CreateTokens { .. }))
+            {
+                if let Some(ref key) = ctx.player_created_tokens_track {
+                    return Ok(ObjectQuery::StateTrackObjects {
+                        key: Box::new(key.clone()),
+                        index: None,
+                    });
+                }
+                return Ok(ObjectQuery::CreatedTokens);
+            }
+            if ctx.attached_host_antecedent
+                && matches!(
+                    anaph,
+                    v2::AnaphoraRef::It
+                        | v2::AnaphoraRef::ThatCreature
+                        | v2::AnaphoraRef::ThatPermanent
+                        | v2::AnaphoraRef::ThatLand
+                        | v2::AnaphoraRef::ThatObject
+                )
             {
                 return Ok(ObjectQuery::AttachedHost);
             }
@@ -6825,18 +7007,6 @@ pub(crate) fn lower_anaphora_to_query(
                     }
                     _ => {}
                 }
-            }
-            if ctx.attached_host_antecedent
-                && matches!(
-                    anaph,
-                    v2::AnaphoraRef::It
-                        | v2::AnaphoraRef::ThatCreature
-                        | v2::AnaphoraRef::ThatPermanent
-                        | v2::AnaphoraRef::ThatLand
-                        | v2::AnaphoraRef::ThatObject
-                )
-            {
-                return Ok(ObjectQuery::AttachedHost);
             }
             if ctx.self_antecedent
                 && matches!(
@@ -6979,7 +7149,7 @@ pub(crate) fn lower_anaphora_to_query(
                     .find(|s| !matches!(s.kind, SingleTargetKind::Player { .. }))
             {
                 Ok(ObjectQuery::Bound(slot.bind_to))
-            } else if has_obj_target {
+            } else if acc.target_set && has_obj_target {
                 Ok(ObjectQuery::Targets)
             } else if let Some(binding) = ctx.last_moved_binding {
                 if let Some(chosen_slot) = ctx.bindings.last_player_chosen_object_binding
@@ -7070,6 +7240,13 @@ pub(crate) fn lower_anaphora_to_query(
                 // body, resolve via `LinkedExile` even if an earlier non-exile move (e.g. mill)
                 // set `last_moved_binding`.
                 Ok(ObjectQuery::LinkedExile { group: None })
+            } else if let Some(binding) = ctx.last_exiled_pool_binding {
+                Ok(ObjectQuery::Bound(binding))
+            } else if matches!(anaph, v2::AnaphoraRef::ExiledObject)
+                && ctx.last_scanned_in_exile
+                && let Some(binding) = ctx.last_scanned_binding
+            {
+                Ok(ObjectQuery::Bound(binding))
             } else if let Some(binding) = ctx.last_moved_binding {
                 Ok(ObjectQuery::Bound(binding))
             } else if let Some((tag_key, tag_zone)) = &ctx.delayed_tag_key {
@@ -7141,7 +7318,9 @@ pub(crate) fn lower_anaphora_to_query(
                     key: Box::new(key.clone()),
                     index: Some(0),
                 })
-            } else if ctx.in_trigger && ctx.attached_host_antecedent {
+            } else if ctx.in_trigger
+                && (ctx.attached_host_antecedent || ctx.trigger_host_is_attached)
+            {
                 Ok(ObjectQuery::AttachedHost)
             } else if ctx.in_trigger && ctx.self_antecedent {
                 Ok(ObjectQuery::Source)
@@ -7529,11 +7708,39 @@ fn lower_group_filter_to_query(
                             .map(ObjectQuery::Bound)
                             .collect(),
                     ))
+                } else if let Some(binding) = ctx.last_exiled_pool_binding {
+                    Some(ObjectQuery::Bound(binding))
+                } else if ctx.last_scanned_in_exile
+                    && let Some(binding) = ctx.last_scanned_binding
+                {
+                    Some(ObjectQuery::Bound(binding))
+                } else if let Some(binding) = ctx.last_moved_binding {
+                    Some(ObjectQuery::Bound(binding))
+                } else if filter.owner.is_some()
+                    || filter.predicates.iter().any(|p| {
+                        !matches!(
+                            p,
+                            v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ExiledThisWay
+                            )
+                        )
+                    })
+                {
+                    // Pre-nominal "an exiled card an opponent owns with a void counter on it"
+                    // when no prior instruction exiled anything in this ability: scan Exile zone.
+                    let mut cleaned = filter.clone();
+                    cleaned.predicates.retain(|p| {
+                        !matches!(
+                            p,
+                            v2::FilterPredicate::AffectedByPriorAction(
+                                v2::PriorActionKind::ExiledThisWay
+                            )
+                        )
+                    });
+                    let ef = lower_object_filter(&cleaned, ctx)?;
+                    return Ok(ObjectQuery::zone(QueryZone::Exile, ef));
                 } else {
-                    Some(
-                        ctx.last_moved_binding
-                            .map_or(ObjectQuery::LastMoved, ObjectQuery::Bound),
-                    )
+                    Some(ObjectQuery::LastMoved)
                 }
             }
             v2::PriorActionKind::MilledThisWay => Some(

@@ -19,6 +19,7 @@ import {
   usePackQuote,
 } from "../data/economy-queries";
 import { useScryfallSets } from "../data/scryfall-sets";
+import { useCrucibleManifest } from "../data/crucible-manifest";
 import { stripLeadingSetName } from "../data/sealed-product-name";
 import type {
   SealedProductLine,
@@ -30,11 +31,13 @@ import {
 } from "../collection/connected-inventory";
 import { seasonCodeOf } from "../league/league-sources";
 import {
-  ballotDates,
   classifyBallotBucket,
+  findCrucibleAutoDropForDate,
   isCollectibleSupplySet,
+  isUpcomingBallotSeason,
   shortDate,
   type Ballot,
+  type BallotResult,
   type BallotSave,
   type Completed,
   type Purchase,
@@ -223,6 +226,7 @@ export function useConnectedSupply(): SupplySource {
 
     for (const pool of pools) {
       const code = pool.setCode.toUpperCase();
+      if (offeredCodes.has(code)) continue;
       offeredCodes.add(code);
       const set = setByCode.get(code);
       const setName = pool.setName ?? set?.name ?? code;
@@ -239,19 +243,30 @@ export function useConnectedSupply(): SupplySource {
           0,
           Math.floor(pool.startingPackUnits / packEquiv),
         );
+        // `unlockedPackUnits` tracks remaining unlocked units (decremented on each sale),
+        // so cumulative wave capacity is `sold + unlocked`, capped at `startingPackUnits`.
+        const soldUnits = Math.max(
+          0,
+          pool.startingPackUnits - pool.remainingPackUnits,
+        );
+        const cumulativeWaveUnits = Math.min(
+          pool.startingPackUnits,
+          soldUnits + pool.unlockedPackUnits,
+        );
         const waveCap = Math.max(
           0,
-          Math.floor(pool.unlockedPackUnits / packEquiv),
+          Math.floor(cumulativeWaveUnits / packEquiv),
         );
         const quarterRem = Math.max(
           0,
           Math.floor(pool.remainingPackUnits / packEquiv),
         );
         const availableNow = Math.max(0, sku.availableQuantity);
-        // For wave-gated sets (unlocked < starting), show current wave capacity so Day-1
-        // untouched supply displays 100% full (e.g. 640 / 640) rather than looking depleted.
+        // For wave-gated sets (cumulative wave cap < starting), show the current wave
+        // capacity so Day-1 untouched supply shows 100% full AND partial sales decrement
+        // accurately (e.g. 200 / 500 rather than 200 / 200).
         const displayTotal =
-          pool.unlockedPackUnits < pool.startingPackUnits
+          cumulativeWaveUnits < pool.startingPackUnits
             ? Math.max(availableNow, waveCap)
             : totalCap;
         const label = stripLeadingSetName(setName, sku.title);
@@ -496,35 +511,57 @@ export function useConnectedSupply(): SupplySource {
       signal,
     }): Promise<{
       seasonId: string;
+      seasonStartAt: string | null;
       page: BallotPage;
     } | null> => {
       if (!session || !services) return null;
       const bearer = await ownerBearer(services, session);
-      const seasonsRes = await services.api.seasons(bearer, null, 20, signal);
-      if (seasonsRes.status !== "success") return null;
-      const rawItems = Array.isArray(seasonsRes.data["items"])
-        ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
-        : [];
-      // Quarterly ballots belong to the upcoming quarter's season (scheduled),
-      // so check scheduled/future seasons first before falling back to active.
-      const candidates = [...rawItems]
-        .filter((s) => typeof s["id"] === "string")
+      const rawItems: Array<Record<string, unknown>> = [];
+      let seasonCursor: string | null = null;
+      for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
+        const seasonsRes = await services.api.seasons(
+          bearer,
+          seasonCursor,
+          100,
+          signal,
+        );
+        if (seasonsRes.status !== "success") {
+          if (pageIndex === 0) return null;
+          throw new Error("seasons_page_read_failed");
+        }
+        const batch = Array.isArray(seasonsRes.data["items"])
+          ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
+          : [];
+        rawItems.push(...batch);
+        seasonCursor =
+          typeof seasonsRes.data["nextCursor"] === "string"
+            ? seasonsRes.data["nextCursor"]
+            : null;
+        if (!seasonCursor) break;
+      }
+
+      // Only show upcoming seasons whose drop hasn't landed yet; once a quarter starts,
+      // the banner disappears cleanly during the 1-week breather until the next ballot opens.
+      const nowMs = Date.now();
+      const candidates = rawItems
+        .filter(
+          (s) =>
+            typeof s["id"] === "string" &&
+            isUpcomingBallotSeason(
+              typeof s["startAt"] === "string" ? s["startAt"] : null,
+              nowMs,
+            ),
+        )
         .sort((a, b) => {
-          const rank = (entry: Record<string, unknown>): number =>
-            entry["state"] === "scheduled"
-              ? 0
-              : entry["state"] === "active"
-                ? 1
-                : 2;
-          const byState = rank(a) - rank(b);
-          if (byState !== 0) return byState;
           const aStart = typeof a["startAt"] === "string" ? a["startAt"] : "";
           const bStart = typeof b["startAt"] === "string" ? b["startAt"] : "";
-          return bStart.localeCompare(aStart);
+          return aStart.localeCompare(bStart);
         });
 
       for (const entry of candidates) {
         const seasonId = entry["id"] as string;
+        const seasonStartAt =
+          typeof entry["startAt"] === "string" ? entry["startAt"] : null;
         const firstRes = await services.api.seasonBallot(
           bearer,
           seasonId,
@@ -545,14 +582,19 @@ export function useConnectedSupply(): SupplySource {
             cursor,
             100,
           );
-          if (nextRes.status !== "success") break;
+          if (nextRes.status !== "success") {
+            throw new Error("ballot_page_read_failed");
+          }
           const nextParsed = ballotPageSchema.safeParse(nextRes.data);
-          if (!nextParsed.success) break;
+          if (!nextParsed.success) {
+            throw new Error("ballot_page_parse_failed");
+          }
           allItems.push(...nextParsed.data.items);
           cursor = nextParsed.data.nextCursor;
         }
         return {
           seasonId,
+          seasonStartAt,
           page: { ...firstParsed.data, items: allItems, nextCursor: null },
         };
       }
@@ -560,36 +602,208 @@ export function useConnectedSupply(): SupplySource {
     },
   });
 
-  const setMetaById = useMemo(
-    () =>
-      new Map(
-        (sets.data?.pages ?? []).flatMap((page) =>
-          page.items.map(
-            (set) =>
-              [
-                set.id,
-                {
-                  code: set.code?.toUpperCase() ?? null,
-                  setType: set.setType ?? null,
-                  releasedAt: set.releasedAt ?? null,
-                  keyArtUrl: set.keyArtUrl ?? null,
-                },
-              ] as const,
-          ),
-        ),
-      ),
-    [sets.data],
-  );
+  const { setMetaById, setMetaByCode } = useMemo(() => {
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        code: string | null;
+        setType: string | null;
+        releasedAt: string | null;
+        keyArtUrl: string | null;
+      }
+    >();
+    const byCode = new Map<
+      string,
+      {
+        id: string;
+        code: string;
+        setType: string | null;
+        releasedAt: string | null;
+        keyArtUrl: string | null;
+      }
+    >();
+    for (const page of sets.data?.pages ?? []) {
+      for (const set of page.items) {
+        const code = set.code?.toUpperCase() ?? null;
+        const entry = {
+          id: set.id,
+          code,
+          setType: set.setType ?? null,
+          releasedAt: set.releasedAt ?? null,
+          keyArtUrl: set.keyArtUrl ?? null,
+        };
+        byId.set(set.id, entry);
+        if (code) {
+          byCode.set(code, { ...entry, code });
+        }
+      }
+    }
+    return { setMetaById: byId, setMetaByCode: byCode };
+  }, [sets.data]);
+
+  const { manifest: crucibleManifest } = useCrucibleManifest();
 
   const ballot: Ballot | null = useMemo(() => {
-    if (ballotQuery.isPending) return { status: "loading" };
+    // Wait for `/v1/sets` pagination to finish before classifying candidate buckets and
+    // filtering revealed Crucible sets so page-2..N candidates never misclassify as Premier,
+    // while avoiding an infinite spinner if a subsequent page fetch errors out.
+    if (
+      ballotQuery.isPending ||
+      (ballotQuery.data &&
+        (sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError)))
+    ) {
+      return { status: "loading" };
+    }
     if (!ballotQuery.data) return null;
-    const { page } = ballotQuery.data;
-    const dates = ballotDates(new Date(page.cutoff));
-    const closes = shortDate(new Date(page.cutoff));
-    const nextDrop = shortDate(dates.nextDrop);
-    const seasonLabel = seasonCodeOf(dates.nextDrop);
+    if (sets.isError && !sets.data) return { status: "unavailable" };
+    const { page, seasonStartAt } = ballotQuery.data;
+    const cutoffDate = new Date(page.cutoff);
+    const openedDate = new Date(page.openedAt);
+    const nextDropDate =
+      seasonStartAt && Number.isFinite(Date.parse(seasonStartAt))
+        ? new Date(seasonStartAt)
+        : new Date(cutoffDate.getTime() + 168 * 3_600_000);
+    const closes = shortDate(cutoffDate);
+    const nextDrop = shortDate(nextDropDate);
+    const seasonLabel = seasonCodeOf(nextDropDate);
+    const crucibleAutoDrop = findCrucibleAutoDropForDate(
+      crucibleManifest.rotationQueue,
+      nextDropDate,
+    );
+    const revealedCrucibleCodes = new Set(
+      crucibleAutoDrop
+        ? crucibleAutoDrop.sets.map((s) => s.code.toUpperCase())
+        : [],
+    );
     const winners = page.items.filter((c) => c.winner === true);
+
+    const mappedCandidates = page.items
+      .map((item) => {
+        const localMeta = setMetaById.get(item.setId);
+        const code = localMeta?.code ?? null;
+        const sf = code ? scryfallByCode.get(code) : undefined;
+        // Preserve explicit DB null `setType`/`releasedAt` when `localMeta` is present
+        // so client bucket classification matches SQL `sweep_quarterly_seasons_and_supply`.
+        const setType = localMeta ? localMeta.setType : (sf?.setType ?? null);
+        const releasedAt = localMeta
+          ? localMeta.releasedAt
+          : (sf?.releasedAt ?? null);
+        const releaseYear =
+          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
+        return {
+          setId: item.setId,
+          name: item.name,
+          code,
+          bucket: classifyBallotBucket(setType, releasedAt, openedDate),
+          releaseYear,
+          artUrl: localMeta?.keyArtUrl ?? null,
+        };
+      })
+      .filter(
+        (candidate) =>
+          !page.isOpen ||
+          !candidate.code ||
+          !revealedCrucibleCodes.has(candidate.code.toUpperCase()),
+      );
+
+    let results: BallotResult[] | null = null;
+    if (page.publication !== null) {
+      const winnerCodes = new Set<string>();
+      results = winners.map((w) => {
+        const localMeta = setMetaById.get(w.setId);
+        const code = localMeta?.code?.toUpperCase() ?? null;
+        if (code) winnerCodes.add(code);
+        const sf = code ? scryfallByCode.get(code) : undefined;
+        const setType = localMeta?.setType ?? sf?.setType ?? null;
+        const releasedAt = localMeta?.releasedAt ?? sf?.releasedAt ?? null;
+        const releaseYear =
+          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
+        const isCrucibleAuto = Boolean(code && revealedCrucibleCodes.has(code));
+        const votes =
+          !isCrucibleAuto &&
+          w.finalApprovals != null &&
+          Number.isFinite(Number(w.finalApprovals))
+            ? Number(w.finalApprovals)
+            : null;
+        const packs =
+          w.dropQuantity != null && Number.isFinite(Number(w.dropQuantity))
+            ? Number(w.dropQuantity)
+            : null;
+        return {
+          setId: w.setId,
+          name: w.name,
+          code,
+          bucket: classifyBallotBucket(setType, releasedAt, openedDate),
+          releaseYear,
+          artUrl: localMeta?.keyArtUrl ?? null,
+          votes,
+          packs,
+          isCrucibleAuto,
+        };
+      });
+
+      if (crucibleAutoDrop) {
+        const missingAutoSets = crucibleAutoDrop.sets.filter((autoSet) => {
+          const upper = autoSet.code.toUpperCase();
+          if (winnerCodes.has(upper)) return false;
+          // When DB set metadata is loaded, only include Crucible sets that exist in the catalogue.
+          return setMetaByCode.size === 0 || setMetaByCode.has(upper);
+        });
+        const totalQty = Number(page.publication.quantity);
+        const presentPacksSum = results.reduce(
+          (acc, row) => acc + (row.packs ?? 0),
+          0,
+        );
+        const unallocatedPacks =
+          Number.isFinite(totalQty) && totalQty >= presentPacksSum
+            ? totalQty - presentPacksSum
+            : null;
+
+        // Only append excluded Crucible auto-drop sets when the frozen publication actually
+        // reserved budget for them (or in 0-population dev fixtures with at least 5 winners),
+        // preventing post-cutoff reveals from fabricating fake Included rows.
+        const includeExcludedCrucible =
+          missingAutoSets.length > 0 &&
+          (unallocatedPacks !== null
+            ? unallocatedPacks > 0 || (totalQty === 0 && winners.length >= 5)
+            : false);
+
+        if (includeExcludedCrucible) {
+          const count = missingAutoSets.length;
+          const leftover =
+            unallocatedPacks !== null ? unallocatedPacks % count : 0;
+          missingAutoSets.forEach((autoSet, idx) => {
+            const upperCode = autoSet.code.toUpperCase();
+            const meta = setMetaByCode.get(upperCode);
+            const estPacks =
+              unallocatedPacks !== null
+                ? Math.floor(unallocatedPacks / count) +
+                  (idx < leftover ? 1 : 0)
+                : null;
+            results!.push({
+              setId: meta?.id ?? null,
+              name: autoSet.name,
+              code: upperCode,
+              releaseYear: autoSet.releaseYear,
+              artUrl: meta?.keyArtUrl ?? null,
+              votes: null,
+              packs: estPacks,
+              isCrucibleAuto: true,
+            });
+          });
+        }
+      }
+    }
+
+    // Filter saved picks against currently eligible candidates so SupplyPage banner copy
+    // and VoteDialog stay consistent if a mid-ballot Crucible reveal removes a prior pick.
+    const candidateIdSet = new Set(mappedCandidates.map((c) => c.setId));
+    const eligibleSaved =
+      candidateIdSet.size > 0
+        ? page.approvedSetIds.filter((id) => candidateIdSet.has(id))
+        : page.approvedSetIds;
+
     return {
       status: "ready",
       closes,
@@ -598,38 +812,10 @@ export function useConnectedSupply(): SupplySource {
       isOpen: page.isOpen,
       canVote: page.canVote,
       qualifies: page.qualifies,
-      candidates: page.items.map((item) => {
-        const localMeta = setMetaById.get(item.setId);
-        const code = localMeta?.code ?? null;
-        const sf = code ? scryfallByCode.get(code) : undefined;
-        const setType = localMeta?.setType ?? sf?.setType ?? null;
-        const releasedAt = localMeta?.releasedAt ?? sf?.releasedAt ?? null;
-        const releaseYear =
-          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
-        return {
-          setId: item.setId,
-          name: item.name,
-          code,
-          bucket: classifyBallotBucket(setType, releasedAt),
-          releaseYear,
-          artUrl: localMeta?.keyArtUrl ?? null,
-        };
-      }),
-      saved: page.approvedSetIds,
-      results:
-        page.publication !== null
-          ? winners.map((w) => {
-              const votes =
-                w.finalApprovals != null && Number.isFinite(Number(w.finalApprovals))
-                  ? Number(w.finalApprovals)
-                  : null;
-              const packs =
-                w.dropQuantity != null && Number.isFinite(Number(w.dropQuantity))
-                  ? Number(w.dropQuantity)
-                  : null;
-              return { name: w.name, votes, packs };
-            })
-          : null,
+      candidates: mappedCandidates,
+      saved: eligibleSaved,
+      crucibleAutoDrop,
+      results,
       readFailed: ballotQuery.isError,
       save: ballotSave,
     };
@@ -637,7 +823,14 @@ export function useConnectedSupply(): SupplySource {
     ballotQuery.isPending,
     ballotQuery.data,
     ballotQuery.isError,
+    sets.isPending,
+    sets.hasNextPage,
+    sets.isFetchNextPageError,
+    sets.isError,
+    sets.data,
+    crucibleManifest.rotationQueue,
     setMetaById,
+    setMetaByCode,
     scryfallByCode,
     ballotSave,
   ]);

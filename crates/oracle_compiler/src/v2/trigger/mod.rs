@@ -179,12 +179,20 @@ pub fn parse_trigger_header(ts: &mut TokenStream<'_>) -> PResult<TriggerSpec> {
         if ts.eat_any_phrase(&[
             &["during", "an", "opponent's", "turn"],
             &["during", "each", "opponent's", "turn"],
+        ]) {
+            trigger_time_cond = Some(merge_cond(
+                trigger_time_cond,
+                ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+            ));
+            continue;
+        }
+        if ts.eat_any_phrase(&[
             &["during", "their", "turn"],
             &["during", "each", "of", "their", "turns"],
         ]) {
             trigger_time_cond = Some(merge_cond(
                 trigger_time_cond,
-                ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+                ConditionExpr::Flag(ConditionFlag::IsTheirTurn),
             ));
             continue;
         }
@@ -1070,6 +1078,7 @@ fn parse_trigger_event_list_with_cond(
                     TriggerEvent::CounterPlaced {
                         subject: SubjectRef::Group(Box::new(another_perm.clone())),
                         kind: None,
+                        by_controller_only: player == PlayerRef::You,
                     },
                     TriggerEvent::PutStickerOn {
                         player,
@@ -1376,19 +1385,27 @@ fn parse_trigger_event_list_with_cond(
     // Player-initiated events (`<player> casts ...`, `<player> sacrifices ...`, `<player> draws ...`, `you cycle ~`, etc.)
     {
         let cp = ts.checkpoint();
-        let player_opt = if ts.eat_phrase(&["one", "or", "more", "players"]) {
-            Some(PlayerRef::EachPlayer)
-        } else if ts.eat_phrase(&["one", "or", "more", "of", "your", "opponents"])
-            || ts.eat_phrase(&["one", "or", "more", "opponents"])
-        {
-            Some(PlayerRef::EachOpponent)
-        } else {
-            try_parse(ts, parse_player_ref).ok()
-        };
+        let (player_opt, is_one_or_more_player) =
+            if ts.eat_phrase(&["one", "or", "more", "players"]) {
+                (Some(PlayerRef::EachPlayer), true)
+            } else if ts.eat_phrase(&["one", "or", "more", "of", "your", "opponents"])
+                || ts.eat_phrase(&["one", "or", "more", "opponents"])
+            {
+                (Some(PlayerRef::EachOpponent), true)
+            } else {
+                (try_parse(ts, parse_player_ref).ok(), false)
+            };
         if let Some(player) = player_opt
             && let Some((mut evs, mut player_cond)) =
                 try_parse_player_trigger_event_with_cond(ts, player)?
         {
+            if is_one_or_more_player {
+                for ev in &mut evs {
+                    if let TriggerEvent::LifeChanged { one_or_more, .. } = ev {
+                        *one_or_more = true;
+                    }
+                }
+            }
             // Support Oxford-comma and `or`-chained shared-player multi-clause trigger lists:
             // e.g. `Whenever an opponent attacks you with two or more creatures, draws their second card each turn, or casts their second spell each turn, ...`
             // Require either an explicit `or` (with the chained list ending before the trigger-header `,`)
@@ -1585,7 +1602,14 @@ fn parse_trigger_event_list_with_cond(
             {
                 let _ = ts.eat_phrase(&["one", "or", "more"]);
                 let subject = parse_subject_ref(ts)?;
-                return Ok((vec![TriggerEvent::CounterPlaced { subject, kind }], None));
+                return Ok((
+                    vec![TriggerEvent::CounterPlaced {
+                        subject,
+                        kind,
+                        by_controller_only: false,
+                    }],
+                    None,
+                ));
             }
         }
         ts.restore(cp);
@@ -3260,7 +3284,7 @@ fn try_parse_player_trigger_event(
         ]));
     }
     if ts.eat_word("sacrifice") || ts.eat_word("sacrifices") {
-        let _ = ts.eat_phrase(&["one", "or", "more"]);
+        let one_or_more = ts.eat_phrase(&["one", "or", "more"]);
         let first = parse_subject_ref(ts)?;
         let ocp = ts.checkpoint();
         if (ts.eat_phrase(&["or", "discards"]) || ts.eat_phrase(&["or", "discard"]))
@@ -3270,6 +3294,7 @@ fn try_parse_player_trigger_event(
                 TriggerEvent::PermanentSacrificed {
                     player,
                     subject: first,
+                    one_or_more,
                 },
                 TriggerEvent::PlayerObjectEvent {
                     player,
@@ -3290,6 +3315,7 @@ fn try_parse_player_trigger_event(
         return Ok(Some(vec![TriggerEvent::PermanentSacrificed {
             player,
             subject,
+            one_or_more,
         }]));
     }
     if (ts.eat_phrase(&["cycle", "or", "discard"]) || ts.eat_phrase(&["cycles", "or", "discards"]))
@@ -3820,17 +3846,17 @@ fn try_parse_player_trigger_event(
     }
     {
         let ucp = ts.checkpoint();
-        if ts.eat_any_word(&["untap", "untaps"])
-            && {
-                let _ = ts.eat_phrase(&["one", "or", "more"]);
-                true
+        if ts.eat_any_word(&["untap", "untaps"]) {
+            let is_one_or_more = ts.eat_phrase(&["one", "or", "more"]);
+            if let Ok(flt) = try_parse(ts, parse_object_filter) {
+                return Ok(Some(vec![TriggerEvent::SubjectState {
+                    subject: apply_trigger_subject_grouping(
+                        SubjectRef::Group(Box::new(flt)),
+                        is_one_or_more,
+                    ),
+                    event: SubjectTriggerKind::BecomesUntapped,
+                }]));
             }
-            && let Ok(flt) = try_parse(ts, parse_object_filter)
-        {
-            return Ok(Some(vec![TriggerEvent::SubjectState {
-                subject: SubjectRef::Group(Box::new(flt)),
-                event: SubjectTriggerKind::BecomesUntapped,
-            }]));
         }
         ts.restore(ucp);
     }
@@ -3897,6 +3923,7 @@ fn try_parse_player_trigger_event(
             return Ok(Some(vec![TriggerEvent::CounterPlaced {
                 subject: SubjectRef::Player(player),
                 kind: Some(CounterKind::Energy),
+                by_controller_only: false,
             }]));
         }
         ts.restore(gcp);
@@ -4088,14 +4115,15 @@ fn try_parse_player_trigger_event(
                     }
                 };
                 if ts.eat_word("card")
-                    && ts.eat_any_phrase(&[
+                    && (ts.eat_any_phrase(&[
                         &["each", "turn"],
                         &["in", "a", "turn"],
-                        &["during", "their", "turn"],
-                        &["during", "your", "turn"],
                         &["during", "each", "of", "your", "draw", "steps"],
                         &["during", "each", "of", "their", "draw", "steps"],
-                    ])
+                    ]) || ts.peek_phrase(&["during", "their", "turn"])
+                        || ts.peek_phrase(&["during", "your", "turn"])
+                        || ts.peek_phrase(&["during", "each", "of", "their", "turns"])
+                        || ts.peek_phrase(&["during", "each", "of", "your", "turns"]))
                 {
                     let mut evs = vec![TriggerEvent::NthCardDrawn { player, nth }];
                     if let Some(n2) = nth2 {
@@ -4212,11 +4240,43 @@ fn try_parse_player_trigger_event(
     }
     if ts.eat_any_word(&["play", "plays"]) {
         if ts.eat_phrase(&["a", "land"]) {
-            let from_exile = ts.eat_any_phrase(&[
-                &["from", "exile"],
-                &["from", "anywhere", "other", "than", "your", "hand"],
-                &["from", "anywhere", "other", "than", "their", "hand"],
-            ]);
+            let land_from_exile = ts.eat_phrase(&["from", "exile"]);
+            let land_not_hand = !land_from_exile
+                && ts.eat_any_phrase(&[
+                    &["from", "anywhere", "other", "than", "your", "hand"],
+                    &["from", "anywhere", "other", "than", "their", "hand"],
+                ]);
+            let make_land_event = |from_exile: bool, not_hand: bool| {
+                if from_exile {
+                    TriggerEvent::PlayerObjectEvent {
+                        player,
+                        kind: PlayerObjectTriggerKind::CardPlayed,
+                        filter: Some(ObjectFilter {
+                            any_types: CardTypeMask::LAND,
+                            zones: vec![crate::v2::ir::ZoneRef {
+                                owner: ZoneOwner::Default,
+                                zone: ZoneKind::Exile,
+                            }],
+                            ..Default::default()
+                        }),
+                    }
+                } else if not_hand {
+                    TriggerEvent::PlayerObjectEvent {
+                        player,
+                        kind: PlayerObjectTriggerKind::CardPlayed,
+                        filter: Some(ObjectFilter {
+                            any_types: CardTypeMask::LAND,
+                            predicates: vec![FilterPredicate::NotInZone(ZoneKind::Hand)],
+                            ..Default::default()
+                        }),
+                    }
+                } else {
+                    TriggerEvent::PlayerAction {
+                        player,
+                        action: PlayerTriggerKind::LandPlayed,
+                    }
+                }
+            };
             if ts.eat_any_phrase(&[
                 &["or", "cast", "a", "spell"],
                 &["or", "casts", "a", "spell"],
@@ -4246,27 +4306,41 @@ fn try_parse_player_trigger_event(
                     ]));
                 }
                 ts.restore(exiled_self_cp);
-                let spell_from_exile = ts.eat_any_phrase(&[
-                    &["from", "exile"],
-                    &["from", "anywhere", "other", "than", "your", "hand"],
-                    &["from", "anywhere", "other", "than", "their", "hand"],
-                ]);
-                return Ok(Some(vec![
-                    TriggerEvent::PlayerAction {
-                        player,
-                        action: PlayerTriggerKind::LandPlayed,
-                    },
+                let spell_from_exile = ts.eat_phrase(&["from", "exile"]);
+                let spell_not_hand = !spell_from_exile
+                    && ts.eat_any_phrase(&[
+                        &["from", "anywhere", "other", "than", "your", "hand"],
+                        &["from", "anywhere", "other", "than", "their", "hand"],
+                    ]);
+                let eff_land_exile = land_from_exile || (!land_not_hand && spell_from_exile);
+                let eff_land_not_hand = land_not_hand || (!land_from_exile && spell_not_hand);
+                let eff_spell_exile = spell_from_exile || (!spell_not_hand && land_from_exile);
+                let eff_spell_not_hand = spell_not_hand || (!spell_from_exile && land_not_hand);
+                let spell_event = if eff_spell_exile {
+                    TriggerEvent::SpellCast {
+                        caster: player,
+                        spell: Some(ObjectFilter {
+                            zones: vec![crate::v2::ir::ZoneRef {
+                                owner: ZoneOwner::Default,
+                                zone: ZoneKind::Exile,
+                            }],
+                            ..Default::default()
+                        }),
+                        from_outside_hand: false,
+                    }
+                } else {
                     TriggerEvent::SpellCast {
                         caster: player,
                         spell: None,
-                        from_outside_hand: from_exile || spell_from_exile,
-                    },
+                        from_outside_hand: eff_spell_not_hand,
+                    }
+                };
+                return Ok(Some(vec![
+                    make_land_event(eff_land_exile, eff_land_not_hand),
+                    spell_event,
                 ]));
             }
-            return Ok(Some(vec![TriggerEvent::PlayerAction {
-                player,
-                action: PlayerTriggerKind::LandPlayed,
-            }]));
+            return Ok(Some(vec![make_land_event(land_from_exile, land_not_hand)]));
         }
         let _ = ts.eat_any_word(&["a", "an"]);
         if let Ok(filter) = try_parse(ts, parse_object_filter) {
@@ -4700,7 +4774,11 @@ fn try_parse_player_trigger_event(
                 if ts.eat_any_word(&["counters", "counter"]) && ts.eat_word("on") {
                     let _ = ts.eat_phrase(&["one", "or", "more"]);
                     let subject = parse_subject_ref(ts)?;
-                    return Ok(Some(vec![TriggerEvent::CounterPlaced { subject, kind }]));
+                    return Ok(Some(vec![TriggerEvent::CounterPlaced {
+                        subject,
+                        kind,
+                        by_controller_only: player == PlayerRef::You,
+                    }]));
                 }
             }
             ts.restore(pcp);
@@ -5010,14 +5088,19 @@ fn parse_player_cast_trigger(
             &["during", "each", "opponent's", "turn"],
             &["during", "an", "opponent's", "turn"],
         ]);
+    let ate_their_turn = !ate_your_turn
+        && !ate_opp_turn
+        && ts.eat_any_phrase(&[
+            &["during", "each", "of", "their", "turns"],
+            &["during", "their", "turn"],
+        ]);
     let ate_each_turn = ate_your_turn
         || ate_opp_turn
+        || ate_their_turn
         || ts.eat_any_phrase(&[
             &["each", "turn"],
             &["in", "a", "turn"],
             &["during", "each", "turn"],
-            &["during", "each", "of", "their", "turns"],
-            &["during", "their", "turn"],
         ]);
     if ate_your_turn {
         extra_cond = Some(merge_cond(
@@ -5028,6 +5111,11 @@ fn parse_player_cast_trigger(
         extra_cond = Some(merge_cond(
             extra_cond,
             ConditionExpr::Not(Box::new(ConditionExpr::Flag(ConditionFlag::IsYourTurn))),
+        ));
+    } else if ate_their_turn {
+        extra_cond = Some(merge_cond(
+            extra_cond,
+            ConditionExpr::Flag(ConditionFlag::IsTheirTurn),
         ));
     }
     // Support trailing `other than your/their first [<inner_flt>] spell ... (each|that) turn` after `during your turn`

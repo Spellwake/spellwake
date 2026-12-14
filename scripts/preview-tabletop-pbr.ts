@@ -2,11 +2,14 @@
 /**
  * Dedicated interactive 3D Before vs. After Studio for the @spellwake/game-scene
  * procedural tabletop micro-detail PBR upgrades (matte TCG sleeve grain, 60-card
- * library stack edges, stippled beveled neoprene playmat rubber + fabric sheen,
- * and woven wool-baize felt fallback).
+ * library stack edges and stippled beveled neoprene playmat rubber).
  *
  * Run: bun run scripts/preview-tabletop-pbr.ts
  */
+
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { sleeveFilmPaths } from "../benchmarks/browser-rendering/src/sleeve-film";
 
 const PORT = Number(process.env.PORT || 4195);
 
@@ -195,7 +198,6 @@ const HTML = `<!doctype html>
           <button data-preset="sleeve">Matte Sleeve</button>
           <button data-preset="deck">60-Card Stack</button>
           <button data-preset="playmat">Playmat Edge</button>
-          <button data-preset="felt">Felt Table</button>
         </div>
         <div class="btn-group" aria-label="Compare Mode">
           <button data-mode="split" class="active">Split A/B</button>
@@ -233,6 +235,12 @@ const server = Bun.serve({
   port: PORT,
   fetch(req) {
     const url = new URL(req.url);
+    for (const path of sleeveFilmPaths("matte")) {
+      if (url.pathname === "/" + path) {
+        const cache = process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR || join(homedir(), ".cache/sw-app-runtime");
+        return new Response(Bun.file(join(cache, path)));
+      }
+    }
     if (url.pathname === "/app.js") {
       return new Response(bundleJs, {
         headers: {

@@ -1,3 +1,8 @@
+import { PLAYMAT_EFFECT_MAPS } from "spellwake-renderer-benchmark/playmat-effects";
+import { cardBackPrintAssets } from "@spellwake/game-scene/card-back-prints";
+import { ART_PLAYMAT_MAPS, MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
+import { sleeveAssets } from "./sleeve-assets";
+
 export const portraitSealIds = [
   "default-unbadged",
   "ranked-bronze-4",
@@ -29,6 +34,7 @@ export const portraitSealIds = [
 ] as const;
 
 export const portraitSealAppAssets = [
+  "seals/2d/manifest.json",
   ...portraitSealIds.map((id) => `seals/2d/${id}.webp` as const),
   ...portraitSealIds.map((id) => `seals/glb/${id}.glb` as const),
 ] as const;
@@ -39,6 +45,7 @@ export const siteBrandAssets = [
   "logo-morph.json",
   "logo-step.json",
   "logo-morph.webp",
+  "logo-morph.webm",
   "favicon-32x32.png",
   "apple-touch-icon.png",
   "icon-192.png",
@@ -47,7 +54,49 @@ export const siteBrandAssets = [
 ] as const;
 
 /** Application UI artwork packaged under `app/` in the pinned runtime asset snapshot. */
+const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merrowed"] as const;
+
 export const appAssets = [
+  ...sleeveAssets,
+  "cosmetics/wear/paper.webp",
+  "cosmetics/wear/film.webp",
+  ...cardBackPrintAssets,
+  ...PLAYMAT_EFFECT_MAPS,
+  ...playmatMaterials.flatMap((surface) =>
+    (["normal", "roughness", "ao"] as const).map(
+      (map) => `materials/playmats/${surface}_${map}.png` as const,
+    ),
+  ),
+  ...Object.values(ART_PLAYMAT_MAPS),
+  ...MATERIAL_PLAYMATS.flatMap(({ slug }) => Object.values(playmatMaterialPaths(slug))),
+  ...(["W", "U", "B", "R", "G", "C"] as const).map(
+    (color) => `mana-symbols/${color}.svg` as const,
+  ),
+  "models/sealed/board.png",
+  "models/sealed/brass.png",
+  "models/sealed/editions.json",
+  "models/sealed/flock.png",
+  "models/sealed/foil-opening.bin",
+  "models/sealed/foil_grain.png",
+  "models/sealed/linen.png",
+  "models/sealed/booster_ao_baked.png",
+  "models/sealed/booster_box.glb",
+  "models/sealed/booster_normal_baked.png",
+  "models/sealed/booster_openable.glb",
+  "models/sealed/bundle_box.glb",
+  "models/sealed/collector_display_box.glb",
+  "models/sealed/collector_vault_box.glb",
+  "models/sealed/commander_precon_box.glb",
+  "models/sealed/master_carton.glb",
+  "models/sealed/multiplayer_board_box.glb",
+  "models/sealed/planeswalker_window_box.glb",
+  "models/sealed/prerelease_pack.glb",
+  "models/sealed/scene_box.glb",
+  "models/sealed/secret_lair_sleeve.glb",
+  "models/sealed/spellbook_vault.glb",
+  "models/sealed/starter_kit_box.glb",
+  "models/sealed/theme_booster.glb",
+  "models/sealed/vintage_deck_box.glb",
   "cosmetics/sleeves/clear.svg",
   "cosmetics/sleeves/clear.webp",
   ...(

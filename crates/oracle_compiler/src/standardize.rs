@@ -200,6 +200,7 @@ fn standardize_oracle_text(
     face_index: usize,
 ) -> (String, Vec<PhrasingChange>) {
     let is_planeswalker = type_line.contains("Planeswalker");
+    let is_saga = type_line.contains("Saga");
     let normalized_newlines = text.replace("\r\n", "\n").replace('\r', "\n");
     let mut out_lines = Vec::new();
     let mut changes = Vec::new();
@@ -259,6 +260,33 @@ fn standardize_oracle_text(
             line = rewritten;
         }
 
+        // Normalize Saga chapter prefix ("I - ..." / "I, II -- ..." -> "I — ...").
+        if is_saga
+            && let Some(rewritten) = normalize_saga_chapter_header(&line)
+            && rewritten != line
+        {
+            changes.push(PhrasingChange {
+                face_index,
+                before: line.clone(),
+                after: rewritten.clone(),
+                reason: "Use standard Saga chapter em-dash separator".to_owned(),
+            });
+            line = rewritten;
+        }
+
+        // Normalize missing space after activated-ability colon (e.g. "{1},{T}:Target..." -> "{1}, {T}: Target...").
+        if let Some(rewritten) = normalize_activated_cost_spacing(&line)
+            && rewritten != line
+        {
+            changes.push(PhrasingChange {
+                face_index,
+                before: line.clone(),
+                after: rewritten.clone(),
+                reason: "Normalize spacing around activated ability cost separator".to_owned(),
+            });
+            line = rewritten;
+        }
+
         // Normalize "Choose one - " / "−2: Choose one - " -> em-dash modal header.
         if let Some(rewritten) = normalize_modal_header(&line) {
             if rewritten != line {
@@ -273,6 +301,18 @@ fn standardize_oracle_text(
             in_modal_bullets = true;
         } else if line.ends_with(EM_DASH) && contains_choose_clause(&line) {
             in_modal_bullets = true;
+        }
+
+        // Normalize "put a ... token onto the battlefield" / "into play" -> "create a ... token"
+        // BEFORE general `" in play"` rewrites so legacy token creation isn't misrewritten.
+        if let Some(rewritten) = normalize_put_token(&line) {
+            changes.push(PhrasingChange {
+                face_index,
+                before: line.clone(),
+                after: rewritten.clone(),
+                reason: "Use modern 'create' token phrasing".to_owned(),
+            });
+            line = rewritten;
         }
 
         // Deterministic Foundations / M25+ phrasing rewrites.
@@ -308,6 +348,21 @@ fn standardize_oracle_text(
                 "Use standard 'At the beginning of' trigger wording",
             ),
             (
+                "At the end of your turn,",
+                "At the beginning of your end step,",
+                "Use modern end-step trigger wording",
+            ),
+            (
+                "At the end of each turn,",
+                "At the beginning of each end step,",
+                "Use modern end-step trigger wording",
+            ),
+            (
+                "At the end of each opponent's turn,",
+                "At the beginning of each opponent's end step,",
+                "Use modern end-step trigger wording",
+            ),
+            (
                 "At the end of the turn,",
                 "At the beginning of the next end step,",
                 "Use modern end-step trigger wording",
@@ -321,6 +376,36 @@ fn standardize_oracle_text(
                 "on your upkeep step,",
                 "at the beginning of your upkeep,",
                 "Use standard upkeep trigger wording",
+            ),
+            (
+                " in play.",
+                " on the battlefield.",
+                "Use modern 'on the battlefield' wording",
+            ),
+            (
+                " in play,",
+                " on the battlefield,",
+                "Use modern 'on the battlefield' wording",
+            ),
+            (
+                " in play ",
+                " on the battlefield ",
+                "Use modern 'on the battlefield' wording",
+            ),
+            (
+                " in play)",
+                " on the battlefield)",
+                "Use modern 'on the battlefield' wording",
+            ),
+            (
+                " in play\"",
+                " on the battlefield\"",
+                "Use modern 'on the battlefield' wording",
+            ),
+            (
+                "removed from the game",
+                "exiled",
+                "Use modern 'exiled' wording",
             ),
             (
                 "converted mana cost",
@@ -399,22 +484,48 @@ fn standardize_oracle_text(
             });
         }
 
-        // Normalize "put a ... token onto the battlefield" -> "create a ... token".
-        if let Some(rewritten) = normalize_put_token(&line) {
-            changes.push(PhrasingChange {
-                face_index,
-                before: line.clone(),
-                after: rewritten.clone(),
-                reason: "Use modern 'create' token phrasing".to_owned(),
-            });
-            line = rewritten;
-        }
-
         let collapsed = collapse_inline_spaces(&line);
         out_lines.push(collapsed);
     }
 
     (out_lines.join("\n"), changes)
+}
+
+fn normalize_saga_chapter_header(line: &str) -> Option<String> {
+    for sep in [" -- ", " - ", " \u{2013} "] {
+        if let Some((prefix, rest)) = line.split_once(sep) {
+            let trimmed = prefix.trim();
+            let parts: Vec<&str> = trimmed.split(',').map(str::trim).collect();
+            if !parts.is_empty()
+                && parts
+                    .iter()
+                    .all(|p| !p.is_empty() && p.chars().all(|c| matches!(c, 'I' | 'V' | 'X')))
+            {
+                let normalized_prefix = parts.join(", ");
+                return Some(format!("{normalized_prefix} {EM_DASH} {}", rest.trim()));
+            }
+        }
+    }
+    None
+}
+
+fn normalize_activated_cost_spacing(line: &str) -> Option<String> {
+    if !line.starts_with('{') {
+        return None;
+    }
+    let colon_idx = line.find(':')?;
+    let cost = &line[..colon_idx];
+    if cost.contains('(') || cost.contains('"') {
+        return None;
+    }
+    let rest = &line[colon_idx + 1..];
+    if rest.is_empty() {
+        return None;
+    }
+    let normalized_cost = cost.replace("},{", "}, {");
+    let normalized_rest = rest.trim_start();
+    let rebuilt = format!("{}: {}", normalized_cost.trim_end(), normalized_rest);
+    (rebuilt != line).then_some(rebuilt)
 }
 
 fn normalize_loyalty_prefix(line: &str) -> Option<String> {
@@ -465,7 +576,10 @@ fn normalize_modal_header(line: &str) -> Option<String> {
 
 fn normalize_put_token(line: &str) -> Option<String> {
     let low = line.to_ascii_lowercase();
-    let onto_idx = low.find(" onto the battlefield")?;
+    let (onto_idx, phrase_len) = [" onto the battlefield", " into play", " in play"]
+        .into_iter()
+        .filter_map(|needle| low.find(needle).map(|idx| (idx, needle.len())))
+        .min_by_key(|(idx, _)| *idx)?;
     for (prefix, repl) in [("Put ", "Create "), ("put ", "create ")] {
         if let Some(start_idx) = line.find(prefix)
             && start_idx < onto_idx
@@ -473,7 +587,7 @@ fn normalize_put_token(line: &str) -> Option<String> {
         {
             let before = &line[..start_idx];
             let middle = &line[start_idx + prefix.len()..onto_idx];
-            let after = &line[onto_idx + " onto the battlefield".len()..];
+            let after = &line[onto_idx + phrase_len..];
             return Some(format!("{before}{repl}{middle}{after}"));
         }
     }
@@ -531,6 +645,45 @@ mod tests {
             out.faces[0]
                 .oracle_text
                 .contains(&format!("{BULLET} Return"))
+        );
+    }
+
+    #[test]
+    fn preserves_static_during_upkeep_and_reminder_text_while_normalizing_legacy_forms() {
+        let input = vec![
+            StandardizeFaceInput {
+                name: "Chronicle of Ash".to_owned(),
+                mana_cost: Some("{1}{R}".to_owned()),
+                type_line: "Enchantment - Saga".to_owned(),
+                oracle_text: "I,II - Put a 1/1 red Goblin creature token into play.\nIII -- During your upkeep, you may cast spells as though they had flash.\n{1},{T}:Draw a card.\n{T} abilities can't be activated (Note:see rule).".to_owned(),
+                power: None,
+                toughness: None,
+                loyalty: None,
+                defense: None,
+                color_indicator: None,
+            },
+        ];
+        let out = standardize_faces(&input);
+        let text = &out.faces[0].oracle_text;
+        assert!(
+            text.contains(&format!(
+                "I, II {EM_DASH} Create a 1/1 red Goblin creature token."
+            )),
+            "expected Saga chapter comma spacing + into-play token rewrite, got: {text}"
+        );
+        assert!(
+            text.contains(&format!(
+                "III {EM_DASH} During your upkeep, you may cast spells as though they had flash."
+            )),
+            "must NOT rewrite static 'During your upkeep,' into an upkeep trigger, got: {text}"
+        );
+        assert!(
+            text.contains("{1}, {T}: Draw a card."),
+            "expected activated cost spacing normalization, got: {text}"
+        );
+        assert!(
+            text.contains("{T} abilities can't be activated (Note:see rule)."),
+            "must NOT rewrite colons inside reminder text, got: {text}"
         );
     }
 }

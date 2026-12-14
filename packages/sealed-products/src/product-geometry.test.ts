@@ -44,7 +44,17 @@ describe("sealed-products canonical 16-form 3D product lines", () => {
     expect(defaultPackThicknessForProductLine("play_booster")).toBe("standard");
   });
 
-  it("builds valid finite articulated 3D geometry for all 11 sealed product models", () => {
+  it("selects the right packaging for named sealed products", () => {
+    expect(resolveSealedModelKind("booster_box", "Bloomburrow Collector Booster Display")).toBe("collector_display_box");
+    expect(resolveSealedModelKind("precon_deck", "War of the Spark Planeswalker Deck")).toBe("planeswalker_window_box");
+    expect(resolveSealedModelKind("precon_deck", "Innistrad Intro Pack")).toBe("planeswalker_window_box");
+    expect(resolveSealedModelKind("theme_booster", "Kamigawa Theme Booster")).toBe("theme_booster");
+    expect(resolveSealedModelKind("box_set", "Lord of the Rings Scene Box")).toBe("scene_box");
+    expect(resolveSealedModelKind("box_set", "From the Vault: Lore")).toBe("spellbook_vault");
+    expect(resolveSealedModelKind("box_set", "Signature Spellbook: Jace")).toBe("spellbook_vault");
+  });
+
+  it("builds valid finite articulated 3D geometry for every sealed product model", () => {
     for (const kind of SEALED_PRODUCT_MODEL_KINDS) {
       const model = buildSealedProductModel(kind, {
         ...DEFAULT_PRODUCT_SKIN,

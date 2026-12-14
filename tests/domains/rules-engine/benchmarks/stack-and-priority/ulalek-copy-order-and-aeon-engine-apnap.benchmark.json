@@ -3,7 +3,7 @@
   "id": "stack-and-priority/ulalek-copy-order-and-aeon-engine-apnap",
   "title": "Ulalek sequential spell-then-ability copy stack order and Aeon Engine APNAP turn-order reversal",
   "category": "stack-and-priority",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

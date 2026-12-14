@@ -11,7 +11,6 @@ const ivory = "#efe9d8";
 const ivoryHover = "#f7f2e6";
 const ivoryInk = "#111113";
 const edge = "rgba(255, 255, 255, 0.11)";
-const rule = "rgba(255, 255, 255, 0.08)";
 const phone = ':root[data-device="phone"] &';
 
 const focus = {
@@ -222,7 +221,7 @@ export const card = style({
   padding: "12px 13px",
   borderRadius: t.radius.md,
   border: `1px solid ${edge}`,
-  backgroundColor: "#10141c",
+  backgroundColor: "#10141c", /* token-allow: art card canvas behind set artwork */
   backgroundImage:
     "radial-gradient(120% 90% at 50% 20%, rgba(36, 44, 62, 0.55) 0%, rgba(12, 15, 22, 0.94) 100%)",
   color: shellTokens.ink,
@@ -474,6 +473,23 @@ export const filledSlot = style({
   },
 });
 
+export const crucibleSlot = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: "5px",
+  height: "30px",
+  padding: "0 10px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+  color: t.ink.primary,
+  fontFamily: t.font.mono,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+  lineHeight: 1,
+  whiteSpace: "nowrap",
+});
+
 export const slotSymbol = style({
   width: "13px",
   height: "13px",
@@ -578,37 +594,145 @@ export const quietBody = style({
 });
 
 export const resultsWrap = style({
-  padding: "18px 24px 24px",
+  display: "flex",
+  flexDirection: "column",
+  gap: "14px",
+  maxHeight: "min(680px, 76dvh)",
   overflowY: "auto",
-  flex: 1,
-  minHeight: 0,
+  overscrollBehavior: "contain",
+  padding: "2px 4px 4px 0",
+  scrollbarWidth: "thin",
+  scrollbarColor: "#6f695c transparent",
 });
 
-export const resultsTable = style({
-  width: "100%",
-  borderCollapse: "collapse",
-  border: `1px solid ${rule}`,
-  borderRadius: t.radius.md,
-  overflow: "hidden",
+export const resultsSection = style({
+  display: "flex",
+  flexDirection: "column",
+  gap: "10px",
+});
+
+export const resultsIncludedSection = style([
+  dividerTop,
+  {
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    paddingTop: "16px",
+  },
+]);
+
+export const resultsSectionLabel = style({
   fontFamily: t.font.face,
-  fontSize: t.type.sm,
-  color: shellTokens.ink,
-});
-
-export const resultsTh = style({
-  padding: "11px 16px",
-  textAlign: "left",
-  fontWeight: 600,
   fontSize: t.type.xs,
-  letterSpacing: "0.08em",
+  fontWeight: 600,
+  letterSpacing: "0.1em",
   textTransform: "uppercase",
-  color: t.ink.muted,
-  backgroundColor: "rgba(255, 255, 255, 0.04)",
-  borderBottom: `1px solid ${rule}`,
+  color: t.ink.quiet,
+  lineHeight: 1,
 });
 
-export const resultsTd = style({
-  padding: "12px 16px",
-  borderBottom: `1px solid ${rule}`,
+export const resultsGrid = style({
+  listStyle: "none",
+  margin: 0,
+  padding: 0,
+  display: "grid",
+  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+  gap: "12px",
+  "@media": {
+    "(max-width: 900px)": { gridTemplateColumns: "repeat(2, minmax(0, 1fr))" },
+    "(max-width: 600px)": { gridTemplateColumns: "minmax(0, 1fr)", gap: "10px" },
+  },
+});
+
+export const resultCard = style({
+  position: "relative",
+  minWidth: 0,
+  aspectRatio: "16 / 7.2",
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "space-between",
+  padding: "11px 13px",
+  borderRadius: t.radius.md,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: "#10141c", /* token-allow: art card canvas behind set artwork */
+  backgroundImage:
+    "radial-gradient(120% 90% at 50% 20%, rgba(36, 44, 62, 0.55) 0%, rgba(12, 15, 22, 0.94) 100%)",
+  overflow: "hidden",
+  isolation: "isolate",
+});
+
+export const resultCardTop = style({
+  position: "relative",
+  zIndex: 2,
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "8px",
+});
+
+export const resultBucketTag = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "3px 8px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${t.glass.border}`,
+  backgroundColor: t.glass.control,
+  color: t.ink.secondary,
+  fontFamily: t.font.face,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+  lineHeight: 1.1,
+  whiteSpace: "nowrap",
+});
+
+export const resultVotes = style({
+  display: "inline-flex",
+  alignItems: "center",
+  padding: "3px 8px",
+  borderRadius: t.radius.pill,
+  backgroundColor: t.glass.control,
+  color: t.ink.goldBright,
+  fontFamily: t.font.mono,
+  fontSize: t.type.xs,
+  fontWeight: 600,
   fontVariantNumeric: "tabular-nums",
+  lineHeight: 1.1,
+  whiteSpace: "nowrap",
+});
+
+export const resultCardFooter = style({
+  position: "relative",
+  zIndex: 2,
+  display: "flex",
+  flexDirection: "column",
+  gap: "4px",
+  minWidth: 0,
+});
+
+export const resultCardName = style({
+  fontFamily: t.font.face,
+  fontSize: t.type.md,
+  fontWeight: 600,
+  lineHeight: 1.2,
+  color: t.ink.primary,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+});
+
+export const resultCardMetaRow = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: "10px",
+  minWidth: 0,
+});
+
+export const resultPacks = style({
+  fontFamily: t.font.mono,
+  fontSize: t.type.xs,
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  color: t.ink.secondary,
+  whiteSpace: "nowrap",
 });

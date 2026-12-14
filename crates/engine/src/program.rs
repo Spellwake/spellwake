@@ -2166,6 +2166,8 @@ pub enum TemporaryRuleKind {
         once: bool,
         sorcery_only: bool,
         exile_if_would_go_to_graveyard: bool,
+        /// CR 601.2b/601.2f: Optional cost reduction bound to this specific permission.
+        cost_reduction: Option<ManaCost>,
     },
     /// Duration-scoped non-layer static ability installed by a resolving spell or ability (CR 611.2a),
     /// optionally gated by `condition`, consumed on first application when `one_shot` is true, or
@@ -3698,6 +3700,101 @@ impl Instruction {
         }
     }
 
+    /// Whether executing this instruction could move any card to or from a library (CR 605.1a, 2026-09-25).
+    #[must_use]
+    pub fn moves_library_cards(&self) -> bool {
+        use crate::toolbox::{
+            LibraryTopAction, ObjectMutation, ObjectQuery, PlayerKeywordAction, PlayerMutation,
+            QueryZone, RandomEventOp, ZoneDest,
+        };
+        fn query_touches_library(query: &ObjectQuery) -> bool {
+            match query {
+                ObjectQuery::ZoneScan { zone, .. } => matches!(zone, QueryZone::Library(_)),
+                ObjectQuery::Tagged { zone, .. } => matches!(zone, Some(QueryZone::Library(_))),
+                ObjectQuery::Union(parts) => parts.iter().any(query_touches_library),
+                ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
+                    query_touches_library(source)
+                }
+                ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
+                    query_touches_library(a) || query_touches_library(b)
+                }
+                ObjectQuery::NameExtremum { source, among, .. } => {
+                    query_touches_library(source)
+                        || among.as_deref().is_some_and(query_touches_library)
+                }
+                _ => false,
+            }
+        }
+        match self {
+            Self::DrawCards(_) | Self::SearchLibrary { .. } => true,
+            Self::ZoneOp(spec) => {
+                matches!(
+                    spec.destination,
+                    ZoneDest::Library { .. }
+                        | ZoneDest::SwapZones {
+                            other: QueryZone::Library(_)
+                        }
+                ) || (!matches!(
+                    spec.destination,
+                    ZoneDest::None | ZoneDest::RevealOnly | ZoneDest::LookOnly { .. }
+                ) && query_touches_library(&spec.source))
+            }
+            Self::MutatePlayer(spec) => match &spec.op {
+                PlayerMutation::LibraryTop(
+                    LibraryTopAction::Mill(_)
+                    | LibraryTopAction::Surveil(_)
+                    | LibraryTopAction::ManifestTop(_)
+                    | LibraryTopAction::ManifestDread,
+                )
+                | PlayerMutation::RevealTopTwoPiles { .. }
+                | PlayerMutation::KeywordAction(
+                    PlayerKeywordAction::Learn | PlayerKeywordAction::Ripple(_),
+                )
+                | PlayerMutation::VentureIntoDungeon { .. } => true,
+                PlayerMutation::OfferAnyPlayer {
+                    cost_body,
+                    paid_body,
+                    declined_body,
+                } => {
+                    cost_body.moves_library_cards()
+                        || paid_body.moves_library_cards()
+                        || declined_body
+                            .as_deref()
+                            .is_some_and(ExecutableBody::moves_library_cards)
+                }
+                PlayerMutation::RandomEvent(RandomEventOp::RollDie { bands, .. }) => {
+                    bands.iter().any(|b| b.body.moves_library_cards())
+                }
+                PlayerMutation::RandomEvent(RandomEventOp::FlipCoins {
+                    win_body,
+                    lose_body,
+                    ..
+                }) => {
+                    win_body
+                        .as_deref()
+                        .is_some_and(ExecutableBody::moves_library_cards)
+                        || lose_body
+                            .as_deref()
+                            .is_some_and(ExecutableBody::moves_library_cards)
+                }
+                _ => false,
+            },
+            Self::MutateObject(spec) => matches!(
+                spec.op,
+                ObjectMutation::Explore | ObjectMutation::Connive { .. }
+            ),
+            Self::PromptChoice(spec) => spec
+                .option_branches
+                .iter()
+                .any(ExecutableBody::moves_library_cards),
+            Self::RepeatLoop(spec) => spec.body.moves_library_cards(),
+            Self::ForEach { body, .. }
+            | Self::ForEachPlayerQuery { body, .. }
+            | Self::FixedTargetClause(body) => body.moves_library_cards(),
+            _ => false,
+        }
+    }
+
     /// Whether this instruction requires choosing a target (CR 115.6 / CR 605.1a / CR 605.1b).
     #[must_use]
     pub fn requires_target(&self) -> bool {
@@ -4037,8 +4134,9 @@ impl Instruction {
             Self::BindEnv { .. } => false,
             Self::SetObjectTag { query, .. } => query.uses_target(),
             Self::UpdateStateTrack { key, op } => {
-                let key_uses = match &key.scope {
-                    crate::toolbox::StateTrackScope::Global => false,
+                let key_uses = match key.scope.unwrap_inner() {
+                    crate::toolbox::StateTrackScope::Global
+                    | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
                     crate::toolbox::StateTrackScope::Player(p) => p.uses_target(),
                     crate::toolbox::StateTrackScope::Object(q) => q.uses_target(),
                 };
@@ -5031,6 +5129,25 @@ impl ExecutableBody {
             })
     }
 
+    /// Whether this body could move any card to or from a library (CR 605.1a, 2026-09-25).
+    #[must_use]
+    pub fn moves_library_cards(&self) -> bool {
+        self.instructions
+            .iter()
+            .any(Instruction::moves_library_cards)
+            || self.triggered_modes.as_ref().is_some_and(|modes| {
+                modes
+                    .prefix
+                    .as_deref()
+                    .is_some_and(Self::moves_library_cards)
+                    || modes
+                        .suffix
+                        .as_deref()
+                        .is_some_and(Self::moves_library_cards)
+                    || modes.options.iter().any(Self::moves_library_cards)
+            })
+    }
+
     /// Whether this body requires a target (CR 115.6 / CR 605.1a / CR 605.1b).
     #[must_use]
     pub fn requires_target(&self) -> bool {
@@ -5449,8 +5566,9 @@ fn validate_toolbox_object_query(
             count.required_operand_family(target)?,
         ),
         ObjectQuery::BoundFiltered { filter, .. } => validate_toolbox_filter(filter, target),
-        ObjectQuery::StateTrackObjects { key, .. } => match &key.scope {
-            crate::toolbox::StateTrackScope::Global => Ok(None),
+        ObjectQuery::StateTrackObjects { key, .. } => match key.scope.unwrap_inner() {
+            crate::toolbox::StateTrackScope::Global
+            | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(None),
             crate::toolbox::StateTrackScope::Player(sel) => {
                 validate_toolbox_player_selector(sel, context, target, definitely_exiled_target)
             }
@@ -5513,6 +5631,7 @@ fn validate_toolbox_object_query(
         | ObjectQuery::Source
         | ObjectQuery::GrantingSource
         | ObjectQuery::TriggerSubject
+        | ObjectQuery::TriggeringSpellTargets { .. }
         | ObjectQuery::AttachedHost
         | ObjectQuery::LastMoved
         | ObjectQuery::LastFought
@@ -5959,7 +6078,7 @@ impl ExecutableBody {
     }
 
     pub fn permanent_target_bounds(&self) -> Option<(usize, usize)> {
-        if self.target.is_multi_target() {
+        if self.target == BodyTarget::None || self.target.is_multi_target() {
             return None;
         }
         self.graveyard_target_bounds
@@ -6685,7 +6804,7 @@ impl ExecutableBody {
                             | crate::toolbox::DelayedZoneAction::ExileObjects(_)
                             | crate::toolbox::DelayedZoneAction::SacrificeObjects(_)
                             | crate::toolbox::DelayedZoneAction::ReturnExile(_)
-                            | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
+                            | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters { .. }
                             | crate::toolbox::DelayedZoneAction::ReturnGraveyardCreatureWithCorpse(_) => {
                                 return Err(DefinitionError::InvalidInstruction);
                             }
@@ -6857,6 +6976,7 @@ impl ExecutableBody {
                             spec.destination,
                             crate::toolbox::ZoneDest::Graveyard {
                                 semantics: crate::toolbox::GraveyardSemantics::Discard
+                                    | crate::toolbox::GraveyardSemantics::DiscardCost
                             }
                         ) {
                             facts.definitely_discarded = true;
@@ -9298,7 +9418,10 @@ impl ExecutableBody {
                             }
                             if let Some(receiver) = &spec.selector {
                                 match receiver {
-                                    crate::toolbox::ObjectQuery::TriggerSubject => {
+                                    crate::toolbox::ObjectQuery::TriggerSubject
+                                    | crate::toolbox::ObjectQuery::TriggeringSpellTargets {
+                                        ..
+                                    } => {
                                         if !matches!(context, BodyContext::TriggerBound { .. }) {
                                             return Err(DefinitionError::InvalidInstruction);
                                         }
@@ -9628,7 +9751,8 @@ impl ExecutableBody {
                         | crate::toolbox::PromptDomain::PrintedCounterKind
                         | crate::toolbox::PromptDomain::YesNo { against: None, .. }
                         | crate::toolbox::PromptDomain::Text { .. }
-                        | crate::toolbox::PromptDomain::RandomOption { .. } => {}
+                        | crate::toolbox::PromptDomain::RandomOption { .. }
+                        | crate::toolbox::PromptDomain::RandomNumber { .. } => {}
                     }
                     for branch in &spec.option_branches {
                         if branch.target != BodyTarget::None {
@@ -9848,6 +9972,7 @@ impl ExecutableBody {
                                 spec.destination,
                                 crate::toolbox::ZoneDest::Graveyard {
                                     semantics: crate::toolbox::GraveyardSemantics::Discard
+                                        | crate::toolbox::GraveyardSemantics::DiscardCost
                                 }
                             ) {
                                 facts.definitely_discarded = true;
@@ -9895,8 +10020,9 @@ impl ExecutableBody {
                     )?
                 }
                 Instruction::UpdateStateTrack { key, op } => {
-                    match &key.scope {
-                        crate::toolbox::StateTrackScope::Global => {}
+                    match key.scope.unwrap_inner() {
+                        crate::toolbox::StateTrackScope::Global
+                        | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => {}
                         crate::toolbox::StateTrackScope::Player(p) => {
                             p.validate_vocabulary(vocabulary)?;
                         }
@@ -10388,6 +10514,14 @@ impl ExecutableBody {
                     }
                     let mut token_family = None;
                     for creation in creations {
+                        if creation.attacking_defender
+                            == Some(crate::token::AttackingDefenderScope::BlockingTarget)
+                        {
+                            token_family = merge_family(
+                                token_family,
+                                Some(toolbox_object_target_family(&self.target)?),
+                            )?;
+                        }
                         if let Some(
                             crate::token::AttackingDefenderScope::Player(role)
                             | crate::token::AttackingDefenderScope::PlayerOrTheirPlaneswalker(role),
@@ -11693,6 +11827,7 @@ impl ExecutableBody {
                         rule,
                         StaticModifierRule::DoubleCreatedTokens
                             | StaticModifierRule::DoublePlacedCounters
+                            | StaticModifierRule::DoubleActorPlacedCounters
                             | StaticModifierRule::AdditionalTrigger(_)
                             | StaticModifierRule::OthersEnterWithCounters { .. }
                             | StaticModifierRule::OthersEnterWithCountersExpr { .. }
@@ -12664,7 +12799,8 @@ impl TriggeredAbility {
         };
         (self == &Self::spell_copies(self.id, *kind)).then_some(*kind)
     }
-    /// CR 702.86 captures the attacked player independently of later combat changes.
+    /// CR 702.86 & CR 508.5: defending player is the player the creature is attacking at
+    /// resolution (falling back to the captured defender if it left combat).
     pub fn annihilator(id: TriggeredAbilityId, amount: RulesInteger) -> Self {
         Self {
             id,
@@ -12679,7 +12815,7 @@ impl TriggeredAbility {
                 BodyTarget::None,
                 vec![Instruction::ZoneOp(Box::new(
                     crate::toolbox::ZoneOpSpec::sacrifice(
-                        AffectedPlayers::One(ResolvingPlayer::UniqueRelatedPlayer),
+                        AffectedPlayers::One(ResolvingPlayer::DefendingPlayer),
                         ValueExpr::Literal(amount),
                         PermanentTypeFilter {
                             any_types: Default::default(),
@@ -14875,8 +15011,19 @@ impl Program {
         self.defined_colors()
     }
 
-    /// Number of printed mana symbols of each color, including both sides of colored hybrids.
+    /// Number of printed mana symbols of each color, including both sides of colored hybrids
+    /// (CR 700.5 devotion / per-color symbol counts) and both halves of split/Room cards (CR 709.4b).
     pub fn colored_mana_symbols(&self) -> BTreeMap<Color, RulesInteger> {
+        if let Some(split) = self.split.as_deref() {
+            let mut combined: BTreeMap<Color, RulesInteger> = BTreeMap::new();
+            for (_, face) in split.faces() {
+                for (color, count) in face.colored_mana_symbols() {
+                    let slot = combined.entry(color).or_insert_with(|| 0.into());
+                    *slot = slot.plus(&count);
+                }
+            }
+            return combined;
+        }
         let mut colors: BTreeMap<_, _> = self
             .printed_mana_cost()
             .into_iter()
@@ -14894,6 +15041,33 @@ impl Program {
             }
         }
         colors
+    }
+
+    /// Total number of colored mana symbols in the mana cost (CR 107.4e, CR 709.4b):
+    /// each hybrid or Phyrexian symbol with at least one color counts as ONE colored mana symbol,
+    /// and split/Aftermath/Room cards combine all faces when outside the stack.
+    pub fn total_colored_mana_symbols(&self) -> RulesInteger {
+        if let Some(split) = self.split.as_deref() {
+            return split.faces().fold(RulesInteger::from(0), |acc, (_, face)| {
+                acc.plus(&face.total_colored_mana_symbols())
+            });
+        }
+        let mut total = self
+            .printed_mana_cost()
+            .into_iter()
+            .flat_map(|cost| &cost.required)
+            .filter(|(kind, n)| Color::from_mana(**kind).is_some() && n.is_positive())
+            .fold(RulesInteger::from(0), |acc, (_, n)| acc.plus(n));
+        for symbol in &self.hybrid_symbols {
+            if Color::from_mana(symbol.first).is_none()
+                && let crate::mana::HybridAlternative::Mana(other)
+                | crate::mana::HybridAlternative::ManaOrTwoLife(other) = symbol.alternative
+                && Color::from_mana(other).is_some()
+            {
+                total = total.plus(&1.into());
+            }
+        }
+        total
     }
     /// The qualified name domain on this exact prospective definition.
     pub fn nonland_card_names(&self) -> Option<&std::sync::Arc<crate::land::NonlandCardNames>> {
@@ -15014,9 +15188,6 @@ impl Program {
         }
         let planeswalker = self.has_type(CardType::Planeswalker);
         let emblem = self.has_type(CardType::Emblem);
-        let has_spark = self
-            .printed_keywords
-            .contains(&crate::characteristics::KeywordAbility::Spark);
         let loyalty_ok = if self.loyalty_is_x || self.loyalty_is_star {
             self.printed_loyalty.is_none() && !(self.loyalty_is_x && self.loyalty_is_star)
         } else if is_transform_back && self.printed_loyalty.is_none() {
@@ -15031,7 +15202,6 @@ impl Program {
                 && (self.printed_loyalty.is_some()
                     || self.loyalty_is_x
                     || self.loyalty_is_star
-                    || (!has_spark && !self.activation_tables.loyalty_costs.is_empty())
                     || (!emblem && !self.planeswalker_subtypes.is_empty())))
             || self
                 .activation_tables

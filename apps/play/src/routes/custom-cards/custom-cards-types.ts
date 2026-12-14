@@ -3,6 +3,7 @@ import type {
   CustomCardCompileResult,
   CustomCardFaceRules,
   CustomCardFrameAccent,
+  CustomCardFrameStyle,
   CustomCardLayout,
   CustomCardRarity,
   CustomCardSaveArtItem,
@@ -34,6 +35,7 @@ export interface CustomCardsStudioSource {
     layout: CustomCardLayout;
     rarity: CustomCardRarity;
     faces: CustomCardFaceRules[];
+    primaryPrinting: { finish: string; frameStyle: CustomCardFrameStyle };
     visualFrameAccents: CustomCardFrameAccent[];
     flavorTexts: Array<string | null>;
     collectorNote: string | null;

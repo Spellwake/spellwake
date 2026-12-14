@@ -104,6 +104,77 @@ impl CollectorError {
     pub(crate) fn storage(cause: impl std::error::Error + Send + Sync + 'static) -> Self {
         Self::Storage(CollectorStorageFailure(Arc::new(cause)))
     }
+
+    /// Safe, secret-free diagnostic tag suitable for `automation_sync_state.last_error` and logs.
+    #[must_use]
+    pub fn safe_tag(&self) -> String {
+        match self {
+            Self::Configuration => "configuration".to_owned(),
+            Self::Backend => "backend".to_owned(),
+            Self::BackendCause(cause) => format!("backend_{}", backend_error_tag(&cause.0)),
+            Self::Storage(cause) => {
+                if let Some(storage_err) = cause
+                    .0
+                    .downcast_ref::<crate::private_storage::StorageError>()
+                {
+                    match storage_err {
+                        crate::private_storage::StorageError::Status(status) => {
+                            format!("storage_http_{}", status.as_u16())
+                        }
+                        crate::private_storage::StorageError::Contract => {
+                            "storage_contract".to_owned()
+                        }
+                        crate::private_storage::StorageError::Mismatch => {
+                            "storage_mismatch".to_owned()
+                        }
+                        crate::private_storage::StorageError::Backend(err) => {
+                            format!("storage_backend_{}", backend_error_tag(err))
+                        }
+                        crate::private_storage::StorageError::Request(_) => {
+                            "storage_request".to_owned()
+                        }
+                        crate::private_storage::StorageError::Read(_) => "storage_io".to_owned(),
+                        crate::private_storage::StorageError::Json(_) => "storage_json".to_owned(),
+                        crate::private_storage::StorageError::Source(src) => {
+                            format!("storage_{}", source_error_tag(src))
+                        }
+                    }
+                } else {
+                    "storage_io".to_owned()
+                }
+            }
+            Self::RetentionMismatch => "retention_mismatch".to_owned(),
+            Self::InvalidManifest => "invalid_manifest".to_owned(),
+            Self::InvalidCursor => "invalid_cursor".to_owned(),
+            Self::NotDue => "not_due".to_owned(),
+            Self::WindowExpired => "window_expired".to_owned(),
+            Self::PriceUnavailable => "price_unavailable".to_owned(),
+            Self::Source(src) => source_error_tag(src).to_owned(),
+        }
+    }
+}
+
+const fn backend_error_tag(error: &BackendError) -> &'static str {
+    match error {
+        BackendError::Configuration => "configuration",
+        BackendError::Request => "request",
+        BackendError::RequestCause { stage, .. } => stage,
+    }
+}
+
+const fn source_error_tag(error: &SourceError) -> &'static str {
+    match error {
+        SourceError::Network | SourceError::NetworkCause(_) => "source_network",
+        SourceError::RateLimited => "source_rate_limited",
+        SourceError::InvalidIndex | SourceError::InvalidIndexCause(_) => "source_invalid_index",
+        SourceError::StaleArtifact => "source_stale_artifact",
+        SourceError::InvalidArtifact | SourceError::InvalidArtifactCause(_) => {
+            "source_invalid_artifact"
+        }
+        SourceError::BoundsExceeded => "source_bounds_exceeded",
+        SourceError::HashMismatch => "source_hash_mismatch",
+        SourceError::Io(_) => "source_io",
+    }
 }
 impl From<BackendError> for CollectorError {
     fn from(error: BackendError) -> Self {
@@ -586,6 +657,41 @@ impl PriceCollector {
         .map(|id| id.0)
     }
 
+    /// Best-effort cleanup of `source-*` staging subdirectories inside `self.stage`
+    /// so repeated daily runs never exhaust ephemeral container disk space.
+    pub fn prune_source_stages(&self) {
+        let Ok(entries) = fs::read_dir(&self.stage) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_source_dir = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("source-"))
+                && path.is_dir();
+            if is_source_dir && fs::remove_dir_all(&path).is_err() {
+                eprintln!("price_collector event=source_stage_cleanup_failed");
+            }
+        }
+    }
+
+    fn cleanup_owned_source_stage(&self, candidate_stage: &Path) {
+        let Ok(canonical_root) = fs::canonicalize(&self.stage) else {
+            return;
+        };
+        let is_owned_child = candidate_stage
+            .parent()
+            .is_some_and(|parent| parent == canonical_root)
+            && candidate_stage
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("source-"));
+        if is_owned_child && fs::remove_dir_all(candidate_stage).is_err() {
+            eprintln!("price_collector event=source_stage_cleanup_failed");
+        }
+    }
+
     /// One activity invocation, not a scheduler. Outside the acquisition window
     /// it never fetches a source or invents an acquisition time.
     pub fn collect_current(&self) -> Result<EstablishedSlot, CollectorError> {
@@ -622,7 +728,13 @@ impl PriceCollector {
         if now >= start + Duration::hours(1) {
             return self.decide(slot, None);
         }
-        self.select_candidate(slot, acquire()?)
+        let candidate = acquire()?;
+        let owned_stage = candidate.artifact_path.parent().map(Path::to_path_buf);
+        let result = self.select_candidate(slot, candidate);
+        if let Some(stage_dir) = owned_stage {
+            self.cleanup_owned_source_stage(&stage_dir);
+        }
+        result
     }
 }
 #[cfg(test)]

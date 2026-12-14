@@ -129,7 +129,7 @@ const GAP_COPY: Record<
 
 type Selection =
   | { origin: "deck"; entryId: string }
-  | { origin: "search"; name: string; card?: CardRef }
+  | { origin: "search"; id: string; name: string; card?: CardRef }
   | null;
 
 /**
@@ -1170,11 +1170,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     [search.results],
   );
 
-  const selectedSearchId =
-    selection?.origin === "search"
-      ? (searchItems.find((item) => item.name === selection.name)?.id ?? null)
-      : null;
-
   return (
     <BuilderShell
       kind="deck"
@@ -1409,6 +1404,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             ? {
                 url: inspectorCardUrl,
                 name: previewCard?.name ?? previewName ?? "",
+                setCode: matchedPrinting ? matchedPrinting.setCode : previewCard?.printing?.set ?? null,
+                collectorNumber: matchedPrinting
+                  ? matchedPrinting.collectorNumber
+                  : previewCard?.printing?.number ?? null,
+                layout: matchedPrinting?.layout ?? null,
                 finish:
                   matchedPrinting?.finish ?? previewCard?.finish ?? "Nonfoil",
                 promoTypes:
@@ -1759,31 +1759,30 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         }
         state={search.state}
         results={searchItems}
-        selectedId={selectedSearchId}
+        selectedId={selection?.origin === "search" ? selection.id : null}
         searchWrapRef={searchWrapRef}
         searchListRef={searchListRef}
         addLabel={(item) => `Add ${item.name} to ${SECTION_LABEL[section]}`}
-        addBlock={(item) =>
-          addBlock(item.name, section, 1n, item.raw.card?.definitionId)
+        addBlock={(item, destination = section) =>
+          addBlock(item.name, destination, 1n, item.raw.card?.definitionId)
         }
-        onSelect={(item, fromArrow) => {
+        onSelect={(item, source) => {
           const next: Selection = {
             origin: "search",
+            id: item.id,
             name: item.name,
             ...(item.raw.card ? { card: item.raw.card } : {}),
           };
-          if (fromArrow) {
-            setSelectionFromArrow(next);
-            setQuantityDraft(null);
-            setQuantityError(null);
-          } else {
-            select(next);
-          }
+          if (source === "arrow") setSelectionFromArrow(next);
+          else setSelection(next);
+          setQuantityDraft(null);
+          setQuantityError(null);
+          if (source === "click") setPane("inspector");
         }}
-        onAdd={(item) =>
+        onAdd={(item, destination = section) =>
           add(
             item.name,
-            section,
+            destination,
             item.raw.card,
             item.raw.customCardRevisionId,
           )

@@ -370,7 +370,17 @@ fn lower_ward_trigger(costs: &[v2::Cost], ctx: &mut LowerCtx<'_>) -> LowerResult
     {
         return Err(LoweringError::Unsupported("v2:kw:ward-non-mana"));
     }
-    let non_mana_ops = cost_acc.instructions;
+    let mut non_mana_ops = cost_acc.instructions;
+    for ins in &mut non_mana_ops {
+        if let Instruction::ZoneOp(spec) = ins
+            && matches!(
+                spec.selection,
+                spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+            )
+        {
+            spec.require_exact_min = true;
+        }
+    }
 
     let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
     if let Some(mc) = mana_cost {
@@ -461,7 +471,17 @@ fn lower_non_mana_echo_trigger(
     {
         return Err(LoweringError::Unsupported("v2:kw:echo-cost"));
     }
-    let non_mana_ops = cost_acc.instructions;
+    let mut non_mana_ops = cost_acc.instructions;
+    for ins in &mut non_mana_ops {
+        if let Instruction::ZoneOp(spec) = ins
+            && matches!(
+                spec.selection,
+                spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+            )
+        {
+            spec.require_exact_min = true;
+        }
+    }
     let mut instructions = Vec::with_capacity(non_mana_ops.len() + 4);
     if let Some(mc) = mana_cost {
         let sac_idx = 1 + 1 + non_mana_ops.len() + 1;
@@ -594,7 +614,17 @@ fn lower_recover_trigger(
     {
         return Err(LoweringError::Unsupported("v2:kw:recover-cost"));
     }
-    let non_mana_ops = cost_acc.instructions;
+    let mut non_mana_ops = cost_acc.instructions;
+    for ins in &mut non_mana_ops {
+        if let Instruction::ZoneOp(spec) = ins
+            && matches!(
+                spec.selection,
+                spellwake_engine::toolbox::ZoneSelection::Prompt { .. }
+            )
+        {
+            spec.require_exact_min = true;
+        }
+    }
     let mut instructions = Vec::with_capacity(non_mana_ops.len() + 6);
     if let Some(mc) = mana_cost {
         let exile_idx = 1 + 1 + non_mana_ops.len() + 3;
@@ -841,13 +871,34 @@ fn lower_cumulative_upkeep_repeated_trigger(
         condition: Box::new(EngineConditionExpr::Not(Box::new(
             EngineConditionExpr::BoundBool(paid_all),
         ))),
-        destination: branch_idx + 2,
+        destination: branch_idx + 4,
     });
+    instructions.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::EmitKeywordCostOutcome {
+                keyword: spellwake_engine::program::KeywordCostKind::CumulativeUpkeep,
+                paid: false,
+            },
+        ),
+    ))));
     instructions.push(Instruction::ZoneOp(Box::new(ZoneOpSpec::move_all(
         ObjectQuery::Source,
         ZoneDest::Graveyard {
             semantics: GraveyardSemantics::Sacrifice,
         },
+    ))));
+    instructions.push(Instruction::Jump {
+        destination: branch_idx + 5,
+    });
+    instructions.push(Instruction::MutatePlayer(Box::new(MutatePlayerSpec::new(
+        PlayerSelector::Resolving(ResolvingPlayer::Controller),
+        spellwake_engine::toolbox::PlayerMutation::KeywordAction(
+            spellwake_engine::toolbox::PlayerKeywordAction::EmitKeywordCostOutcome {
+                keyword: spellwake_engine::program::KeywordCostKind::CumulativeUpkeep,
+                paid: true,
+            },
+        ),
     ))));
 
     Ok(TriggeredAbility {
@@ -993,6 +1044,7 @@ pub(crate) fn lower_granted_keywords(
     let mut out = GrantedKeywordParts::default();
     for kw in keywords {
         if let Ok(kas) = lower_keyword_abilities(kw, ctx) {
+            let mut needs_extra_dispatch = false;
             for ka in kas {
                 out.ability_change.granted_keywords.insert(ka);
                 if ka == KeywordAbility::Decayed {
@@ -1007,9 +1059,13 @@ pub(crate) fn lower_granted_keywords(
                     out.ability_change
                         .granted_combat_keywords
                         .push(CombatTriggerKeyword::Ingest);
+                } else if matches!(ka, KeywordAbility::Myriad | KeywordAbility::Dethrone) {
+                    needs_extra_dispatch = true;
                 }
             }
-            continue;
+            if !needs_extra_dispatch {
+                continue;
+            }
         }
         match (kw.kind, &kw.param) {
             (v2::KeywordKind::Enchant, param) => {
@@ -2896,18 +2952,20 @@ pub(crate) fn apply_face_keyword(
                 .ok_or(LoweringError::Unsupported("v2:kw:impending-count"))?;
             let mana = extract_fixed_mana_from_costs(costs, "v2:kw:impending-cost")?;
             set_conditional_cost(program, ConditionalCastCost::Impending { mana, counters })?;
+            let impending_active = spellwake_engine::toolbox::ConditionExpr::and(
+                spellwake_engine::toolbox::ConditionExpr::source_impending_paid(),
+                spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
+                    EngineCounterKind::Time,
+                    1,
+                ),
+            );
             push_static(
                 program,
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector: PermanentSelector {
                         controller: ControllerSelector::SourceItself,
-                        source_condition: Some(
-                            spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
-                                EngineCounterKind::Time,
-                                1,
-                            ),
-                        ),
+                        source_condition: Some(impending_active.clone()),
                         ..PermanentSelector::default()
                     },
                     parts: StaticParts(vec![StaticPart::Type(StaticTypeChange {
@@ -2920,12 +2978,8 @@ pub(crate) fn apply_face_keyword(
             );
             program.triggered.push(TriggeredAbility {
                 id: ctx.alloc_triggered_id(),
-                condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller).only_if(
-                    spellwake_engine::toolbox::ConditionExpr::source_counter_at_least(
-                        EngineCounterKind::Time,
-                        1,
-                    ),
-                ),
+                condition: TriggerSpec::step_began(Step::End, PlayerRelation::Controller)
+                    .only_if(impending_active),
                 grouping: TriggerGrouping::EachOccurrence,
                 body: ExecutableBody::new(
                     BodyTarget::None,
@@ -3232,6 +3286,8 @@ pub(crate) fn apply_face_keyword(
                             as_shields: false,
                             with_counter: None,
                             attached_to: None,
+                            blocking: None,
+                            attacking_defender: None,
                         },
                     },
                     v2::Effect::DelayedTrigger {
@@ -7163,9 +7219,6 @@ fn resolve_protection_single_subtype(
     {
         return Some(SingleSubtype::Creature(ct));
     }
-    if let Some(ct) = ctx.lookup_creature_type(raw) {
-        return Some(SingleSubtype::Creature(ct));
-    }
     if let Some(lt) = LowerCtx::lookup_land_type(raw) {
         return Some(SingleSubtype::Land(lt));
     }
@@ -7178,7 +7231,10 @@ fn resolve_protection_single_subtype(
     if let Some(pw) = LowerCtx::lookup_planeswalker_subtype(raw) {
         return Some(SingleSubtype::Planeswalker(pw));
     }
-    LowerCtx::lookup_spell_subtype(raw).map(SingleSubtype::Spell)
+    if let Some(sp) = LowerCtx::lookup_spell_subtype(raw) {
+        return Some(SingleSubtype::Spell(sp));
+    }
+    ctx.lookup_creature_type(raw).map(SingleSubtype::Creature)
 }
 
 fn is_commander_color_reference(subj: &v2::SubjectRef) -> bool {

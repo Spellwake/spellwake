@@ -3,7 +3,7 @@
   "id": "stack-and-priority/untargeted-resolution-choices-phasing-target-persistence-and-non-hexproof-protection",
   "title": "Snap untapping an opponent's lands untargeted on resolution for Silence, mid-stack phasing preserving target legality unlike Essence Flux flicker, and non-hexproof targeting restrictions vs Hexproof and Nowhere to Run",
   "category": "stack-and-priority",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

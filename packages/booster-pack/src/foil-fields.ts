@@ -4,7 +4,8 @@ import type { FoilFinishId } from "./foil-card-stage";
 type Field = Exclude<FoilFinishId, "nonfoil"> | "spectrum" | "mana";
 
 async function loadField(key: Field): Promise<THREE.DataTexture> {
-  const response = await fetch(`/cosmetics/foils/${key}.bin`, {
+  const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+  const response = await fetch(`${base}cosmetics/foils/${key}.bin`, {
     signal: AbortSignal.timeout(15000),
   });
   if (!response.ok || !response.body) throw new Error("Foil map unavailable");

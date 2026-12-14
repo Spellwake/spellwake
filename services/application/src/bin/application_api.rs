@@ -27,7 +27,13 @@ fn main() -> Result<(), &'static str> {
     let ai_runtime = config
         .build_ai_runtime()
         .map_err(|_| "application AI runtime configuration is invalid")?;
+    let config = if let Some(ref svc) = ai_runtime {
+        config.with_ai_wake(svc.wake_handle())
+    } else {
+        config
+    };
     let matchmaking_supervisor = config.build_matchmaking_supervisor();
+    let lifecycle_supervisor = config.build_native_lifecycle_supervisor();
     let bind: SocketAddr = std::env::var("SPELLWAKE_API_BIND")
         .unwrap_or_else(|_| "127.0.0.1:58080".into())
         .parse()
@@ -56,7 +62,9 @@ fn main() -> Result<(), &'static str> {
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
         let (app, supervisor) =
             catalog_reload::serve(app.clone(), rules, ai_runtime, shutdown_rx.clone(), bind);
-        let matchmaking_handle = tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx));
+        let matchmaking_handle =
+            tokio::spawn(matchmaking_supervisor.run_supervisor(shutdown_rx.clone()));
+        let lifecycle_handle = tokio::spawn(lifecycle_supervisor.run_supervisor(shutdown_rx));
         tracing::info!(bind = %bind, code = "ready", "application_api listening");
         let serve_result = axum::serve(
             listener,
@@ -76,6 +84,7 @@ fn main() -> Result<(), &'static str> {
         .await;
         let _ = supervisor.await;
         let _ = matchmaking_handle.await;
+        let _ = lifecycle_handle.await;
         serve_result.map_err(|_| "application API server failed")
     })
 }

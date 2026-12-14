@@ -293,6 +293,15 @@ impl LibraryTopFrame {
             && self.chooser == actor
             && self.search_exile_owner.unwrap_or(self.chooser) == actor
     }
+    /// CR 701.19 / 723.2 / 723.4: True when `actor` is the active chooser of a library search
+    /// (including controlling an opponent's search under Opposition Agent).
+    pub fn is_active_library_search(&self, actor: SeatId) -> bool {
+        self.kind == LibraryChoiceKind::Search && !self.look_top && self.chooser == actor
+    }
+    /// Seat whose library is currently being searched.
+    pub fn searched_library_owner(&self) -> SeatId {
+        self.search_exile_owner.unwrap_or(self.chooser)
+    }
 }
 /// Both Scry vectors are top-to-bottom; Surveil's graveyard vector selects only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -374,6 +383,17 @@ pub(super) struct LibraryTopWork {
     stage: LibraryStage,
 }
 impl LibraryTopWork {
+    pub(super) fn allows_mana_actor(&self, actor: SeatId, revision: u64) -> bool {
+        if self.player == actor {
+            return true;
+        }
+        matches!(
+            self.frame(revision),
+            Some(EffectDecision::LibraryTop(frame))
+                if frame.chooser() == actor || frame.searched_library_owner() == actor
+        )
+    }
+
     fn frame(&self, revision: u64) -> Option<EffectDecision> {
         match &self.stage {
             LibraryStage::Choosing => {
@@ -525,12 +545,12 @@ impl EffectWindow {
             .resolving()
             .ok_or(EffectError::WrongResolutionFrame)?
             .controller();
-        let raw_requested = self.resolve_value_expr(controller, amount)?;
-        if raw_requested < 0.into() {
-            return Err(EffectError::InconsistentLibraryTopWork);
-        }
+        // CR 107.1b: negative values in library actions (mill/scry/surveil) are treated as 0.
+        let raw_requested = self.resolve_value_expr(controller, amount)?.max(0.into());
         let player = self.resolving_player(role)?;
-        let requested = self.adjusted_library_action_amount(kind, player, raw_requested.clone())?;
+        let requested = self
+            .adjusted_library_action_amount(kind, player, raw_requested.clone())?
+            .max(0.into());
         let library_before = self.window.cards().library(player).to_vec();
         let library = &library_before;
         let count = std::cmp::min(&requested, &RulesInteger::from_usize(library.len()))

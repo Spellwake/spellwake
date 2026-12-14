@@ -38,6 +38,11 @@ fn prepare(
     let ai = config
         .build_ai_runtime()
         .map_err(|_| "updated_ai_unavailable")?;
+    let config = if let Some(ref svc) = ai {
+        config.with_ai_wake(svc.wake_handle())
+    } else {
+        config
+    };
     Ok(Some(Candidate {
         rules,
         ai,

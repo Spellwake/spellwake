@@ -752,52 +752,6 @@ export const pickerControls = style([
   },
 ]);
 
-export const segmentedTrack = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  gap: "2px",
-  padding: "3px",
-  borderRadius: t.radius.md,
-  border: `1px solid ${t.glass.border}`,
-  backgroundColor: t.glass.recessed,
-});
-
-export const segmentedBtn = style({
-  position: "relative",
-  appearance: "none",
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  height: "34px",
-  padding: "0 12px",
-  border: 0,
-  borderRadius: t.radius.sm,
-  backgroundColor: "transparent",
-  color: t.ink.muted,
-  font: `500 ${t.type.md}/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  transition: "color 160ms ease",
-  selectors: {
-    "&:hover:not([aria-pressed='true'])": { color: t.ink.goldBright },
-    '&[aria-pressed="true"]': { color: t.ink.ivory },
-    "&:focus-visible": focus,
-  },
-});
-
-export const segmentedPill = style({
-  position: "absolute",
-  inset: 0,
-  borderRadius: t.radius.sm,
-  backgroundColor: t.chrome.selected,
-  border: `1px solid ${t.chrome.selectedBorder}`,
-  pointerEvents: "none",
-});
-
-export const segmentedLabel = style({
-  position: "relative",
-  zIndex: 1,
-});
-
 export const inventoryList = style({
   flex: 1,
   minHeight: 0,

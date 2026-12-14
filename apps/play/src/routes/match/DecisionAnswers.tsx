@@ -1,6 +1,7 @@
-import { useState, type ReactElement, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, Minus, Plus } from "@spellwake/ui/icons";
-import { ActionButton, TextField } from "@spellwake/ui";
+import { useState, type ReactElement } from "react";
+import { attackCostLabel, manaOrder } from "../../match/decision-mana";
+import { Check, Minus, Plus } from "@spellwake/ui/icons";
+import { ActionButton } from "@spellwake/ui";
 import {
   playerTargetKey,
   type PlayerChoice,
@@ -19,17 +20,7 @@ import {
   distributionReply,
   distributionStep,
   initialCastDraft,
-  initialLibrarySearchDraft,
   initialPaymentDraft,
-  librarySearchEntering,
-  librarySearchMax,
-  librarySearchReady,
-  librarySearchReply,
-  librarySearchSetHandGraveyard,
-  librarySearchToggle,
-  modesReady,
-  modesReply,
-  modeTargetOpen,
   moved,
   paymentReady,
   paymentReply,
@@ -38,140 +29,58 @@ import {
   preventionLeft,
   preventionReply,
   preventionStep,
-  targetListReady,
-  toggledMode,
-  toggledModeTarget,
-  toggledTarget,
   type CastDraft,
   type CastFaceDomain,
   type CounterDraft,
   type DistributionDraft,
-  type LibrarySearchDraft,
-  type ModesDraft,
   type PaymentDraft,
   type PreventionDraft,
 } from "../../match/decision-drafts";
+import * as stage from "./decision-stage.css";
+import { printedModeLabels } from "../../match/cast-mode-labels";
+import { DecisionWorkspace, DecisionStage, RulesText } from "./DecisionStage";
+import {
+  AllocationTotal,
+  CardZone,
+  DecisionCardChoice,
+  NumberChoice,
+  Stepper,
+  manaName,
+  range,
+  type Domain,
+  type Names,
+  type Shared,
+} from "./DecisionCard";
+import { TargetList } from "./TargetList";
+import { TriggerModes } from "./TriggerModes";
+import { LibrarySearch, LibraryTop } from "./LibraryAnswers";
 import { PromptChoicePanel } from "./PromptChoicePanel";
 import * as s from "./match.css";
 import * as p from "./prompt-choice.css";
-
-type Domain<Kind extends PlayerDecision["domain"]["kind"]> = Extract<
-  PlayerDecision["domain"],
-  { kind: Kind }
->;
-type Shared = {
-  /** What the question is about, where the game says. */
-  subject: string | undefined;
-  pending: boolean;
-  onChoose: (response: PlayerChoice) => void;
-};
-type Names = {
-  nameOf: (handle: string) => string;
-  labelOf: (target: PlayerTarget) => string;
-  seatNameOf: (seatId: string) => string;
-};
+import * as fields from "./decision-fields.css";
 
 /** Counter kinds as printed on cards. */
 const COUNTER_NAMES: Record<string, string> = {
   "plus-one": "+1/+1",
   "minus-one": "−1/−1",
 };
-const MANA_NAMES: Record<string, string> = {
-  white: "White",
-  blue: "Blue",
-  black: "Black",
-  red: "Red",
-  green: "Green",
-  colourless: "Colorless",
-};
 const counterName = (kind: string): string =>
   COUNTER_NAMES[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1);
-const manaName = (color: string): string =>
-  MANA_NAMES[color] ?? color.charAt(0).toUpperCase() + color.slice(1);
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${count} ${count === 1 ? one : many}`;
-const range = (least: number, most: number): string =>
-  least === most
-    ? String(most)
-    : least === 0
-      ? `up to ${most}`
-      : `${least} to ${most}`;
-
-function Card({
-  label,
-  title,
-  subject,
-  children,
-}: {
-  label: string;
-  title: string;
-  subject: string | undefined;
-  children: ReactNode;
-}): ReactElement {
-  return (
-    <div className={s.decisionCard} role="region" aria-label={label}>
-      <p className={s.decisionTitle}>
-        {title}
-        {subject ? ` · ${subject}` : ""}
-      </p>
-      {children}
-    </div>
-  );
-}
-
-/** One amount with a button either side, said as "2 of 5". */
-function Stepper({
-  label,
-  value,
-  most,
-  least = 0,
-  canAdd,
-  disabled,
-  onStep,
-}: {
-  label: string;
-  value: number;
-  most: number;
-  least?: number;
-  canAdd: boolean;
-  disabled: boolean;
-  onStep: (delta: 1 | -1) => void;
-}): ReactElement {
-  return (
-    <div className={s.decisionRow} role="group" aria-label={label}>
-      <span className={s.decisionLabel}>{label}</span>
-      <span className={s.decisionControls}>
-        <ActionButton
-          aria-label={`One fewer: ${label}`}
-          icon={<Minus />}
-          disabled={disabled || value <= least}
-          onClick={() => onStep(-1)}
-        />
-        <span className={s.decisionAmount} aria-live="polite">
-          {value} of {most}
-        </span>
-        <ActionButton
-          aria-label={`One more: ${label}`}
-          icon={<Plus />}
-          disabled={disabled || !canAdd || value >= most}
-          onClick={() => onStep(1)}
-        />
-      </span>
-    </div>
-  );
-}
 
 function Ordering({
   domain,
   kind,
   nameOf,
-  subject,
+  cardFace,
   pending,
   onChoose,
 }: { domain: Domain<"ordering">; kind: PlayerDecision["kind"] } & Names &
-  Shared): ReactElement {
-  const [order, setOrder] = useState<string[]>(() => [...domain.objects]);
-  const described = new Map(
+  Shared) {
+  const [order, setOrder] = useState(() => [...domain.objects]);
+  const [from, setFrom] = useState<number | null>(null);
+  const labels = new Map(
     domain.labels.map((entry) => [entry.handle, entry.label]),
   );
   const title =
@@ -181,105 +90,53 @@ function Ordering({
         ? "Order these cards"
         : "Choose the order";
   return (
-    <Card label="Choose the order" title={title} subject={subject}>
-      <ol className={s.decisionList}>
-        {order.map((handle, index) => {
-          const name = described.get(handle) ?? nameOf(handle);
-          return (
-            <li key={handle} className={s.decisionRow}>
-              <span className={s.decisionLabel}>
-                {index + 1}. {name}
-              </span>
-              <span className={s.decisionControls}>
-                <ActionButton
-                  aria-label={`Move ${name} earlier`}
-                  icon={<ArrowUp />}
-                  disabled={pending || index === 0}
-                  onClick={() => setOrder(moved(order, index, index - 1))}
-                />
-                <ActionButton
-                  aria-label={`Move ${name} later`}
-                  icon={<ArrowDown />}
-                  disabled={pending || index === order.length - 1}
-                  onClick={() => setOrder(moved(order, index, index + 1))}
-                />
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending}
-          onClick={() => onChoose({ kind: "ordering", ordered: order })}
-        >
-          Confirm order
-        </ActionButton>
-      </div>
-    </Card>
-  );
-}
-
-function TargetList({
-  domain,
-  kind,
-  labelOf,
-  subject,
-  pending,
-  onChoose,
-}: { domain: Domain<"target-list">; kind: PlayerDecision["kind"] } & Names &
-  Shared): ReactElement {
-  const [chosen, setChosen] = useState<PlayerTarget[]>([]);
-  const least = Number(domain.minimum);
-  const most = Number(domain.maximum);
-  const what = kind === "entry-players" ? "players" : "targets";
-  return (
-    <Card
-      label="Choose targets"
-      title={
-        kind === "proliferate"
-          ? "Choose what to proliferate"
-          : `Choose ${range(least, most)} ${what}`
-      }
-      subject={subject}
+    <DecisionWorkspace
+      wide
+      title={title}
+      enabled
+      pending={pending}
+      onConfirm={() => onChoose({ kind: "ordering", ordered: order })}
     >
-      <div className={s.decisionRow}>
-        {domain.targets.map((target) => {
-          const key = playerTargetKey(target);
-          const isChosen = chosen.some(
-            (other) => playerTargetKey(other) === key,
-          );
+      <CardZone title="First to last">
+        {order.map((handle, index) => {
+          const label = labels.get(handle) ?? nameOf(handle);
           return (
-            <ActionButton
-              key={key}
-              aria-pressed={isChosen}
-              {...(isChosen ? { icon: <Check /> } : {})}
-              disabled={pending || (!isChosen && chosen.length >= most)}
-              onClick={() => setChosen(toggledTarget(domain, chosen, target))}
-            >
-              {labelOf(target)}
-            </ActionButton>
+            <DecisionCardChoice
+              key={handle}
+              face={cardFace?.(handle, label) ?? { name: label }}
+              index={index}
+              move={
+                order.length > 1
+                  ? {
+                      reorder(to) {
+                        setOrder((curr) => moved(curr, index, to));
+                        setFrom(null);
+                      },
+                    }
+                  : undefined
+              }
+              selected={from === index}
+              disabled={pending}
+              onClick={() => {
+                if (from === null) {
+                  setFrom(index);
+                  return;
+                }
+                setOrder(moved(order, from, index));
+                setFrom(null);
+              }}
+            />
           );
         })}
-      </div>
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !targetListReady(domain, chosen)}
-          onClick={() => onChoose({ kind: "target-list", targets: chosen })}
-        >
-          {chosen.length === 0 ? "Choose none" : `Confirm ${chosen.length}`}
-        </ActionButton>
-      </div>
-    </Card>
+      </CardZone>
+    </DecisionWorkspace>
   );
 }
 
 function CounterRemoval({
   domain,
   nameOf,
-  subject,
+  face,
   pending,
   onChoose,
 }: { domain: Domain<"counter-removal"> } & Names & Shared): ReactElement {
@@ -287,10 +144,13 @@ function CounterRemoval({
   const left = counterLeft(domain, draft);
   const removing = domain.maximum - left;
   return (
-    <Card
+    <DecisionWorkspace
       label="Remove counters"
       title={`Remove up to ${plural(domain.maximum, "counter")} from ${nameOf(domain.permanent)}`}
-      subject={subject}
+      face={face}
+      pending={pending}
+      enabled={true}
+      onConfirm={() => onChoose(counterReply(draft))}
     >
       {domain.available.map((entry) => (
         <Stepper
@@ -305,32 +165,30 @@ function CounterRemoval({
           }
         />
       ))}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending}
-          onClick={() => onChoose(counterReply(draft))}
-        >
-          {removing === 0 ? "Remove none" : `Remove ${removing}`}
-        </ActionButton>
-      </div>
-    </Card>
+      <AllocationTotal
+        assigned={removing}
+        total={domain.maximum}
+        unit="selected"
+      />
+    </DecisionWorkspace>
   );
 }
-
 function Prevention({
   domain,
-  subject,
+  face,
   pending,
   onChoose,
 }: { domain: Domain<"prevention"> } & Shared): ReactElement {
   const [draft, setDraft] = useState<PreventionDraft>({});
   const left = preventionLeft(domain, draft);
   return (
-    <Card
+    <DecisionWorkspace
       label="Prevent damage"
       title={`Prevent ${domain.required} damage`}
-      subject={subject}
+      face={face}
+      pending={pending}
+      enabled={left === 0}
+      onConfirm={() => onChoose(preventionReply(draft))}
     >
       {domain.attempts.map((attempt) => (
         <Stepper
@@ -345,23 +203,17 @@ function Prevention({
           }
         />
       ))}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || left !== 0}
-          onClick={() => onChoose(preventionReply(draft))}
-        >
-          {left === 0 ? "Prevent" : `${left} left to place`}
-        </ActionButton>
-      </div>
-    </Card>
+      <AllocationTotal
+        assigned={Number(domain.required) - left}
+        total={Number(domain.required)}
+      />
+    </DecisionWorkspace>
   );
 }
-
 function Distribution({
   domain,
   labelOf,
-  subject,
+  face,
   pending,
   onChoose,
 }: { domain: Domain<"distribution"> } & Names & Shared): ReactElement {
@@ -371,10 +223,13 @@ function Distribution({
   const total = Number(domain.required);
   const minPer = Number(domain.minimumPerTarget);
   return (
-    <Card
+    <DecisionWorkspace
       label="Distribute"
       title={`Distribute ${domain.required}${minPer > 1 ? ` (min ${minPer} per target)` : ""}`}
-      subject={subject}
+      face={face}
+      pending={pending}
+      enabled={ready}
+      onConfirm={() => onChoose(distributionReply(domain, draft))}
     >
       {domain.targets.map((target) => {
         const key = playerTargetKey(target);
@@ -394,22 +249,13 @@ function Distribution({
           />
         );
       })}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !ready}
-          onClick={() => onChoose(distributionReply(domain, draft))}
-        >
-          {ready ? "Confirm distribution" : `${left} left to assign`}
-        </ActionButton>
-      </div>
-    </Card>
+      <AllocationTotal assigned={total - left} total={total} />
+    </DecisionWorkspace>
   );
 }
-
 function Payment({
   domain,
-  subject,
+  face,
   pending,
   onChoose,
 }: { domain: Domain<"payment"> } & Shared): ReactElement {
@@ -428,350 +274,45 @@ function Payment({
     : `Pay ${domain.total} mana`;
 
   return (
-    <Card label="Payment" title={title} subject={subject}>
-      {domain.maximumSpend.map((entry) => {
-        const min = minOf(entry.color);
-        const max = Number(entry.amount);
-        const value = draft[entry.color] ?? min;
-        return (
-          <Stepper
-            key={entry.color}
-            label={manaName(entry.color)}
-            value={value}
-            least={min}
-            most={max}
-            canAdd={sum < required}
-            disabled={pending}
-            onStep={(delta) =>
-              setDraft((curr) => paymentStep(domain, curr, entry.color, delta))
-            }
-          />
-        );
-      })}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !ready}
-          onClick={() => onChoose(paymentReply(draft))}
-        >
-          {ready
-            ? sum === 0
-              ? "Pay 0"
-              : `Pay ${sum} mana`
-            : `${required - sum} mana left`}
-        </ActionButton>
-        {domain.allowDecline && (
-          <ActionButton
-            disabled={pending}
-            onClick={() => onChoose({ kind: "decline" })}
-          >
-            Decline
-          </ActionButton>
-        )}
-      </div>
-    </Card>
-  );
-}
-
-function LibrarySearch({
-  domain,
-  nameOf,
-  subject,
-  pending,
-  onChoose,
-}: { domain: Domain<"library-search"> } & Names & Shared): ReactElement {
-  const [draft, setDraft] = useState<LibrarySearchDraft>(() =>
-    initialLibrarySearchDraft(domain),
-  );
-  const ready = librarySearchReady(domain, draft);
-  const max = librarySearchMax(domain);
-
-  if (domain.mode === "hand-graveyard") {
-    const needsGraveyard = domain.eligible.length >= 2;
-    return (
-      <Card
-        label="Library search"
-        title={
-          needsGraveyard
-            ? "Choose 1 card for hand and 1 for graveyard"
-            : "Choose a card for hand"
-        }
-        subject={subject}
-      >
-        <div className={s.decisionList}>
-          {domain.eligible.map((opt) => {
-            const inHand = draft.hand === opt.handle;
-            const inGraveyard = draft.graveyard === opt.handle;
-            return (
-              <div key={opt.handle} className={s.decisionRow}>
-                <span className={s.decisionLabel}>{opt.label}</span>
-                <span className={s.decisionControls}>
-                  <ActionButton
-                    treatment="compact-form"
-                    aria-pressed={inHand}
-                    {...(inHand ? { icon: <Check /> } : {})}
-                    disabled={pending}
-                    onClick={() =>
-                      setDraft((curr) =>
-                        librarySearchSetHandGraveyard(
-                          domain,
-                          curr,
-                          "hand",
-                          opt.handle,
-                        ),
-                      )
-                    }
-                  >
-                    Hand
-                  </ActionButton>
-                  {needsGraveyard && (
-                    <ActionButton
-                      treatment="compact-form"
-                      aria-pressed={inGraveyard}
-                      {...(inGraveyard ? { icon: <Check /> } : {})}
-                      disabled={pending}
-                      onClick={() =>
-                        setDraft((curr) =>
-                          librarySearchSetHandGraveyard(
-                            domain,
-                            curr,
-                            "graveyard",
-                            opt.handle,
-                          ),
-                        )
-                      }
-                    >
-                      Graveyard
-                    </ActionButton>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-        <div className={s.decisionRow}>
-          <ActionButton
-            emphasis="primary"
-            disabled={pending || !ready}
-            onClick={() => onChoose(librarySearchReply(domain, draft))}
-          >
-            Confirm
-          </ActionButton>
-        </div>
-      </Card>
-    );
-  }
-
-  if (domain.mode === "battlefield-or-hand") {
-    const chosen = draft.selected[0] ?? null;
-    return (
-      <Card
-        label="Library search"
-        title="Choose a card and destination"
-        subject={subject}
-      >
-        <div className={s.decisionRow}>
-          {domain.eligible.map((opt) => {
-            const active = chosen === opt.handle;
-            return (
-              <ActionButton
-                key={opt.handle}
-                aria-pressed={active}
-                {...(active ? { icon: <Check /> } : {})}
-                disabled={pending}
-                onClick={() =>
-                  setDraft((curr) =>
-                    librarySearchToggle(domain, curr, opt.handle),
-                  )
-                }
-              >
-                {opt.label}
-              </ActionButton>
-            );
-          })}
-        </div>
-        {chosen !== null && (
-          <div className={s.decisionRow}>
-            <ActionButton
-              treatment="compact-form"
-              aria-pressed={draft.battlefield}
-              {...(draft.battlefield ? { icon: <Check /> } : {})}
-              disabled={pending}
-              onClick={() =>
-                setDraft((curr) => ({ ...curr, battlefield: true }))
-              }
-            >
-              Put onto battlefield
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              aria-pressed={!draft.battlefield}
-              {...(!draft.battlefield ? { icon: <Check /> } : {})}
-              disabled={pending}
-              onClick={() =>
-                setDraft((curr) => ({ ...curr, battlefield: false }))
-              }
-            >
-              Put into hand
-            </ActionButton>
-          </div>
-        )}
-        <div className={s.decisionRow}>
-          <ActionButton
-            emphasis="primary"
-            disabled={pending || !ready}
-            onClick={() => onChoose(librarySearchReply(domain, draft))}
-          >
-            {chosen === null
-              ? "Fail to find"
-              : draft.battlefield
-                ? "Put onto battlefield"
-                : "Put into hand"}
-          </ActionButton>
-        </div>
-      </Card>
-    );
-  }
-
-  const entering = librarySearchEntering(domain, draft);
-  const colorOffers = (domain.entryColorOffers ?? []).filter((offer) =>
-    entering.includes(offer.object),
-  );
-  const revealOffers = (domain.entryRevealOffers ?? []).filter((offer) =>
-    entering.includes(offer.object),
-  );
-  const title =
-    max === 1
-      ? domain.required
-        ? "Choose 1 card from library"
-        : "Choose up to 1 card from library"
-      : domain.required
-        ? `Choose 1 to ${max} cards from library`
-        : `Choose up to ${max} cards from library`;
-
-  return (
-    <Card label="Library search" title={title} subject={subject}>
-      <div className={s.decisionRow}>
-        {domain.eligible.map((opt) => {
-          const active = draft.selected.includes(opt.handle);
+    <DecisionWorkspace
+      label="Payment"
+      title={title}
+      face={face}
+      pending={pending}
+      enabled={ready}
+      onCancel={
+        domain.allowDecline ? () => onChoose({ kind: "decline" }) : undefined
+      }
+      onConfirm={() => onChoose(paymentReply(draft))}
+    >
+      {[...domain.maximumSpend]
+        .sort((a, b) => manaOrder(a.color, b.color))
+        .map((entry) => {
+          const min = minOf(entry.color);
+          const max = Number(entry.amount);
+          const value = draft[entry.color] ?? min;
           return (
-            <ActionButton
-              key={opt.handle}
-              aria-pressed={active}
-              {...(active ? { icon: <Check /> } : {})}
-              disabled={
-                pending ||
-                (!active && max > 1 && draft.selected.length >= max)
-              }
-              onClick={() =>
+            <Stepper
+              key={entry.color}
+              label={manaName(entry.color)}
+              color={entry.color}
+              value={value}
+              least={min}
+              most={max}
+              canAdd={sum < required}
+              disabled={pending}
+              onStep={(delta) =>
                 setDraft((curr) =>
-                  librarySearchToggle(domain, curr, opt.handle),
+                  paymentStep(domain, curr, entry.color, delta),
                 )
               }
-            >
-              {opt.label}
-            </ActionButton>
+            />
           );
         })}
-      </div>
-      {colorOffers.map((offer) => {
-        const current = draft.colors[offer.object];
-        const cardLabel =
-          domain.eligible.find((o) => o.handle === offer.object)?.label ??
-          nameOf(offer.object);
-        return (
-          <div key={`color-${offer.object}`} className={p.subGroup}>
-            <span className={p.promptHint}>Entry color for {cardLabel}</span>
-            <div className={s.decisionRow}>
-              {offer.colors.map((color) => {
-                const active = current === color;
-                return (
-                  <ActionButton
-                    key={color}
-                    treatment="compact-form"
-                    aria-pressed={active}
-                    {...(active ? { icon: <Check /> } : {})}
-                    disabled={pending}
-                    onClick={() =>
-                      setDraft((curr) => ({
-                        ...curr,
-                        colors: { ...curr.colors, [offer.object]: color },
-                      }))
-                    }
-                  >
-                    {manaName(color)}
-                  </ActionButton>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-      {revealOffers.map((offer) => {
-        const current = draft.reveals[offer.object] ?? null;
-        const cardLabel =
-          domain.eligible.find((o) => o.handle === offer.object)?.label ??
-          nameOf(offer.object);
-        return (
-          <div key={`reveal-${offer.object}`} className={p.subGroup}>
-            <span className={p.promptHint}>Reveal for {cardLabel}</span>
-            <div className={s.decisionRow}>
-              <ActionButton
-                treatment="compact-form"
-                aria-pressed={current === null}
-                {...(current === null ? { icon: <Check /> } : {})}
-                disabled={pending}
-                onClick={() =>
-                  setDraft((curr) => ({
-                    ...curr,
-                    reveals: { ...curr.reveals, [offer.object]: null },
-                  }))
-                }
-              >
-                Don’t reveal
-              </ActionButton>
-              {offer.cards.map((cardHandle) => {
-                const active = current === cardHandle;
-                return (
-                  <ActionButton
-                    key={cardHandle}
-                    treatment="compact-form"
-                    aria-pressed={active}
-                    {...(active ? { icon: <Check /> } : {})}
-                    disabled={pending}
-                    onClick={() =>
-                      setDraft((curr) => ({
-                        ...curr,
-                        reveals: {
-                          ...curr.reveals,
-                          [offer.object]: cardHandle,
-                        },
-                      }))
-                    }
-                  >
-                    {nameOf(cardHandle)}
-                  </ActionButton>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !ready}
-          onClick={() => onChoose(librarySearchReply(domain, draft))}
-        >
-          {draft.selected.length === 0
-            ? "Fail to find"
-            : `Confirm (${draft.selected.length})`}
-        </ActionButton>
-      </div>
-    </Card>
+      <AllocationTotal assigned={sum} total={required} unit="mana" />
+    </DecisionWorkspace>
   );
 }
-
 const CAST_KIND_TITLES: Record<CastFaceDomain["kind"], string> = {
   "impulse-cast": "Cast from exile",
   "madness-cast": "Cast for madness",
@@ -782,21 +323,35 @@ const CAST_KIND_TITLES: Record<CastFaceDomain["kind"], string> = {
 
 function CastFaceEditor({
   face,
+  rulesText,
   draft,
   setDraft,
   labelOf,
   pending,
 }: {
   face: CastFaceDomain;
+  rulesText: string | undefined;
   draft: CastDraft;
   setDraft: React.Dispatch<React.SetStateAction<CastDraft>>;
   labelOf: (target: PlayerTarget) => string;
   pending: boolean;
 }): ReactElement {
+  const modeLabels = printedModeLabels(
+    rulesText,
+    face.kind === "impulse-cast" ? face.modes?.modes : undefined,
+  );
+  const modeName = (index: number) =>
+    modeLabels.get(index) ?? `Mode ${index + 1}`;
   const targetlessAlt =
     face.kind === "impulse-cast" &&
     draft.useAlternative &&
     !!face.alternativeTargetless;
+  const cost =
+    face.kind === "impulse-cast" && draft.useAlternative
+      ? face.alternativePrice
+      : face.kind === "impulse-cast" || face.kind === "madness-cast"
+        ? face
+        : null;
 
   return (
     <>
@@ -827,20 +382,25 @@ function CastFaceEditor({
         </div>
       )}
       {face.allowsX && (
-        <div className={s.decisionRow}>
-          <span className={s.decisionLabel}>Value for X</span>
-          <TextField
-            label="Value for X"
-            hideLabel
-            type="number"
-            treatment="compact-form"
-            min={0}
-            value={draft.chosenX}
-            onValueChange={(value) =>
-              setDraft((curr) => ({ ...curr, chosenX: value }))
-            }
-            style={{ width: 96 }}
-          />
+        <NumberChoice
+          label="Value of X"
+          minimum="0"
+          value={draft.chosenX}
+          disabled={pending}
+          onChange={(value) =>
+            setDraft((curr) => ({ ...curr, chosenX: value }))
+          }
+        />
+      )}
+      {face.allowsX && cost && (
+        <div className={p.promptHint}>
+          {draft.useAlternative ? "Alternative cost" : "Base cost"} ·{" "}
+          {[
+            ...(BigInt(cost.generic) > 0n ? [cost.generic + " generic"] : []),
+            ...cost.required.map(
+              (entry) => entry.amount + " " + manaName(entry.color),
+            ),
+          ].join(", ") || "0"}
         </div>
       )}
       {!draft.useAlternative &&
@@ -856,9 +416,7 @@ function CastFaceEditor({
                 : "2 generic";
               return (
                 <div key={symIndex} className={s.decisionRow}>
-                  <span className={s.decisionLabel}>
-                    Symbol {symIndex + 1}
-                  </span>
+                  <span className={s.decisionLabel}>Symbol {symIndex + 1}</span>
                   <span className={s.decisionControls}>
                     <ActionButton
                       treatment="compact-form"
@@ -1013,7 +571,7 @@ function CastFaceEditor({
                       }))
                     }
                   >
-                    Mode {mode.index + 1}
+                    <RulesText text={modeName(mode.index)} />
                   </ActionButton>
                 ))}
               </div>
@@ -1032,7 +590,7 @@ function CastFaceEditor({
                     <ActionButton
                       treatment="compact-form"
                       icon={<Minus />}
-                      aria-label={`Remove choice ${choiceIndex + 1}: Mode ${mode.index + 1}`}
+                      aria-label={`Remove choice ${choiceIndex + 1}: ${modeName(mode.index)}`}
                       disabled={pending}
                       onClick={() =>
                         setDraft((curr) => ({
@@ -1041,7 +599,7 @@ function CastFaceEditor({
                         }))
                       }
                     >
-                      #{choiceIndex + 1} Mode {mode.index + 1}
+                      #{choiceIndex + 1} {modeName(mode.index)}
                     </ActionButton>
                     {mode.targets.map((target) => {
                       const key = playerTargetKey(target);
@@ -1095,41 +653,51 @@ function CastFaceEditor({
           ) : (
             face.modes.modes.map((mode) => {
               const entry = draft.modes.find((m) => m.mode === mode.index);
-              const modeLabel = `Mode ${mode.index + 1}`;
+              const modeLabel = modeName(mode.index);
               const maxTargets = mode.multiple
                 ? mode.multiple[1]
                 : mode.targetRequired
                   ? 1
                   : 0;
               return (
-                <div key={mode.index} className={s.decisionRow}>
-                  <ActionButton
-                    treatment="compact-form"
-                    aria-pressed={!!entry}
-                    {...(entry ? { icon: <Check /> } : {})}
-                    disabled={
-                      pending ||
-                      (!entry && draft.modes.length >= face.modes!.maximum)
-                    }
-                    onClick={() =>
-                      setDraft((curr) => {
-                        const hasMode = curr.modes.some(
-                          (m) => m.mode === mode.index,
-                        );
-                        return {
-                          ...curr,
-                          modes: hasMode
-                            ? curr.modes.filter((m) => m.mode !== mode.index)
-                            : [
-                                ...curr.modes,
-                                { mode: mode.index, targets: [] },
-                              ],
-                        };
-                      })
-                    }
-                  >
-                    {modeLabel}
-                  </ActionButton>
+                <div key={mode.index} className={p.subGroup}>
+                  <div className={stage.option} data-picked={!!entry}>
+                    <button
+                      type="button"
+                      className={stage.effect}
+                      data-choice={mode.index}
+                      aria-pressed={!!entry}
+                      disabled={
+                        pending ||
+                        (!entry &&
+                          face.modes!.maximum > 1 &&
+                          draft.modes.length >= face.modes!.maximum)
+                      }
+                      onClick={() =>
+                        setDraft((curr) => {
+                          const hasMode = curr.modes.some(
+                            (m) => m.mode === mode.index,
+                          );
+                          return {
+                            ...curr,
+                            modes: hasMode
+                              ? curr.modes.filter((m) => m.mode !== mode.index)
+                              : [
+                                  ...(face.modes!.maximum === 1
+                                    ? []
+                                    : curr.modes),
+                                  { mode: mode.index, targets: [] },
+                                ],
+                          };
+                        })
+                      }
+                    >
+                      <span>
+                        <RulesText text={modeLabel} />
+                      </span>
+                      {entry && <Check aria-hidden="true" />}
+                    </button>
+                  </div>
                   {entry &&
                     mode.targets.map((target) => {
                       const key = playerTargetKey(target);
@@ -1203,9 +771,7 @@ function CastFaceEditor({
                     aria-pressed={active}
                     {...(active ? { icon: <Check /> } : {})}
                     disabled={pending}
-                    onClick={() =>
-                      setDraft((curr) => ({ ...curr, target }))
-                    }
+                    onClick={() => setDraft((curr) => ({ ...curr, target }))}
                   >
                     {labelOf(target)}
                   </ActionButton>
@@ -1218,308 +784,143 @@ function CastFaceEditor({
   );
 }
 
+type Route = {
+  id: string;
+  label: string;
+  face: CastFaceDomain;
+  variant?: Parameters<typeof castFaceReply>[3];
+};
+
 function CastChoice({
   domain,
   pool,
   nameOf,
+  cardFace,
   labelOf,
-  subject,
   pending,
   onChoose,
 }: {
-  domain: CastFaceDomain;
+  domain: CastFaceDomain | Domain<"split-cast"> | Domain<"adventure-cast">;
   pool: readonly { color: string; amount: number }[];
 } & Names &
-  Shared): ReactElement {
-  const [draft, setDraft] = useState<CastDraft>(() => initialCastDraft(domain));
-  const ready = castFaceReady(domain, draft);
-  const spellName = nameOf(domain.spell);
-  const title = `${CAST_KIND_TITLES[domain.kind]}: ${spellName}`;
-
-  return (
-    <Card label={title} title={title} subject={subject}>
-      <CastFaceEditor
-        face={domain}
-        draft={draft}
-        setDraft={setDraft}
-        labelOf={labelOf}
+  Shared) {
+  const [route, setRoute] = useState<string | null>(null);
+  const [previous, setPrevious] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, CastDraft>>({});
+  const spell =
+    domain.kind === "split-cast"
+      ? domain.right.spell
+      : domain.kind === "adventure-cast"
+        ? domain.adventure.spell
+        : domain.spell;
+  const name = nameOf(spell);
+  const names = name.split(" // ");
+  const source = cardFace?.(spell) ?? { name };
+  const routes: Route[] = [];
+  if (domain.kind === "split-cast") {
+    if (domain.left)
+      routes.push({
+        id: "left",
+        face: domain.left,
+        label: names.length > 1 ? names[0]! : "Left half",
+        variant: { face: "split-left" },
+      });
+    routes.push({
+      id: "right",
+      face: domain.right,
+      label: names[1] ?? "Right half",
+      variant: { face: "split-right" },
+    });
+  } else if (domain.kind === "adventure-cast") {
+    if (domain.normal)
+      routes.push({
+        id: "normal",
+        face: domain.normal,
+        label: names[0] || "Creature",
+      });
+    routes.push({
+      id: "adventure",
+      face: domain.adventure,
+      label: names[1] ?? "Adventure",
+      variant: { adventure: true },
+    });
+  } else routes.push({ id: "cast", face: domain, label: "Cast " + name });
+  const title =
+    domain.kind === "split-cast" || domain.kind === "adventure-cast"
+      ? "Choose how to cast"
+      : CAST_KIND_TITLES[domain.kind];
+  const active = routes.find((r) => r.id === route);
+  if (!active) {
+    return (
+      <DecisionStage
+        title={title}
+        focusId={previous}
+        selected={previous ? [previous] : []}
+        face={source}
         pending={pending}
-      />
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !ready}
-          onClick={() => onChoose(castFaceReply(domain, draft, pool))}
-        >
-          Cast {spellName}
-        </ActionButton>
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "decline" })}
-        >
-          Decline
-        </ActionButton>
-      </div>
-    </Card>
-  );
-}
-
-function SplitCastChoice({
-  domain,
-  pool,
-  nameOf,
-  labelOf,
-  subject,
-  pending,
-  onChoose,
-}: {
-  domain: Domain<"split-cast">;
-  pool: readonly { color: string; amount: number }[];
-} & Names &
-  Shared): ReactElement {
-  const [side, setSide] = useState<"split-left" | "split-right">(() =>
-    domain.left !== null ? "split-left" : "split-right",
-  );
-  const activeFace =
-    side === "split-left" && domain.left !== null ? domain.left : domain.right;
-  const [leftDraft, setLeftDraft] = useState<CastDraft>(() =>
-    initialCastDraft(domain.left ?? domain.right),
-  );
-  const [rightDraft, setRightDraft] = useState<CastDraft>(() =>
-    initialCastDraft(domain.right),
-  );
-  const draft = side === "split-left" ? leftDraft : rightDraft;
-  const setDraft = side === "split-left" ? setLeftDraft : setRightDraft;
-  const ready = castFaceReady(activeFace, draft);
-  const spellName = nameOf(domain.right.spell);
-
-  return (
-    <Card
-      label="Cast split card"
-      title={`Cast split spell: ${spellName}`}
-      subject={subject}
-    >
-      {domain.left !== null && (
-        <div className={s.decisionRow}>
-          <ActionButton
-            treatment="compact-form"
-            aria-pressed={side === "split-left"}
-            {...(side === "split-left" ? { icon: <Check /> } : {})}
-            disabled={pending}
-            onClick={() => setSide("split-left")}
-          >
-            Left half
-          </ActionButton>
-          <ActionButton
-            treatment="compact-form"
-            aria-pressed={side === "split-right"}
-            {...(side === "split-right" ? { icon: <Check /> } : {})}
-            disabled={pending}
-            onClick={() => setSide("split-right")}
-          >
-            Right half
-          </ActionButton>
-        </div>
-      )}
-      <CastFaceEditor
-        face={activeFace}
-        draft={draft}
-        setDraft={setDraft}
-        labelOf={labelOf}
-        pending={pending}
-      />
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !ready}
-          onClick={() =>
-            onChoose(castFaceReply(activeFace, draft, pool, { face: side }))
+        choices={routes.map(({ id, label }) => ({ id, label }))}
+        onCancel={() => onChoose({ kind: "decline" })}
+        onChoose={(id) => {
+          const chosen = routes.find((r) => r.id === id);
+          if (!chosen) return;
+          const face = chosen.face;
+          if (
+            face.allowsX ||
+            face.targetRequired ||
+            (face.kind === "impulse-cast" &&
+              (face.allowsAlternative ||
+                face.fixedTargets ||
+                face.permanentTargets ||
+                face.modes ||
+                face.hybridSymbols?.length))
+          ) {
+            setRoute(id);
+            return;
           }
-        >
-          Cast {side === "split-left" ? "left half" : "right half"}
-        </ActionButton>
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "decline" })}
-        >
-          Decline
-        </ActionButton>
-      </div>
-    </Card>
-  );
-}
-
-function AdventureCastChoice({
-  domain,
-  pool,
-  nameOf,
-  labelOf,
-  subject,
-  pending,
-  onChoose,
-}: {
-  domain: Domain<"adventure-cast">;
-  pool: readonly { color: string; amount: number }[];
-} & Names &
-  Shared): ReactElement {
-  const [useAdventure, setUseAdventure] = useState<boolean>(
-    () => domain.normal === null,
-  );
-  const activeFace =
-    !useAdventure && domain.normal !== null ? domain.normal : domain.adventure;
-  const [normalDraft, setNormalDraft] = useState<CastDraft>(() =>
-    initialCastDraft(domain.normal ?? domain.adventure),
-  );
-  const [adventureDraft, setAdventureDraft] = useState<CastDraft>(() =>
-    initialCastDraft(domain.adventure),
-  );
-  const draft = useAdventure ? adventureDraft : normalDraft;
-  const setDraft = useAdventure ? setAdventureDraft : setNormalDraft;
-  const ready = castFaceReady(activeFace, draft);
-  const spellName = nameOf(domain.adventure.spell);
-
+          onChoose(
+            castFaceReply(face, initialCastDraft(face), pool, chosen.variant),
+          );
+        }}
+      />
+    );
+  }
+  const { id, face, variant } = active;
+  const draft = drafts[id] ?? initialCastDraft(face);
   return (
-    <Card
-      label="Cast adventure card"
-      title={`Cast spell: ${spellName}`}
-      subject={subject}
+    <DecisionWorkspace
+      title={face.allowsX ? "Choose X" : active.label}
+      face={source}
+      pending={pending}
+      onBack={() => {
+        setPrevious(id);
+        setRoute(null);
+      }}
+      enabled={castFaceReady(face, draft)}
+      onConfirm={() => onChoose(castFaceReply(face, draft, pool, variant))}
     >
-      {domain.normal !== null && (
-        <div className={s.decisionRow}>
-          <ActionButton
-            treatment="compact-form"
-            aria-pressed={!useAdventure}
-            {...(!useAdventure ? { icon: <Check /> } : {})}
-            disabled={pending}
-            onClick={() => setUseAdventure(false)}
-          >
-            Creature / Normal
-          </ActionButton>
-          <ActionButton
-            treatment="compact-form"
-            aria-pressed={useAdventure}
-            {...(useAdventure ? { icon: <Check /> } : {})}
-            disabled={pending}
-            onClick={() => setUseAdventure(true)}
-          >
-            Adventure
-          </ActionButton>
-        </div>
-      )}
       <CastFaceEditor
-        face={activeFace}
+        rulesText={source.rulesText}
+        face={face}
         draft={draft}
-        setDraft={setDraft}
+        setDraft={(update) =>
+          setDrafts((curr) => ({
+            ...curr,
+            [id]:
+              typeof update === "function"
+                ? update(curr[id] ?? initialCastDraft(face))
+                : update,
+          }))
+        }
         labelOf={labelOf}
         pending={pending}
       />
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !ready}
-          onClick={() =>
-            onChoose(
-              castFaceReply(
-                activeFace,
-                draft,
-                pool,
-                useAdventure ? { adventure: true } : undefined,
-              ),
-            )
-          }
-        >
-          Cast {useAdventure ? "Adventure" : spellName}
-        </ActionButton>
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "decline" })}
-        >
-          Decline
-        </ActionButton>
-      </div>
-    </Card>
+    </DecisionWorkspace>
   );
 }
-
-function TriggerModes({
-  domain,
-  labelOf,
-  subject,
-  pending,
-  onChoose,
-}: { domain: Domain<"trigger-modes"> } & Names & Shared): ReactElement {
-  const [draft, setDraft] = useState<ModesDraft>([]);
-  return (
-    <Card
-      label="Choose modes"
-      title={`Choose ${range(domain.minimum, domain.maximum)} ${domain.maximum === 1 ? "mode" : "modes"}`}
-      subject={subject}
-    >
-      {domain.modes.map((mode) => {
-        const entry = draft.find((chosen) => chosen.mode === mode.index);
-        const name = `Mode ${mode.index + 1}`;
-        return (
-          <div
-            key={mode.index}
-            className={s.decisionRow}
-            role="group"
-            aria-label={name}
-          >
-            <ActionButton
-              aria-pressed={!!entry}
-              {...(entry ? { icon: <Check /> } : {})}
-              disabled={pending || (!entry && draft.length >= domain.maximum)}
-              onClick={() => setDraft(toggledMode(domain, draft, mode.index))}
-            >
-              {name}
-            </ActionButton>
-            {entry &&
-              mode.targets.map((target) => {
-                const key = playerTargetKey(target);
-                const isChosen = entry.targets.some(
-                  (other) => playerTargetKey(other) === key,
-                );
-                return (
-                  <ActionButton
-                    key={key}
-                    treatment="compact-form"
-                    aria-pressed={isChosen}
-                    {...(isChosen ? { icon: <Check /> } : {})}
-                    disabled={
-                      pending ||
-                      (!isChosen &&
-                        !modeTargetOpen(domain, draft, mode.index, target))
-                    }
-                    onClick={() =>
-                      setDraft(
-                        toggledModeTarget(domain, draft, mode.index, target),
-                      )
-                    }
-                  >
-                    {labelOf(target)}
-                  </ActionButton>
-                );
-              })}
-          </div>
-        );
-      })}
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !modesReady(domain, draft)}
-          onClick={() => onChoose(modesReply(domain, draft))}
-        >
-          Confirm
-        </ActionButton>
-      </div>
-    </Card>
-  );
-}
-
 function AttackCost({
   domain,
   pool,
-  subject,
+  face,
   pending,
   onChoose,
 }: {
@@ -1528,121 +929,53 @@ function AttackCost({
 } & Shared): ReactElement {
   const symbols = Number(domain.whitePhyrexian);
   const generic = Number(domain.generic);
-  const withMana = attackCostPayment(domain, pool, 0);
-  const withLife =
-    symbols > 0 ? attackCostPayment(domain, pool, symbols) : null;
-  const cost = [
-    generic > 0 ? `${generic} mana` : null,
-    symbols > 0
-      ? `${plural(symbols, "white mana", "white mana")} or ${symbols * 2} life`
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" and ");
-  return (
-    <Card label="Attack cost" title={`Pay ${cost} to attack`} subject={subject}>
-      <div className={s.decisionRow}>
-        <ActionButton
-          emphasis="primary"
-          disabled={pending || !withMana}
-          onClick={() => withMana && onChoose(withMana)}
-        >
-          Pay with mana
-        </ActionButton>
-        {symbols > 0 && (
-          <ActionButton
-            disabled={pending || !withLife}
-            onClick={() => withLife && onChoose(withLife)}
-          >
-            Pay {symbols * 2} life{generic > 0 ? " and mana" : ""}
-          </ActionButton>
-        )}
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "redeclare-keeping-mana" })}
-        >
-          Choose attackers again
-        </ActionButton>
-        <ActionButton
-          disabled={pending}
-          onClick={() => onChoose({ kind: "decline" })}
-        >
-          Don’t pay
-        </ActionButton>
-      </div>
-    </Card>
-  );
-}
-
-function LibraryTop({
-  domain,
-  kind,
-  subject,
-  pending,
-  onChoose,
-}: {
-  domain: Extract<PlayerDecision["domain"], { kind: "library-top" }>;
-  kind: PlayerDecision["kind"];
-  subject: string | undefined;
-  pending: boolean;
-  onChoose: (response: PlayerChoice) => void;
-}): ReactElement {
-  const isSurveil = kind === "surveil";
-  const [secondary, setSecondary] = useState<string[]>([]);
-  const secondaryLabel = isSurveil ? "Graveyard" : "Bottom";
-  const title = isSurveil
-    ? `Surveil ${domain.inspected.length}`
-    : `Scry ${domain.inspected.length}`;
-
-  const toggle = (handle: string) => {
-    setSecondary((curr) =>
-      curr.includes(handle)
-        ? curr.filter((item) => item !== handle)
-        : [...curr, handle],
+  const [life, setLife] = useState("0");
+  const split = Number(life);
+  const label = (paid: number) =>
+    attackCostLabel(generic, symbols - paid, paid * 2);
+  // Large taxes must not produce an unbounded list of combinations.
+  const amounts = symbols > 3 ? [0, symbols] : Array.from({ length: symbols + 1 }, (_, i) => i);
+  const payments = [...new Set(amounts)].filter((n) => Number.isSafeInteger(n) && n >= 0 && n <= symbols)
+    .map((n) => ({ id: String(n), label: label(n), reply: attackCostPayment(domain, pool, n) }));
+  const actions = [
+    { id: "again", label: "Choose attackers again" },
+    { id: "decline", label: "Don’t pay" },
+  ];
+  const [editing, setEditing] = useState(false);
+  if (editing) {
+    const payment = /^\d+$/.test(life) && Number.isSafeInteger(split) ? attackCostPayment(domain, pool, split) : null;
+    return (
+      <DecisionWorkspace title="Pay for white Phyrexian mana" face={face} pending={pending}
+        onBack={() => setEditing(false)} enabled={!!payment}
+        onConfirm={() => { if (payment) onChoose(payment); }}>
+        <NumberChoice label="Symbols paid with life" minimum="0" maximum={String(symbols)}
+          disabled={pending} value={life} onChange={setLife} />
+        <output className={fields.total}>
+          {payment && <span><RulesText text={label(split)} /></span>}
+        </output>
+      </DecisionWorkspace>
     );
-  };
-
-  const submit = () => {
-    const top = domain.inspected
-      .map((item) => item.handle)
-      .filter((handle) => !secondary.includes(handle));
-    if (isSurveil) {
-      onChoose({ kind: "surveil", top, graveyard: secondary });
-    } else {
-      onChoose({ kind: "scry", top, bottom: secondary });
-    }
-  };
-
+  }
   return (
-    <div className={s.decisionCard} role="region" aria-label={title}>
-      <p className={s.decisionTitle}>
-        {title}
-        {subject ? ` · ${subject}` : ""}
-      </p>
-      <div className={s.decisionRow}>
-        {domain.inspected.map((option) => {
-          const moved = secondary.includes(option.handle);
-          return (
-            <ActionButton
-              key={option.handle}
-              aria-pressed={moved}
-              disabled={pending}
-              onClick={() => toggle(option.handle)}
-            >
-              {option.label} ({moved ? secondaryLabel : "Top"})
-            </ActionButton>
-          );
-        })}
-      </div>
-      <div className={s.decisionRow}>
-        <ActionButton emphasis="primary" disabled={pending} onClick={submit}>
-          Confirm {isSurveil ? "surveil" : "scry"}
-        </ActionButton>
-      </div>
-    </div>
+    <DecisionStage
+      title="Pay to attack"
+      face={face}
+      pending={pending}
+      choices={[
+        ...payments.map(({ id, label, reply }) => ({ id, label, disabled: !reply })),
+        ...(symbols > 3 ? [{ id: "split", label: "Split between mana and life" }] : []),
+        ...actions,
+      ]}
+      onChoose={(id) => {
+        const payment = payments.find((p) => p.id === id);
+        if (payment?.reply) onChoose(payment.reply);
+        else if (id === "split") setEditing(true);
+        else if (id === "again") onChoose({ kind: "redeclare-keeping-mana" });
+        else if (id === "decline") onChoose({ kind: "decline" });
+      }}
+    />
   );
 }
-
 /** The kinds of question this file answers. */
 export const BUILT_ANSWERS: ReadonlySet<PlayerDecision["domain"]["kind"]> =
   new Set([
@@ -1672,6 +1005,9 @@ export const BUILT_ANSWERS: ReadonlySet<PlayerDecision["domain"]["kind"]> =
  */
 export function DecisionAnswer({
   decision,
+  subjectFace,
+  faceByName,
+  faceOf,
   pool,
   nameOf,
   labelOf,
@@ -1680,13 +1016,36 @@ export function DecisionAnswer({
   onChoose,
 }: {
   decision: PlayerDecision;
+  subjectFace?: string | undefined;
+  faceByName?: ReadonlyMap<string, string> | undefined;
+  faceOf: (
+    handle: string,
+  ) => { name: string; src: string | undefined; rulesText?: string } | null;
   /** The answering player's unspent mana. */
   pool: readonly { color: string; amount: number }[];
   pending: boolean;
   onChoose: (response: PlayerChoice) => void;
 } & Names): ReactElement | null {
   const domain = decision.domain;
-  const shared = { subject: decision.subjectLabel, pending, onChoose };
+  const cardFace = (handle: string, label?: string) => {
+    const known = faceOf(handle);
+    const name = label || known?.name || nameOf(handle) || "Card";
+    return {
+      name,
+      src: known?.src ?? faceByName?.get(name),
+      rulesText: known?.rulesText,
+    };
+  };
+  const face = decision.subjectLabel
+    ? { name: decision.subjectLabel, src: subjectFace }
+    : null;
+  const shared = {
+    subject: decision.subjectLabel,
+    face,
+    cardFace,
+    pending,
+    onChoose,
+  };
   const names = { nameOf, labelOf, seatNameOf };
   switch (domain.kind) {
     case "ordering":
@@ -1715,14 +1074,22 @@ export function DecisionAnswer({
     case "library-top":
       return <LibraryTop domain={domain} kind={decision.kind} {...shared} />;
     case "trigger-modes":
-      return <TriggerModes domain={domain} {...names} {...shared} />;
+      return (
+        <TriggerModes
+          domain={domain}
+          {...names}
+          {...shared}
+          face={(domain.source ? faceOf(domain.source) : null) ?? face}
+        />
+      );
     case "attack-cost":
       return <AttackCost domain={domain} pool={pool} {...shared} />;
     case "prompt-choice":
       return (
         <PromptChoicePanel
           domain={domain}
-          subject={decision.subjectLabel}
+          face={face}
+          cardFace={cardFace}
           nameOf={nameOf}
           labelOf={labelOf}
           seatNameOf={seatNameOf}
@@ -1735,20 +1102,9 @@ export function DecisionAnswer({
     case "suspended-cast":
     case "rebound-cast":
     case "cascade-cast":
-      return <CastChoice domain={domain} pool={pool} {...names} {...shared} />;
     case "split-cast":
-      return (
-        <SplitCastChoice domain={domain} pool={pool} {...names} {...shared} />
-      );
     case "adventure-cast":
-      return (
-        <AdventureCastChoice
-          domain={domain}
-          pool={pool}
-          {...names}
-          {...shared}
-        />
-      );
+      return <CastChoice domain={domain} pool={pool} {...names} {...shared} />;
     default:
       return null;
   }

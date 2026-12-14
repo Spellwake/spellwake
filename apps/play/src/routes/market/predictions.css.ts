@@ -180,47 +180,6 @@ export const createQuestionTitle = style({
   lineHeight: 1.22,
 });
 
-export const createRuleSegmented = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  padding: "3px",
-  borderRadius: "999px",
-  border: "1px solid rgba(255, 255, 255, 0.11)",
-  backgroundColor: "rgba(255, 255, 255, 0.035)",
-});
-
-export const createRuleSegment = style({
-  appearance: "none",
-  height: "36px",
-  padding: "0 12px",
-  borderRadius: "999px",
-  border: "1px solid transparent",
-  backgroundColor: "transparent",
-  color: "rgba(246, 242, 232, 0.58)",
-  fontFamily: t.font.face,
-  fontSize: "13.5px",
-  fontWeight: 500,
-  whiteSpace: "nowrap",
-  cursor: "pointer",
-  transition: "background-color 140ms ease, color 140ms ease, border-color 140ms ease",
-  selectors: {
-    "&:hover:not(:disabled):not([aria-pressed='true'])": {
-      color: "#f6f2e8",
-    },
-    '&[aria-pressed="true"]': {
-      backgroundColor: "rgba(255, 255, 255, 0.11)",
-      borderColor: "rgba(255, 255, 255, 0.14)",
-      color: "#fbf7ed",
-      fontWeight: 600,
-    },
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-    "&:focus-visible": focus,
-  },
-});
-
 export const createFieldPair = style({
   display: "grid",
   gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",

@@ -1,5 +1,6 @@
 //! Actual frame-to-description mapping. Private native values never become wire IDs.
 use super::*;
+mod trigger_text;
 use spellwake_engine::{
     checks::CheckDecision,
     combat::CombatDecision,
@@ -56,6 +57,7 @@ impl Projection<'_, '_> {
                                     .iter()
                                     .map(|mode| {
                                         Ok(PlayerImpulseMode {
+                                            label: None,
                                             multiple: mode.multiple.map(|(min, max)| [min, max]),
                                             index: mode.index,
                                             target_required: mode.targets.is_some(),
@@ -317,7 +319,8 @@ impl Projection<'_, '_> {
                 )
             }
             spellwake_engine::land::EntryTap::ChooseCardName
-            | spellwake_engine::land::EntryTap::ChooseNonlandCardName => {
+            | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+            | spellwake_engine::land::EntryTap::ChooseCreatureCardName => {
                 let options = names
                     .iter()
                     .enumerate()
@@ -446,6 +449,36 @@ impl Projection<'_, '_> {
                     self.objects_range(candidates, min, candidates.len().min(1))?,
                 )
             }
+            spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. } => {
+                let min = if candidates.is_empty() { 0 } else { 1 };
+                (
+                    DecisionKind::EntryReveal,
+                    self.objects_range(candidates, min, candidates.len().min(1))?,
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseText(kind) => {
+                use crate::player_wire::{PlayerPromptCategory, PlayerPromptDomain};
+                let label = match kind {
+                    spellwake_engine::land::EntryTextChoiceKind::Word => "Choose a word",
+                    spellwake_engine::land::EntryTextChoiceKind::Artist => "Choose an artist",
+                    spellwake_engine::land::EntryTextChoiceKind::Watermark => "Choose a watermark",
+                    spellwake_engine::land::EntryTextChoiceKind::KeywordOrAbilityWord => {
+                        "Choose a keyword or ability word"
+                    }
+                    spellwake_engine::land::EntryTextChoiceKind::PrintedCounterKind => {
+                        "Choose a counter kind"
+                    }
+                };
+                (
+                    DecisionKind::PromptChoice,
+                    PlayerDomain::PromptChoice {
+                        category: PlayerPromptCategory::Generic,
+                        prompt: PlayerPromptDomain::Text {
+                            prompt: label.to_owned(),
+                        },
+                    },
+                )
+            }
             spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
             | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. } => (
                 DecisionKind::EntryReveal,
@@ -506,6 +539,7 @@ impl Projection<'_, '_> {
             objects,
             minimum: count(minimum)?,
             maximum: count(maximum)?,
+            untap_constraints: None,
         })
     }
     fn object_order(&mut self, ids: &[ObjectId]) -> Result<PlayerDomain, NativeProjectionError> {
@@ -946,10 +980,76 @@ impl Projection<'_, '_> {
                 DecisionKind::TransformOrder,
                 self.object_order(f.objects())?,
             ),
-            RuleFrame::UntapKeepTapped(f) => (
-                DecisionKind::SelectResolution,
-                self.objects_range(f.objects(), 0, f.objects().len())?,
-            ),
+            RuleFrame::UntapKeepTapped(f) => {
+                let objects = f
+                    .objects()
+                    .iter()
+                    .map(|id| self.visible_object(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let optional_objects = f
+                    .optional_objects()
+                    .iter()
+                    .map(|id| self.visible_object(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let untap_caps = f
+                    .untap_caps()
+                    .iter()
+                    .map(|(cands, max_u)| {
+                        let candidates = cands
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(crate::player_wire::PlayerUntapCap {
+                            candidates,
+                            max_untap: count(*max_u)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+                let untap_type_choices = f
+                    .untap_type_choices()
+                    .iter()
+                    .map(|(gov, groups)| {
+                        let governed = gov
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let type_groups = groups
+                            .iter()
+                            .map(|g| {
+                                g.iter()
+                                    .map(|id| self.visible_object(*id))
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(crate::player_wire::PlayerUntapTypeChoice {
+                            governed,
+                            type_groups,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+                let default_keep_tapped = f
+                    .sample_valid_keep_tapped()
+                    .into_iter()
+                    .map(|id| self.visible_object(id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let min_keep = f.minimum_keep_tapped();
+                (
+                    DecisionKind::SelectResolution,
+                    PlayerDomain::Objects {
+                        prior_choices: vec![],
+                        prior_votes: vec![],
+                        objects,
+                        minimum: count(min_keep)?,
+                        maximum: count(f.objects().len())?,
+                        untap_constraints: Some(crate::player_wire::PlayerUntapConstraints {
+                            optional_objects,
+                            untap_caps,
+                            untap_type_choices,
+                            default_keep_tapped,
+                        }),
+                    },
+                )
+            }
             RuleFrame::LinkedReturnOrder(f) if source.execution().is_looked_graveyard_order(f) => {
                 let mut objects = Vec::new();
                 let mut labels = Vec::new();
@@ -1407,6 +1507,16 @@ impl Projection<'_, '_> {
                             },
                         )
                     }
+                    DrawReplacementDomain::OrderSources(sources) => {
+                        let targets = sources
+                            .iter()
+                            .map(|&id| self.target(TargetRef::Object(id)))
+                            .collect::<Result<_, _>>()?;
+                        (
+                            DecisionKind::ReplacementChooser,
+                            PlayerDomain::Targets { targets },
+                        )
+                    }
                     DrawReplacementDomain::Dredge(objects) => {
                         let mut options = vec![self.option(
                             NativeReference::DrawLandKind(None),
@@ -1583,6 +1693,16 @@ impl Projection<'_, '_> {
                 )
             }
             RuleFrame::TriggerTarget(frame) if frame.modal().is_some() => {
+                let labels = self.trigger_text(frame.instance())?;
+                let visible_source = source
+                    .execution()
+                    .waiting_triggers()
+                    .find(|item| item.id == frame.instance())
+                    .filter(|item| item.source.object.face_down().is_none())
+                    .map(|item| item.source.object.id())
+                    .filter(|id| self.visible.contains(id))
+                    .map(|id| self.visible_object(id))
+                    .transpose()?;
                 let modal = frame
                     .modal()
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
@@ -1591,6 +1711,7 @@ impl Projection<'_, '_> {
                     .iter()
                     .map(|mode| {
                         Ok(crate::player_wire::PlayerImpulseMode {
+                            label: labels.get(usize::from(mode.index)).cloned(),
                             index: mode.index,
                             target_required: mode.target_required,
                             multiple: mode.multiple.map(|(minimum, maximum)| [minimum, maximum]),
@@ -1605,6 +1726,7 @@ impl Projection<'_, '_> {
                 (
                     DecisionKind::Modes,
                     PlayerDomain::TriggerModes {
+                        source: visible_source,
                         minimum: modal.minimum,
                         maximum: modal.maximum,
                         distinct_targets: modal.distinct_targets,
@@ -1858,6 +1980,36 @@ impl Projection<'_, '_> {
                             .keys()
                             .map(|id| self.visible_object(*id))
                             .collect::<Result<_, _>>()?,
+                    },
+                )
+            }
+            RuleFrame::Combat(CombatDecision::Blockers(frame)) if frame.payment().is_some() => {
+                let cost = frame
+                    .payment()
+                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let choices: Vec<_> = self.scope.source.attack_mana_choices().cloned().collect();
+                let activations = choices
+                    .into_iter()
+                    .map(|choice| {
+                        let source = self
+                            .visible
+                            .contains(&choice.source)
+                            .then(|| self.visible_object(choice.source))
+                            .transpose()?;
+                        Ok(crate::player_wire::PlayerAttackMana {
+                            id: choice.id.0,
+                            source,
+                            reversible: choice.reversible,
+                            depends_on: choice.dependencies.iter().map(|id| id.0).collect(),
+                        })
+                    })
+                    .collect::<Result<_, NativeProjectionError>>()?;
+                (
+                    DecisionKind::DeclareBlockers,
+                    PlayerDomain::AttackCost {
+                        generic: quantity(&cost.generic)?,
+                        white_phyrexian: quantity(&cost.white_phyrexian)?,
+                        activations,
                     },
                 )
             }
@@ -2322,6 +2474,7 @@ impl Projection<'_, '_> {
                 let category = match frame.category {
                     ChoiceCategory::Generic
                     | ChoiceCategory::SourceChosenPermanent
+                    | ChoiceCategory::LifeRedistribution
                     | ChoiceCategory::Guess => PlayerPromptCategory::Generic,
                     ChoiceCategory::Modal => PlayerPromptCategory::Modal,
                     ChoiceCategory::VillainousChoice => PlayerPromptCategory::VillainousChoice,
@@ -2630,6 +2783,9 @@ impl Projection<'_, '_> {
                     spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife {
                         ..
                     } => "Pay life to put the revealed card into its owner's graveyard instead of letting it be drawn.",
+                    spellwake_engine::effects::DrawReplacementDomain::OrderSources(_) => {
+                        "Choose which draw replacement effect applies first."
+                    }
                     spellwake_engine::effects::DrawReplacementDomain::Dredge(_) => {
                         "You may dredge a card from your graveyard instead of drawing a card."
                     }
@@ -2770,17 +2926,33 @@ impl Projection<'_, '_> {
             }
             RuleFrame::TokenAuraChoice(frame) => Some(self.display.token_preview(frame.preview())?),
             RuleFrame::LinkedAuraChoice(frame) => {
-                self.visible_object(frame.object())?;
+                let hidden_search = match self.visible_object(frame.object()) {
+                    Ok(_) => false,
+                    Err(NativeProjectionError::HiddenReference)
+                        if source
+                            .execution()
+                            .pending_search_entry_subjects()
+                            .is_some_and(|(chooser, subjects)| {
+                                chooser == self.scope.binding.actor
+                                    && subjects.contains(&frame.object())
+                            }) =>
+                    {
+                        true
+                    }
+                    Err(error) => return Err(error),
+                };
                 let object = source
                     .execution()
                     .window()
                     .cards()
                     .get(frame.object())
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
-                let program = source
-                    .execution()
-                    .copiable_program(frame.object())
-                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let program = if hidden_search {
+                    source.execution().base_program(frame.object())
+                } else {
+                    source.execution().copiable_program(frame.object())
+                }
+                .ok_or(NativeProjectionError::MissingNativeValue)?;
                 Some(self.display.object(object, program)?.characteristics.name)
             }
             RuleFrame::UntapKeepTapped(_) => {

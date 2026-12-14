@@ -1,8 +1,8 @@
 /**
- * Canonical 11-form procedural 3D sealed Magic product-line specification.
+ * Canonical 16-form procedural 3D sealed Magic product-line specification.
  *
  * Maps all 22 real Magic sealed card product lines (covering 100% of the 4,367
- * MTGJSON v5 sealed SKUs from 1993 Alpha through 2026 Draft Night) onto 11
+ * MTGJSON v5 sealed SKUs from 1993 Alpha through 2026 Draft Night) onto 16
  * reusable sculpted 3D forms driven by full-bleed Scryfall key artwork,
  * official set symbols, Pack Architecture v3 foil pouches, and tactile PBR
  * packaging materials.
@@ -80,6 +80,7 @@ export interface SealedProductSkin {
   /** Optional full Scryfall Commander card image URL displayed inside the Commander Precon window. */
   readonly commanderCardUrl?: string | null;
   /** Optional list of up to 5 Scryfall card image URLs for Secret Lair Drop cards. */
+  readonly revealedCardUrls?:readonly string[];
   readonly dropCardUrls?: readonly (string | null | undefined)[];
   /** Optional official Scryfall SVG set symbol URL. */
   readonly symbolUrl?: string | null;

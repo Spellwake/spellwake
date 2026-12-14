@@ -3,7 +3,7 @@
   "id": "copy-effects/card-copy-zones-permanent-spell-tokens-and-panglacial-copy",
   "title": "Card-copy creation zones (Magar graveyard LKI vs Panoptic Mirror exile vs Garth outside), permanent spell copy tokens not created (CR 111.13/608.3f), and casting a Panglacial Wurm copy from library before SBAs",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

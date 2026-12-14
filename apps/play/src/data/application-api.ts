@@ -166,6 +166,8 @@ import {
   importDeckAckSchema,
   importDeckDispositionSchema,
   importDeckSchema,
+  resolveCubeLinkRequestSchema,
+  resolveCubeLinkResponseSchema,
   resolveDeckLinkRequestSchema,
   resolveDeckLinkResponseSchema,
   ownProfileArtSchema,
@@ -196,7 +198,10 @@ import {
   dmAttachmentMessageSchema,
   openingChoiceResponseSchema,
   playerViewSchema,
-  playerCommandAckSchema,
+  playerChoicePageSchema,
+  type PlayerChoiceQuery,
+  playerCommandResponseSchema,
+  type PlayerCommandResponse,
   developerCardsSchema,
   playerStreamFrameSchema,
   playerReconnectRequestSchema,
@@ -332,6 +337,7 @@ export class ApplicationApi {
     signal?: AbortSignal,
     methodOverride?: "GET" | "POST" | "PATCH" | "DELETE",
     timeoutMs = 15000,
+    extraHeaders?: Record<string, string>,
   ): Promise<ApiResponse<T>> {
     if (
       bearer !== null &&
@@ -347,6 +353,7 @@ export class ApplicationApi {
           ...(input === undefined
             ? {}
             : { "Content-Type": "application/json" }),
+          ...(extraHeaders ?? {}),
         },
         ...(input === undefined ? {} : { body: JSON.stringify(input) }),
         signal: signal
@@ -1206,8 +1213,8 @@ export class ApplicationApi {
       result.data.body === "invalid" &&
       parsed.data.settings.facePrintingId !== undefined
     ) {
-      const { facePrintingId: _ignored, ...legacySettings } =
-        parsed.data.settings;
+      const legacySettings = { ...parsed.data.settings };
+      delete legacySettings.facePrintingId;
       const legacyBody = {
         ...parsed.data,
         settings: legacySettings,
@@ -2065,6 +2072,21 @@ export class ApplicationApi {
       : result;
   }
 
+  gameChoices(
+    bearer: string,
+    request: PlayerChoiceQuery,
+    text: string,
+    signal: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/games/${encodeURIComponent(request.basis.gameId)}/choices`,
+      bearer,
+      playerChoicePageSchema,
+      { request, text },
+      signal,
+    );
+  }
+
   async spectatorGameView(
     bearer: string,
     gameId: string,
@@ -2108,10 +2130,73 @@ export class ApplicationApi {
     return this.request(
       `/v1/games/${encodeURIComponent(gameId)}/commands`,
       bearer,
-      playerCommandAckSchema,
+      playerCommandResponseSchema,
       command,
       signal,
+      undefined,
+      15000,
+      {
+        Accept:
+          "application/vnd.spellwake.command-view+json, application/json",
+      },
     );
+  }
+
+  async gameCastBatch(
+    bearer: string,
+    gameId: string,
+    commands: readonly PlayerCommand[],
+    signal?: AbortSignal,
+  ): Promise<ApiResponse<PlayerCommandResponse> | { status: "unsupported" }> {
+    if (bearer.length < 1 || bearer.length > 16384 || /\s/.test(bearer)) {
+      return { status: "fail", data: { session: "unauthorized" } };
+    }
+    try {
+      const response = await this.transport(
+        `${this.origin}/v1/games/${encodeURIComponent(gameId)}/cast-batch`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${bearer}`,
+            "Content-Type": "application/json",
+            Accept:
+              "application/vnd.spellwake.command-view+json, application/json",
+          },
+          body: JSON.stringify({ commands }),
+          signal: signal
+            ? AbortSignal.any([signal, AbortSignal.timeout(20000)])
+            : AbortSignal.timeout(20000),
+          credentials: "omit",
+          redirect: "error",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        },
+      );
+      let raw: unknown;
+      try {
+        raw = await boundedJson(response);
+      } catch {
+        // Older API servers without /cast-batch respond with an empty 404/405 body.
+        if (response.status === 404 || response.status === 405) {
+          return { status: "unsupported" };
+        }
+        return unavailable;
+      }
+      const parsed = apiResponseSchema(playerCommandResponseSchema).safeParse(raw);
+      if (!parsed.success) {
+        if (response.status === 404 || response.status === 405) {
+          return { status: "unsupported" };
+        }
+        return unavailable;
+      }
+      if (parsed.data.status === "success" && !response.ok) return unavailable;
+      return parsed.data;
+    } catch {
+      if (!signal?.aborted) {
+        console.warn("application_api code=cast_batch_unavailable");
+      }
+      return unavailable;
+    }
   }
 
   async gameStream(
@@ -2608,9 +2693,11 @@ export class ApplicationApi {
     after?: string | null,
     limit = 50,
     signal?: AbortSignal,
+    intentId?: string | null,
   ) {
     const q = new URLSearchParams({ limit: String(limit) });
     if (after) q.set("after", after);
+    if (intentId) q.set("intentId", intentId);
     return this.request(
       `/v1/queue?${q}`,
       bearer,
@@ -4178,11 +4265,9 @@ export class ApplicationApi {
       result.data.body === "invalid" &&
       (input.facePrintingId !== undefined || input.appearance !== undefined)
     ) {
-      const {
-        facePrintingId: _ignoredFacePrinting,
-        appearance: _ignoredAppearance,
-        ...legacyInput
-      } = input;
+      const legacyInput = { ...input };
+      delete legacyInput.facePrintingId;
+      delete legacyInput.appearance;
       return this.request(
         `/v1/cubes/${encodeURIComponent(cubeId)}/revisions`,
         bearer,
@@ -4237,6 +4322,21 @@ export class ApplicationApi {
       signal,
       "DELETE",
     );
+  }
+
+  /** Fetches a public Cube Cobra link and normalizes it to Spellwake cube list text. */
+  resolveCubeLink(bearer: string, url: string) {
+    const parsed = resolveCubeLinkRequestSchema.safeParse({ url });
+    return parsed.success
+      ? this.request(
+          "/v1/cubes/import/link",
+          bearer,
+          resolveCubeLinkResponseSchema,
+          parsed.data,
+        )
+      : Promise.resolve<
+          ApiResponse<z.infer<typeof resolveCubeLinkResponseSchema>>
+        >({ status: "fail", data: { url: "unsupported" } });
   }
 
   /** Parse a CubeCobra plain-text or CSV payload and optionally validate pack collation. */
@@ -4356,6 +4456,38 @@ export class ApplicationApi {
     return this.request("/v1/events", bearer, ackSchema, params, signal);
   }
 
+  submitPhantomAction(
+    bearer: string,
+    eventId: string,
+    itemIds: string[],
+    basics?: Record<string, number>,
+  ) {
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/phantom`,
+      bearer,
+      z.union([
+        z.object({ pickedCount: z.number() }),
+        z.object({ deckRevisionId: identifierSchema }),
+      ]),
+      { itemIds, basics },
+    );
+  }
+
+  submitTournamentDeck(bearer: string, eventId: string, input: {
+    round: number;
+    revisionId: string;
+    main: string[];
+    basics: Record<string, number>;
+    sideBasics: Record<string, number>;
+  }) {
+    return this.request(
+      `/v1/events/${encodeURIComponent(eventId)}/between-rounds`,
+      bearer,
+      z.object({ deckRevisionId: identifierSchema }),
+      input,
+    );
+  }
+
   /** Read one unified event with participants, prize slots, lent decks, and chat messages. */
   readEventDetail(bearer: string, eventId: string, signal?: AbortSignal) {
     const detailSchema = z.strictObject({
@@ -4371,6 +4503,18 @@ export class ApplicationApi {
         .optional()
         .default([]),
       messages: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
+      pairings: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
+      podSeats: z
+        .array(z.record(z.string(), z.unknown()))
+        .optional()
+        .default([]),
+      myDeck: z
         .array(z.record(z.string(), z.unknown()))
         .optional()
         .default([]),
@@ -4474,6 +4618,7 @@ export class ApplicationApi {
       teamRef?: string | null;
       deckRevisionId?: string | null;
       ownedPacksToUse?: number;
+      ownedPackMix?: Record<string, number> | null;
       poolId?: string | null;
       inviteCode?: string | null;
     } = {},
@@ -4688,7 +4833,7 @@ export class ApplicationApi {
     );
   }
 
-  /** Host triggers or cancels the 5-second start countdown. */
+  /** A seated player can stop the countdown and withdraw their readiness. */
   triggerEventCountdown(
     bearer: string,
     eventId: string,
@@ -4856,6 +5001,297 @@ export class ApplicationApi {
       "/v1/me/active-session",
       bearer,
       activeSessionResponseSchema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Submit a private player report (never routed to public bug reports or GitHub). */
+  submitPlayerReport(
+    bearer: string,
+    payload: {
+      reportedAccountId: string;
+      sourceSurface:
+        | "lobby_seat"
+        | "lobby_chat"
+        | "game_seat"
+        | "table_chat"
+        | "direct_message"
+        | "profile";
+      reason:
+        | "harassment"
+        | "abusive_language"
+        | "threats"
+        | "discrimination"
+        | "spam"
+        | "inappropriate_messages"
+        | "preventing_game_start"
+        | "repeated_countdown_stop"
+        | "lobby_disruption"
+        | "other_misconduct";
+      explanation?: string | null;
+      eventId?: string | null;
+      matchId?: string | null;
+      conversationId?: string | null;
+      messageIds?: readonly string[];
+    },
+    signal?: AbortSignal,
+  ) {
+    const receiptSchema = z.strictObject({
+      reportId: identifierSchema,
+      referenceCode: z.string(),
+      deduplicated: z.boolean(),
+    });
+    return this.request(
+      "/v1/reports",
+      bearer,
+      receiptSchema,
+      payload,
+      signal,
+    );
+  }
+
+  /** Read the caller's own submitted player report receipts. */
+  readMyPlayerReports(bearer: string, signal?: AbortSignal) {
+    const schema = z.object({
+      items: z.array(
+        z.object({
+          id: identifierSchema,
+          referenceCode: z.string(),
+          sourceSurface: z.string(),
+          reason: z.string(),
+          status: z.string(),
+          createdAt: z.string(),
+        }),
+      ),
+    });
+    return this.request("/v1/reports/mine", bearer, schema, undefined, signal);
+  }
+
+  /** Read active restrictions, warnings, and appeal statuses on the current account. */
+  readMyAccountRestrictions(bearer: string, signal?: AbortSignal) {
+    const schema = z.object({
+      restrictions: z.array(
+        z.object({
+          id: identifierSchema,
+          scope: z.string(),
+          actionKind: z.string(),
+          reason: z.string(),
+          startsAt: z.string(),
+          expiresAt: z.string().nullable(),
+          liftedAt: z.string().nullable(),
+          isActive: z.boolean(),
+          appeal: z
+            .object({
+              id: identifierSchema,
+              status: z.string(),
+              createdAt: z.string(),
+              reviewedAt: z.string().nullable(),
+              reviewNote: z.string().nullable(),
+            })
+            .nullable(),
+        }),
+      ),
+    });
+    return this.request(
+      "/v1/account/restrictions",
+      bearer,
+      schema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Submit an appeal for a restriction on the caller's account. */
+  submitRestrictionAppeal(
+    bearer: string,
+    restrictionId: string,
+    explanation: string,
+    signal?: AbortSignal,
+  ) {
+    const schema = z.strictObject({
+      appealId: identifierSchema,
+      status: z.string(),
+    });
+    return this.request(
+      `/v1/account/restrictions/${encodeURIComponent(restrictionId)}/appeal`,
+      bearer,
+      schema,
+      { explanation },
+      signal,
+    );
+  }
+
+  /** Verify whether the current signed-in account holds an active moderation role. */
+  readModeratorMe(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/moderation/me",
+      bearer,
+      z.strictObject({ isModerator: z.boolean() }),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: list and filter submitted player reports. */
+  moderationListReports(
+    bearer: string,
+    params?: { status?: string; q?: string },
+    signal?: AbortSignal,
+  ) {
+    const query = new URLSearchParams();
+    if (params?.status) query.set("status", params.status);
+    if (params?.q) query.set("q", params.q);
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    const schema = z.object({
+      items: z.array(
+        z.object({
+          id: identifierSchema,
+          referenceCode: z.string(),
+          status: z.string(),
+          sourceSurface: z.string(),
+          reason: z.string(),
+          reportedAccountId: identifierSchema,
+          reportedUsername: z.string(),
+          reporterUsername: z.string(),
+          assignedModeratorId: identifierSchema.nullable(),
+          assignedUsername: z.string().nullable(),
+          eventId: identifierSchema.nullable(),
+          matchId: identifierSchema.nullable(),
+          createdAt: z.string(),
+          updatedAt: z.string(),
+        }),
+      ),
+    });
+    return this.request(
+      `/v1/moderation/reports${suffix}`,
+      bearer,
+      schema,
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: read full case detail, server-verified evidence, and lobby disruption timeline. */
+  moderationCaseDetail(bearer: string, reportId: string, signal?: AbortSignal) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: assign a moderation case to self. */
+  moderationAssignCase(bearer: string, reportId: string, signal?: AbortSignal) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}/assign`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      {},
+      signal,
+    );
+  }
+
+  /** Staff-only: record an internal note on a moderation case. */
+  moderationAddNote(
+    bearer: string,
+    reportId: string,
+    body: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}/notes`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      { body },
+      signal,
+    );
+  }
+
+  /** Staff-only: dismiss a report, issue a warning, or apply a scoped temporary ban. */
+  moderationResolveCase(
+    bearer: string,
+    reportId: string,
+    payload: {
+      outcome: "dismiss" | "warning" | "temporary_ban";
+      scope?:
+        | "messaging"
+        | "matchmaking"
+        | "event_participation"
+        | "hosting"
+        | "full_suspension";
+      durationMinutes?: number;
+      reason?: string;
+      resolutionNote?: string;
+    },
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/reports/${encodeURIComponent(reportId)}/resolve`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      payload,
+      signal,
+    );
+  }
+
+  /** Staff-only: lift an active restriction early. */
+  moderationLiftRestriction(
+    bearer: string,
+    restrictionId: string,
+    reason?: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/restrictions/${encodeURIComponent(restrictionId)}/lift`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      reason ? { reason } : {},
+      signal,
+    );
+  }
+
+  /** Staff-only: list restriction appeals. */
+  moderationListAppeals(
+    bearer: string,
+    status?: string,
+    signal?: AbortSignal,
+  ) {
+    const suffix = status ? `?status=${encodeURIComponent(status)}` : "";
+    return this.request(
+      `/v1/moderation/appeals${suffix}`,
+      bearer,
+      z.object({ items: z.array(z.record(z.string(), z.unknown())) }),
+      undefined,
+      signal,
+    );
+  }
+
+  /** Staff-only: uphold or reverse an appeal. */
+  moderationDecideAppeal(
+    bearer: string,
+    appealId: string,
+    decision: "upheld" | "reversed",
+    reviewNote?: string,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      `/v1/moderation/appeals/${encodeURIComponent(appealId)}/decide`,
+      bearer,
+      z.record(z.string(), z.unknown()),
+      { decision, ...(reviewNote ? { reviewNote } : {}) },
+      signal,
+    );
+  }
+
+  /** Staff-only: inspect the tamper-resistant moderation audit log. */
+  moderationAuditLog(bearer: string, signal?: AbortSignal) {
+    return this.request(
+      "/v1/moderation/audit",
+      bearer,
+      z.object({ items: z.array(z.record(z.string(), z.unknown())) }),
       undefined,
       signal,
     );

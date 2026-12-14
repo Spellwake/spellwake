@@ -291,11 +291,14 @@ impl GameObjects {
 
     /// Materialize each underlying component when the single permanent leaves. All
     /// resulting cards and tokens receive new identities and revert to their own faces.
+    /// When `commander_split` is `Some(commanders)`, CR 903.9c routes commander components
+    /// to `ObjectDestination::Command` while non-commander components go to `destination`.
     pub(super) fn separate_components(
         &mut self,
         before: &GameObject,
         top_after: &GameObject,
         destination: ObjectDestination,
+        commander_split: Option<&BTreeSet<CardId>>,
     ) -> Result<Vec<ObjectId>, ObjectIdentityError> {
         let Some(combined) = &before.combined else {
             return Ok(Vec::new());
@@ -304,9 +307,23 @@ impl GameObjects {
         for origin in &combined.additional {
             let (id, next_identity) = self.allocate_identity()?;
             let revision = self.next_revision(self.revision)?;
+            let comp_dest = if let Some(commanders) = commander_split
+                && matches!(origin, ObjectOrigin::Card(c) if commanders.contains(c))
+            {
+                ObjectDestination::Command
+            } else {
+                destination
+            };
+            let (comp_zone, comp_controller) = comp_dest.placement(before.owner);
             let mut component = top_after.clone();
             component.id = id;
             component.origin = origin.clone();
+            component.zone = comp_zone;
+            component.controller = comp_controller;
+            component.default_controller = comp_controller;
+            component.tapped = (comp_zone == ObjectZone::Battlefield).then_some(false);
+            component.control_history =
+                (comp_zone == ObjectZone::Battlefield).then(|| ControlHistory::new(revision));
             #[cfg(debug_assertions)]
             {
                 component.developer_printing = component
@@ -315,7 +332,7 @@ impl GameObjects {
             }
             if let Some(card) = component.card_id() {
                 self.by_card.insert(card, id);
-                self.insert_ordered_zone(id, before.owner, destination);
+                self.insert_ordered_zone(id, before.owner, comp_dest);
             }
             self.current.insert(id, component);
             arrivals.push(id);

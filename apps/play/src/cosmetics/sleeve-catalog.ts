@@ -48,7 +48,7 @@ export const CLASSIC_SOLID_SPECS: readonly CosmeticSleeve3DSpec[] =
   ]);
 
 /**
- * Canonical 43-item locked 3D store/default sleeve and card back catalog:
+ * Original store IDs follow the order in the 20261206000500 seed.
  * - 4 Free Default Sleeves (Spellwake Midnight Matte/Gloss, Obsidian Charcoal Matte/Gloss)
  * - 2 Free Default Card Backs (Spellwake Midnight Back, Classic Magic Back)
  * - 1 Promoted Store Card Back ($1.99 Spellwake Gilded Obsidian Back, 2K-baked PBR + fxMode 7)
@@ -59,7 +59,7 @@ export const CLASSIC_SOLID_SPECS: readonly CosmeticSleeve3DSpec[] =
  * The 10 Patreon Exclusive sleeves and card backs live in `PATREON_SLEEVE_AND_BACK_SPECS`
  * below so they resolve cleanly via `resolveSleeve3DSpec` without appearing as paid store items.
  */
-export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
+const ORIGINAL_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   // ---- 4 FREE DEFAULT SLEEVES + 2 FREE DEFAULT CARD BACKS ----
   {
     id: "preview-sleeve-classic",
@@ -256,6 +256,93 @@ export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   },
 ];
 
+/** These UUIDs are stable across display order changes. */
+const PRINTED_BACKS = [
+  {
+    uuid: "e0000008-0001-4000-8000-000000000001",
+    slug: "locksmith",
+    name: "Locksmith",
+    price: "$1.49",
+    notes: "Opposing trefoil keys turn around a red escutcheon.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000002",
+    slug: "the-bellows",
+    name: "The Bellows",
+    price: "$1.49",
+    notes: "Alternating folds of scarlet and apricot meet at a bone pin.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000003",
+    slug: "folded-peaks",
+    name: "Folded Peaks",
+    price: "$1.49",
+    notes: "A ribbon of pale sky separates two angular mountain ranges.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000004",
+    slug: "porcelain-garden",
+    name: "Porcelain Garden",
+    price: "$1.99",
+    notes: "Cobalt vines curl around three ceramic rosettes.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000005",
+    slug: "the-rookery",
+    name: "The Rookery",
+    price: "$1.99",
+    notes: "Twin stairways cross under a vermilion sky.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000006",
+    slug: "two-harbors",
+    name: "Two Harbors",
+    price: "$1.99",
+    notes: "A beam sweeps across the headland to the opposite shore.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000007",
+    slug: "briar-hare",
+    name: "Briar Hare",
+    price: "$1.99",
+    notes: "Two running hares cross a hedge of rose hips.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000008",
+    slug: "moon-gate",
+    name: "Moon Gate",
+    price: "$2.49",
+    notes: "A crescent hangs between pines above the arch of a bridge.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000009",
+    slug: "deep-sound",
+    name: "Deep Sound",
+    price: "$2.49",
+    notes: "Coral squid trail looping tentacles across a midnight sea.",
+  },
+  {
+    uuid: "e0000008-0001-4000-8000-000000000010",
+    slug: "night-orchard",
+    name: "Night Orchard",
+    price: "$2.49",
+    notes: "Split pomegranates set between mirrored olive branches.",
+  },
+] as const;
+
+export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
+  ...ORIGINAL_SLEEVE_AND_BACK_SPECS,
+  ...PRINTED_BACKS.map(({ slug, name, price, notes }): CosmeticSleeve3DSpec => ({
+    id: `store-back-${slug}`,
+    name,
+    price,
+    notes,
+    category: "Store Card Back",
+    finishKind: "bare-card",
+    defaultBackStyle: slug,
+  })),
+];
+
 /**
  * 10 Patreon Exclusive sleeves and card backs (5 tiers x sleeve + card back).
  * Unlocked via `app.tier_cosmetic` — never listed for cash purchase in the store.
@@ -377,19 +464,21 @@ const SPEC_BY_ID = new Map<string, CosmeticSleeve3DSpec>(
   ALL_RESOLVABLE_SLEEVE_AND_BACK_SPECS.map((spec) => [spec.id, spec]),
 );
 
-/** Canonical DB UUIDs for all 37 paid store sleeves and card backs (matching 20261205010000 migration). */
+/** Original IDs 38 to 48 are dice. Printed backs use a separate namespace. */
 export const STORE_SLEEVE_AND_BACK_CANONICAL_IDS: Readonly<
   Record<string, string>
-> = Object.fromEntries(
-  LOCKED_SLEEVE_AND_BACK_SPECS.filter((spec) => spec.price !== "Free").map(
+> = Object.fromEntries([
+  ...ORIGINAL_SLEEVE_AND_BACK_SPECS.filter((spec) => spec.price !== "Free").map(
     (spec, index) => [
       spec.id,
       `e0000005-0001-4000-8000-${String(index + 1).padStart(12, "0")}`,
     ],
   ),
-);
+  ...PRINTED_BACKS.map(({ slug, uuid }) => [`store-back-${slug}`, uuid]),
+]);
 
 const LEGACY_ID_ALIASES: Readonly<Record<string, string>> = {
+  "00000000-0000-4000-8000-000000000001": "preview-back-classic",
   "store-sleeve-blood-red-orig-gloss": "store-solid-blood-red-gloss",
   "00000000-0000-4000-8000-000000000002": "preview-sleeve-classic",
   "00000000-0000-4000-8000-000000000012": "default-sleeve-midnight-gloss",
@@ -423,18 +512,22 @@ export function resolveSleeve3DSpec(
   if (!idOrAssetRef) return null;
   const trimmed = idOrAssetRef.trim();
   if (!trimmed) return null;
-  const direct = SPEC_BY_ID.get(trimmed);
-  if (direct) return direct;
-  const aliased = LEGACY_ID_ALIASES[trimmed];
-  if (aliased) return SPEC_BY_ID.get(aliased) ?? null;
+  const key = trimmed.toLowerCase();
+  return SPEC_BY_ID.get(LEGACY_ID_ALIASES[key] ?? key) ?? null;
+}
 
-  const lower = trimmed.toLowerCase();
-  for (const spec of ALL_RESOLVABLE_SLEEVE_AND_BACK_SPECS) {
-    if (lower === spec.id || lower.includes(spec.id)) {
-      return spec;
-    }
+/** Resolve the visible reverse. An opaque sleeve covers the back. A clear holder exposes it. */
+export function resolveDeckSleeve(deck: {
+  sleeveId: string | null;
+  backId: string | null;
+}): CosmeticSleeve3DSpec | null {
+  if (deck.sleeveId !== null) {
+    const sleeve = resolveSleeve3DSpec(deck.sleeveId);
+    if (!sleeve || sleeve.finishKind === "bare-card") return null;
+    if (sleeve.finishKind !== "clear-rigid-toploader") return sleeve;
   }
-  return null;
+  const back = resolveSleeve3DSpec(deck.backId);
+  return back?.finishKind === "bare-card" ? back : null;
 }
 
 /** Shop catalog items generated directly from the 53 locked 3D sleeve and card back specs. */

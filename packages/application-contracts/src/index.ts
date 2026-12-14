@@ -453,6 +453,20 @@ export type ResolveDeckLinkRequest = z.infer<
 export type ResolveDeckLinkResponse = z.infer<
   typeof resolveDeckLinkResponseSchema
 >;
+export const resolveCubeLinkRequestSchema = z.strictObject({
+  url: z.string().trim().min(1).max(2048),
+});
+export const resolveCubeLinkResponseSchema = z.strictObject({
+  provider: z.enum(["cubecobra"]),
+  name: z.string().max(128).nullable(),
+  text: z.string().min(1).max(2_000_000),
+});
+export type ResolveCubeLinkRequest = z.infer<
+  typeof resolveCubeLinkRequestSchema
+>;
+export type ResolveCubeLinkResponse = z.infer<
+  typeof resolveCubeLinkResponseSchema
+>;
 export const saveDeckSchema = z
   .strictObject({
     requestId: identifierSchema,

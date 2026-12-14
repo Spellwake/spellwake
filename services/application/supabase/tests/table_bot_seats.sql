@@ -17,7 +17,7 @@ BEGIN
  OR NOT has_function_privilege('authenticated','app.add_event_ai_bot_seat(uuid,text,text,uuid,integer)','EXECUTE')
  THEN RAISE EXCEPTION 'Unexpected bot permissions'; END IF;
  SELECT id INTO STRICT fmt FROM app.format WHERE key='commander';
- SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4;
+ SELECT id INTO STRICT profile FROM app.table_profile_revision WHERE key='commander_ffa' AND seat_capacity=4 AND matchmaking_config IS NULL;
  INSERT INTO auth.users(id) VALUES(subject);
  PERFORM test_fixture.seed_auth_authority(subject,gen_random_uuid());
  INSERT INTO app.account(id,auth_subject,username,sign_in_method,created_at,state)

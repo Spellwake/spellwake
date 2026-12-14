@@ -9,7 +9,8 @@ import {
 import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { Paintbrush } from "@spellwake/ui/icons";
 import type { BackdropArt } from "../../lib/backdrop-art";
-import { upscaleBackdropToCanvas } from "../../lib/upscale-backdrop";
+import type { BackdropJob } from "../../lib/backdrop-worker";
+import { computeTargetDimensions } from "../../lib/upscale-backdrop";
 import * as s from "./backdrop.css";
 
 /** Scrim used when there is no artwork, or its brightness cannot be read. */
@@ -20,6 +21,71 @@ const TARGET_LUMINANCE = 0.1;
 const MINIMUM_SCRIM = 0.2;
 const MAXIMUM_SCRIM = 0.88;
 const CROSSFADE_MS = 700;
+
+/** Keep WebGL startup, shader linking and the upscale passes off the input thread. */
+async function prepareArtwork(
+  image: HTMLImageElement,
+  signal: AbortSignal,
+): Promise<HTMLCanvasElement | null> {
+  const target = computeTargetDimensions(image.naturalWidth, image.naturalHeight);
+  if (!target || typeof OffscreenCanvas === "undefined" || typeof Worker === "undefined") {
+    return null;
+  }
+  let worker: Worker | undefined;
+  let source: ImageBitmap | undefined;
+  try {
+    source = await createImageBitmap(image, { imageOrientation: "flipY" });
+    if (signal.aborted) return null;
+    const job: BackdropJob = { image: source, target };
+    const task = new Worker(new URL("../../lib/backdrop-worker.ts", import.meta.url), {
+      type: "module",
+    });
+    worker = task;
+    const bitmap = await new Promise<ImageBitmap | null>((resolve, reject) => {
+      task.onmessage = ({ data }: MessageEvent<ImageBitmap | null>) => resolve(data);
+      task.onerror = reject;
+      task.onmessageerror = reject;
+      signal.onabort = () => resolve(null);
+      task.postMessage(job, [job.image]);
+    });
+    if (!bitmap) return null;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const context = canvas.getContext("2d", { alpha: false });
+      if (!context) return null;
+      // Bake the soft 4px focus blur once on decode instead of running a live CSS
+      // filter pass every frame while the backdrop slowly drifts underneath glass.
+      const bleed = 12;
+      context.filter = "blur(4px)";
+      const hasBakedBlur = context.filter === "blur(4px)";
+      if (hasBakedBlur) {
+        context.drawImage(
+          bitmap,
+          -bleed,
+          -bleed,
+          bitmap.width + bleed * 2,
+          bitmap.height + bleed * 2,
+        );
+        context.filter = "none";
+        canvas.dataset.bakedBlur = "true";
+      } else {
+        context.drawImage(bitmap, 0, 0);
+      }
+      return canvas;
+    } finally {
+      bitmap.close();
+    }
+  } catch (error: unknown) {
+    console.error("Unable to upscale backdrop.", error);
+    return null;
+  } finally {
+    signal.onabort = null;
+    source?.close();
+    worker?.terminate();
+  }
+}
 
 /**
  * Scrim strength for an artwork: dark paintings keep their colour, bright ones
@@ -99,6 +165,7 @@ function BackdropSurface({
         className={className}
         style={style}
         data-ready={isReady}
+        data-baked-blur={layer.canvas.dataset.bakedBlur === "true" || undefined}
       />
     );
   }
@@ -149,7 +216,7 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
   // Decode, measure scrim, and upscale incoming artwork before revealing it.
   useEffect(() => {
     if (!art) return;
-    let isCancelled = false;
+    const controller = new AbortController();
     const loader = new Image();
     loader.crossOrigin = "anonymous";
 
@@ -157,10 +224,10 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
       if (typeof loader.decode === "function") {
         await loader.decode().catch(() => undefined);
       }
-      if (isCancelled) return;
+      if (controller.signal.aborted) return;
       const scrim = scrimFor(loader);
-      const canvas = upscaleBackdropToCanvas(loader);
-      if (isCancelled) return;
+      const canvas = await prepareArtwork(loader, controller.signal);
+      if (controller.signal.aborted) return;
       setReady({ art, scrim, canvas });
     };
 
@@ -168,7 +235,7 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
       void finalize();
     };
     loader.onerror = () => {
-      if (!isCancelled) {
+      if (!controller.signal.aborted) {
         console.error("Backdrop artwork failed to load.");
       }
     };
@@ -181,7 +248,7 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
     }
 
     return () => {
-      isCancelled = true;
+      controller.abort();
       loader.onload = null;
       loader.onerror = null;
     };

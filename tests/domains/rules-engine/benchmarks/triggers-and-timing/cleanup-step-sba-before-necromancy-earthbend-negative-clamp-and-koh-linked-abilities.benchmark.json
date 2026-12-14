@@ -3,7 +3,7 @@
   "id": "triggers-and-timing/cleanup-step-sba-before-necromancy-earthbend-negative-clamp-and-koh-linked-abilities",
   "title": "Cleanup step SBA killing Kudo before Necromancy sacrifices Elesh Norn, negative Earthbend clamping to 0, and Koh linked-ability boundaries",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

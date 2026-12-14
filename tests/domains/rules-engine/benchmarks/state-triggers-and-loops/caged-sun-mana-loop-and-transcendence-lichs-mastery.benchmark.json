@@ -3,7 +3,7 @@
   "id": "state-triggers-and-loops/caged-sun-mana-loop-and-transcendence-lichs-mastery",
   "title": "Caged Sun land mana-ability draw loop and Lich's Mastery + Transcendence state-trigger loop vs instant win",
   "category": "state-triggers-and-loops",
-  "execution_status": "pending-engine",
+  "execution_status": "passing",
   "execution_receipt": null,
   "review_status": "reviewed",
   "rules_edition": {

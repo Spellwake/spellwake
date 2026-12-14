@@ -21,12 +21,14 @@ use crate::player_wire::{
     PlayerTarget, PlayerZoneKind, RulesCount,
 };
 use spellwake_engine::{
+    actions::TimingError,
     characteristics::{EvaluatedCharacteristics, ObjectCharacteristics},
     game::{DecisionReply, GameCommand, GameInput, RuleFrame},
     mana::{HybridAlternative, HybridSymbol, ManaCost, ManaType},
     priority::PriorityPhase,
     program::{CardType, ExileAction, Program, Supertype},
     stack_window::WindowPhase,
+    turn::TurnError,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
@@ -351,13 +353,7 @@ fn parse_hybrid_symbol(sym: &str) -> Option<HybridPip> {
     }
 }
 
-/// One planned mana activation, with optional chosen color for `ChooseColor` abilities.
-#[derive(Clone, PartialEq, Eq)]
-pub struct PlannedTap {
-    pub source: PlayerHandle,
-    pub ability: PlayerHandle,
-    pub chosen_color: Option<ManaColor>,
-}
+pub use crate::player_wire::PlayerManaTap as PlannedTap;
 
 /// Complete solved mana plan: ordered mana taps, exact `PlayerPayment`, and hybrid choices.
 #[derive(Clone, PartialEq, Eq)]
@@ -421,6 +417,8 @@ pub struct CastableSpell {
     pub cost_text: String,
     /// Mana-source object handles an automatic payment plan would tap.
     pub pay_sources: Vec<PlayerHandle>,
+    /// Exact activation and optional color for each automatic tap.
+    pub taps: Vec<PlannedTap>,
     /// Exact `PlayerPayment` required after tapping `pay_sources`.
     pub payment: Option<PlayerPayment>,
     /// Representative verified legal `PlayerAction` (useful for complex casts like X/modal/split/face-down).
@@ -445,6 +443,8 @@ pub struct LegalActionSurface {
     pub castable_spells: Vec<CastableSpell>,
     /// Non-mana activated abilities `(source, ability)` across ALL zones verified legal right now.
     pub activatable_abilities: Vec<(PlayerHandle, PlayerHandle)>,
+    /// Standard activation plans retained from the same successful probe.
+    pub activation_offers: Vec<(PlayerHandle, crate::player_wire::PlayerCastOffer)>,
     /// Verified legal special actions & complex activations (Foretell, Plot, Suspend, Cycle,
     /// Ninjutsu, Transmute, TurnFaceUp, CastFaceDown, Crew/Saddle/Station, CostObjects, Emblems).
     pub special_actions: Vec<PlayerAction>,
@@ -1116,8 +1116,10 @@ pub fn probe_legal_surface(
 
         let native_prog = native_program(scope, &object.handle);
 
-        // Lands can be played from Hand, Graveyard, Exile, Library, Command (even opponent's exiled land!).
-        if zone != PlayerZoneKind::Battlefield
+        // CR 305.3 applies even to flash lands and lands played from other zones.
+        // Leave the separate mana and spell probes available on opponents' turns.
+        if scope.source.execution().window().active_player() == scope.binding.actor
+            && zone != PlayerZoneKind::Battlefield
             && zone != PlayerZoneKind::Stack
             && is_potential_land(object, native_char, native_prog)
             && let Some(land_act) = probe_land_play(scope, object, &own_hand_handles)
@@ -1296,6 +1298,7 @@ pub fn probe_legal_surface(
                 &own_hand_handles,
                 &own_graveyard_handles,
                 &mut out.activatable_abilities,
+                &mut out.activation_offers,
                 &mut out.special_actions,
             );
         }
@@ -1311,13 +1314,42 @@ pub fn probe_legal_surface(
         let native_char = native_characteristics(scope, evaluated.as_ref(), &object.handle);
         let native_prog = native_program(scope, &object.handle);
 
-        // Hand special actions: Foretell, Plot, Suspend
+        // Hand special actions: Foretell, Plot, Suspend, DiscardSpecialAction, Augment
         if zone == PlayerZoneKind::Hand && object.owner_seat_id == snapshot.viewer_seat_id {
             probe_hand_special_actions(
                 scope,
                 snapshot,
                 object,
                 native_prog,
+                &own_battlefield_creatures,
+                &out.mana_sources,
+                &mut out.special_actions,
+            );
+        }
+
+        // Outside-the-game / Command-zone companion special actions (CR 103.2b / 116.2g / 702.139a)
+        if matches!(
+            zone,
+            PlayerZoneKind::OutsideTheGame | PlayerZoneKind::Command
+        ) && object.owner_seat_id == snapshot.viewer_seat_id
+        {
+            probe_companion_special_actions(
+                scope,
+                snapshot,
+                object,
+                native_prog,
+                &out.mana_sources,
+                &mut out.special_actions,
+            );
+        }
+
+        // Battlefield ignorable static abilities (CR 116.2e, e.g. Leonin Arbiter `{2}`)
+        if zone == PlayerZoneKind::Battlefield {
+            probe_pay_to_ignore_static(
+                scope,
+                snapshot,
+                object,
+                native_char,
                 &out.mana_sources,
                 &mut out.special_actions,
             );
@@ -1474,8 +1506,22 @@ fn probe_land_play(
     let basic = PlayerAction::PlayLand {
         source: object.handle.clone(),
     };
-    if propose_single(scope, &basic).is_ok() {
+    let Err(error) = propose_single(scope, &basic) else {
         return Some(basic);
+    };
+    // All three land commands check the same turn allowance and land timing
+    // before processing an entry choice. Keep probing other lands: a flash
+    // land can be legal in the exact window where an ordinary land failed.
+    if matches!(
+        error.native_error(),
+        Some(
+            GameError::Turn(TurnError::LandLimitReached)
+                | GameError::Effect(EffectError::Timing(
+                    TimingError::MainPhaseRequired | TimingError::StackNotEmpty
+                ))
+        )
+    ) {
+        return None;
     }
     // Entry-color lands (e.g. "As ~ enters, choose a color").
     for color in [
@@ -1743,9 +1789,13 @@ fn probe_spell_object(
     } else {
         standard_costs.push((base_cost.clone(), false));
     }
-    if zone == PlayerZoneKind::Graveyard && !base_cost.has_x {
-        // Granted flashback (e.g. Snapcaster Mage) MUST route via CastWithResources
-        // because translate.rs only preserves `use_granted_flashback` on CastWithResources.
+    if zone == PlayerZoneKind::Graveyard
+        && !base_cost.has_x
+        && native_prog.is_none_or(|p| p.flashback.is_some() || p.split.is_some())
+    {
+        // The engine selects granted flashback automatically in the absence
+        // of printed flashback. Probe the explicit override when both prices
+        // can apply, including a split card with flashback on its selected half.
         standard_costs.push((base_cost.clone(), true));
     }
 
@@ -2275,7 +2325,7 @@ fn probe_standard_cast_with_plan(
         });
     }
 
-    let accepted = probe_candidates_with_plan(scope, plan, &candidates);
+    let accepted = probe_cast_targets(scope, plan, &candidates);
     if accepted.is_empty() {
         return None;
     }
@@ -2293,6 +2343,7 @@ fn probe_standard_cast_with_plan(
         legal_targets,
         cost_text: cost_text.to_owned(),
         pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
         payment: payment_opt,
         sample_action,
     })
@@ -2344,7 +2395,7 @@ fn probe_cast_with_resources_simple(
         candidates.push(make_action(Some(target.clone())));
     }
 
-    let accepted = probe_candidates_with_plan(scope, plan, &candidates);
+    let accepted = probe_cast_targets(scope, plan, &candidates);
     if accepted.is_empty() {
         return None;
     }
@@ -2362,6 +2413,7 @@ fn probe_cast_with_resources_simple(
         legal_targets,
         cost_text: cost_text.to_owned(),
         pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
         payment: payment_opt,
         sample_action,
     })
@@ -2449,6 +2501,7 @@ fn probe_modal_spell(
         legal_targets: Vec::new(),
         cost_text: cost_text.to_owned(),
         pay_sources: plan.pay_source_handles(),
+        taps: plan.taps.clone(),
         payment: payment_opt,
         sample_action: Some(candidates[first].clone()),
     })
@@ -2512,6 +2565,7 @@ fn probe_activated_ability(
     own_hand_handles: &[PlayerHandle],
     own_graveyard_handles: &[PlayerHandle],
     activatable_abilities: &mut Vec<(PlayerHandle, PlayerHandle)>,
+    activation_offers: &mut Vec<(PlayerHandle, crate::player_wire::PlayerCastOffer)>,
     special_actions: &mut Vec<PlayerAction>,
 ) {
     // Resolve native `ActivatedAbility` when available to obtain exact mana cost and flags.
@@ -2689,7 +2743,25 @@ fn probe_activated_ability(
             payment: payment_opt.clone(),
         });
     }
-    if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+    let accepted = probe_candidates_with_plan(scope, &plan, &candidates);
+    if !accepted.is_empty() {
+        let targets = (!accepted.contains(&0)).then(|| {
+            accepted
+                .into_iter()
+                .map(|i| candidate_targets[i - 1].clone())
+                .collect()
+        });
+        activation_offers.push((
+            ability.handle.clone(),
+            crate::player_wire::PlayerCastOffer {
+                source: object.handle.clone(),
+                targets,
+                cost: String::new(),
+                pay_sources: plan.pay_source_handles(),
+                taps: plan.taps,
+                payment: payment_opt,
+            },
+        ));
         activatable_abilities.push((object.handle.clone(), ability.handle.clone()));
         return;
     }
@@ -2831,11 +2903,13 @@ fn parse_ability_label_mana_cost(label: &str) -> ParsedManaCost {
     ParsedManaCost::parse(prefix)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn probe_hand_special_actions(
     scope: &NativeScope<'_>,
     snapshot: &PlayerSnapshot,
     object: &PlayerObject,
     native_prog: Option<&Program>,
+    own_battlefield_creatures: &[PlayerHandle],
     mana_sources: &[ManaSourceInfo],
     special_actions: &mut Vec<PlayerAction>,
 ) {
@@ -2916,6 +2990,144 @@ fn probe_hand_special_actions(
         };
         if propose_single(scope, &action).is_ok() {
             special_actions.push(action);
+        }
+    }
+
+    // Unstable Augment from hand onto an own Host creature on the battlefield.
+    if let Some(aug) = native_prog.and_then(|p| p.augment.as_deref()) {
+        let cost = ParsedManaCost::from_native(&aug.cost, &[], 0);
+        if let Some(plan) = solve_mana_plan(&cost, snapshot, mana_sources) {
+            let pay = if plan.payment.spend.is_empty() {
+                None
+            } else {
+                Some(plan.payment.clone())
+            };
+            let candidates: Vec<PlayerAction> = own_battlefield_creatures
+                .iter()
+                .map(|host| PlayerAction::Augment {
+                    source: object.handle.clone(),
+                    host: host.clone(),
+                    payment: pay.clone(),
+                })
+                .collect();
+            if !candidates.is_empty() {
+                for valid_idx in probe_candidates_with_plan(scope, &plan, &candidates) {
+                    special_actions.push(candidates[valid_idx].clone());
+                }
+            }
+        }
+    }
+}
+
+fn probe_companion_special_actions(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    native_prog: Option<&Program>,
+    mana_sources: &[ManaSourceInfo],
+    special_actions: &mut Vec<PlayerAction>,
+) {
+    let has_companion = native_prog.is_some_and(|p| {
+        p.continuous
+            .iter()
+            .chain(&p.additional_battlefield_abilities)
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::Companion { .. }
+                )
+            })
+    });
+    if !has_companion {
+        return;
+    }
+    let reveal = PlayerAction::RevealCompanion {
+        card: object.handle.clone(),
+    };
+    if propose_single(scope, &reveal).is_ok() {
+        special_actions.push(reveal);
+    }
+    let cost = ParsedManaCost::from_native(&ManaCost::generic(3.into()), &[], 0);
+    if let Some(plan) = solve_mana_plan(&cost, snapshot, mana_sources) {
+        let pay = if plan.payment.spend.is_empty() {
+            None
+        } else {
+            Some(plan.payment.clone())
+        };
+        let candidates = [PlayerAction::CompanionPutIntoHand {
+            card: object.handle.clone(),
+            payment: pay,
+        }];
+        if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+            special_actions.push(candidates[0].clone());
+        }
+    }
+}
+
+fn probe_pay_to_ignore_static(
+    scope: &NativeScope<'_>,
+    snapshot: &PlayerSnapshot,
+    object: &PlayerObject,
+    native_char: Option<&ObjectCharacteristics>,
+    mana_sources: &[ManaSourceInfo],
+    special_actions: &mut Vec<PlayerAction>,
+) {
+    let Some(ch) = native_char else {
+        return;
+    };
+    for ab in ch
+        .printed_text
+        .continuous
+        .iter()
+        .chain(&ch.printed_text.additional_battlefield_abilities)
+    {
+        let is_active = ch.abilities.continuous == Some(ab.id())
+            || ch
+                .abilities
+                .additional_battlefield_abilities
+                .contains(&ab.id());
+        if !is_active {
+            continue;
+        }
+        let spellwake_engine::characteristics::StaticContinuousAbility::IgnorableStatic {
+            id,
+            cost,
+            ..
+        } = ab
+        else {
+            continue;
+        };
+        match cost.as_ref() {
+            spellwake_engine::activated::ExtraActivationCost::PayMana(mc) => {
+                let parsed = ParsedManaCost::from_native(mc, &[], 0);
+                if let Some(plan) = solve_mana_plan(&parsed, snapshot, mana_sources) {
+                    let pay = if plan.payment.spend.is_empty() {
+                        None
+                    } else {
+                        Some(plan.payment.clone())
+                    };
+                    let candidates = [PlayerAction::PayToIgnoreStatic {
+                        source: object.handle.clone(),
+                        ability: id.0,
+                        payment: pay,
+                    }];
+                    if !probe_candidates_with_plan(scope, &plan, &candidates).is_empty() {
+                        special_actions.push(candidates[0].clone());
+                    }
+                }
+            }
+            spellwake_engine::activated::ExtraActivationCost::SacrificePermanent { .. }
+            | spellwake_engine::activated::ExtraActivationCost::ExileObjects { .. } => {
+                let cand = PlayerAction::PayToIgnoreStatic {
+                    source: object.handle.clone(),
+                    ability: id.0,
+                    payment: None,
+                };
+                if propose_single(scope, &cand).is_ok() {
+                    special_actions.push(cand);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -3051,6 +3263,47 @@ fn probe_candidates_with_plan(
     plan: &ManaPlan,
     candidates: &[PlayerAction],
 ) -> Vec<usize> {
+    probe_plan(scope, plan, candidates, |_, _| false)
+}
+
+/// Only these two cast builders vary the target while keeping the source,
+/// face, modes, resources and exact post-tap state constant. A failed zone
+/// check precedes all target processing in `cast_in_context`. Do not apply
+/// this shortcut to groups that also vary modes, costs or activation origins.
+fn probe_cast_targets(
+    scope: &NativeScope<'_>,
+    plan: &ManaPlan,
+    candidates: &[PlayerAction],
+) -> Vec<usize> {
+    probe_plan(scope, plan, candidates, |action, error| {
+        match error.native_error() {
+            Some(GameError::Effect(
+                EffectError::NotOwnHand | EffectError::CastingFromZoneProhibited,
+            )) => true,
+            Some(GameError::Effect(EffectError::Timing(
+                TimingError::NotActivePlayer
+                | TimingError::MainPhaseRequired
+                | TimingError::StackNotEmpty,
+            ))) => {
+                // A qualifying target can grant flash (e.g. Timely Ward).
+                // Restrict timing pruning to the ordinary, fixed front face.
+                matches!(action, PlayerAction::CastUntargeted { source, .. }
+                    if native_program(scope, source).is_some_and(|prog|
+                        prog.split.is_none()
+                            && !prog.has_type(CardType::Land)
+                            && !matches!(prog.conditional_flash, Some(spellwake_engine::program::SelfFlashPermission::IfTargets(_)))))
+            }
+            _ => false,
+        }
+    })
+}
+
+fn probe_plan(
+    scope: &NativeScope<'_>,
+    plan: &ManaPlan,
+    candidates: &[PlayerAction],
+    exhausted: impl Fn(&PlayerAction, &NativeBridgeError) -> bool,
+) -> Vec<usize> {
     if candidates.is_empty() || plan.taps.len() > MAX_CAST_BATCH_TAPS {
         return Vec::new();
     }
@@ -3059,8 +3312,10 @@ fn probe_candidates_with_plan(
     if plan.taps.is_empty() {
         let mut accepted = Vec::new();
         for (idx, candidate) in candidates.iter().enumerate() {
-            if propose_single(scope, candidate).is_ok() {
-                accepted.push(idx);
+            match propose_single(scope, candidate) {
+                Ok(_) => accepted.push(idx),
+                Err(error) if idx == 0 && exhausted(candidate, &error) => break,
+                Err(_) => {}
             }
         }
         return accepted;
@@ -3105,11 +3360,11 @@ fn probe_candidates_with_plan(
         // Automatically resolve `RuleFrame::ManaColor` on the cloned read-only probe state.
         if let Some(pending) = state.pending_decision() {
             if let RuleFrame::ManaColor(frame) = pending.frame() {
+                // Only advertise a payment the client can complete without a new choice.
                 let desired = tap
                     .chosen_color
                     .map(native_mana_color)
-                    .filter(|c| frame.colors().contains(c))
-                    .or_else(|| frame.colors().iter().next().copied());
+                    .filter(|c| frame.colors().contains(c));
                 let Some(color) = desired else {
                     return Vec::new();
                 };
@@ -3144,6 +3399,16 @@ fn probe_candidates_with_plan(
         collect_action_handles(candidate, &mut handles);
         let mut refs_ok = true;
         for handle in handles {
+            // This post-payment state is immutable across the candidate
+            // group. In particular, avoid re-evaluating all characteristics
+            // for the same activated ability once per target.
+            if post_scope
+                .references
+                .iter()
+                .any(|(existing, _)| existing == handle)
+            {
+                continue;
+            }
             let Ok(reference) = scope.reference(handle) else {
                 refs_ok = false;
                 break;
@@ -3152,19 +3417,15 @@ fn probe_candidates_with_plan(
                 refs_ok = false;
                 break;
             }
-            if !post_scope
-                .references
-                .iter()
-                .any(|(existing, _)| existing == handle)
-            {
-                post_scope.references.push((handle.clone(), reference));
-            }
+            post_scope.references.push((handle.clone(), reference));
         }
         if !refs_ok {
             continue;
         }
-        if propose_single(&post_scope, candidate).is_ok() {
-            accepted.push(idx);
+        match propose_single(&post_scope, candidate) {
+            Ok(_) => accepted.push(idx),
+            Err(error) if idx == 0 && exhausted(candidate, &error) => break,
+            Err(_) => {}
         }
     }
     accepted
@@ -3256,8 +3517,27 @@ fn collect_action_handles<'a>(action: &'a PlayerAction, out: &mut Vec<&'a Player
         }
         | PlayerAction::Foretell { source, payment }
         | PlayerAction::Plot { source, payment }
-        | PlayerAction::Suspend { source, payment } => {
+        | PlayerAction::Suspend { source, payment }
+        | PlayerAction::PayToIgnoreStatic {
+            source, payment, ..
+        } => {
             out.push(source);
+            collect_payment_handles(payment, out);
+        }
+        PlayerAction::RevealCompanion { card } => {
+            out.push(card);
+        }
+        PlayerAction::CompanionPutIntoHand { card, payment } => {
+            out.push(card);
+            collect_payment_handles(payment, out);
+        }
+        PlayerAction::Augment {
+            source,
+            host,
+            payment,
+        } => {
+            out.push(source);
+            out.push(host);
             collect_payment_handles(payment, out);
         }
         PlayerAction::TurnFaceUp {

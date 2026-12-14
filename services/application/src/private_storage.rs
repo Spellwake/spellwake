@@ -135,7 +135,7 @@ pub(crate) fn private_bucket(backend: &BackendClient, bucket: &str) -> Result<()
         .timeout(std::time::Duration::from_secs(30))
         .send()?;
     if !response.status().is_success() {
-        return Err(StorageError::Contract);
+        return Err(StorageError::Status(response.status()));
     }
     let body = bounded_body(response, 1024 * 1024).map_err(StorageError::Read)?;
     let Object(meta) =
@@ -264,7 +264,7 @@ fn present_object(response: Response) -> Result<Option<Response>, StorageError> 
         };
     }
     if !response.status().is_success() {
-        return Err(StorageError::Contract);
+        return Err(StorageError::Status(response.status()));
     }
     Ok(Some(response))
 }

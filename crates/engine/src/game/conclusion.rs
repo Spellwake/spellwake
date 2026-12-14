@@ -179,6 +179,29 @@ impl GameState {
         true
     }
 
+    /// CR 104.4b / 732.4: Conclude the game in a draw when a mandatory loop repeats without
+    /// player intervention or bound (e.g. Endangered Armodon + Assault Suit, Transcendence +
+    /// Lich's Mastery, or an uninterruptible triggered mana ability loop).
+    pub(super) fn finalize_mandatory_loop_draw(&mut self, facts: &mut TransitionFacts) {
+        if self.conclusion.is_some() {
+            return;
+        }
+        let conclusion = GameConclusion {
+            face_down_reveals: self.terminal_face_down_reveals(),
+            outcome: GameOutcome::Draw,
+            cause: GameConclusionCause::CheckedLosses {
+                players: BTreeSet::new(),
+            },
+            earlier_departures: BTreeSet::new(),
+        };
+        self.pending = None;
+        self.conclusion = Some(conclusion.clone());
+        facts
+            .rules_journal
+            .records
+            .push(crate::occurrence::RulesRecord::GameConcluded { conclusion });
+    }
+
     /// A checked loss ends the game once at most one participant (or one team / winning role) survives.
     pub(super) fn finalize_checked_losses(&mut self) {
         if self.conclusion.is_some() {

@@ -855,11 +855,19 @@ pub struct EntryModifiers {
     pub as_shields: bool,
     pub with_counter: Option<(CounterKind, u16)>,
     pub attached_to: Option<Box<SubjectRef>>,
+    /// CR 509.4b: Token or creature put onto the battlefield blocking a specific attacking creature
+    /// (e.g. Flash Foliage).
+    #[serde(default)]
+    pub blocking: Option<Box<SubjectRef>>,
+    /// CR 508.4: Specific player (and optional "or a planeswalker they control") that a token or
+    /// permanent enters tapped and attacking (e.g. Adeline, Resplendent Cathar).
+    #[serde(default)]
+    pub attacking_defender: Option<(PlayerRef, bool)>,
 }
 
 /// Bitflags for `ObjectFilter`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct FilterFlags(pub u32);
+pub struct FilterFlags(pub u64);
 
 impl FilterFlags {
     pub const EMPTY: Self = Self(0);
@@ -895,6 +903,9 @@ impl FilterFlags {
     pub const STICKERED: Self = Self(1 << 29);
     pub const RENOWNED: Self = Self(1 << 30);
     pub const NOT_ON_BATTLEFIELD: Self = Self(1 << 31);
+    /// Candidate card was exiled by the acting/grantee player themselves
+    /// (e.g. "players may play cards they exiled this way", as opposed to shared "cards exiled this way").
+    pub const EXILED_BY_ACTING_PLAYER: Self = Self(1 << 32);
 
     #[must_use]
     pub const fn union(self, other: Self) -> Self {
@@ -1019,6 +1030,9 @@ pub struct StatBound {
 pub enum FilterPredicate {
     AnyOf(Vec<ObjectFilter>),
     AttachedTo(Box<SubjectRef>),
+    /// Candidate permanent is the permanent that this Aura/Equipment/Fortification is attached to
+    /// (e.g. "enchanted creature's activated abilities cost ...").
+    IsAttachedHost,
     /// Candidate permanent has an attachment matching the inner filter attached to it
     /// (e.g. "a creature with a Communicator attached to it").
     HasAttached(Box<ObjectFilter>),
@@ -1669,6 +1683,9 @@ pub enum AnaphoraRef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubjectRef {
     SelfObject,
+    /// CR 201.5 / 201.5b: Outer granting permanent's own name referenced inside a
+    /// quoted granted ability (e.g. Rakdos Riteknife's `"Put a blood counter on ~"`).
+    GrantingSource,
     Anaphora(AnaphoraRef),
     AnyTarget,
     AnyTargetCounted {

@@ -937,7 +937,8 @@ fn body(change: CreatureTypeTextChange, value: &mut ExecutableBody) {
                     | crate::toolbox::PromptDomain::PrintedCounterKind
                     | crate::toolbox::PromptDomain::YesNo { .. }
                     | crate::toolbox::PromptDomain::Text { .. }
-                    | crate::toolbox::PromptDomain::RandomOption { .. } => {}
+                    | crate::toolbox::PromptDomain::RandomOption { .. }
+                    | crate::toolbox::PromptDomain::RandomNumber { .. } => {}
                 }
                 for branch in &mut spec.option_branches {
                     body(change, branch);
@@ -1080,7 +1081,7 @@ fn rewrite_selector_word_change(change: &WordTextChange, sel: &mut PermanentSele
     }
 }
 
-fn rewrite_body_color_words(
+pub(crate) fn rewrite_body_color_words(
     from: Option<Color>,
     to: Color,
     body: &mut crate::program::ExecutableBody,
@@ -1102,6 +1103,44 @@ fn rewrite_body_color_words(
             permanent.rewrite_color_word(from, to);
         }
         _ => {}
+    }
+    let rewrite_color_set = |colors: &mut BTreeSet<Color>| match from {
+        Some(f) => {
+            if colors.remove(&f) {
+                colors.insert(to);
+            }
+        }
+        None => {
+            if !colors.is_empty() {
+                colors.clear();
+                colors.insert(to);
+            }
+        }
+    };
+    for instr in &mut body.instructions {
+        match instr {
+            crate::program::Instruction::CreateTokens { creations } => {
+                for creation in creations {
+                    creation.definition.rewrite_color_word(from, to);
+                }
+            }
+            crate::program::Instruction::ApplyContinuous(spec) => {
+                if let crate::toolbox::ContinuousPayload::ResolvedParts(parts) = &mut spec.payload {
+                    for part in &mut parts.0 {
+                        if let ResolvedPartSpec::Color(op) = part {
+                            match op {
+                                super::ColorOperation::Set(colors)
+                                | super::ColorOperation::Add(colors)
+                                | super::ColorOperation::Remove(colors) => {
+                                    rewrite_color_set(colors);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -1200,7 +1239,16 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
                 rewrite_body_color_words(Some(*from), *to, &mut ability.body);
             }
             for ability in &mut object.printed_text.triggered {
+                ability.condition.rewrite_color_word(Some(*from), *to);
                 rewrite_body_color_words(Some(*from), *to, &mut ability.body);
+            }
+            for ability in object
+                .printed_text
+                .continuous
+                .iter_mut()
+                .chain(&mut object.printed_text.additional_battlefield_abilities)
+            {
+                ability.rewrite_color_word_in_rule(Some(*from), *to);
             }
         }
         WordTextChange::AllColorsTo(to) => {
@@ -1223,7 +1271,16 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
                 rewrite_body_color_words(None, *to, &mut ability.body);
             }
             for ability in &mut object.printed_text.triggered {
+                ability.condition.rewrite_color_word(None, *to);
                 rewrite_body_color_words(None, *to, &mut ability.body);
+            }
+            for ability in object
+                .printed_text
+                .continuous
+                .iter_mut()
+                .chain(&mut object.printed_text.additional_battlefield_abilities)
+            {
+                ability.rewrite_color_word_in_rule(None, *to);
             }
         }
         WordTextChange::BasicLandType { from, to } => {
@@ -1234,6 +1291,51 @@ pub(super) fn apply_word_change(change: &WordTextChange, object: &mut ObjectChar
             let to_kw = basic_landwalk_keyword(*to);
             if object.keywords.remove(&from_kw) {
                 object.keywords.insert(to_kw);
+            }
+            // CR 612.1, 612.2, 305.6: Text-changing effects change basic land type words
+            // in the type line (preserving the card's name) and update intrinsic basic-land mana.
+            if object.current_land_subtypes.remove(&from.land_type()) {
+                object.current_land_subtypes.insert(to.land_type());
+                if object.intrinsic_mana.remove(from) {
+                    object.intrinsic_mana.insert(*to);
+                }
+            }
+            let from_lt = from.land_type();
+            let to_lt = to.land_type();
+            let rewrite_land_op =
+                |op: &mut SubtypeOperation<StaticLandSubtypeOperand, crate::land::LandType>| {
+                    match op {
+                        SubtypeOperation::Add(StaticLandSubtypeOperand::Literal(set))
+                        | SubtypeOperation::Set(StaticLandSubtypeOperand::Literal(set))
+                        | SubtypeOperation::Remove(set) => {
+                            if set.remove(&from_lt) {
+                                set.insert(to_lt);
+                            }
+                        }
+                        _ => {}
+                    }
+                };
+            for ability in object
+                .printed_text
+                .continuous
+                .iter_mut()
+                .chain(&mut object.printed_text.additional_battlefield_abilities)
+            {
+                if let StaticContinuousAbility::Battlefield {
+                    selector, parts, ..
+                } = ability
+                {
+                    rewrite_selector_word_change(change, selector);
+                    for part in &mut parts.0 {
+                        match part {
+                            StaticPart::Type(tc)
+                            | StaticPart::TypeWithSubtypes { base: tc, .. } => {
+                                rewrite_land_op(&mut tc.land_subtypes);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
             }
         }
         WordTextChange::ReplaceTextBox(snapshot) => {

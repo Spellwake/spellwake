@@ -16,6 +16,10 @@ use crate::v2::parser::{PResult, TokenStream, try_parse};
 
 fn try_parse_controller_of_subject(ts: &mut TokenStream<'_>) -> Option<SubjectRef> {
     let cp = ts.checkpoint();
+    if ts.eat_phrase(&["granting", "source", "'s", "controller"]) {
+        return Some(SubjectRef::GrantingSource);
+    }
+    ts.restore(cp);
     if ts.eat_tilde() && ts.eat_phrase(&["'s", "controller"]) {
         return Some(SubjectRef::SelfObject);
     }
@@ -2070,6 +2074,9 @@ pub fn parse_subject_ref(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
         }
         ts.restore(cp);
     }
+    if ts.eat_phrase(&["granting", "source"]) {
+        return Ok(SubjectRef::GrantingSource);
+    }
     if ts.eat_tilde() {
         let cp = ts.checkpoint();
         if ts.eat_word("and") {
@@ -3882,6 +3889,9 @@ pub(crate) fn is_safe_compound_follow(ts: &TokenStream<'_>) -> bool {
 }
 
 fn parse_trailing_target_conjunct(ts: &mut TokenStream<'_>) -> PResult<SubjectRef> {
+    if ts.eat_phrase(&["granting", "source"]) && is_safe_compound_follow(ts) {
+        return Ok(SubjectRef::GrantingSource);
+    }
     if ts.eat_tilde() && is_safe_compound_follow(ts) {
         return Ok(SubjectRef::SelfObject);
     }
@@ -4490,7 +4500,13 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
     }
     const ANAPHORA_TAIL_2: &[(&[&[&str]], AnaphoraRef)] = &[
         (
-            &[&["that", "spell"], &["that", "ability"]],
+            &[
+                &["that", "spell"],
+                &["that", "ability"],
+                &["the", "spell", "you", "cast"],
+                &["the", "spell", "they", "cast"],
+                &["the", "spell", "that", "player", "cast"],
+            ],
             AnaphoraRef::ThatSpell,
         ),
         (&[&["that", "token"]], AnaphoraRef::ThatToken),
