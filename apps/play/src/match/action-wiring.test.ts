@@ -45,7 +45,7 @@ import {
   requiresSourceTap,
 } from "./action-wiring";
 import { combatTokenSlot, layoutTable } from "./table-model";
-import { canFollowPayment, continuePayment, currentObject, paymentOffer, paymentPreviewSources, paymentTaps, plannedColor } from "./automatic-payment";
+import { canFollowPayment, continuePayment, currentObject, paymentBatch, paymentOffer, paymentPreviewSources, paymentTaps, plannedColor } from "./automatic-payment";
 
 const VIEWER_SEAT = "11111111-1111-4111-8111-111111111111";
 const OPPONENT_SEAT = "22222222-2222-4222-8222-222222222222";
@@ -87,6 +87,34 @@ test("a block link can keep its token slot without identifying a command target"
 });
 
 describe("authoritative mana steps", () => {
+  test("batches the selected spell and target among identical copies without guessing after a tap", () => {
+    const view = makeSnapshot([
+      makeObject({ handle: "first", zone: "z:hand:v" }),
+      makeObject({ handle: "second", zone: "z:hand:v" }),
+      makeObject({ handle: "target1", zone: "z:bf" }),
+      makeObject({ handle: "target2", zone: "z:bf" }),
+      makeObject({ handle: "land", zone: "z:bf", abilities: [
+        { kind: "mana", handle: "tap", label: "Mana ability" },
+      ] }),
+    ]);
+    const action = { kind: "cast-targeted", source: "second", payment: null,
+      target: { kind: "object", handle: "target2" } } as const;
+    const payment = { spend: [{ amount: "1", color: "red" as const }] };
+    const offer = { source: "second", cost: "{R}", payment, paySources: ["land"],
+      taps: [{ source: "land", ability: "tap" }] };
+    const taps = paymentTaps(view, offer)!;
+    expect(canFollowPayment(view, action)).toBe(false);
+    const batch = paymentBatch(view, action, offer, taps)!;
+    expect(batch.map((step) => step.action)).toEqual([
+      { kind: "activate-mana", source: "land", ability: "tap" },
+      { ...action, payment },
+    ]);
+    expect(batch.map((step) => step.basis)).toEqual([view.basis, view.basis]);
+    expect(batch[0]!.requestId).not.toBe(batch[1]!.requestId);
+    expect(paymentBatch(view, action, { ...offer, source: "first" }, taps)).toBeNull();
+    expect(paymentBatch(view, action, offer, [{ ...taps[0]!, chosenColor: "red" }])).toBeNull();
+  });
+
   test("keeps a remaining source lit across a color choice until the new plan supersedes it", () => {
     const start = makeSnapshot([makeObject({ handle: "land1", zone: "z:bf" })]);
     const next = makeSnapshot([makeObject({ handle: "land2", zone: "z:bf" })]);

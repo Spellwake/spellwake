@@ -7,10 +7,12 @@ import {
 } from "react";
 import type { TableOpening } from "@spellwake/application-contracts";
 import { ActionButton, toast, useAllowsControlMotion } from "@spellwake/ui";
+import { SpellwakeLogo } from "../../components/shell/SpellwakeLogo";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { formatBotName } from "../../lib/bot-names";
 import { openingDice, type RolledSeat } from "../../match/opening-roll";
+import { tableMats } from "../../match/table-model";
 import { useTableLineup } from "../../match/table-lineup";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
@@ -30,20 +32,21 @@ function OpeningChoice({
   opening,
   seats,
   refresh,
+  onDecided,
 }: {
   opening: TableOpening;
   seats: readonly RolledSeat[];
+  onDecided: (seatId: string) => void;
   refresh?: (() => void) | undefined;
 }) {
   const { state, services } = useAccount();
   const lineup = useTableLineup();
-  const [pending, setPending] = useState(false);
-  const [decided, setDecided] = useState<string | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
   const chooser = opening.seats.find(
     (seat) => seat.seatId === opening.chooserSeatId,
   );
   const first = opening.seats.find(
-    (seat) => seat.seatId === (opening.firstSeatId ?? decided),
+    (seat) => seat.seatId === opening.firstSeatId,
   );
   const canChoose = opening.yourChoice && !first && !!refresh;
   const choices =
@@ -56,7 +59,7 @@ function OpeningChoice({
       : seats;
   const choose = async (firstSeatId: string) => {
     if (!canChoose || pending || !services || state.status !== "ready") return;
-    setPending(true);
+    setPending(firstSeatId);
     try {
       const { gameId } = opening;
       const token = await ownerBearer(services, state.session);
@@ -70,11 +73,11 @@ function OpeningChoice({
         !response.data.firstSeatId
       ) {
         toast.error("Couldn’t confirm the starting player.");
-      } else setDecided(response.data.firstSeatId);
+      } else onDecided(response.data.firstSeatId);
     } catch {
       toast.error("Couldn’t confirm the starting player.");
     } finally {
-      setPending(false);
+      setPending(null);
       refresh?.();
     }
   };
@@ -86,22 +89,32 @@ function OpeningChoice({
             ? `${seatName(first)} plays first`
             : canChoose
               ? "Who plays first?"
-              : chooser
+              : !refresh
+                ? "Starting game"
+                : chooser
                 ? `${seatName(chooser)} chooses who plays first`
                 : "Opening roll"}
         </h2>
-        <div className={s.results} aria-label="Opening rolls">
-          {seats.map(({ seat, faces }) => (
-            <span
-              key={seat.seatId}
-              className={s.roll}
-              data-winner={seat.seatId === opening.chooserSeatId}
-            >
-              {seatName(seat)} · {faces.join(" → ")}
-            </span>
-          ))}
-        </div>
+        {!opening.fromPreviousGame && (
+          <div className={s.results} aria-label="Opening rolls">
+            {seats.map(({ seat, faces }) => (
+              <span
+                key={seat.seatId}
+                className={s.roll}
+                data-winner={seat.seatId === opening.chooserSeatId}
+              >
+                {seatName(seat)} · {faces.join(" → ")}
+              </span>
+            ))}
+          </div>
+        )}
         <div className={s.rollActions} data-pod={seats.length > 2}>
+          {!canChoose && (
+            <span className={s.rollWait} role="status">
+              <SpellwakeLogo active mode="loader" className={s.waitLogo} />
+              {first || !refresh ? "Preparing opening hands…" : "Waiting for a choice…"}
+            </span>
+          )}
           {canChoose &&
             choices.map(({ seat }) => {
               const self = seat.seatId === opening.chooserSeatId;
@@ -133,7 +146,8 @@ function OpeningChoice({
                       />
                     ) : undefined
                   }
-                  disabled={pending}
+                  pending={pending === seat.seatId}
+                  disabled={!!pending}
                   onClick={() => void choose(seat.seatId)}
                 >
                   {opening.seats.length === 2 ? (
@@ -155,7 +169,7 @@ function OpeningChoice({
 }
 
 /** The game has a room and committed rolls before it has a playable context.
- * Keep the same dice across polling, choice submission and admission. */
+ * Keep the same renderer through the roll, server admission and opening hand. */
 export function OpeningTable({
   room,
   opening,
@@ -187,10 +201,13 @@ export function OpeningTable({
   const [settled, setSettled] = useState(false);
   const [shown, setShown] = useState(false);
   const [boardReady, setBoardReady] = useState(false);
-  const [arrived, setArrived] = useState(false);
+  const [decided, setDecided] = useState<string | null>(null);
+  const firstSeatId = opening.firstSeatId ?? decided;
+  const [revealed, setRevealed] = useState(false);
   const clearing = useRef(false);
   const [progress, setProgress] = useState(0);
   const motion = useAllowsControlMotion();
+  const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
   const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
   const { host, renderer } = useTableRenderer({}, onFailure, {
@@ -200,6 +217,10 @@ export function OpeningTable({
   // A late live layout can take several frames to build. Do not start it
   // mid-throw, when the dice need an uninterrupted frame budget.
   const live = !!children && settled;
+  const framing = settled && (roll ? shown : true);
+  const viewer = seats[0]?.seat.seatId;
+  const [seatIds] = useState(() => opening.seats.map((s) => s.seatId));
+  const arrived = live && boardReady && revealed;
   useLayoutEffect(() => {
     const node = host.current;
     if (!node || !scene || live) return;
@@ -208,6 +229,11 @@ export function OpeningTable({
       if (width && height)
         scene.update({
           stage: { width, height },
+          ...(framing && viewer ? {
+            ...tableMats(seatIds, viewer, { width, height }),
+            focusedSeatId: viewer,
+            openingFrame: true,
+          } : {}),
           cards: [],
           hoveredKey: null,
           tilted: true,
@@ -227,6 +253,9 @@ export function OpeningTable({
     scene,
     live,
     seats,
+    framing,
+    viewer,
+    seatIds,
     motion,
     spikeFastMode,
     graphicsQuality,
@@ -237,7 +266,7 @@ export function OpeningTable({
     let disposed = false;
     try {
       if (!seats.length) throw new Error("Invalid opening rolls");
-      scene.setOpeningRoll(seats);
+      if (roll) scene.setOpeningRoll(seats);
       void renderer
         .load(request)
         .then((result) => {
@@ -245,7 +274,8 @@ export function OpeningTable({
           if (result.status === "fail") onFailure(result.reason);
           else {
             setReady(true);
-            scene.setOpeningRoll(seats, () => setSettled(true));
+            if (roll) scene.setOpeningRoll(seats, () => setSettled(true));
+            else setSettled(true);
           }
         })
         .catch((error) => {
@@ -258,20 +288,25 @@ export function OpeningTable({
       disposed = true;
       scene.setOpeningRoll(null);
     };
-  }, [scene, renderer, request, onFailure, seats]);
+  }, [scene, renderer, request, onFailure, seats, roll]);
   useEffect(() => {
-    if (!settled) return;
+    if (!settled || !roll) return;
     const timer = window.setTimeout(
       () => setShown(true),
       spikeFastMode ? 260 : 950,
     );
     return () => window.clearTimeout(timer);
-  }, [settled, spikeFastMode]);
+  }, [settled, spikeFastMode, roll]);
   useEffect(() => {
-    if (!scene || !shown || !boardReady || clearing.current) return;
+    // The first game view may arrive well after the play/draw decision.
+    // Move off the dice as soon as admission begins, independently of the
+    // deal. Only the live board can unlock the opening hand.
+    if (!scene || !settled || (roll && !shown) || clearing.current) return;
+    if (live ? !boardReady : !firstSeatId && refresh) return;
     clearing.current = true;
-    scene.setOpeningRoll(null, () => setArrived(true));
-  }, [scene, shown, boardReady]);
+    if (roll) scene.setOpeningRoll(null, () => setRevealed(true));
+    else setRevealed(true);
+  }, [scene, shown, settled, firstSeatId, refresh, live, boardReady, roll]);
   return (
     <>
       {live && renderer ? (
@@ -285,7 +320,12 @@ export function OpeningTable({
         <div className={s.rollStage} data-opening-table="">
           <MatchLoadingScreen ready={ready} viewerLoadProgress={progress} />
           {settled && (
-            <OpeningChoice opening={opening} seats={seats} refresh={refresh} />
+            <OpeningChoice
+              opening={firstSeatId ? { ...opening, firstSeatId } : opening}
+              seats={seats}
+              refresh={refresh}
+              onDecided={setDecided}
+            />
           )}
         </div>
       )}

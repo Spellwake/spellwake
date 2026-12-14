@@ -1,4 +1,6 @@
 import { style, globalStyle } from "@vanilla-extract/css";
+import * as opening from "./opening.css";
+import * as stage from "./decision-stage.css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 const phone = "(max-width:660px) and (orientation:portrait)";
 const line = `1PX solid ${t.glass.border}`;
@@ -22,6 +24,45 @@ export const zone = style({
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   "@media": { [phone]: { minHeight: "min(210PX,34dvh)" } },
+});
+export const handZone = style({
+  width: "100%",
+  minHeight: 0,
+  overflowY: "auto",
+  overflowX: "hidden",
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "safe center",
+  alignItems: "center",
+  gap: "3.8dvh",
+  boxSizing: "border-box",
+  paddingInline: "1%",
+  scrollbarWidth: "thin",
+});
+globalStyle(`${handZone} > ${opening.hand}`, {
+  flexShrink: 0,
+  maxWidth: "100%",
+  paddingBlock: "1.5dvh 2dvh",
+  flexWrap: "wrap",
+  "@media": { "(min-aspect-ratio:1/1)": { height: "min(25vw,41dvh)" } },
+});
+globalStyle(`${handZone} ${opening.face}`, {
+  cursor: "pointer",
+  overflowWrap: "anywhere",
+  minWidth: 0,
+  touchAction: "pan-y",
+  "@media": {
+    "(min-aspect-ratio:1/1)": {
+      flexBasis: `max(60PX, min(${opening.spread}, 22dvh, 13.5%))`,
+    },
+  },
+});
+globalStyle(`${handZone} ${opening.face}:disabled`, {
+  opacity: 0.65,
+  cursor: "default",
+});
+globalStyle(`${handZone} ${opening.face}[aria-pressed=true]`, {
+  translate: "0 -6%",
 });
 export const zoneTitle = style({
   font: `500 clamp(${t.type.lg},3.4dvh,${t.type.hero})/1.25 ${t.font.display}`,
@@ -176,20 +217,33 @@ globalStyle(`${colors} button[aria-pressed=true] img`, {
 globalStyle(`${colors} button:enabled:hover img`, {
   filter: "brightness(1.16)",
 });
-export const quantity = style({
-  ...panel,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "space-between",
-  flexWrap: "wrap",
-  gap: t.space.sm,
-  padding: "1.3dvh 1.7dvh",
-  alignSelf: "center",
-  minWidth: "min(100%, 36dvh)",
-  maxWidth: "100%",
-  boxSizing: "border-box",
-  selectors: { "&:has(input)": { width: "100%" } },
+export const quantity = style([
+  stage.option,
+  {
+    width: "100%",
+    boxSizing: "border-box",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: t.space.sm,
+    padding: "1.3dvh 2.35dvh",
+    minHeight: "max(54PX,9dvh)",
+    fontSize: `clamp(${t.type.lg},2.95dvh,${t.type.hero})`,
+    "@media": { [phone]: { padding: t.space.sm, fontSize: t.type.lg } },
+  },
+]);
+globalStyle(`${quantity} > [role=group]`, { marginInlineStart: "auto" });
+globalStyle(`${quantity} > [role=group] > button`, {
+  width: "44PX",
+  height: "44PX",
 });
+globalStyle(`${quantity} > [role=group] > span`, {
+  width: "auto",
+  minWidth: "3em",
+  maxWidth: "24vw",
+  overflowWrap: "anywhere",
+  height: "auto",
+});
+globalStyle(`${quantity}:has(input)`, { flexWrap: "wrap" });
 export const symbol = style({ width: "max(30PX,5.5dvh)", height: "auto" });
 export const total = style({
   display: "flex",
@@ -197,6 +251,9 @@ export const total = style({
   gap: t.space.md,
   justifyContent: "center",
   color: t.ink.goldBright,
+  fontVariantNumeric: "tabular-nums",
+  fontSize: t.type.xl,
+  flexWrap: "wrap",
 });
 globalStyle(`${total} img`, { width: "1.2em", verticalAlign: "middle" });
 export const adjust = style({
@@ -216,3 +273,15 @@ globalStyle(`${adjust} >button`, {
 globalStyle(`${adjust} >span`, { textAlign: "center", minWidth: "1.6em" });
 globalStyle(`${adjust} > :has(input)`, { width: "min(22vw,15dvh)" });
 globalStyle(`${adjust} input`, { textAlign: "center", fontSize: t.type.xl });
+
+globalStyle(`${piece}[data-movable]`, {
+  cursor: "grab",
+  touchAction: "none",
+  userSelect: "none",
+});
+globalStyle(`${piece}[data-movable] *`, { pointerEvents: "none" });
+globalStyle(`${zone}[data-drop-target], ${piece}[data-drop-target]`, {
+  outline: `3PX solid ${t.ink.goldBright}`,
+  outlineOffset: "-3PX",
+  boxShadow: t.shadow.panel,
+});

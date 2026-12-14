@@ -1,5 +1,18 @@
 import { expect, test } from "bun:test";
-import { buildCurvedArrow } from "./arrows";
+import { buildCurvedArrow, resolveAnchorTargetPoint } from "./arrows";
+
+test("player arrows follow the seal and end at the player bar outside the camera", () => {
+  const chip = { left: 50, top: 10, width: 110, height: 40, right: 160, bottom: 50 };
+  const rects = new Map([["seat:2", chip]]);
+  const point = (directional = false) =>
+    resolveAnchorTargetPoint(rects, 390, 844, "seat:2", directional);
+  expect(point()).toEqual({ x: 105, y: 53 });
+  rects.set("seat-board:2", { ...chip, top: 280, bottom: 320 });
+  expect(point()).toEqual({ x: 105, y: 300 });
+  rects.set("seat-board:2", { ...chip, left: -300, right: -190 });
+  expect(point()).toEqual({ x: 105, y: 53 });
+  expect(point(true)).toEqual({ x: -245, y: 30 });
+});
 
 test("both targeting finishes keep the tip on the pointer and approach it from the source", () => {
   const source = { x: 320, y: 320 };

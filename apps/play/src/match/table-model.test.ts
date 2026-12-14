@@ -278,10 +278,8 @@ describe("fixed mat geometry", () => {
       const half = (p.width * (p.rotate === 90 ? CARD_RATIO : 1)) / 2;
       expect(p.x - half).toBeGreaterThan(library.x + library.width / 2);
       expect(p.x + half).toBeLessThan(mat.x + mat.width / 2);
-      expect(Math.abs(p.x - mat.x) - half).toBeGreaterThanOrEqual(
-        mat.height * 0.145,
-      );
     }
+    expect(lands.some((p) => Math.abs(p.x - mat.x) < p.width / 2)).toBe(true);
   });
 
   test("host comes forward while its attachments remain individually addressable", () => {

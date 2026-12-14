@@ -1,5 +1,6 @@
 //! Actual human mutation orchestration using shared frozen native resources.
 use super::*;
+use crate::native_game::cast_batch::CastStep;
 use crate::{
     native_game::source_reader::{
         command::{NativePlayerAuthority, NativePlayerCommit},
@@ -32,7 +33,7 @@ impl NativeGameRuntime {
         original: &PlayerCommand,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
         let authority = NativePlayerAuthority::Human(actor, access);
-        self.command_after_original(repository, authority, owner, original)
+        self.command_after_original(repository, authority, owner, original, None)
     }
 
     /// Atomically pre-validate a human mana-and-cast batch (0..=32 mana activations
@@ -47,6 +48,21 @@ impl NativeGameRuntime {
         actor: &RequestActor,
         owner: &NativeHostOwner,
         access: &NativeHumanAccess,
+        originals: &[PlayerCommand],
+    ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
+        self.player_cast_batch(
+            repository,
+            NativePlayerAuthority::Human(actor, access),
+            owner,
+            originals,
+        )
+    }
+
+    pub(super) fn player_cast_batch(
+        &self,
+        repository: &NativeSourceRepository,
+        authority: NativePlayerAuthority<'_>,
+        owner: &NativeHostOwner,
         originals: &[PlayerCommand],
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
         let Some(first) = originals.first() else {
@@ -75,7 +91,7 @@ impl NativeGameRuntime {
         else {
             return Ok(refusal("game", "unavailable"));
         };
-        if !access.matches_source(&recovered) {
+        if !authority.matches_source(&recovered) || !authority.active() {
             return Ok(refusal("basis", "stale"));
         }
         let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
@@ -86,70 +102,72 @@ impl NativeGameRuntime {
             deadline_at: None,
             disclosure: NativeDisclosure::LiveParticipant,
         };
-        let issued = repository.issue_human_view_cached(
+        let issued = authority.issue_cached(
+            repository,
             &self.store,
-            access,
             &recovered,
             &metadata,
             &display,
             Some((&self.views, self.programs.identity().hex())),
         )?;
-        // Atomic pre-validation: if any mana tap or the final cast fails, commit nothing.
-        if let Err(error) = issued.view().scope().prepare_cast_batch(originals) {
-            let detail = match &error {
-                crate::native_game::NativeCastBatchError::InvalidShape => {
-                    "invalid mana-and-cast batch".to_owned()
-                }
-                crate::native_game::NativeCastBatchError::Boundary { step } => {
-                    format!("batch step {step} crosses a required player boundary")
-                }
-                crate::native_game::NativeCastBatchError::Bridge { step, .. } => {
-                    format!("batch step {step} was rejected by game rules")
-                }
-                crate::native_game::NativeCastBatchError::Codec { step, .. } => {
-                    format!("batch step {step} could not be recorded")
-                }
-                crate::native_game::NativeCastBatchError::ReplayMismatch { step } => {
-                    format!("batch step {step} failed reconstruction")
-                }
-            };
-            return Ok(refusal("batch", &detail));
-        }
-
-        // All steps validated cleanly on the exact current state; commit them sequentially
-        // with freshly updated bases while holding the verified checkpoint cache warm.
+        let batch = match issued.view().scope().prepare_cast_batch(originals) {
+            Ok(batch) => batch,
+            Err(error) => return Ok(refusal("batch", &error.to_string())),
+        };
+        // Each step still needs current authority, the committed predecessor
+        // basis, and a fresh server-side replay of the validated input.
         let mut basis = first.basis.clone();
-        let mut last_ack: Option<ApiResponse<PlayerCommandAck>> = None;
-        for (idx, step_cmd) in originals.iter().enumerate() {
-            let mut command = step_cmd.clone();
+        let mut last_ack = None;
+        for (index, (intent, step)) in originals.iter().zip(batch.steps()).enumerate() {
+            let mut command = intent.clone();
             command.basis = basis.clone();
-            let resp = if idx == 0 {
-                self.command_current_checked(repository, actor, owner, access, &command)?
-            } else {
-                let step_access = match repository.human_access(
-                    actor,
-                    command.basis.game_id,
-                    command.basis.context_id,
-                )? {
-                    NativeHumanAccessOutcome::Granted(granted) => granted,
-                    NativeHumanAccessOutcome::Unauthorized => {
-                        return Ok(refusal("session", "unauthorized"));
-                    }
-                    NativeHumanAccessOutcome::Unavailable => {
-                        return Ok(refusal("game", "unavailable"));
-                    }
-                };
-                self.command_current_checked(repository, actor, owner, &step_access, &command)?
+            let human;
+            let controller;
+            let current = match authority {
+                _ if index == 0 => authority,
+                NativePlayerAuthority::Human(actor, _) => {
+                    human = match repository.human_access(actor, basis.game_id, basis.context_id)? {
+                        NativeHumanAccessOutcome::Granted(access) => access,
+                        NativeHumanAccessOutcome::Unauthorized => {
+                            return Ok(refusal("session", "unauthorized"));
+                        }
+                        NativeHumanAccessOutcome::Unavailable => {
+                            return Ok(refusal("game", "unavailable"));
+                        }
+                    };
+                    NativePlayerAuthority::Human(actor, &human)
+                }
+                NativePlayerAuthority::Controller(store, proof, _) => {
+                    controller = match repository.controller_access(
+                        store,
+                        proof,
+                        basis.game_id,
+                        basis.context_id,
+                    )? {
+                        NativeControllerAccessOutcome::Granted(access) => access,
+                        NativeControllerAccessOutcome::Unavailable => {
+                            return Ok(refusal("actor", "unavailable"));
+                        }
+                    };
+                    NativePlayerAuthority::Controller(store, proof, &controller)
+                }
             };
-            match &resp {
+            if current.viewer() != authority.viewer() {
+                return Ok(refusal("actor", "unavailable"));
+            }
+            let response =
+                self.command_after_original(repository, current, owner, &command, Some(step))?;
+            match response {
                 ApiResponse::Success { data } => {
                     basis = data.basis.clone();
-                    last_ack = Some(resp);
+                    last_ack = Some(data);
                 }
-                ApiResponse::Fail { .. } | ApiResponse::Error { .. } => return Ok(resp),
+                other => return Ok(other),
             }
         }
-        Ok(last_ack.unwrap_or_else(|| refusal("batch", "invalid mana-and-cast batch")))
+        Ok(ApiResponse::Success {
+            data: last_ack.ok_or_else(invalid)?,
+        })
     }
     pub(super) fn command_after_original(
         &self,
@@ -157,8 +175,9 @@ impl NativeGameRuntime {
         authority: NativePlayerAuthority<'_>,
         owner: &NativeHostOwner,
         original: &PlayerCommand,
+        step: Option<CastStep<'_>>,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
-        match self.prepare_and_commit(repository, authority, owner, original) {
+        match self.prepare_and_commit(repository, authority, owner, original, step) {
             Ok(response) => Ok(response),
             Err(error) => {
                 // A competing/uncertain commit must remain recoverable even if
@@ -176,6 +195,7 @@ impl NativeGameRuntime {
         authority: NativePlayerAuthority<'_>,
         owner: &NativeHostOwner,
         original: &PlayerCommand,
+        step: Option<CastStep<'_>>,
     ) -> Result<ApiResponse<PlayerCommandAck>, NativeSourceError> {
         original.validate().map_err(|_| invalid())?;
         if !authority.valid()? {
@@ -243,30 +263,38 @@ impl NativeGameRuntime {
                 return Ok(refusal("action", "not permitted"));
             }
         }
-        let proposal = match issued.view().scope().propose(original) {
-            Ok(proposal) => proposal,
-            Err(error) => {
-                let Some(rejection) = RuleRejection::from_bridge(&error) else {
-                    return Err(NativeSourceError(Failure::Bridge(error)));
-                };
-                #[cfg(test)]
-                self.observe_delivery(TestDeliveryStage::CommandReject, repository, &recovered);
-                return repository
-                    .reject_player(authority, &recovered, &issued, original, &rejection);
-            }
+        let proposal;
+        let encoded;
+        let (bytes, expected) = if let Some(step) = &step {
+            step.verify(issued.view().scope(), original)
+                .map_err(|error| NativeSourceError(Failure::Input(error)))?
+        } else {
+            proposal = match issued.view().scope().propose(original) {
+                Ok(proposal) => proposal,
+                Err(error) => {
+                    let Some(rejection) = RuleRejection::from_bridge(&error) else {
+                        return Err(NativeSourceError(Failure::Bridge(error)));
+                    };
+                    #[cfg(test)]
+                    self.observe_delivery(TestDeliveryStage::CommandReject, repository, &recovered);
+                    return repository
+                        .reject_player(authority, &recovered, &issued, original, &rejection);
+                }
+            };
+            encoded = issued
+                .view()
+                .scope()
+                .encode_input(&proposal)
+                .map_err(|error| NativeSourceError(Failure::Input(error)))?;
+            (encoded.as_slice(), proposal.candidate())
         };
-        let bytes = issued
-            .view()
-            .scope()
-            .encode_input(&proposal)
-            .map_err(|error| NativeSourceError(Failure::Input(error)))?;
         let input = self
             .store
             .retain_new(
                 original.basis.game_id,
                 original.basis.context_id,
                 NativeArtifactRole::Input,
-                &bytes,
+                bytes,
             )
             .map_err(|error| NativeSourceError(Failure::Artifact(error)))?;
         let next = recovered
@@ -278,7 +306,7 @@ impl NativeGameRuntime {
                 authority.viewer(),
             )
             .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
-        if next.candidate() != proposal.candidate() {
+        if next.candidate() != expected {
             return Err(invalid());
         }
         let event_proof = next
@@ -341,7 +369,10 @@ impl NativeGameRuntime {
                     Some((next_evidence, next_seq)),
                 );
             }
-            if next.state().outcome().is_none()
+            // A refill is a separate revision. Never insert it between a tap
+            // and the cast that already passed validation for that revision.
+            if step.is_none_or(|step| step.last)
+                && next.state().outcome().is_none()
                 && next
                     .state()
                     .entropy()

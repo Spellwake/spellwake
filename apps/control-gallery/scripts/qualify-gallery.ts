@@ -128,7 +128,10 @@ const server: ViteDevServer = await createServer({
 });
 
 const checks: CheckResult[] = [];
-const runCheck = async (name: string, fn: () => Promise<void>): Promise<void> => {
+const runCheck = async (
+  name: string,
+  fn: () => Promise<void>,
+): Promise<void> => {
   try {
     await fn();
     checks.push({ name, pass: true });
@@ -232,6 +235,7 @@ try {
 
   // Mobile smoke check on default gallery view
   const mobileContext = await browser.newContext({
+    hasTouch: true,
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
   });
@@ -253,9 +257,32 @@ try {
           pageErrors.length === 0,
           `Uncaught mobile page errors: ${pageErrors.join("; ")}`,
         );
-        assertCondition(textLength > 0, "Gallery rendered empty body on mobile");
+        assertCondition(
+          textLength > 0,
+          "Gallery rendered empty body on mobile",
+        );
       },
     );
+    await runCheck("one step per tap and keyboard activation", async () => {
+      await page.goto(origin + "?view=SP-03");
+      const add = page.getByRole("button", { name: "Increase pack quantity" });
+      const input = page.getByRole("textbox", { name: "pack quantity" });
+      await add.tap();
+      assertCondition(
+        (await input.inputValue()) === "2",
+        "A tap changed more than one unit",
+      );
+      await add.press("Enter");
+      assertCondition(
+        (await input.inputValue()) === "3",
+        "Keyboard step after tap failed",
+      );
+      await page.getByRole("button", { name: "Decrease pack quantity" }).tap();
+      assertCondition(
+        (await input.inputValue()) === "2",
+        "Decrement tap failed",
+      );
+    });
   } finally {
     await mobileContext.close();
   }

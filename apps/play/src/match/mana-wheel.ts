@@ -32,10 +32,22 @@ export function manaWheelPosition(
   width: number,
   height: number,
 ) {
-  const size = Math.max(120, Math.min(200, width * 0.34, height * 0.245));
+  const size = width <= 640
+    ? Math.max(120, Math.min(174, width * 0.4, height * 0.31))
+    : Math.max(120, Math.min(144, height * 0.17));
   const inset = size / 2 + 8;
   const x = source ? source.left + source.width / 2 : width / 2;
-  const offset = size / 2 - Math.min(18, (source?.height ?? 0) * 0.16);
+  // A phone often has open space beside the land. Prefer that to covering
+  // its creature row, with enough room for the full touch target.
+  if (source && width <= 640) {
+    const right = source.left + source.width + 6 + size / 2;
+    const left = source.left - 6 - size / 2;
+    const side = right <= width - inset ? right : left >= inset ? left : null;
+    const middle = source.top + source.height / 2;
+    if (side !== null && middle >= inset + 106 && middle <= height - inset)
+      return { width: size, height: size, left: side, top: middle };
+  }
+  const offset = size / 2 + 5;
   const y = source
     ? source.top - offset < inset
       ? source.top + source.height + offset

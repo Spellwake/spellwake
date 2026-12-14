@@ -1,4 +1,5 @@
 import type {
+  PlayerCommand,
   PlayerDecision,
   PlayerSnapshot,
   PlayerTarget,
@@ -81,7 +82,37 @@ export function paymentPreviewSources(
   });
 }
 
-/** A tap is irreversible. Detect unsupported re-identification before spending. */
+/** A complete deterministic batch addresses the exact cards in one issued view.
+ * Identical copies are safe here since no later view needs to identify them. */
+export function paymentBatch(
+  view: PlayerSnapshot,
+  action: PaidAction,
+  offer: Offer,
+  taps: readonly Tap[],
+): PlayerCommand[] | null {
+  if (
+    !taps.length ||
+    !offer.payment ||
+    offer.source !== action.source ||
+    taps.some((tap) => tap.chosenColor) ||
+    action.kind === "cast-with-resources"
+  )
+    return null;
+  return [
+    ...taps.map(({ source, ability }) => ({
+      requestId: crypto.randomUUID(),
+      basis: view.basis,
+      action: { kind: "activate-mana" as const, source, ability },
+    })),
+    {
+      requestId: crypto.randomUUID(),
+      basis: view.basis,
+      action: { ...action, payment: offer.payment },
+    },
+  ];
+}
+
+/** Only sequential taps need to identify the spell again in a later view. */
 export function canFollowPayment(
   view: PlayerSnapshot,
   action: PaidAction,

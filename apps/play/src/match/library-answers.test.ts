@@ -103,3 +103,23 @@ test("changing destination order changes which entry choices are sent", () => {
   ]);
   expect(librarySearchReady(together, draft)).toBe(true);
 });
+
+test("a drag between piles inserts at the drop position and preserves adjacent cards", () => {
+  let draft = moveLibraryTopCard(top, "top", 0, "transfer");
+  draft = moveLibraryTopCard(draft, "top", 1, "transfer");
+  draft = moveLibraryTopCard(draft, "top", 0, "transfer", 1);
+  expect(libraryTopReply(draft, false)).toEqual({
+    kind: "scry",
+    top: ["option-3"],
+    bottom: ["option-0", "option-1", "option-2"],
+  });
+  expect(moveLibraryTopCard(draft, "other", 0, "transfer", 0).top).toEqual([
+    "option-0",
+    "option-3",
+  ]);
+  for (const index of [-1, 0.5, 4]) {
+    expect(moveLibraryTopCard(draft, "other", 0, "transfer", index)).toBe(
+      draft,
+    );
+  }
+});

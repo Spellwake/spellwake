@@ -168,7 +168,7 @@ describe("where a match stands after one of its games", () => {
         2,
       )?.next,
     ).toEqual({ kind: "waiting" });
-    // A game that is reserved but not dealt is still being waited for.
+    // A game page can advance before match detail. Wait for agreement.
     expect(
       seriesStanding(
         detail("between_games"),
@@ -178,6 +178,19 @@ describe("where a match stands after one of its games", () => {
         2,
       )?.next,
     ).toEqual({ kind: "waiting" });
+  });
+
+  test("follows each reserved game after sideboarding before a context is dealt", () => {
+    const match = detail("ready");
+    const results = [game(G1, 0, "completed", ME), game(G2, 1, "completed", THEM)];
+    for (const [finished, upcoming, index] of [[G1, G2, 1], [G2, G3, 2]] as const) {
+      const games = gameRows([...results.slice(0, index), game(upcoming, index, "reserved")]);
+      match.match.reservedGameId = upcoming;
+      expect(seriesStanding(match, games, [], finished, 2)?.next)
+        .toEqual({ kind: "reserved", gameId: upcoming });
+      match.match.reservedGameId = finished;
+      expect(seriesStanding(match, games, [], finished, 2)?.next).toEqual({ kind: "waiting" });
+    }
   });
 
   test("keeps the list chosen after the latest earlier game", () => {

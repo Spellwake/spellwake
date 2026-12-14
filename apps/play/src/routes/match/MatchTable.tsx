@@ -435,7 +435,7 @@ export function MatchTable({
   const [stage, setStage] = useState({ width: 0, height: 0 });
   const [readyScene, setReadyScene] = useState<LiveMatchSceneHandle | null>(null);
   const [readyUrl, setReadyUrl] = useState<string | null>(null);
-  const [playmatsReady, setPlaymatsReady] = useState(false);
+  const [playmatsReady, setPlaymatsReady] = useState(prepared?.playmatsReady ?? false);
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [draggedCard, setDraggedCard] = useState<LiveDraggedCard | null>(null);
   const [carried, setCarried] = useState<PlayerObject | null>(null);

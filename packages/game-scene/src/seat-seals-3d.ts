@@ -247,8 +247,7 @@ interface MountedSeatSeal {
   signature: string;
   readonly root: THREE.Group;
   readonly sealHolder: THREE.Group;
-  readonly targetRing: THREE.Mesh;
-  readonly targetMat: THREE.MeshBasicMaterial;
+  readonly frame: { material: THREE.MeshStandardMaterial; base: THREE.Color; intensity: number }[];
   gemAttachment: LiveSealGemAttachment | null;
   portraitTex: THREE.CanvasTexture | null;
   ownedMats: THREE.Material[];
@@ -270,7 +269,6 @@ export class SeatSeals3DRig {
     | undefined;
   private readonly onDirty: () => void;
   private readonly mounted = new Map<string, MountedSeatSeal>();
-  private readonly targetGeo = new THREE.RingGeometry(0.95, 1.005, 96);
   private disposed = false;
 
   constructor(options: {
@@ -291,6 +289,7 @@ export class SeatSeals3DRig {
     entry.portraitTex = null;
     for (const mat of entry.ownedMats) mat.dispose();
     entry.ownedMats = [];
+    entry.frame.length = 0;
     while (entry.sealHolder.children.length > 0) {
       entry.sealHolder.remove(entry.sealHolder.children[0]!);
     }
@@ -301,7 +300,6 @@ export class SeatSeals3DRig {
     if (!entry) return;
     entry.loadToken += 1;
     this.disposeEntryVisuals(entry);
-    entry.targetMat.dispose();
     entry.root.removeFromParent();
     this.mounted.delete(seatId);
   }
@@ -324,29 +322,15 @@ export class SeatSeals3DRig {
       if (!entry) {
         const root = new THREE.Group();
         const sealHolder = new THREE.Group();
-        const targetMat = new THREE.MeshBasicMaterial({
-          color: 0x5ec7c4,
-          transparent: true,
-          opacity: 0,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -3,
-        });
-        const targetRing = new THREE.Mesh(this.targetGeo, targetMat);
-        targetRing.rotation.x = -Math.PI / 2;
-        targetRing.visible = false;
         root.add(sealHolder);
         this.group.add(root);
-        this.group.add(targetRing);
 
         entry = {
           seatId: mat.seatId,
           signature: "",
           root,
           sealHolder,
-          targetRing,
-          targetMat,
+          frame: [],
           gemAttachment: null,
           portraitTex: null,
           ownedMats: [],
@@ -370,9 +354,6 @@ export class SeatSeals3DRig {
       entry.root.position.set(posX, sealY, posZ);
       entry.root.rotation.set(-Math.PI / 2 + tiltRad, 0, 0);
       entry.sealHolder.scale.setScalar(scale);
-
-      entry.targetRing.position.set(posX, 0.105, posZ);
-      entry.targetRing.scale.setScalar(scale);
 
       entry.targetable = Boolean(spec.targetable);
       entry.targeted = Boolean(spec.targeted);
@@ -416,6 +397,23 @@ export class SeatSeals3DRig {
                   });
                   mesh.material = pMat;
                   targetEntry.ownedMats.push(pMat);
+                } else {
+                  // Frame highlights belong to this seat, never the cached GLB
+                  // or the portrait. Follow the actual silhouette at any angle.
+                  const own = (source: THREE.Material) => {
+                    if (!(source instanceof THREE.MeshStandardMaterial)) return source;
+                    const material = source.clone();
+                    targetEntry.ownedMats.push(material);
+                    targetEntry.frame.push({
+                      material,
+                      base: material.emissive.clone(),
+                      intensity: material.emissiveIntensity,
+                    });
+                    return material;
+                  };
+                  mesh.material = Array.isArray(mesh.material)
+                    ? mesh.material.map(own)
+                    : own(mesh.material);
                 }
               }
             });
@@ -450,20 +448,13 @@ export class SeatSeals3DRig {
         // Update gem shimmer opportunistically on active frames without forcing idle 60/120fps burn.
         entry.gemAttachment.update(t);
       }
-      if (entry.targeted) {
-        entry.targetRing.visible = true;
-        entry.targetMat.color.setHex(0xffb463);
-        entry.targetMat.opacity = 0.86;
-      } else if (entry.targetable) {
-        entry.targetRing.visible = true;
-        entry.targetMat.color.setHex(0x5ec7c4);
-        entry.targetMat.opacity = reducedMotion
-          ? 0.72
-          : 0.64 + Math.sin(t * 4.2) * 0.16;
-        animating = !reducedMotion;
-      } else {
-        entry.targetRing.visible = false;
-        entry.targetMat.opacity = 0;
+      const lit = entry.targeted || entry.targetable;
+      const intensity = entry.targeted ? 0.84 : reducedMotion ? 0.38 : 0.38 + Math.sin(t * 4.2) * 0.1;
+      if (entry.targetable && !entry.targeted && !reducedMotion) animating = true;
+      for (const frame of entry.frame) {
+        if (lit) frame.material.emissive.setHex(0xffbf59);
+        else frame.material.emissive.copy(frame.base);
+        frame.material.emissiveIntensity = lit ? intensity : frame.intensity;
       }
     }
     return animating;
@@ -486,6 +477,5 @@ export class SeatSeals3DRig {
     for (const seatId of [...this.mounted.keys()]) {
       this.removeEntry(seatId);
     }
-    this.targetGeo.dispose();
   }
 }

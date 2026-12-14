@@ -130,6 +130,9 @@ export const seatRow = style({
   alignItems: "flex-start",
   pointerEvents: "none",
   selectors: {
+    ':root:not([data-shell="compact"]) &[data-pod-size="6"], :root:not([data-shell="compact"]) &[data-pod-size="5"]': {
+      gridAutoColumns: `minmax(164px, ${seatWidth})`,
+    },
     [compact]: {
       // Fit a whole pair where possible without squeezing out counters or life.
       gridAutoColumns: `clamp(${seatMinWidth}, 50cqi, ${seatWidth})`,
@@ -174,11 +177,11 @@ export const seatCard = style({
   width: "100%",
   height: buttonHeight,
   boxSizing: "border-box",
-  padding: "0 18px 0 10px",
+  padding: "0 18px",
   display: "grid",
   gridTemplateColumns: `min(54px, calc(${buttonHeight} - 8px)) minmax(0,1fr) auto`,
   alignItems: "center",
-  gap: "8px",
+  gap: "12px",
   border: 0,
   borderRadius: 0,
   background: "transparent",
@@ -190,8 +193,8 @@ export const seatCard = style({
     // Keep this threshold on the same scale as the shell's design pixels.
     [narrowSeat]: {
       gridTemplateColumns: "42px minmax(0,1fr) auto",
-      gap: "6px",
-      padding: "0 13px 0 7px",
+      gap: "9px",
+      padding: "0 13px",
     },
   },
   "@media": {
@@ -508,6 +511,8 @@ export const phaseTrack = style({
 });
 
 export const phaseStepItem = style({
+  minWidth: 0,
+  flex: "0 1 44PX",
   position: "relative",
   zIndex: 1,
   display: "grid",
@@ -515,6 +520,7 @@ export const phaseStepItem = style({
 });
 
 export const phaseStepBtn = style({
+  maxWidth: "100%",
   position: "relative",
   appearance: "none",
   display: "grid",
@@ -723,6 +729,16 @@ export const skipBtn = style({
 /* ==========================================================================
    RIGHT-EDGE STACK ZONE (SUBTLE DASHED FRAME + SMALL DEBOSSED "STACK")
    ========================================================================== */
+
+export const stackPreview = style({
+  position: "absolute",
+  transformOrigin: "top right",
+  pointerEvents: "none",
+  zIndex: 6,
+  borderRadius: t.radius.md,
+  boxShadow: t.shadow.modal,
+});
+globalStyle(`${stackPreview} [role="option"] > span`, { display: "none" });
 
 export const stackFrame = style({
   display: "flex",

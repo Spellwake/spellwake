@@ -5,6 +5,7 @@ import {
   type ChoiceFace,
 } from "./DecisionStage";
 import {
+  AllocationTotal,
   NumberChoice,
   Stepper,
   DecisionCardChoice,
@@ -317,7 +318,11 @@ export function PromptChoicePanel({
         onConfirm={() => onChoose(promptPartitionReply(prompt, partitionDraft))}
       >
         {piles.map((pile, i) => (
-          <CardZone key={i} title={"Pile " + (i + 1) + " · " + pile.length}>
+          <CardZone
+            key={i}
+            zone={String(i)}
+            title={"Pile " + (i + 1) + " · " + pile.length}
+          >
             {pile.length
               ? pile.map((handle) => (
                   <DecisionCardChoice
@@ -325,6 +330,17 @@ export function PromptChoicePanel({
                     face={cardFace?.(handle) ?? { name: nameOf(handle) }}
                     selected={false}
                     disabled={pending}
+                    move={{
+                      transfer: (zone) =>
+                        setPartitionDraft((curr) =>
+                          promptPartitionAssign(
+                            prompt,
+                            curr,
+                            handle,
+                            Number(zone),
+                          ),
+                        ),
+                    }}
                     hint={"Move to pile " + (((i + 1) % piles.length) + 1)}
                     onClick={() =>
                       setPartitionDraft((curr) =>
@@ -398,7 +414,10 @@ export function PromptChoicePanel({
           }
         />
       ))}
-      <span aria-live="polite">{left} left to assign</span>
+      <AllocationTotal
+        assigned={Number(prompt.total) - left}
+        total={Number(prompt.total)}
+      />
     </DecisionWorkspace>
   );
 }

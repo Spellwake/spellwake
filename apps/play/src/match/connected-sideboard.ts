@@ -52,12 +52,23 @@ export function useConnectedSideboard({
   );
   const cards = useMemo(() => {
     if (!entries || !labels.data) return null;
-    const names = new Map(labels.data.cards.map((c) => [c.id, c.name]));
+    const definitions = new Map(labels.data.cards.map((c) => [c.id, c]));
     return sideboardCards(entries, (id) =>
       id.startsWith(matchCustomPrefix)
         ? pool.data?.customNames[id.slice(matchCustomPrefix.length)]
-        : names.get(id),
-    );
+        : definitions.get(id)?.name,
+    ).map((card) => {
+      const id = card.key.split("/")[0]!;
+      const facts = pool.data?.cardFacts?.[id];
+      const definition = facts ?? definitions.get(id);
+      return {
+        ...card,
+        typeLine: definition?.typeLine ?? "",
+        manaValue: definition?.manaValue ?? 0,
+        colors: definition?.colors ?? [],
+        cost: Array.from((facts?.manaCost ?? "").matchAll(/\{([^}]+)\}/g), (m) => m[1]!),
+      };
+    });
   }, [entries, labels.data, pool.data]);
   const prints = useMemo(
     () =>

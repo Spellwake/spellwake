@@ -405,8 +405,10 @@ export function MatchStack({
     if (active?.targets.length) {
       names.add(`stack:${active.handle}`);
       for (const target of active.targets) {
-        if (target.kind === "seat") names.add(`seat-board:${target.seatId}`);
-        else
+        if (target.kind === "seat") {
+          names.add(`seat-board:${target.seatId}`);
+          names.add(`seat:${target.seatId}`);
+        } else
           names.add(
             `${target.kind === "object" ? "card" : "stack"}:${target.handle}`,
           );
@@ -498,6 +500,13 @@ export function MatchStack({
   });
 
   const topItem = items.at(-1);
+  // Preview separately so moving across exposed title bars never reorders
+  // the hit targets, changes a pinned read or chooses a spell to counter.
+  const [hover, setHover] = useState<{ id: string; top: string } | null>(null);
+  const preview = !folded && !suspended && !locked && !targets && !pending &&
+    hover && hover.top === topItem?.id && place && place.x > CARD.width
+    ? items.find((item) => item.id === hover.id)
+    : undefined;
   const topName = topItem?.kind === "spell" ? topItem.image.name : topItem?.name;
   const activeTargets =
     active?.targets.flatMap((target) => {
@@ -643,6 +652,21 @@ export function MatchStack({
           </svg>
         )}
       </div>
+      {place && preview && (
+        <div
+          className={hud.stackPreview}
+          data-stack-preview={preview.id}
+          inert
+          aria-hidden="true"
+          style={{
+            left: place.x - 14,
+            top: place.y,
+            transform: `translateX(-100%) scale(${Math.min(1.8, place.scale * 1.75, (place.x - 24) / CARD.width)})`,
+          }}
+        >
+          <CompactSpellStack items={[preview]} selectedId={null} onSelect={() => {}} titleStep={PEEK.y} />
+        </div>
+      )}
       <AnimatePresence>
         {entries.length > 0 && place && (
           <motion.div
@@ -698,13 +722,25 @@ export function MatchStack({
                 disabled={!snapshot.stack.length || !onInspectStack}
                 onClick={onInspectStack}
               >
-                Stack
+                Stack{entries.length > PEEK.most + 1 ? ` ${entries.length}` : ""}
               </button>
               )}
               {!folded && <div
                 style={{
                   paddingTop: peeks * PEEK.y,
                 }}
+                onPointerMove={(event) => {
+                  if (event.pointerType !== "mouse" || !topItem || event.buttons || locked || targets || pending) return;
+                  const id = event.target instanceof Element
+                    ? event.target.closest<HTMLElement>("[data-item]")?.dataset.item
+                    : null;
+                  if (id !== hover?.id || hover?.top !== topItem.id)
+                    setHover(id ? { id, top: topItem.id } : null);
+                }}
+                onPointerLeave={() => setHover(null)}
+                onPointerDownCapture={() => setHover(null)}
+                onWheelCapture={() => setHover(null)}
+                onKeyDown={() => setHover(null)}
                 onClickCapture={(event) => {
                   if (!targets || !(event.target instanceof Element)) return;
                   const item = event.target.closest<HTMLElement>("[data-item]");

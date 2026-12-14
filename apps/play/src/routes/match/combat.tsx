@@ -15,7 +15,6 @@ import type {
 import type { MatchAction } from "@spellwake/ui";
 import { combatActions } from "../../match/combat-actions";
 import {
-  ALL_ATTACKERS,
   attackTarget,
   attackTargets,
   attackWithAll,
@@ -227,13 +226,12 @@ export function useCombat(
         !attackDraft.pending && !attackDraft.assigned.size
           ? attackWithAll(attack)
           : null;
-      const eligible = eligibleAttackers(attackDraft, attack);
+      const eligible = eligibleAttackers(attackDraft, attack, targets);
       const marks = new Map<string, CardMark>();
       for (const { attacker } of attack.choices) {
         if (
           attackDraft.assigned.has(attacker) ||
-          attackDraft.pending === attacker ||
-          attackDraft.pending === ALL_ATTACKERS
+          attackDraft.pending?.has(attacker)
         )
           marks.set(attacker, "gold");
         else if (eligible.has(attacker)) marks.set(attacker, "teal");
@@ -248,25 +246,17 @@ export function useCombat(
         if (target.kind === "object") marks.set(target.handle, "teal");
       }
       const lines: CombatLine[] = [];
-      if (typeof attackDraft.pending === "string" && !commandPending)
-        lines.push({
-          from: `card:${attackDraft.pending}`,
-          to: "cursor",
-          tone: "preview",
-        });
-      if (attackDraft.pending === ALL_ATTACKERS && !commandPending) {
-        for (const { attacker } of attack.choices)
+      if (attackDraft.pending && !commandPending) {
+        for (const attacker of attackDraft.pending)
           lines.push({ from: "card:" + attacker, to: "cursor", tone: "preview" });
       }
       for (const [attacker, target] of attackDraft.assigned) {
         if (target.kind === "seat" && !offeredSeats.has(target.seatId)) seatMarks.set(target.seatId, "assigned");
         if (target.kind === "object" && !marks.has(target.handle))
           marks.set(target.handle, "gold");
-        if (target.kind !== "stack" && (target.kind !== "seat" ||
-          attack.choices.some((c) => c.attacker === attacker && c.defenders.length > 1)))
+        if (target.kind !== "stack")
           lines.push({
             from: `card:${attacker}`,
-            directional: target.kind === "seat",
             to:
               target.kind === "seat"
                 ? `seat:${target.seatId}`
@@ -494,13 +484,13 @@ function linkPath(from: Point, to: Point): string | null {
   return `M ${start} C ${first} ${second} ${end}`;
 }
 
-/** Only the provisional link needs a render as the pointer moves. */
+/** One pointer subscription for the whole group, independent of its size. */
 function CombatAim({
   root,
-  from,
+  sources,
 }: {
   root: RefObject<SVGSVGElement | null>;
-  from: Point;
+  sources: readonly { key: string; from: Point }[];
 }) {
   const [cursor, setCursor] = useState<Point | null>(null);
   useEffect(() => {
@@ -525,16 +515,19 @@ function CombatAim({
       window.removeEventListener("blur", clear);
     };
   }, [root]);
-  const d = cursor && linkPath(from, cursor);
-  if (!d) return null;
-  return (
-    <path
-      d={d}
-      className={combatStyle.link}
-      data-tone="preview"
-      markerEnd="url(#combat-head-preview)"
-    />
-  );
+  if (!cursor) return null;
+  return sources.map(({ key, from }) => {
+    const d = linkPath(from, cursor);
+    return d && (
+      <path
+        key={key}
+        d={d}
+        className={combatStyle.link}
+        data-tone="preview"
+        markerEnd="url(#combat-head-preview)"
+      />
+    );
+  });
 }
 
 /**
@@ -584,6 +577,10 @@ export function CombatLines({
   const order = badges?.grouped ? [...numbered].sort((a, b) => left(a) - left(b)) : numbered;
   const point = (name: string) =>
     resolveAnchorTargetPoint(rects, width, height, name);
+  const aiming = lines.flatMap(({ from: key, tone }) => {
+    const from = tone === "preview" && point(key);
+    return from ? [{ key, from }] : [];
+  });
   return (
     <svg ref={root} className={s.lines} aria-hidden="true" focusable="false">
       <defs>
@@ -609,7 +606,7 @@ export function CombatLines({
       </defs>
       {order.map((handle, index) => {
         const rect = rects.get("card:" + handle);
-        if (!rect) return null;
+        if (!rect || rect.width < 22) return null;
         const r = Math.max(9, Math.min(15, rect.width * 0.14));
         return (
           <g key={handle} transform={`translate(${rect.right - 3} ${rect.top + 3})`}>
@@ -620,12 +617,12 @@ export function CombatLines({
           </g>
         );
       })}
+      {aiming.length > 0 && <CombatAim root={root} sources={aiming} />}
       {lines.map((line) => {
+        if (line.tone === "preview") return null;
         const from = point(line.from);
         if (!from) return null;
-        if (line.tone === "preview")
-          return <CombatAim key={line.from} root={root} from={from} />;
-        const to = point(line.to);
+        const to = resolveAnchorTargetPoint(rects, width, height, line.to, line.directional);
         const source = rects.get(line.from);
         if (line.directional && to && source && hover !== line.from) {
           const angle = Math.atan2(to.y - from.y, to.x - from.x);

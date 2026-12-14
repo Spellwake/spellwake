@@ -219,6 +219,15 @@ export const roll = style({
   },
 });
 
+export const rollWait = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.sm,
+  color: t.ink.secondary,
+  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
+});
+export const waitLogo = style({ width: "28PX", height: "28PX" });
+
 export const rollActions = style([
   progress.actions,
   {

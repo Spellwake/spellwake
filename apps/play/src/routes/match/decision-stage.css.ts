@@ -173,10 +173,9 @@ export const option = style({
       borderColor: blue,
       boxShadow: halo,
     },
-    "&:has(button:enabled:hover), &:has(button:focus-visible)": {
-      background: `linear-gradient(${t.status.infoFill},${t.status.infoFill}),${t.glass.elevated}`,
-      borderColor: blue,
-      boxShadow: halo,
+    '&:not([data-picked="true"]):has(button:enabled:hover)': {
+      background: t.chrome.hover,
+      borderColor: t.ink.muted,
     },
   },
 });
@@ -207,7 +206,7 @@ export const effect = style({
     },
     "&:disabled": { cursor: "default", color: t.ink.muted },
     [`${option}[data-picked="true"] &:disabled`]: { color: t.ink.primary },
-    "&:focus-visible": { outline: `1PX solid ${blue}`, outlineOffset: "-2PX" },
+    "&:focus-visible": { outline: `2PX solid ${t.color.focus}`, outlineOffset: "-2PX" },
   },
   "@media": {
     [narrow]: {

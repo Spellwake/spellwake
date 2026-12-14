@@ -101,6 +101,7 @@ export function useTableChoice(
     (min === 1 && max === 1
       ? "Choose a target"
       : "Choose " + count + " targets");
+  const picked = max === 1 && selected.length === 1;
   const ui: CombatUi = {
     marks,
     seatMarks,
@@ -125,9 +126,11 @@ export function useTableChoice(
             setSelection({ id, draft: { chosen: [selected.slice(0, -1)] } }),
         }
       : null,
-    status: [
+    status: picked ? null : [
       decision.subjectLabel,
-      prompt,
+      prompt === "Choose a target" && domain.targets.every((target) => target.kind === "seat")
+        ? "Choose a player"
+        : prompt,
       max > 1 ? selected.length + " selected" : null,
     ]
       .filter(Boolean)

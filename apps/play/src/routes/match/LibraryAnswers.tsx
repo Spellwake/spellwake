@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { ActionButton, TextField } from "@spellwake/ui";
-import { ChevronLeft, ChevronRight } from "@spellwake/ui/icons";
 import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
 import type { PlayerDecision } from "@spellwake/application-contracts";
 import {
@@ -14,6 +13,7 @@ import {
   librarySearchToggle,
   libraryTopReply,
   moveLibraryTopCard,
+  moved,
   type LibrarySearchDraft,
   type LibraryTopDraft,
 } from "../../match/decision-drafts";
@@ -44,63 +44,40 @@ export function LibraryTop({
   );
   function pile(key: keyof LibraryTopDraft, label: string, ordered: boolean) {
     const cards = draft[key];
-    const move = (index: number, operation: "earlier" | "later" | "transfer") =>
-      setDraft((curr) => moveLibraryTopCard(curr, key, index, operation));
     return (
-      <CardZone
-        title={label + " · " + cards.length}
-        controls={
-          ordered && cards.length === 2 ? (
-            <ActionButton disabled={pending} onClick={() => move(0, "later")}>
-              Swap order
-            </ActionButton>
-          ) : undefined
-        }
-      >
+      <CardZone title={label + " · " + cards.length} zone={key}>
         {cards.length
           ? cards.map((handle, i) => {
               const name = names.get(handle)!;
+              const transfer = (to?: number) =>
+                setDraft((curr) =>
+                  moveLibraryTopCard(curr, key, i, "transfer", to),
+                );
               return (
-                <div
+                <DecisionCardChoice
                   key={handle}
-                  className={l.slot}
-                  data-dense={cards.length > 2}
-                >
-                  <DecisionCardChoice
-                    face={cardFace?.(handle, name) ?? { name }}
-                    label={name + " (" + label + ")"}
-                    disabled={pending}
-                    selected={false}
-                    index={ordered && cards.length > 1 ? i : undefined}
-                    onClick={() => move(i, "transfer")}
-                    hint={
-                      "Move to " +
-                      (key === "other"
-                        ? "top"
-                        : surveil
-                          ? "graveyard"
-                          : "bottom")
-                    }
-                  />
-                  {ordered && cards.length > 2 && (
-                    <div className={l.moves}>
-                      <ActionButton
-                        treatment="compact-form"
-                        aria-label={"Move " + name + " earlier"}
-                        icon={<ChevronLeft />}
-                        disabled={pending || !i}
-                        onClick={() => move(i, "earlier")}
-                      />
-                      <ActionButton
-                        treatment="compact-form"
-                        aria-label={"Move " + name + " later"}
-                        icon={<ChevronRight />}
-                        disabled={pending || i === cards.length - 1}
-                        onClick={() => move(i, "later")}
-                      />
-                    </div>
-                  )}
-                </div>
+                  face={cardFace?.(handle, name) ?? { name }}
+                  label={name + " (" + label + ")"}
+                  disabled={pending}
+                  selected={false}
+                  index={ordered && cards.length > 1 ? i : undefined}
+                  onClick={() => transfer()}
+                  move={{
+                    transfer: (_, to) => transfer(to),
+                    reorder:
+                      ordered && cards.length > 1
+                        ? (to) =>
+                            setDraft((curr) => ({
+                              ...curr,
+                              [key]: moved(curr[key], i, to),
+                            }))
+                        : undefined,
+                  }}
+                  hint={
+                    "Move to " +
+                    (key === "other" ? "top" : surveil ? "graveyard" : "bottom")
+                  }
+                />
               );
             })
           : "No cards"}
@@ -223,13 +200,12 @@ export function LibrarySearch({
       );
       return (
         <CardZone
+          zone={first ? "one" : "two"}
           title={
             (first ? "Pile one" : "Pile two") +
             " · " +
             cards.length +
-            (first && max < domain.eligible.length
-              ? " (up to " + max + ")"
-              : "")
+            (first && max < domain.eligible.length ? " / " + max : "")
           }
         >
           {cards.length
@@ -239,6 +215,7 @@ export function LibrarySearch({
                   face={display(opt)}
                   selected={false}
                   disabled={!enabled(opt.handle)}
+                  move={{ transfer: () => toggle(opt.handle) }}
                   hint={first ? "Move to pile two" : "Move to pile one"}
                   onClick={() => toggle(opt.handle)}
                 />
@@ -377,19 +354,6 @@ export function LibrarySearch({
             {filter && draft.selected.length > 0 && (
               <span>Selected · {draft.selected.map(name).join(", ")}</span>
             )}
-            {(split || timestamp) && draft.selected.length === 2 && (
-              <ActionButton
-                disabled={pending}
-                onClick={() =>
-                  setDraft((curr) => ({
-                    ...curr,
-                    selected: [...curr.selected].reverse(),
-                  }))
-                }
-              >
-                Swap order
-              </ActionButton>
-            )}
             {domain.mode === "battlefield-or-hand" &&
               draft.selected.length > 0 &&
               [true, false].map((battlefield) => (
@@ -412,6 +376,23 @@ export function LibrarySearch({
                 selected={selected.has(opt.handle)}
                 face={display(opt)}
                 disabled={!enabled(opt.handle)}
+                move={
+                  (split || timestamp) &&
+                  selected.has(opt.handle) &&
+                  draft.selected.length > 1
+                    ? {
+                        reorder: (to) =>
+                          setDraft((curr) => ({
+                            ...curr,
+                            selected: moved(
+                              curr.selected,
+                              curr.selected.indexOf(opt.handle),
+                              to,
+                            ),
+                          })),
+                      }
+                    : undefined
+                }
                 index={
                   (split || timestamp) && selected.has(opt.handle)
                     ? draft.selected.indexOf(opt.handle)

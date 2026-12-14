@@ -2,6 +2,12 @@
 use super::rpc::RecordBudget;
 use super::*;
 use crate::native_game::input_codec::CachedVerifiedView;
+use std::sync::{Arc, Mutex};
+
+// A checkpoint belongs to one exact game cut. Different viewers and disclosures
+// must still be able to build their private projections independently.
+type ViewIssuance = (Uuid, Uuid, u8);
+type IssuanceLock = Arc<Mutex<()>>;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct VerifiedViewCacheKey {
@@ -18,17 +24,25 @@ struct VerifiedViewCacheKey {
 /// projections. SQL still authorizes every request and selects the winning `view_ref`;
 /// cache hits only avoid re-running identical engine projection + legal-action probing.
 pub(super) struct VerifiedViewCache {
-    entries:
-        std::sync::Arc<std::sync::Mutex<lru::LruCache<VerifiedViewCacheKey, CachedVerifiedView>>>,
+    entries: Mutex<lru::LruCache<VerifiedViewCacheKey, CachedVerifiedView>>,
+    issuing: Mutex<lru::LruCache<ViewIssuance, IssuanceLock>>,
 }
 
 impl VerifiedViewCache {
     pub(super) fn new() -> Self {
+        let capacity = std::num::NonZeroUsize::new(256).expect("non-zero view cache capacity");
         Self {
-            entries: std::sync::Arc::new(std::sync::Mutex::new(lru::LruCache::new(
-                std::num::NonZeroUsize::new(256).expect("non-zero view cache capacity"),
-            ))),
+            entries: Mutex::new(lru::LruCache::new(capacity)),
+            issuing: Mutex::new(lru::LruCache::new(capacity)),
         }
+    }
+
+    fn issuance_lock(&self, key: ViewIssuance) -> IssuanceLock {
+        let mut locks = self
+            .issuing
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Arc::clone(locks.get_or_insert(key, IssuanceLock::default))
     }
 
     fn get(&self, key: &VerifiedViewCacheKey) -> Option<CachedVerifiedView> {
@@ -278,6 +292,23 @@ impl NativeSourceRepository {
         let basis = frame.checkpoint.basis().clone();
         let viewer = frame.binding.viewer;
         let kind = disclosure(metadata.disclosure);
+        // The command response and the revision stream often request the same
+        // view concurrently. Serialize that cut *before* consulting SQL, so the
+        // second reader sees the winner instead of generating another registry,
+        // probing every action and uploading a losing artifact. This is synchronous
+        // worker code. No cache-wide lock is held across projection or storage.
+        // Eviction or a separate process can still race, so SQL remains decisive.
+        let gate = cache.map(|(cache, _)| {
+            cache.issuance_lock((
+                frame.checkpoint_id,
+                viewer,
+                disclosure_tag(metadata.disclosure),
+            ))
+        });
+        let _issuance = gate.as_ref().map(|gate| {
+            gate.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        });
         let mut arguments = json!({"p_game":basis.game_id,"p_context":basis.context_id,"p_epoch":basis.epoch,"p_revision":basis.revision,"p_viewer":viewer,"p_disclosure":kind});
         let mut record = self.view_record("read_native_view_source", &arguments, &mut budget)?;
         let (retained, prepared_verified) = if record.is_none() {
@@ -495,5 +526,33 @@ impl NativeSourceRepository {
             }
             _ => Err(invalid()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn concurrent_issuance_only_waits_for_the_same_cut_viewer_and_disclosure() {
+        let cache = VerifiedViewCache::new();
+        let checkpoint = Uuid::new_v4();
+        let viewer = Uuid::new_v4();
+        let first = cache.issuance_lock((checkpoint, viewer, 0));
+        let holding = first.lock().unwrap();
+        let duplicate = cache.issuance_lock((checkpoint, viewer, 0));
+        assert!(matches!(
+            duplicate.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        ));
+        for key in [
+            (checkpoint, Uuid::new_v4(), 0),
+            (Uuid::new_v4(), viewer, 0),
+            (checkpoint, viewer, 1),
+        ] {
+            assert!(cache.issuance_lock(key).try_lock().is_ok());
+        }
+        drop(holding);
+        assert!(duplicate.try_lock().is_ok());
     }
 }

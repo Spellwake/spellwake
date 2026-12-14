@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { DecisionConnection } from "./decision-connection";
 import { ActionButton, OriginalCardFace } from "@spellwake/ui";
 import { Check, Minus, Plus } from "@spellwake/ui/icons";
 import { manaSymbolDataUrl } from "@spellwake/card-renderer/mana-symbols";
@@ -69,6 +70,7 @@ export function DecisionWorkspace({
   label,
 }: WorkspaceProps) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const connection = useContext(DecisionConnection);
   const lastControl = useRef<HTMLButtonElement | HTMLInputElement | null>(null);
   const initialFocus = useRef(focusId);
   const [peeking, setPeeking] = useState(false);
@@ -178,13 +180,19 @@ export function DecisionWorkspace({
               Cancel
             </ActionButton>
           )}
-          <ActionButton
-            className={s.next}
-            disabled={!enabled || pending}
-            onClick={onConfirm}
-          >
-            {confirmLabel}
-          </ActionButton>
+          {connection === "ended" ? (
+            <ActionButton className={s.next} onClick={() => window.location.reload()}>
+              Reconnect
+            </ActionButton>
+          ) : (
+            <ActionButton
+              className={s.next}
+              disabled={!enabled || pending || connection !== "live"}
+              onClick={onConfirm}
+            >
+              {connection === "reconnecting" ? "Reconnecting…" : confirmLabel}
+            </ActionButton>
+          )}
         </div>
       </div>
       <ActionButton
@@ -218,7 +226,9 @@ export function RulesText({ text }: { text: string }) {
                 ? "Tap"
                 : part === "{Q}"
                   ? "Untap"
-                  : part.slice(1, -1)
+                  : /^\{\d+\}$/.test(part)
+                    ? `${part.slice(1, -1)} generic mana`
+                    : part.slice(1, -1)
             }
           />
         ) : mana ? (

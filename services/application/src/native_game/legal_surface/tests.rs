@@ -956,6 +956,79 @@ fn choose_color_any_color_land_proves_spell_castable_in_both_surface_and_cast_of
 }
 
 #[test]
+fn spell_probing_keeps_target_dependent_flash_after_zone_and_timing_refusals() {
+    use spellwake_engine::program::{ObjectFilter, SelfFlashPermission};
+    let mut spell = named(
+        Program::sorcery(
+            ManaCost::one(ManaType::Red),
+            ExecutableBody::new(
+                BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
+                    },
+                ))],
+            ),
+        ),
+        "Conditional Burn",
+    );
+    let ordinary = named(spell.clone(), "Ordinary Burn");
+    spell.conditional_flash = Some(SelfFlashPermission::IfTargets(Box::new(
+        ObjectFilter::creature(),
+    )));
+    let state = scheduled_state(
+        vec![
+            seed_card(1, SEAT_A, ObjectDestination::Graveyard, spell.clone()),
+            seed_card(2, SEAT_A, ObjectDestination::Hand, ordinary),
+            seed_card(3, SEAT_A, ObjectDestination::Hand, spell),
+            seed_card(
+                4,
+                SEAT_A,
+                ObjectDestination::Battlefield { controller: SEAT_A },
+                named(
+                    Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
+                    "Mountain",
+                ),
+            ),
+            seed_card(
+                5,
+                SEAT_B,
+                ObjectDestination::Battlefield { controller: SEAT_B },
+                named(
+                    Program::creature(Some(ManaCost::free()), 1.into(), 2.into(), BTreeSet::new()),
+                    "Target",
+                ),
+            ),
+        ],
+        vec![],
+        Step::Upkeep,
+    );
+    let display = TestDisplay::new(&state)
+        .with_card("Conditional Burn", "{R}", "")
+        .with_card("Ordinary Burn", "{R}", "")
+        .with_card("Mountain", "", "")
+        .with_card("Target", "{0}", "");
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let surface = projected.legal_surface().unwrap();
+    assert_eq!(surface.castable_spells.len(), 1);
+    let spell = &surface.castable_spells[0];
+    assert!(spell.zone == PlayerZoneKind::Hand);
+    assert_eq!(spell.taps.len(), 1);
+    assert!(matches!(
+        spell.legal_targets.as_slice(),
+        [PlayerTarget::Object { .. }]
+    ));
+}
+
+#[test]
 fn upkeep_land_timing_preserves_flash_and_nonactive_instant_responses() {
     let ordinary = named(
         Program::land(BTreeSet::from([LandType::Forest]), vec![]),

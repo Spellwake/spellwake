@@ -37,7 +37,12 @@ type AccountContextValue = {
   refresh: () => Promise<void>;
   isCurrentSession: (expected: AccountSession) => boolean;
 };
-const AccountContext = createContext<AccountContextValue | null>(null);
+// Fast Refresh can replace consumers while the mounted router still has the
+// previous provider. Share only context identity across updates, never session data.
+const createAccountContext = () => createContext<AccountContextValue | null>(null);
+const AccountContext: ReturnType<typeof createAccountContext> =
+  import.meta.hot?.data.accountContext ?? createAccountContext();
+if (import.meta.hot) import.meta.hot.data.accountContext = AccountContext;
 
 /**
  * Extract a non-authoritative `(sub, session_id)` key from a Supabase JWT

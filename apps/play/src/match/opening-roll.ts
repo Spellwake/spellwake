@@ -1,5 +1,17 @@
 import type { ActiveMatchSummary, TableOpening } from "@spellwake/application-contracts";
 
+/** A queue reservation has no event. Bind the decision to the exact game
+ * announced by the room handoff or the match's games list instead. */
+export function reservedOpening(
+  session: ActiveMatchSummary | null | undefined,
+  matchId: string | null,
+  gameId: string | undefined,
+): TableOpening | undefined {
+  if (!gameId || session?.state !== "ready" || session.matchId !== matchId ||
+      session.opening?.gameId !== gameId) return undefined;
+  return session.opening;
+}
+
 /** Each reroll contains just the tied leaders, in their original seat order. */
 export function openingScores(opening: TableOpening) {
   const faces = new Map<string, number[]>();
@@ -77,7 +89,10 @@ export type RolledSeat = {
 
 /** Resolve ties in server order before rotating the display to the viewer. */
 export function openingDice(opening: TableOpening, viewerIndex: number): RolledSeat[] {
-  const scores = openingScores(opening);
+  // Later duels keep their seat controls, but there is no roll to animate.
+  const scores = opening.fromPreviousGame
+    ? new Map(opening.seats.map(seat => [seat.seatId, []]))
+    : openingScores(opening);
   if (!scores) return [];
   const seats = opening.seats.map(seat => ({
     seat, diceId: seat.diceId, faces: scores.get(seat.seatId)!,

@@ -34,6 +34,7 @@ import {
   designPixels,
   EmptyState,
   NotificationDot,
+  toast,
   useAllowsControlMotion,
 } from "@spellwake/ui";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
@@ -83,6 +84,7 @@ import { BUILT_ANSWERS, DecisionAnswer } from "./DecisionAnswers";
 import { DecisionOptions } from "./DecisionOptions";
 import { CardZone, DecisionCardChoice, ManaSplit, NumberChoice } from "./DecisionCard";
 import { DecisionStage, DecisionWorkspace } from "./DecisionStage";
+import { DecisionConnection } from "./decision-connection";
 import { parseRulesInteger } from "../../match/decision-drafts";
 import { MatchLoadingScreen } from "./MatchLoadingScreen";
 import { MatchTable } from "./MatchTable";
@@ -142,17 +144,24 @@ function targetLabel(
   target: PlayerTarget,
   objects: ReadonlyMap<string, PlayerObject>,
   seatNames: ReadonlyMap<string, string>,
+  stack: ReadyMatch["snapshot"]["stack"],
 ): string {
   if (target.kind === "seat") return seatNames.get(target.seatId) ?? "";
   if (target.kind === "object") {
     const obj = objects.get(target.handle);
-    return obj ? objectName(obj) : target.handle;
+    return obj ? objectName(obj) : "Card";
   }
-  return `Stack ${target.handle}`;
+  const index = stack.findIndex((item) => item.handle === target.handle);
+  const entry = stack[index];
+  if (!entry) return "Stack item";
+  const card = entry.sourceObject && objects.get(entry.sourceObject);
+  return [card ? objectName(card) : entry.label, seatNames.get(entry.controllerSeatId),
+    `#${stack.length - index}`].filter(Boolean).join(" · ");
 }
 
 function DecisionPanel({
   decision,
+  stack,
   subjectFace,
   faceByName,
   faceOf,
@@ -165,6 +174,7 @@ function DecisionPanel({
   onChoose,
 }: {
   decision: PlayerDecision;
+  stack: ReadyMatch["snapshot"]["stack"];
   subjectFace: string | undefined;
   faceByName: ReadyMatch["faceByName"];
   faceOf: (obj: PlayerObject) => string | undefined;
@@ -206,7 +216,7 @@ function DecisionPanel({
           const object = objects.get(handle);
           return object ? objectName(object) : "";
         }}
-        labelOf={(target) => targetLabel(target, objects, seatNames)}
+        labelOf={(target) => targetLabel(target, objects, seatNames, stack)}
         seatNameOf={(seatId) => seatNames.get(seatId) ?? ""}
         pending={pending}
         onChoose={onChoose}
@@ -235,7 +245,7 @@ function DecisionPanel({
         face={face}
         choices={d.targets.map((target, index) => ({
           id: String(index),
-          label: targetLabel(target, objects, seatNames),
+          label: targetLabel(target, objects, seatNames, stack),
         }))}
         pending={pending}
         onChoose={(index) => {
@@ -256,12 +266,13 @@ function DecisionPanel({
         return [...curr, handle];
       });
     };
+    const hand = decision.kind === "discard" || decision.kind === "bottom" || decision.kind === "entry-reveal";
     const countLabel = `${min === max ? min : `${min}–${max}`} ${max === 1 ? "card" : "cards"}`;
     const instructions: Partial<Record<PlayerDecision["kind"], string>> = {
       bottom: `Put ${countLabel} on the bottom of your library`,
       discard: `Discard ${countLabel}`,
-      "entry-reveal": "Choose a card to reveal",
-      "return-commanders": "Return commanders to the command zone",
+      "entry-reveal": min === 0 ? "Reveal a card?" : "Choose a card to reveal",
+      "return-commanders": min === 0 ? "Return commanders to the command zone?" : "Return commanders to the command zone",
       "trigger-target": `Choose ${countLabel} to target`,
     };
     const valid =
@@ -283,7 +294,7 @@ function DecisionPanel({
             </span>
           );
         })}
-        <CardZone title={`${selectedHandles.length} of ${max} selected`}>
+        <CardZone hand={hand} title={`${selectedHandles.length} of ${max} selected`}>
           {d.objects.map((handle, i) => {
             const obj = objects.get(handle);
             const selected = selectedHandles.includes(handle);
@@ -291,6 +302,7 @@ function DecisionPanel({
             return (
               <DecisionCardChoice
                 key={handle}
+                hand={hand ? { slot: i, count: d.objects.length } : undefined}
                 face={{ name, src: obj ? faceOf(obj) : undefined }}
                 selected={selected}
                 disabled={pending || (!selected && max !== 1 && selectedHandles.length >= max)}
@@ -695,18 +707,46 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
       new Map(
         snapshot.players.map((player) => {
           const name = seatNames.get(player.seatId) ?? "";
-          const outTag =
-            player.seatId === snapshot.viewerSeatId ? "Conceded" : "Out";
           return [
             player.seatId,
-            player.eliminated ? (name ? `${name} · ${outTag}` : outTag) : name,
+            player.eliminated ? (name ? `${name} · Out` : "Out") : name,
           ] as const;
         }),
       ),
-    [snapshot.players, snapshot.viewerSeatId, seatNames],
+    [snapshot.players, seatNames],
   );
 
+  // Live server-clock heartbeat so a silent socket freeze never looks like opponent slow-play.
+  const [heartbeatNowMs, setHeartbeatNowMs] = useState(Date.now);
+  const monitorSync = source.lastServerSyncAtMs !== undefined && !result && source.connectionState === "live";
+  useEffect(() => {
+    if (!monitorSync) return;
+    const timer = window.setInterval(() => {
+      setHeartbeatNowMs(Date.now());
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [monitorSync]);
+  const heartbeat = evaluateConnectionHeartbeat(
+    source.connectionState,
+    source.lastServerSyncAtMs ?? heartbeatNowMs,
+    heartbeatNowMs,
+  );
+
+  const interrupted = heartbeat.isWarning || heartbeat.status === "ended";
+  const blockedDecision = interrupted && !result && snapshot.decisions.some(
+    (d) => d.respondingSeatIds.includes(snapshot.viewerSeatId),
+  );
+  const ended = heartbeat.status === "ended";
+  useEffect(() => {
+    if (!blockedDecision || document.querySelector("dialog[data-decision-stage][open]")) return;
+    const id = toast(ended ? "Connection ended" : "Reconnecting to the table…", {
+      duration: Infinity,
+      ...ended && { action: { label: "Reconnect", onClick: () => window.location.reload() } },
+    });
+    return () => { toast.dismiss(id); };
+  }, [blockedDecision, ended]);
   const hasPriority =
+    !interrupted &&
     !watching &&
     !result &&
     (snapshot.turn?.prioritySeatIds.includes(snapshot.viewerSeatId) ?? false);
@@ -749,7 +789,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
   }, [prepared, arrived, loaded, onBoardReady, motion, preferences.spikeFastMode, hasOpeningHand, deal, snapshot.viewerSeatId]);
   const combat = useCombat(activeDecision ?? null, source);
   const attacks = useMemo(() => new Set((combat.ui?.lines ?? combat.confirmed)
-    .filter((line) => line.tone === "copper" && (line.directional || !combat.ui))
+    .filter((line) => line.tone === "copper")
     .map((line) => line.from.slice(5))), [combat.ui, combat.confirmed]);
   const lastStep = useRef(snapshot.turn?.step);
   useLayoutEffect(() => {
@@ -1112,6 +1152,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
   // MTGO-grade priority shortcuts (Space/Enter, F6, Shift+F6, Ctrl, Shift+Ctrl, Esc).
   const modalBlockingShortcuts =
     !tableReady ||
+    interrupted ||
     !!activationSource ||
     !!releaseHeld ||
     !!manaChoices ||
@@ -1402,22 +1443,6 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         : priorityShortcuts.yieldMode === "smart_eot"
           ? "Yield EOT (Esc to cancel)"
           : null;
-  // Live server-clock heartbeat so a silent socket freeze never looks like opponent slow-play.
-  const [heartbeatNowMs, setHeartbeatNowMs] = useState(Date.now);
-  const monitorSync = source.lastServerSyncAtMs !== undefined && !result && source.connectionState === "live";
-  useEffect(() => {
-    if (!monitorSync) return;
-    const timer = window.setInterval(() => {
-      setHeartbeatNowMs(Date.now());
-    }, 2000);
-    return () => window.clearInterval(timer);
-  }, [monitorSync]);
-  const heartbeat = evaluateConnectionHeartbeat(
-    source.connectionState,
-    source.lastServerSyncAtMs ?? heartbeatNowMs,
-    heartbeatNowMs,
-  );
-
   // The chat and the band want the same part of a small screen. The chat is
   // the one being used, so the result waits in the turn panel beside it.
   const bandShown = result !== null && resultRaised && !chatOpen;
@@ -1530,7 +1555,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
   }, [devEnabled, tableReady, setDevOptions, storePrefs, room.select]);
 
   return (
-    <>
+    <DecisionConnection value={ended ? "ended" : interrupted ? "reconnecting" : "live"}>
       {!prepared && <MatchLoadingScreen
         ready={tableReady}
         viewerLoadProgress={viewerLoadProgress}
@@ -1696,12 +1721,13 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                 <DecisionStage
                   title="Choose play or draw"
                   choices={[{id:"play", label:"Play first"}, {id:"draw", label:"Draw first"}]}
-                  pending={source.commandPending}
+                  pending={source.commandPending || interrupted}
                   onChoose={(id) => void source.chooseOpening?.(id === "play")}
                 />
               )}
               {activeDecision && !manaChoices && !openingHand && !declaring && !casting.dividing && (
                 <DecisionPanel
+                  stack={snapshot.stack}
                   faceByName={source.faceByName}
                   subjectFace={activeDecision.subjectLabel ? source.faceByName?.get(activeDecision.subjectLabel) : undefined}
                   key={activeDecision.decision}
@@ -1715,7 +1741,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                     color: mana.color,
                     amount: Number(mana.amount),
                   }))}
-                  pending={source.commandPending}
+                  pending={source.commandPending || interrupted}
                   onChoose={(response) =>
                     void source.sendAction({
                       kind: "choose",
@@ -1752,7 +1778,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                 }
                 skipActive={priorityShortcuts.yieldMode !== "none"}
                 skipDisabled={Boolean(
-                  declaring ||
+                  interrupted ||
+                    declaring ||
                     releaseHeld ||
                     activationSource ||
                     activeDecision ||
@@ -1770,7 +1797,11 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                   )
                 }
                 primary={
-                  watching
+                  interrupted
+                    ? heartbeat.status === "ended"
+                      ? { label: "Reconnect", onActivate: () => window.location.reload() }
+                      : { label: "Reconnecting…", disabled: true, onActivate: () => {} }
+                    : watching
                     ? null
                     : releaseHeld
                       ? { label: "Cancel", onActivate: releaseHeld }
@@ -1790,11 +1821,11 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
                           }
                         : null
                 }
-                secondary={declaring?.secondary}
-                skip={declaring?.skip}
+                secondary={interrupted ? null : declaring?.secondary}
+                skip={interrupted ? null : declaring?.skip}
                 status={
                   heartbeat.status !== "live"
-                    ? heartbeat.label
+                    ? heartbeat.isWarning ? "Connection lost. Waiting for the table…" : heartbeat.label
                     : releaseHeld
                       ? "Release to play"
                     : declaring
@@ -1901,7 +1932,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
             source={manaOrigin?.handle ?? null}
             origin={manaOrigin?.rect ?? null}
             follow={follow}
-            pending={source.commandPending}
+            pending={source.commandPending || interrupted}
             actions={{ kind: "color", options: manaChoices, choose: (option) =>
               void source.sendAction({ kind: "choose", decision: activeDecision.decision, response: { kind: "option", option } }) }}
           />
@@ -1910,7 +1941,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
             source={activationSource.handle}
             origin={activation.rect}
             follow={follow}
-            pending={source.commandPending}
+            pending={source.commandPending || interrupted}
             actions={{
               kind: "activate", abilities: activationOptions,
               object: activationSource,
@@ -1952,6 +1983,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         {hasOpeningHand && arrived && (
           <OpeningHand
             firstSeatId={source.opening?.firstSeatId}
+            firstName={source.opening?.firstSeatId ? seatNames.get(source.opening.firstSeatId) : undefined}
             viewerSeatId={snapshot.viewerSeatId}
             prints={prints}
             hidden={!presentingHand}
@@ -1961,7 +1993,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
             backUrl={deal?.back}
             fastMode={preferences.spikeFastMode}
             cards={objectsIn(zoneByType.viewerHand)}
-            pending={source.commandPending}
+            pending={source.commandPending || interrupted}
             faceOf={artFor}
             inspect={handleCardInspect}
             answer={(response) => {
@@ -2072,7 +2104,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         roomChoice={room.choice}
         onRoomChange={watching || result ? undefined : room.select}
         onConcede={
-          watching || result
+          watching || result || interrupted
             ? undefined
             : () => {
                 setSettingsOpen(false);
@@ -2130,7 +2162,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         request={actionSheet}
         snapshot={snapshot}
         seatNames={seatNames}
-        pending={source.commandPending}
+        pending={source.commandPending || interrupted}
         onSubmit={(action) => void source.sendAction(action)}
         onClose={() => setActionSheet(null)}
       />
@@ -2157,11 +2189,12 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
         title="Leave match?"
         description="Conceding ends the current game for your seat."
         confirmLabel="Concede & leave"
+        tone="danger"
         cancelLabel="Stay at table"
         onCancel={() => setLeaveOpen(false)}
         onConfirm={() => {
           setLeaveOpen(false);
-          void source.sendAction({ kind: "concede" }).finally(source.onLeave);
+          void source.sendAction({ kind: "concede" }, source.onLeave);
         }}
       />
 
@@ -2179,7 +2212,7 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true }: {
           source.onLeave();
         }}
       />
-    </>
+    </DecisionConnection>
   );
 }
 
@@ -2214,7 +2247,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   if (source.status === "idle") {
     return (
       <section className={s.emptyShell} aria-label="No active match">
-        <EmptyState title="No active match" />
+        <EmptyState title="No active match" action={<ActionButton onClick={() => void navigate("/open-play/tables")}>Tables</ActionButton>} />
       </section>
     );
   }

@@ -1,3 +1,5 @@
+import { movePoolCopies } from "../routes/events/limited-pool";
+import { registeredList, registeredPool } from "./sideboard-pool";
 import { describe, expect, test } from "bun:test";
 import {
   changed,
@@ -133,4 +135,24 @@ test("retry a saved sideboard only during the decision that saved it", () => {
     retrySideboardRevision({ savedRevisionId: "older-save" }, "after-game-1"),
   ).toBeNull();
   expect(retrySideboardRevision(null, "after-game-1")).toBeNull();
+});
+
+test("the Limited builder moves only registered copies of the chosen printing", () => {
+  const cards = [
+    { name: "Mountain", key: "land/a", main: 23, side: 0, typeLine: "Basic Land — Mountain" },
+    { name: "Mountain", key: "land/b", main: 1, side: 1 },
+    { name: "Shock", key: "shock/c", main: 0, side: 2, cost: ["R"] },
+  ];
+  const pool = registeredPool(cards, (card) => card.key);
+  expect(registeredList(cards, pool.main)).toEqual(cards);
+  expect(pool.main[0]?.color).toBe("L");
+  const outgoing = movePoolCopies(pool.main, "land/b", "all");
+  expect(outgoing.moved.map((c) => c.faceUrl)).toEqual(["land/b"]);
+  const incoming = movePoolCopies(pool.side, "shock/c", 1);
+  expect(incoming.moved[0]?.cost).toEqual(["R"]);
+  const submitted = registeredList(cards, [...outgoing.remaining, ...incoming.moved]);
+  expect(submitted.map((c) => [c.main, c.side])).toEqual([[23, 0], [0, 2], [1, 1]]);
+  const next = registeredPool(submitted, () => null);
+  expect(registeredList(submitted, next.main)).toEqual(submitted);
+  expect(new Set([...next.main, ...next.side].map((c) => c.id)).size).toBe(27);
 });

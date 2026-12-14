@@ -1789,9 +1789,13 @@ fn probe_spell_object(
     } else {
         standard_costs.push((base_cost.clone(), false));
     }
-    if zone == PlayerZoneKind::Graveyard && !base_cost.has_x {
-        // Granted flashback (e.g. Snapcaster Mage) MUST route via CastWithResources
-        // because translate.rs only preserves `use_granted_flashback` on CastWithResources.
+    if zone == PlayerZoneKind::Graveyard
+        && !base_cost.has_x
+        && native_prog.is_none_or(|p| p.flashback.is_some() || p.split.is_some())
+    {
+        // The engine selects granted flashback automatically in the absence
+        // of printed flashback. Probe the explicit override when both prices
+        // can apply, including a split card with flashback on its selected half.
         standard_costs.push((base_cost.clone(), true));
     }
 
@@ -2321,7 +2325,7 @@ fn probe_standard_cast_with_plan(
         });
     }
 
-    let accepted = probe_candidates_with_plan(scope, plan, &candidates);
+    let accepted = probe_cast_targets(scope, plan, &candidates);
     if accepted.is_empty() {
         return None;
     }
@@ -2391,7 +2395,7 @@ fn probe_cast_with_resources_simple(
         candidates.push(make_action(Some(target.clone())));
     }
 
-    let accepted = probe_candidates_with_plan(scope, plan, &candidates);
+    let accepted = probe_cast_targets(scope, plan, &candidates);
     if accepted.is_empty() {
         return None;
     }
@@ -3259,6 +3263,47 @@ fn probe_candidates_with_plan(
     plan: &ManaPlan,
     candidates: &[PlayerAction],
 ) -> Vec<usize> {
+    probe_plan(scope, plan, candidates, |_, _| false)
+}
+
+/// Only these two cast builders vary the target while keeping the source,
+/// face, modes, resources and exact post-tap state constant. A failed zone
+/// check precedes all target processing in `cast_in_context`. Do not apply
+/// this shortcut to groups that also vary modes, costs or activation origins.
+fn probe_cast_targets(
+    scope: &NativeScope<'_>,
+    plan: &ManaPlan,
+    candidates: &[PlayerAction],
+) -> Vec<usize> {
+    probe_plan(scope, plan, candidates, |action, error| {
+        match error.native_error() {
+            Some(GameError::Effect(
+                EffectError::NotOwnHand | EffectError::CastingFromZoneProhibited,
+            )) => true,
+            Some(GameError::Effect(EffectError::Timing(
+                TimingError::NotActivePlayer
+                | TimingError::MainPhaseRequired
+                | TimingError::StackNotEmpty,
+            ))) => {
+                // A qualifying target can grant flash (e.g. Timely Ward).
+                // Restrict timing pruning to the ordinary, fixed front face.
+                matches!(action, PlayerAction::CastUntargeted { source, .. }
+                    if native_program(scope, source).is_some_and(|prog|
+                        prog.split.is_none()
+                            && !prog.has_type(CardType::Land)
+                            && !matches!(prog.conditional_flash, Some(spellwake_engine::program::SelfFlashPermission::IfTargets(_)))))
+            }
+            _ => false,
+        }
+    })
+}
+
+fn probe_plan(
+    scope: &NativeScope<'_>,
+    plan: &ManaPlan,
+    candidates: &[PlayerAction],
+    exhausted: impl Fn(&PlayerAction, &NativeBridgeError) -> bool,
+) -> Vec<usize> {
     if candidates.is_empty() || plan.taps.len() > MAX_CAST_BATCH_TAPS {
         return Vec::new();
     }
@@ -3267,8 +3312,10 @@ fn probe_candidates_with_plan(
     if plan.taps.is_empty() {
         let mut accepted = Vec::new();
         for (idx, candidate) in candidates.iter().enumerate() {
-            if propose_single(scope, candidate).is_ok() {
-                accepted.push(idx);
+            match propose_single(scope, candidate) {
+                Ok(_) => accepted.push(idx),
+                Err(error) if idx == 0 && exhausted(candidate, &error) => break,
+                Err(_) => {}
             }
         }
         return accepted;
@@ -3352,6 +3399,16 @@ fn probe_candidates_with_plan(
         collect_action_handles(candidate, &mut handles);
         let mut refs_ok = true;
         for handle in handles {
+            // This post-payment state is immutable across the candidate
+            // group. In particular, avoid re-evaluating all characteristics
+            // for the same activated ability once per target.
+            if post_scope
+                .references
+                .iter()
+                .any(|(existing, _)| existing == handle)
+            {
+                continue;
+            }
             let Ok(reference) = scope.reference(handle) else {
                 refs_ok = false;
                 break;
@@ -3360,19 +3417,15 @@ fn probe_candidates_with_plan(
                 refs_ok = false;
                 break;
             }
-            if !post_scope
-                .references
-                .iter()
-                .any(|(existing, _)| existing == handle)
-            {
-                post_scope.references.push((handle.clone(), reference));
-            }
+            post_scope.references.push((handle.clone(), reference));
         }
         if !refs_ok {
             continue;
         }
-        if propose_single(&post_scope, candidate).is_ok() {
-            accepted.push(idx);
+        match propose_single(&post_scope, candidate) {
+            Ok(_) => accepted.push(idx),
+            Err(error) if idx == 0 && exhausted(candidate, &error) => break,
+            Err(_) => {}
         }
     }
     accepted

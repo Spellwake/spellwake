@@ -125,5 +125,9 @@ export function useTableOpening(source: MatchSource) {
       );
     }
   }, [game, reserved, matchId, gameId, same, opening, launch, setLineup]);
+  // Once a game was admitted, a loading gap belongs to a different table
+  // (e.g. waiting on the next reservation after sideboarding). Its old
+  // scene no longer has a live child or an active roll to display.
+  if (same?.admitted && !game && !reserved) return { opening: undefined, matchId };
   return { opening, matchId };
 }

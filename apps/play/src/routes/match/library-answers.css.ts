@@ -1,4 +1,4 @@
-import { globalStyle, style } from "@vanilla-extract/css";
+import { style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
 export const empty = style({
   display: "grid",
@@ -9,25 +9,6 @@ export const empty = style({
   border: `1PX solid ${t.glass.border}`,
   borderRadius: t.radius.xl,
 });
-export const slot = style({
-  display: "grid",
-  gap: t.space.sm,
-  justifyItems: "center",
-});
-export const moves = style({
-  display: "flex",
-  alignItems: "center",
-  gap: t.space.xs,
-});
-globalStyle(`${slot}[data-dense=true] > button[data-print=true]`, {
-  width: "min(20dvh,11.6vw)",
-  "@media": {
-    "(max-width:660px) and (orientation:portrait)": {
-      width: "min(12dvh,22vw)",
-    },
-  },
-});
-globalStyle(`${moves} > button`, { minWidth: "36PX", minHeight: "36PX" });
 export const entries = style({
   display: "grid",
   alignContent: "safe center",

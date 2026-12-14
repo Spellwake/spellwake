@@ -284,36 +284,17 @@ function boardRows(board: SeatBoard) {
   };
 }
 
-/** Reserve rotation room for early lands. The narrow library gap is overflow only. */
-function landCentres(
-  widths: number[],
-  left: number,
-  right: number,
-  gap: number,
-) {
-  const clearance = 2.1;
-  const room = right - clearance;
-  // A tapped sleeve is wider than the pocket between the deck and seal.
-  // Filling that first made a single land jump across the seal on every tap.
+/** Lay lands continuously across the rear lane. Reserve rotation space for
+ * the first few drops so a tap does not move adjacent hit targets. */
+function landCentres(widths: number[], left: number, right: number, gap: number) {
+  const room = right - left;
   const slots = widths.map((width) => Math.max(width, SLEEVE_HEIGHT));
   const reserved = slots.reduce((sum, w) => sum + w, 0) +
     gap * Math.max(0, slots.length - 1);
-  if (reserved <= room) {
-    return rowCentres(slots, clearance + reserved / 2, room, gap);
-  }
-  const nearLibrary = widths.findIndex((width, index) =>
-    index >= 2 && width <= -clearance - left,
-  );
-  const others = widths.filter((_, i) => i !== nearLibrary);
-  const used = Math.min(
-    room,
-    others.reduce((sum, w) => sum + w, 0) +
-      gap * Math.max(0, others.length - 1),
-  );
-  const centres = rowCentres(others, clearance + used / 2, room, gap);
-  if (nearLibrary !== -1)
-    centres.splice(nearLibrary, 0, (left - clearance) / 2);
-  return centres;
+  if (reserved <= room) return rowCentres(slots, left + reserved / 2, room, gap);
+  const span = widths.reduce((sum, w) => sum + w, 0) +
+    gap * Math.max(0, widths.length - 1);
+  return rowCentres(widths, left + Math.min(room, span) / 2, room, gap);
 }
 
 /** Place the entire board in seat-local coordinates. Only the offsets mirror on the far side. */
@@ -358,9 +339,7 @@ function placeBoard(
   ): void {
     const room = right - left;
     const lands = cards === rows.lands;
-    // The portrait occupies the back seam. Leave the middle of the land
-    // row open, even when a tapped land is wider than a normal slot.
-    const groups = groupRow(cards, rows.attached, lands ? room - 4 : room, fighting);
+    const groups = groupRow(cards, rows.attached, room, fighting);
     const spreads = groups.map((group) =>
       Math.min(
         group.attached ? 0.62 : 0.315,
@@ -781,6 +760,25 @@ export function tablePerspective(seats: readonly string[], viewer: string) {
   return { slots, roomReversed };
 }
 
+/** Public seating alone is sufficient to frame the room before the first game view. */
+export function tableMats(seats: readonly string[], viewer: string, stage: Stage) {
+  const { slots, roomReversed } = tablePerspective(seats, viewer);
+  const height = (12.1 * stage.height) / 32;
+  const unit = height / MAT_HEIGHT;
+  const width = height * PLAYMAT_ASPECT;
+  const gap = (seats.length === 2 ? 0.5 : 2.66) * unit;
+  const playmats: TablePlaymatRect[] = slots.map(({ seatId, top, colOffset }) => ({
+    seatId,
+    x: stage.width / 2 + colOffset * (width + unit * 1.36),
+    y: stage.height / 2 + ((top ? -1 : 1) * (height + gap)) / 2,
+    width,
+    height,
+    isViewer: seatId === viewer,
+    seatIndex: seats.indexOf(seatId),
+  }));
+  return { playmats, roomReversed };
+}
+
 /** Project one fixed physical table and a screen-space hand for all camera views. */
 export function layoutTable(
   snapshot: PlayerSnapshot,
@@ -792,7 +790,7 @@ export function layoutTable(
   seatPets?: ReadonlyMap<string, string>,
 ): TableLayout {
   const seats = snapshot.players.map((player) => player.seatId);
-  const { slots, roomReversed } = tablePerspective(seats, snapshot.viewerSeatId);
+  const { playmats, roomReversed } = tableMats(seats, snapshot.viewerSeatId, stage);
   const boards = new Map(
     seats.map((seatId) => [seatId, seatBoard(snapshot, seatId)]),
   );
@@ -810,30 +808,11 @@ export function layoutTable(
       });
     }
   }
-  // The walnut surface fits six mats and the rear hand rows. Preserve the
-  // physical dimensions at every aspect ratio. The camera alone fits the HUD.
-  const matHeight = (12.1 * stage.height) / 32;
-  const unit = matHeight / MAT_HEIGHT;
-  const matWidth = matHeight * PLAYMAT_ASPECT;
-  const gapY = (seats.length === 2 ? 0.5 : 2.66) * unit;
   const placements: Placement[] = [];
-  const playmats: TablePlaymatRect[] = [];
   const isOverview = view.kind === "overview";
-
-  for (const slot of slots) {
-    const { seatId, top, colOffset } = slot;
-    const x = stage.width / 2 + colOffset * (matWidth + unit * 1.36);
-    const y = stage.height / 2 + ((top ? -1 : 1) * (matHeight + gapY)) / 2;
-    const mat = {
-      seatId,
-      x,
-      y,
-      width: matWidth,
-      height: matHeight,
-      isViewer: seatId === snapshot.viewerSeatId,
-      seatIndex: seats.indexOf(seatId),
-    };
-    playmats.push(mat);
+  for (const mat of playmats) {
+    const { seatId } = mat;
+    const top = mat.y < stage.height / 2;
     const board = boards.get(seatId)!;
     placeBoard(board, mat, top, placements, snapshot.turn?.phase === "combat");
     if (!mat.isViewer) placeOpponentHand(board, mat, top, placements, !!seatPets?.get(seatId));

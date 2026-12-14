@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     ai_runtime::{PriorityAffordances, SeatKnowledgeView},
     controller_possession::{ControllerSecretStore, PossessedController},
-    native_game::NativeCastBatchError,
     player_wire::{PlayerAction, PlayerCommand, PlayerCommandAck, PlayerSnapshot},
 };
 
@@ -373,6 +372,7 @@ impl NativeGameRuntime {
             super::super::command::NativePlayerAuthority::Controller(secrets, proof, &access),
             owner,
             original,
+            None,
         )
     }
 
@@ -413,88 +413,12 @@ impl NativeGameRuntime {
                 });
             }
         };
-        let Some(recovered) = repository.recover_owned_history_cached(
-            first.basis.game_id,
-            &self.store,
-            &self.programs,
-            self.recovery.clone(),
+        self.player_cast_batch(
+            repository,
+            super::super::command::NativePlayerAuthority::Controller(secrets, proof, &access),
             owner,
-            &self.checkpoints,
-        )?
-        else {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([(
-                    "game".to_owned(),
-                    "unavailable".to_owned(),
-                )]),
-            });
-        };
-        if !access.matches_source(&recovered) {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("basis".to_owned(), "stale".to_owned())]),
-            });
-        }
-        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
-        let display = NativeImmutableDisplay::new(&self.programs, provenance)
-            .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
-        let metadata = NativeProjectionMetadata {
-            through_event_sequence: recovered.source().last_event_sequence().clone(),
-            deadline_at: None,
-            disclosure: NativeDisclosure::LiveParticipant,
-        };
-        let issued = repository.issue_controller_view_cached(
-            &self.store,
-            &access,
-            proof,
-            &recovered,
-            &metadata,
-            &display,
-            Some((&self.views, self.programs.identity().hex())),
-        )?;
-        // Atomic pre-validation: if any mana tap or the final cast fails, commit nothing.
-        if let Err(error) = issued.view().scope().prepare_cast_batch(originals) {
-            let detail = match &error {
-                NativeCastBatchError::InvalidShape => "invalid mana-and-cast batch".to_owned(),
-                NativeCastBatchError::Boundary { step } => {
-                    format!("batch step {step} crosses a required player boundary")
-                }
-                NativeCastBatchError::Bridge { step, .. } => {
-                    format!("batch step {step} was rejected by game rules")
-                }
-                NativeCastBatchError::Codec { step, .. } => {
-                    format!("batch step {step} could not be recorded")
-                }
-                NativeCastBatchError::ReplayMismatch { step } => {
-                    format!("batch step {step} failed reconstruction")
-                }
-            };
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("batch".to_owned(), detail)]),
-            });
-        }
-
-        // All steps validated cleanly on the exact current state; commit them sequentially
-        // with freshly updated bases while holding the verified checkpoint cache warm.
-        let mut basis = first.basis.clone();
-        let mut last_ack: Option<ApiResponse<PlayerCommandAck>> = None;
-        for step_cmd in originals {
-            let mut command = step_cmd.clone();
-            command.basis = basis.clone();
-            let resp = self.controller_command(repository, secrets, proof, owner, &command)?;
-            match &resp {
-                ApiResponse::Success { data } => {
-                    basis = data.basis.clone();
-                    last_ack = Some(resp);
-                }
-                ApiResponse::Fail { .. } | ApiResponse::Error { .. } => return Ok(resp),
-            }
-        }
-        Ok(last_ack.unwrap_or_else(|| ApiResponse::Fail {
-            data: std::collections::BTreeMap::from([(
-                "batch".to_owned(),
-                "empty cast batch".to_owned(),
-            )]),
-        }))
+            originals,
+        )
     }
 
     /// Strictly read-only dry-run probe of candidate `PlayerAction`s for an AI seat

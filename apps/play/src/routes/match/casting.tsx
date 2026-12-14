@@ -55,6 +55,7 @@ import {
 import { TargetArrows } from "./TargetArrows";
 import type { CardMark, CombatUi, SeatMark } from "./combat";
 import type { DamagePill } from "./damage";
+import * as page from "./match.css";
 import {
   pendingInView,
   remainingPaymentSources,
@@ -360,13 +361,13 @@ export function useCasting(
   const face = draft ? castFace(draft.source) : null;
   const steps = draft && offer ? castSteps(offer, draft.modes) : [];
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
-  // Only highlight additional unselected targets and show the live cursor arrow
-  // while divided damage still has points left to assign.
+  // Legal recipients remain selectable when an existing share can donate.
+  // Only draw the cursor guide while there are points left to assign.
   const needsMoreShares = Boolean(
     dividing && offer?.divide && sharedOut(draft) < offer.divide.total,
   );
   const addable =
-    needsMoreShares && offer?.divide
+    dividing && offer?.divide
       ? offer.divide.targets.filter((target) =>
           canAddShare(offers, draft, target),
         )
@@ -437,8 +438,9 @@ export function useCasting(
       seatMarks,
       lines: [],
       onCard: (object) => press({ kind: "object", handle: object.handle }),
-      // A player is chosen by their portrait; the rest of the chip still moves the camera.
-      onSeat: () => false,
+      // A highlighted seat is the same legal target as its battlefield portrait.
+      onSeat: (seatId) =>
+        seatMarks.get(seatId) === "target" && press({ kind: "seat", seatId }),
       ...(paying
         ? {
             layout: "payment" as const,
@@ -540,7 +542,6 @@ export function useCasting(
         key: castTargetKey(share.target),
         anchor: anchorOf(share.target),
         name: describe(share.target),
-        caption: null,
         amount: share.amount,
         minus: canShareMinus(offers, draft, share.target) ? change(-1) : null,
         plus: canSharePlus(offers, draft, share.target) ? change(1) : null,
@@ -927,8 +928,15 @@ export function CastPrompt({
   prompt: Casting["prompt"];
 }): ReactElement {
   const reduced = useReducedMotion();
-  // Target choices communicate directly through the hovering spell card, live cursor arrow,
-  // and teal rims with zero text banner clutter. Only explicit mana payments show symbols.
+  // Ordinary targets use the hovering spell and cursor. Division additionally
+  // needs its running total, shown beside the actions on short screens.
+  const short = useShortScreen();
+  if (!short && prompt?.kind === "target" && prompt.raised)
+    return (
+      <div className={`${page.damageHeader} ${s.divisionReadout}`} data-cast-prompt="target">
+        <div className={page.damageReadout} role="status">{prompt.text}</div>
+      </div>
+    );
   const paymentPrompt = prompt?.kind === "payment" ? prompt : null;
   return (
     <AnimatePresence mode="wait">
