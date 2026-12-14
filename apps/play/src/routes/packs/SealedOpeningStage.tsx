@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -18,7 +19,9 @@ import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 
 const PEAK_HOLD_MS = 280;
-const EXIT_FADE_MS = 240;
+const DEAL_MS = 480;
+const STAGGER_MS = 28;
+const MAX_STAGGER = 10;
 const READY_FALLBACK_MS = 2400;
 
 /**
@@ -39,6 +42,7 @@ export function SealedOpeningStage({
   packCount,
   hasSealedGrants = false,
   previewCardUrls,
+  contentsRef,
   isResolved,
   finishRef,
   onLanded,
@@ -54,6 +58,7 @@ export function SealedOpeningStage({
   hasSealedGrants?: boolean;
   /** Actual card face URLs from the opening (used to skin reveal cards inside deck/box models). */
   previewCardUrls?: readonly string[];
+  contentsRef: RefObject<HTMLUListElement | null>;
   isResolved: boolean;
   finishRef: RefObject<(() => void) | null>;
   onLanded: () => void;
@@ -61,6 +66,7 @@ export function SealedOpeningStage({
   const [openProgress, setOpenProgress] = useState(0);
   const [readyKey, setReadyKey] = useState<string | null>(null);
   const [exiting, setExiting] = useState(false);
+  const modelRef = useRef<HTMLDivElement>(null);
   const latestOnLanded = useRef(onLanded);
   latestOnLanded.current = onLanded;
   const landedRef = useRef(false);
@@ -161,12 +167,57 @@ export function SealedOpeningStage({
     return () => window.clearTimeout(timer);
   }, [isResolved, modelReady, skinKey, finishRef]);
 
+  // Animate the actual result elements. Their final layout is also the hit
+  // area used by the inspection overlays. Never clone a foil or a WebGL stage.
+  useLayoutEffect(() => {
+    if (!exiting || landedRef.current) return;
+    const list = contentsRef.current;
+    const source = modelRef.current?.getBoundingClientRect();
+    const viewport = list?.parentElement?.getBoundingClientRect();
+    if (!list || !source || !viewport || !list.offsetWidth || !list.animate) {
+      finishRef.current?.();
+      return;
+    }
+    const scale = list.getBoundingClientRect().width / list.offsetWidth;
+    const visible = [...list.children]
+      .map((item) => ({ item, rect: item.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.top < viewport.bottom && rect.bottom > viewport.top);
+    const animations = [
+      list.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: "forwards" }),
+    ];
+    // A full deck can extend hundreds of rows below the visible window.
+    // Only the first screen deals. Everything else is already in place.
+    for (const [index, { item, rect }] of visible.entries()) {
+      const x = (source.left + source.width / 2 - rect.left - rect.width / 2) / scale;
+      const y = (source.top + source.height * .46 - rect.top - rect.height / 2) / scale;
+      const tilt = Math.max(-12, Math.min(12, -x * .035));
+      animations.push(item.animate([
+        { opacity: 0, transform: `translate(${x}px, ${y}px) rotate(${tilt}deg) scale(.46)` },
+        { opacity: 1, offset: .38 },
+        { opacity: 1, transform: "translate(0, 0) rotate(0) scale(1)" },
+      ], {
+        delay: Math.min(index, MAX_STAGGER) * STAGGER_MS,
+        duration: DEAL_MS,
+        easing: "cubic-bezier(.22,.7,.23,1)",
+        fill: "backwards",
+      }));
+    }
+    const timer = window.setTimeout(() => {
+      if (landedRef.current) return;
+      landedRef.current = true;
+      latestOnLanded.current();
+    }, DEAL_MS + Math.min(Math.max(0, visible.length - 1), MAX_STAGGER) * STAGGER_MS);
+    return () => {
+      window.clearTimeout(timer);
+      animations.forEach((animation) => animation.cancel());
+    };
+  }, [contentsRef, exiting, finishRef]);
+
   useEffect(() => {
     if (!isResolved || !modelReady || landedRef.current) return;
     setStarted(true);
     let rafId = 0;
     let peakTimer: number | null = null;
-    let exitTimer: number | null = null;
     const durationMs = modelKind === "booster_pack" ? 1080 : openingMotion[modelKind][0];
     const startMs = performance.now();
 
@@ -181,11 +232,6 @@ export function SealedOpeningStage({
         peakTimer = window.setTimeout(() => {
           if (landedRef.current) return;
           setExiting(true);
-          exitTimer = window.setTimeout(() => {
-            if (landedRef.current) return;
-            landedRef.current = true;
-            latestOnLanded.current();
-          }, EXIT_FADE_MS);
         }, PEAK_HOLD_MS);
       }
     };
@@ -194,7 +240,6 @@ export function SealedOpeningStage({
     return () => {
       window.cancelAnimationFrame(rafId);
       if (peakTimer !== null) window.clearTimeout(peakTimer);
-      if (exitTimer !== null) window.clearTimeout(exitTimer);
     };
   }, [isResolved, modelReady, modelKind]);
 
@@ -203,12 +248,12 @@ export function SealedOpeningStage({
       className={exiting ? s.sealedStageExiting : s.sealedStageHost}
       aria-hidden="true"
     >
-      <div className={s.sealedStageModel}>
+      <div ref={modelRef} className={s.sealedStageModel}>
         <SealedProduct3D
           kind={modelKind}
           skin={skin}
           openProgress={openProgress}
-          size={520}
+          size={640}
           interactive={false}
           opening
           onReady={() => setReadyKey(skinKey)}

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
+import { setSymbolImage } from "../data/scryfall-images";
 import * as s from "./set-badge.css";
 
 export type SetBadgeProps = {
@@ -42,9 +43,7 @@ export function SetBadge({
 
   const iconSrc =
     customIcon ??
-    (normalizedCode.length > 0
-      ? `https://svgs.scryfall.io/sets/${encodeURIComponent(normalizedCode)}.svg`
-      : null);
+    (normalizedCode.length > 0 ? setSymbolImage(normalizedCode) : null);
   const showIcon = Boolean(iconSrc) && !iconFailed;
   const showText = variant === "full" ? Boolean(displayLabel) : !showIcon;
   const tooltip = fullName ?? acronym ?? undefined;
