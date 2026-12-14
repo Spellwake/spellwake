@@ -998,6 +998,7 @@ export function mountLiveMatchScene(
     onRevealed: () => void;
   } | null = null;
   let loadedRoom: LoadedRoomInstance | null = null;
+  let roomStartedAt = 0;
   let roomLoadAbort: AbortController | null = null;
   let pendingPlaymatLoads = 0;
   let reportedPlaymatsReady = false;
@@ -3144,7 +3145,7 @@ export function mountLiveMatchScene(
     collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
     const animateRoom = !reducedMotion && activeProfile.vfxEnabled;
-    loadedRoom?.effects?.beginFrame(animateRoom ? now * 0.001 : 0);
+    loadedRoom?.effects?.beginFrame(animateRoom ? Math.max(0, now - roomStartedAt) * 0.001 : 0);
     if (openingRoll) {
       if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
       boardMoved = true;
@@ -3261,6 +3262,7 @@ export function mountLiveMatchScene(
 
     loadedRoom?.dispose();
     loadedRoom = result.data;
+    roomStartedAt = performance.now();
     lastChairTargetKey = "";
     boardShadowCheckNeeded = true;
     forceProject = true;

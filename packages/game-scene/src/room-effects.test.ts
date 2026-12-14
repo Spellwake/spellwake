@@ -120,36 +120,43 @@ test("the full hourglass clears the table, turns over and drains downwards on bo
   const glassMaterial = glass.material as ShaderMaterial;
   expect(glassMaterial.transparent).toBeTrue();
   expect(glassMaterial.depthWrite).toBeFalse();
-  for (const inverted of [false, true]) {
-    const offset = inverted ? 22 : 0;
+  for (const cycle of [0, 1, 2, 11, 287]) {
+    const inverted = cycle % 2 === 1;
+    const offset = cycle * 300;
     const from = inverted ? lower : upper;
     const to = inverted ? upper : lower;
-    effects.beginFrame(offset + 5);
+    effects.beginFrame(offset + (cycle === 0 ? 75 : 76.5));
     expect(fraction(from)).toBeCloseTo(.75);
     expect(fraction(to)).toBeCloseTo(.25);
     expect(stream.visible).toBeTrue();
     expect(Math.cos(stream.rotation.z + cage.rotation.z)).toBeCloseTo(1);
-    effects.beginFrame(offset + 20.25);
+    effects.beginFrame(offset + 299.99);
+    expect(from.visible).toBeTrue();
+    expect(stream.visible).toBeTrue();
+    expect(cage.position.equals(start)).toBeTrue();
+    effects.beginFrame(offset + 300);
+    expect(fraction(from)).toBe(0);
+    effects.beginFrame(offset + 300.25);
     expect(from.visible).toBeFalse();
     expect(fraction(to)).toBe(1);
     expect(stream.visible).toBeFalse();
     expect(cage.position.equals(start)).toBeTrue();
     for (let i = 0; i < 150; i++) {
-      effects.beginFrame(offset + 20.34 + i / 100);
+      effects.beginFrame(offset + 300.34 + i / 100);
       const angle = cage.rotation.z;
       const extent = .066 * Math.abs(Math.cos(angle)) + .0442 * Math.abs(Math.sin(angle));
       expect(cage.position.y - extent).toBeGreaterThan(0);
       expect(stream.visible).toBeFalse();
       expect(from.visible).toBeFalse();
     }
-    effects.beginFrame(offset + 21.08);
+    effects.beginFrame(offset + 301.08);
     expect(Math.abs(Math.sin(cage.rotation.z))).toBeCloseTo(1);
-    effects.beginFrame(offset + 21.95);
+    effects.beginFrame(offset + 301.95);
     expect(Math.cos(cage.rotation.z)).toBeCloseTo(inverted ? 1 : -1);
     expect(cage.position.equals(start)).toBeTrue();
     expect(setting.rotation.z).toBe(0);
   }
-  effects.beginFrame(44);
+  effects.beginFrame(602);
   expect(cage.rotation.z).toBe(0);
   expect(fraction(upper)).toBe(1);
   effects.dispose();

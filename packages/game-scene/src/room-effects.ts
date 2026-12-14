@@ -209,29 +209,34 @@ function hourglass(cage: T.Object3D): Tick {
       }`,
   });
   const restingY = cage.position.y;
-  const duration = 22;
+  const interval = 5 * 60;
+  const turnaround = 2;
   return seconds => {
-    // Derive the orientation from elapsed time so culling or a long frame
-    // cannot skip a turn. Both ends are flat and sit 66 mm from the pivot.
-    const cycle = Math.floor(seconds / duration);
-    const t = seconds % duration;
-    const inverted = cycle % 2 === 1;
-    const fill = Math.min(1, t / 20);
-    const turn = T.MathUtils.smootherstep(t, 20.52, 21.64);
-    const lift = T.MathUtils.smootherstep(t, 20.34, 20.86)
-      * (1 - T.MathUtils.smootherstep(t, 21.30, 21.82));
+    // The first pour lasts five minutes. Turn at each five-minute boundary,
+    // counting the motion inside the next interval so it never adds drift.
+    const cycle = Math.floor(seconds / interval);
+    const phase = seconds % interval;
+    const turning = cycle > 0 && phase < turnaround;
+    const inverted = (turning ? cycle - 1 : cycle) % 2 === 1;
+    const delay = cycle > 0 ? turnaround : 0;
+    const pourTime = phase - delay;
+    const fill = turning ? 1 : pourTime / (interval - delay);
+    const turn = turning ? T.MathUtils.smootherstep(phase, .52, 1.64) : 0;
+    const lift = turning ? T.MathUtils.smootherstep(phase, .34, .86)
+      * (1 - T.MathUtils.smootherstep(phase, 1.30, 1.82)) : 0;
     cage.position.y = restingY + .035 * lift;
     cage.rotation.z = Math.PI * ((inverted ? 1 : 0) + turn);
     bulbs[inverted ? 1 : 0](1 - fill, 1);
     bulbs[inverted ? 0 : 1](fill, T.MathUtils.smoothstep(turn, .03, .99));
 
     // Last grains fall clear of the neck before the pause and lift.
-    stream.visible = t < 20.13;
+    const tail = turning ? phase / .13 : 0;
+    stream.visible = tail < 1;
     if (!stream.visible) return;
     stream.rotation.z = inverted ? Math.PI : 0;
-    const fall = (t * .112) % .0016 + .053 * Math.max(0, (t - 20) / .13);
+    const fall = (seconds * .112) % .0016 + .053 * tail;
     stream.position.y = inverted ? fall : -fall;
-    stream.scale.y = Math.min(1, t / .13) * (1 - Math.max(0, (t - 20) / .13));
+    stream.scale.y = (turning ? 1 : Math.min(1, pourTime / .13)) * (1 - tail);
   };
 }
 
