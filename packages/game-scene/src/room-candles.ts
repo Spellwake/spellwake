@@ -13,15 +13,20 @@ export async function mountRoomCandles(
   model: T.Object3D,
   loadFlow?: () => Promise<Uint8Array>,
 ): Promise<RoomCandles | undefined> {
-  const sockets: { parent: T.Object3D; position: T.Vector3; height: number }[] = [];
+  const sockets: { parent: T.Object3D; position: T.Vector3; height: number; spirit: boolean }[] = [];
   for (const parent of model.children) {
-    const entries: unknown = parent.userData.spellwakeCandles;
-    if (entries === undefined) continue;
-    if (!Array.isArray(entries)) throw new Error("Invalid candle list");
-    for (const point of entries) {
-      if (!Array.isArray(point) || point.length !== 4 || !point.every(Number.isFinite) ||
-          point[3] <= 0 || point[3] > 0.15) throw new Error("Invalid candle socket");
-      sockets.push({ parent, position: new T.Vector3(point[0], point[1], point[2]), height: point[3] });
+    for (const key of ["spellwakeCandles", "spellwakeSpiritLamps"]) {
+      const entries: unknown = parent.userData[key];
+      if (entries === undefined) continue;
+      if (!Array.isArray(entries)) throw new Error("Invalid candle list");
+      for (const point of entries) {
+        if (!Array.isArray(point) || point.length !== 4 || !point.every(Number.isFinite) ||
+            point[3] <= 0 || point[3] > 0.15) throw new Error("Invalid candle socket");
+        sockets.push({
+          parent, position: new T.Vector3(point[0], point[1], point[2]),
+          height: point[3], spirit: key === "spellwakeSpiritLamps",
+        });
+      }
     }
   }
   if (!sockets.length) return;
@@ -29,8 +34,9 @@ export async function mountRoomCandles(
   const gas = wickVolume(await loadFlow());
   const clock = { value: 0 };
   const bounds = new T.BoxGeometry(1.6, 2, 1.6);
-  const material = new T.ShaderMaterial({
-    name: "Candlelight",
+  const flameMaterial = (spirit: boolean) => new T.ShaderMaterial({
+    name: spirit ? "Spirit light" : "Candlelight",
+    defines: spirit ? { SPIRIT: 1 } : {},
     transparent: true,
     depthWrite: false,
     toneMapped: false,
@@ -80,6 +86,10 @@ export async function mountRoomCandles(
           radiance += transmission*color*stepSize;
           transmission *= exp(-4.*body*stepSize);
         }
+        #ifdef SPIRIT
+          // Blue alcohol flame with a white throat and a saturated turquoise edge.
+          radiance = mat3(.025,.28,.95, .13,.63,.52, .84,.49,.32) * radiance;
+        #endif
         vec3 rgb = 1. - exp(-radiance);
         float alpha = max(1.-transmission, max(rgb.r, max(rgb.g, rgb.b)));
         if (alpha < .003) discard;
@@ -88,10 +98,14 @@ export async function mountRoomCandles(
       }`,
   });
   let drawn = false;
-  for (const { parent, position, height } of sockets) {
+  const materials = new Map<boolean, T.ShaderMaterial>();
+  for (const { parent, position, height, spirit } of sockets) {
+    const material = materials.get(spirit) ?? flameMaterial(spirit);
+    materials.set(spirit, material);
     const mesh = new T.Mesh(bounds, material);
-    mesh.name = "Candle flame";
-    mesh.scale.setScalar(height);
+    mesh.name = spirit ? "Spirit flame" : "Candle flame";
+    const width = spirit ? height * 1.38 : height;
+    mesh.scale.set(width, height, width);
     mesh.position.copy(position);
     mesh.position.y += height * 0.5;
     mesh.onBeforeRender = () => { drawn = true; };

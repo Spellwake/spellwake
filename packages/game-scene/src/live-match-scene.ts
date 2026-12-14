@@ -3143,7 +3143,8 @@ export function mountLiveMatchScene(
 
     collectorLight.uTime.value = reducedMotion ? 0 : now * 0.001;
     companions.update(now * 0.001, reducedMotion);
-    loadedRoom?.candles?.beginFrame(reducedMotion ? 0 : now * 0.001);
+    const animateRoom = !reducedMotion && activeProfile.vfxEnabled;
+    loadedRoom?.effects?.beginFrame(animateRoom ? now * 0.001 : 0);
     if (openingRoll) {
       if (openingRoll.update(now, reducedMotion, fastMode)) animating = true;
       boardMoved = true;
@@ -3211,8 +3212,8 @@ export function mountLiveMatchScene(
     dirty = false;
     if (animating || dirty) {
       rafId = requestAnimationFrame(renderFrame);
-    } else if (animateRims || (!reducedMotion && loadedRoom?.candles?.drawn)) {
-      // A still table need not run at the display refresh rate for wisps.
+    } else if (animateRims || (animateRoom && loadedRoom?.effects?.drawn)) {
+      // A still table need not run at the display refresh rate for ambient effects.
       rimTimer = window.setTimeout(scheduleRender, 46);
     }
   }

@@ -3,7 +3,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { batchTableProps, fitRoomTable } from "./room-table";
-import { mountRoomCandles, type RoomCandles } from "./room-candles";
+import { mountRoomEffects, type RoomEffects } from "./room-effects";
 import { addSkylightReflection } from "./table-skylight";
 import type { GraphicsProfile, RenderLightingMode } from "./graphics";
 import {
@@ -25,7 +25,7 @@ type BakedMatRecord = {
 /** Loaded 3D Cycles Hybrid Lightmap room instance with dynamic chairs and quality control. */
 export type LoadedRoomInstance = {
   readonly roomId: string;
-  readonly candles: RoomCandles | undefined;
+  readonly effects: RoomEffects | undefined;
   readonly manifest: RoomManifest;
   readonly root: THREE.Group;
   readonly envTexture: THREE.Texture;
@@ -124,11 +124,11 @@ export async function loadBakedRoom(
   const ownedMaterials: THREE.Material[] = [];
   const ownedGeometries: THREE.BufferGeometry[] = [];
   let envRenderTarget: THREE.WebGLRenderTarget | null = null;
-  let candles: RoomCandles | undefined;
+  let effects: RoomEffects | undefined;
   let glbRoot: THREE.Object3D | null = null;
 
   const disposePartial = (): void => {
-    candles?.dispose();
+    effects?.dispose();
     for (const tex of ownedTextures) tex.dispose();
     for (const mat of ownedMaterials) mat.dispose();
     for (const geo of ownedGeometries) geo.dispose();
@@ -750,7 +750,7 @@ export async function loadBakedRoom(
     }
 
     batchTableProps(model);
-    candles = await mountRoomCandles(model, options.loadCandleFlow);
+    effects = await mountRoomEffects(model, options.loadCandleFlow);
     if (options.signal?.aborted) {
       disposePartial();
       return { status: "fail", reason: "Room load aborted" };
@@ -1018,7 +1018,7 @@ export async function loadBakedRoom(
       status: "success",
       data: {
         roomId: options.roomId,
-        candles,
+        effects,
         manifest,
         root,
         envTexture,
