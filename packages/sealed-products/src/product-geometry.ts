@@ -133,7 +133,7 @@ export function buildSealedProductModel(
       });
       const ink = inkFactory(i, media, textures);
       const meshes: T.Mesh[] = [];
-      const lids: T.Object3D[] = [];
+      const lids: { mesh: T.Mesh; material: T.Material; mid: number }[] = [];
       const stocks = new Set<Stock>();
       let socket: T.Object3D | undefined;
       root.traverse((n) => {
@@ -141,7 +141,6 @@ export function buildSealedProductModel(
           socket = n;
           return;
         }
-        if (n.userData.until) lids.push(n);
         if (!(n instanceof T.Mesh) || n.material.transparent) return;
         if (!n.geometry.hasAttribute("_visibility"))
           throw Error("Missing contact bake for " + kind);
@@ -198,6 +197,14 @@ export function buildSealedProductModel(
         });
         if (panel) raw.map = ink(panel.style, panel.aspect, panel.index);
         mesh.material = dress(raw, stock, grains.get(stock)!, progress);
+        if (mesh.userData.until) {
+          // The display header unfolds from under the outer print. Blend
+          // the two thin overlays out as it turns through the hinge.
+          mesh.material.transparent = true;
+          mesh.material.depthWrite = false;
+          mesh.material.forceSinglePass = true;
+          lids.push({ mesh, material: mesh.material, mid: mesh.userData.until });
+        }
         materials.add(mesh.material);
         raw.dispose();
       }
@@ -232,7 +239,11 @@ export function buildSealedProductModel(
       animate = (x) => {
         action.paused = false;
         mixer.setTime(x);
-        for (const lid of lids) lid.visible = x < lid.userData.until;
+        for (const lid of lids) {
+          const { mid } = lid;
+          lid.material.opacity = 1 - T.MathUtils.smoothstep(x, mid - .09, mid + .09);
+          lid.mesh.visible = lid.material.opacity > 0;
+        }
       };
       animate(progress.value);
       group.add(root);

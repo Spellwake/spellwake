@@ -56,6 +56,15 @@ export function OpeningStage({
   const latest = useRef({ onLanded, onUnavailable, slots });
   latest.current = { onLanded, onUnavailable, slots };
 
+  // Skip must also work while the GPU maps, print and shader are loading.
+  useEffect(() => {
+    finishRef.current = () => {
+      if (stage.current) stage.current.finish();
+      else if (latest.current.slots) latest.current.onLanded();
+    };
+    return () => { finishRef.current = null; };
+  }, [finishRef]);
+
   // One stage per opening: wait briefly for set symbol + showcase art so the
   // 3D foil wrapper prints with full-bleed Scryfall key artwork.
   const symbol = useSetSymbol(setCode, setName);
@@ -108,7 +117,6 @@ export function OpeningStage({
           return;
         }
         stage.current = mounted;
-        finishRef.current = mounted.finish;
         frame(mounted);
         if (area) {
           observer = new ResizeObserver(() => frame(mounted));
@@ -126,9 +134,8 @@ export function OpeningStage({
       observer?.disconnect();
       stage.current?.dispose();
       stage.current = null;
-      finishRef.current = null;
     };
-  }, [areaRef, finishRef, resolvedCode, symbol.isSettled, symbol.url, artUrl, showcase.isSettled, resolvedArtUrl]);
+  }, [areaRef, resolvedCode, symbol.isSettled, symbol.url, artUrl, showcase.isSettled, resolvedArtUrl]);
 
   // Deal once both the stage and the slots exist, whichever comes last.
   useEffect(() => {
@@ -138,14 +145,13 @@ export function OpeningStage({
       const mounted = stage.current;
       const element = host.current;
       if (!mounted || !element || cancelled) return;
-      ready.current = null;
       const local = slots.map((slot) => toCanvas(slot, element));
       void mounted.open(local).then(() => {
-        if (!cancelled) latest.current.onLanded();
+        if (!cancelled && stage.current === mounted) latest.current.onLanded();
       });
     };
+    ready.current = deal;
     if (stage.current) deal();
-    else ready.current = deal;
     return () => {
       cancelled = true;
       ready.current = null;

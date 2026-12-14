@@ -2,7 +2,11 @@ import { describe, expect, it } from "bun:test";
 import * as THREE from "three";
 import { inferPackTier } from "@spellwake/booster-pack";
 import { matchEdition } from "../../booster-pack/src/editions";
-import { DEFAULT_PRODUCT_SKIN } from "./product-spec";
+import { openingMotion, planOpening } from "./product-opening";
+import {
+  DEFAULT_PRODUCT_SKIN,
+  SEALED_PRODUCT_MODEL_KINDS,
+} from "./product-spec";
 import { panelCopy, pouchPrint } from "./print-media";
 import { layoutPouches } from "./product-geometry";
 import { frameProduct } from "./product-studio";
@@ -96,6 +100,57 @@ describe("sealed print registration", () => {
       expect(slots.size).toBe(count);
     }
     expect(root.children).toHaveLength(36);
+  });
+  it("keeps every opening framed and allows deterministic replay and skip", () => {
+    const kinds = SEALED_PRODUCT_MODEL_KINDS.filter(
+      (kind) => kind !== "booster_pack",
+    );
+    expect(Object.keys(openingMotion).sort()).toEqual([...kinds].sort());
+    const root = new THREE.Group();
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1, 1));
+    const lid = shell.clone();
+    root.add(shell, lid);
+    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
+    for (const kind of kinds) {
+      let progress = -1;
+      const seek = planOpening(kind, root, camera, (p) => {
+        progress = p;
+        lid.position.set(-2 * p, 1.5 * Math.sin(p * Math.PI), 0.4 * p);
+        lid.rotation.z = p * 0.45;
+      });
+      expect(progress).toBe(0);
+      const initial = camera.position.clone();
+      let maxExtent = 0;
+      for (let frame = 0; frame <= 100; frame++) {
+        const t = frame / 100;
+        seek(t);
+        expect(progress).toBe(t);
+        root.updateMatrixWorld(true);
+        camera.updateMatrixWorld();
+        for (const part of [shell, lid]) {
+          const vertices = part.geometry.getAttribute("position");
+          for (let i = 0; i < vertices.count; i++) {
+            const point = new THREE.Vector3()
+              .fromBufferAttribute(vertices, i)
+              .applyMatrix4(part.matrixWorld)
+              .project(camera);
+            maxExtent = Math.max(
+              maxExtent,
+              Math.abs(point.x),
+              Math.abs(point.y),
+            );
+          }
+        }
+      }
+      expect(maxExtent).toBeLessThan(0.91);
+      const end = camera.position.clone();
+      seek(0);
+      expect(camera.position.equals(initial)).toBe(true);
+      seek(1);
+      expect(camera.position.distanceTo(end)).toBeLessThan(1e-8);
+    }
+    shell.geometry.dispose();
+    shell.material.dispose();
   });
   it("frames raised lids and sideways sleeves, ignoring hidden inserts", () => {
     const root = new THREE.Group();

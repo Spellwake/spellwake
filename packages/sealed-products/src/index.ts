@@ -117,3 +117,4 @@ export {
   SealedProduct3D,
   type SealedProduct3DProps,
 } from "./SealedProduct3D";
+export { openingMotion } from "./product-opening";

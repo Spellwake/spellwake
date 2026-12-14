@@ -6,6 +6,7 @@ import {
   type SealedProductModelKind,
   type SealedProductSkin,
 } from "./product-spec";
+import { planOpening } from "./product-opening";
 import { buildSealedProductModel } from "./product-geometry";
 import {
   frameProduct,
@@ -19,6 +20,8 @@ export interface SealedProduct3DProps {
   readonly openProgress?: number;
   readonly size?: number;
   readonly interactive?: boolean;
+  /** Use a planned camera only during the full opening, never for stills or inspection. */
+  readonly opening?: boolean;
   /** Pause the live WebGL render loop (e.g. while hidden behind a zoomed copy). */
   readonly paused?: boolean;
   readonly reducedMotion?: boolean;
@@ -36,6 +39,7 @@ export function SealedProduct3D({
   openProgress = 0,
   size = 200,
   interactive = true,
+  opening = false,
   paused = false,
   reducedMotion = false,
   className,
@@ -134,7 +138,8 @@ export function SealedProduct3D({
     pivot.add(model.group);
     scene.add(pivot);
 
-    applyOpenProgressRef.current=(p)=>{model.setOpenProgress(p)}
+    const cinematic = opening && !interactive && !prefersReduced && kind !== "booster_pack";
+    applyOpenProgressRef.current = model.setOpenProgress;
     const restRotX = 0.08;
     const restRotY = -0.32;
     let targetRotX = restRotX;
@@ -170,7 +175,7 @@ export function SealedProduct3D({
     let ready = false;
     const blitOnce = () => {
       if (disposed || !ready || pausedRef.current) return;
-      frameProduct(pivot,camera);
+      if (!cinematic) frameProduct(pivot, camera);
       sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -228,6 +233,9 @@ export function SealedProduct3D({
     void model.ready.then(() => {
       if (disposed) return;
 
+      if (cinematic) {
+        applyOpenProgressRef.current = planOpening(kind, pivot, camera, model.setOpenProgress);
+      }
       applyOpenProgressRef.current?.(openProgressRef.current);
       ready = true;
       blitOnce();
@@ -280,6 +288,7 @@ export function SealedProduct3D({
     legalityScope,
     size,
     interactive,
+    opening,
     reducedMotion,
   ]);
 

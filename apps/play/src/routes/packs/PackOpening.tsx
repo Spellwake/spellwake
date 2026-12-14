@@ -46,6 +46,14 @@ import {
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 
+// Open another removes the focused button while the next pack resolves.
+// Keep keyboard commands in the modal without stealing focus from Close.
+function restoreOpeningFocus(button: HTMLButtonElement | null): void {
+  if (button?.closest("dialog")?.open && document.activeElement === document.body) {
+    button.focus({ preventScroll: true });
+  }
+}
+
 function isFoilFinish(finish: string | null | undefined): boolean {
   const normalized = (finish ?? "").trim().toLowerCase();
   return normalized !== "" && normalized !== "nonfoil" && normalized !== "non-foil";
@@ -811,7 +819,7 @@ export function PackOpening({
                       {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
                       transition={{ duration: 0.18, ease: m.ease.arrive }}
                     >
-                      <ActionButton treatment="compact-form" onClick={skip}>
+                      <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={skip}>
                         Skip
                       </ActionButton>
                     </motion.div>
@@ -824,7 +832,7 @@ export function PackOpening({
                       {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
                       transition={{ duration: 0.2, ease: m.ease.arrive }}
                     >
-                      <ActionButton treatment="compact-form" onClick={revealAll}>
+                      <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={revealAll}>
                         Reveal all
                       </ActionButton>
                     </motion.div>

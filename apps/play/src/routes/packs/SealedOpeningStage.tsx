@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   SealedProduct3D,
+  openingMotion,
   type SealedProductLine,
   type SealedProductModelKind,
 } from "@spellwake/sealed-products";
@@ -16,30 +17,9 @@ import { useActiveDiceId } from "../../cosmetics/use-active-playmat";
 import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 
-const MULTI_STAGE_OPEN_MS = 1380;
-const STANDARD_OPEN_MS = 1080;
-const PEAK_HOLD_MS = 160;
-const EXIT_FADE_MS = 220;
-const READY_FALLBACK_MS = 1400;
-
-function openDurationForModel(kind: SealedProductModelKind): number {
-  switch (kind) {
-    case "prerelease_pack":
-    case "bundle_box":
-    case "secret_lair_sleeve":
-    case "spellbook_vault":
-    case "scene_box":
-    case "planeswalker_window_box":
-    case "theme_booster":
-      return MULTI_STAGE_OPEN_MS;
-    default:
-      return STANDARD_OPEN_MS;
-  }
-}
-
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-}
+const PEAK_HOLD_MS = 280;
+const EXIT_FADE_MS = 240;
+const READY_FALLBACK_MS = 2400;
 
 /**
  * 3D opening animation for non-booster-pack sealed products (Booster Box,
@@ -79,7 +59,7 @@ export function SealedOpeningStage({
   onLanded: () => void;
 }): ReactElement {
   const [openProgress, setOpenProgress] = useState(0);
-  const [modelReady, setModelReady] = useState(false);
+  const [readyKey, setReadyKey] = useState<string | null>(null);
   const [exiting, setExiting] = useState(false);
   const latestOnLanded = useRef(onLanded);
   latestOnLanded.current = onLanded;
@@ -161,42 +141,40 @@ export function SealedOpeningStage({
     modelKind,
     resolvedCode,
     resolvedArtUrl ?? "",
+    showcase.secondaryArtUrl ?? "",
+    symbol.url ?? "",
+    packCount ?? "",
+    previewCardUrls?.join("|") ?? "",
     resolvedCommanderCardUrl ?? "",
     resolvedDropCardUrls?.join("|") ?? "",
     hideInnerBoosterPacks ? "1" : "0",
     diceId ?? "",
   ].join("::");
-  const startedRef = useRef(false);
-
-  // When pulled card URLs or hideInnerBoosterPacks arrive on resolve, reset
-  // modelReady so the 0 -> 1 opening waits for the rebuilt model's real card art.
-  useEffect(() => {
-    if (!startedRef.current && !landedRef.current) {
-      setModelReady(false);
-    }
-  }, [skinKey]);
-
-  // Safety fallback so a slow texture/GLB fetch never blocks the opening transition.
+  // A late result can replace the waiting model. Only its own first
+  // rendered frame can start the opening. Never restart an active clip.
+  const [started, setStarted] = useState(false);
+  const modelReady = started || readyKey === skinKey;
   useEffect(() => {
     if (!isResolved || modelReady) return;
-    const timer = window.setTimeout(() => setModelReady(true), READY_FALLBACK_MS);
+    // If loading fails, hand off directly rather than animate an empty stage.
+    const timer = window.setTimeout(() => finishRef.current?.(), READY_FALLBACK_MS);
     return () => window.clearTimeout(timer);
-  }, [isResolved, modelReady, skinKey]);
+  }, [isResolved, modelReady, skinKey, finishRef]);
 
   useEffect(() => {
     if (!isResolved || !modelReady || landedRef.current) return;
-    startedRef.current = true;
+    setStarted(true);
     let rafId = 0;
     let peakTimer: number | null = null;
     let exitTimer: number | null = null;
-    const durationMs = openDurationForModel(modelKind);
+    const durationMs = modelKind === "booster_pack" ? 1080 : openingMotion[modelKind][0];
     const startMs = performance.now();
 
     const step = (nowMs: number): void => {
       if (landedRef.current) return;
       const elapsed = nowMs - startMs;
       const t = Math.min(1, elapsed / durationMs);
-      setOpenProgress(easeInOutCubic(t));
+      setOpenProgress(t);
       if (t < 1) {
         rafId = window.requestAnimationFrame(step);
       } else {
@@ -232,7 +210,8 @@ export function SealedOpeningStage({
           openProgress={openProgress}
           size={520}
           interactive={false}
-          onReady={() => setModelReady(true)}
+          opening
+          onReady={() => setReadyKey(skinKey)}
         />
       </div>
     </div>

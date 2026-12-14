@@ -76,6 +76,7 @@ export const appAssets = [
   "models/sealed/brass.png",
   "models/sealed/editions.json",
   "models/sealed/flock.png",
+  "models/sealed/foil-opening.bin",
   "models/sealed/foil_grain.png",
   "models/sealed/linen.png",
   "models/sealed/booster_ao_baked.png",
