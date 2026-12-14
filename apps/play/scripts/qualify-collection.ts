@@ -555,7 +555,7 @@ await withPlayE2eRuntime(
               .click();
             await page.waitForURL(/\/decks\/new(?:\?|$)/);
             await page.getByRole("combobox", { name: "Format" }).click();
-            await page.getByRole("option", { name: "Modern" }).click();
+            await page.getByRole("option", { name: /^(Standard|Modern)$/, selected: false }).first().click();
             await page.getByRole("button", { name: "Save", exact: true }).click();
             await page.waitForURL(
               /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,

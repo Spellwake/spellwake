@@ -15,7 +15,10 @@ import time
 import bmesh
 import bpy
 
-REPO_ROOT = r"C:\Users\aaron\Projects\spellwake"
+REPO_ROOT = os.environ.get(
+    "SPELLWAKE_REPO_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+)
 GLB_DIR = os.path.join(REPO_ROOT, "work", "portrait-seals-glb")
 OUT_DIR = os.path.join(REPO_ROOT, "work", "portrait-seals-2d")
 os.makedirs(OUT_DIR, exist_ok=True)

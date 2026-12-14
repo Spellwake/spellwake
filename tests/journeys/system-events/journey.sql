@@ -237,6 +237,16 @@ BEGIN
   UPDATE app.deck_revision SET sealed_at = clock_timestamp() WHERE id = v_ai_sys_rev;
   UPDATE app.deck SET current_revision_id = v_ai_sys_rev WHERE id = v_ai_sys_deck;
 
+  -- Lobby admission requires a published, legal bot deck.
+  INSERT INTO app.legality_revision(source_ref,effective_at,imported_at)
+    VALUES(gen_random_uuid()::text,now(),now()) RETURNING id INTO v_legality_id;
+  INSERT INTO app.card_legality(definition_id,format_id,legality_revision_id,status)
+    VALUES(v_card_mtn,v_fmt_std,v_legality_id,'legal');
+  UPDATE app.card_definition SET stage2_playable=true WHERE id=v_card_mtn;
+  INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,
+                                       stage2_verified,active,legality_revision_id)
+    VALUES(v_ai_sys_deck,'standard','curated_seed','src:'||v_ai_sys_deck,'competitive',true,true,v_legality_id);
+
   -- Register 13 real human players via register_account_command (each gets 14,500 welcome coins!)
   FOR v_i IN 1..13 LOOP
     v_sub := gen_random_uuid();

@@ -28,7 +28,10 @@ import random
 import bpy
 import bmesh
 
-REPO_ROOT = r"C:\Users\aaron\Projects\spellwake"
+REPO_ROOT = os.environ.get(
+    "SPELLWAKE_REPO_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+)
 RAW_DIR = os.path.join(REPO_ROOT, "work", "meshy-seal-raw")
 OUT_DIR = os.path.join(REPO_ROOT, "work", "meshy-seal-glb")
 os.makedirs(OUT_DIR, exist_ok=True)

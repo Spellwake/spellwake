@@ -520,7 +520,7 @@ await withPlayE2eRuntime(
             });
             await page.getByText("Cosmetic added.", { exact: true }).waitFor();
             await buyBtn.waitFor({ state: "detached" });
-            await dialog.getByRole("tab", { name: "Owned", exact: true }).click();
+            await dialog.getByRole("radio", { name: "Owned", exact: true }).click();
             await dialog.getByRole("button", { name: /Ember sleeve/ }).waitFor();
             assertCondition(
               sent("/v1/purchases").length === 1,
