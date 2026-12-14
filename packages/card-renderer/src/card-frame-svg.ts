@@ -171,6 +171,11 @@ export type CardRarityKind = "common" | "uncommon" | "rare" | "mythic";
 export const DRAGONFIRE_PATH =
   "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z";
 
+export const CARD_SHOWCASE_FAMILIES = [
+  "memory", "fable", "ring", "dragon", "stronghold", "elemental", "panel", "archive", "invocation",
+] as const;
+export type CardShowcaseFamily = (typeof CARD_SHOWCASE_FAMILIES)[number];
+
 export const CARD_WATERMARK_IDS = [
   "azorius",
   "bolt",
@@ -192,6 +197,8 @@ export const CARD_WATERMARK_IDS = [
   "rakdos",
   "selesnya",
   "simic",
+  "firenation",
+  "kolaghan",
   "snowflake",
   "sphere",
 ] as const;
@@ -240,6 +247,7 @@ export type RectTuple = readonly [x: number, y: number, w: number, h: number];
 
 /** Calibrated 1062x1482 coordinates & ink polarity for a composited raster MTG frame. */
 export type CompositedFrameGeometry = {
+  showcaseFamily?: CardShowcaseFamily;
   artRect: RectTuple;
   /** Printed illustration inside a larger transparent opening. */
   illustrationRect?: RectTuple;
@@ -283,6 +291,7 @@ export interface CardFaceFrameInput {
   /** Manual color of the other half on a single-sided, two-part card. */
   secondaryFrameAccent?: CardFrameAccent;
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   /** Optional authentic MTG frame treatments & overlays (Snow, Miracle, Devoid, Companion, Lesson, Tombstone, UB). */
   frameEffects?: readonly (CardFrameEffect | "enchantment")[] | null;
@@ -1862,7 +1871,7 @@ function renderSecurityStamp(
   </g>`;
 }
 
-function resolveEffectiveSecurityStamp(
+export function resolveEffectiveSecurityStamp(
   input: CardFaceFrameInput,
   showHoloStamp: boolean,
 ): Exclude<CardSecurityStamp, "auto"> {
@@ -3129,7 +3138,11 @@ function renderCompositedCardFaceSvg(
   compositedFrameUrl: string,
   g: CompositedFrameGeometry,
 ): string {
-  const { face, layout, rarity } = input;
+  const { layout, rarity } = input;
+  const caps = g.showcaseFamily === "memory" || g.showcaseFamily === "panel";
+  const face = caps
+    ? { ...input.face, name: input.face.name.toUpperCase(), typeLine: input.face.typeLine.toUpperCase() }
+    : input.face;
   const palette = resolveFramePalette(face, input.frameAccent ?? "auto");
   const prefix = input.idPrefix ?? "swcard";
   const clipId = `${prefix}-art-clip`;
@@ -3906,7 +3919,10 @@ function renderCompositedCardFaceSvg(
   } else if (ptPresent && !isLeveler && !isStation) {
     const ptText = `${face.power?.trim() || "0"}/${face.toughness?.trim() || "0"}`;
     const [px, py] = g.ptTextCenter;
-    if (g.isRetroTypography) {
+    if (g.showcaseFamily === "invocation") {
+      statBadgeTextSvg = renderPtText(face.power?.trim() || "0", px, py, 50, g.ptInk) +
+        renderPtText(face.toughness?.trim() || "0", px, py + 79, 50, g.ptInk);
+    } else if (g.isRetroTypography) {
       statBadgeTextSvg = renderPtText(ptText, px, py, 62, g.ptInk, {
         anchor: "end",
         fontFamily: CARD_FONT_FAMILIES.body,
@@ -4047,6 +4063,7 @@ function renderCompositedCardFaceSvg(
   <rect x="0" y="0" width="${CARD_WIDTH}" height="${CARD_HEIGHT}" rx="50" fill="#14120e"/>
   ${pwUnderlaySvg}
   ${fullBleedArtSvg}
+  ${g.showcaseFamily ? '<path d="M0 1374H1062V1432Q1062 1482 1012 1482H50Q0 1482 0 1432Z" fill="#100f0e"/>' : ""}
   ${isTokenFrame ? '<rect x="75" y="1090" width="912" height="277" fill="#f3f1fb" opacity="0.75"/>' : ""}
   ${g.colorlessUnderlay ? '<path d="M42 42H1020V1374H42Z M85 170V821H977V170Z" fill-rule="evenodd" fill="#fffcf8" opacity="0.68"/>' : ""}
   ${walkerPanel}

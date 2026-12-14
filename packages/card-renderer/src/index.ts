@@ -35,6 +35,8 @@ export {
   type CardFrameEffect,
   type CardFrameRenderInput,
   type CardFrameStyle,
+  CARD_SHOWCASE_FAMILIES,
+  type CardShowcaseFamily,
   type CardLayoutKind,
   type CardRarityKind,
   type CardReverseFaceHint,

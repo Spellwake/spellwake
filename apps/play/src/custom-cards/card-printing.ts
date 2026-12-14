@@ -12,6 +12,7 @@ import type {
   CardFrameBorder,
   CardFrameEffect,
   CardFrameStyle,
+  CardShowcaseFamily,
   CardSecurityStamp,
   CardWatermarkId,
 } from "@spellwake/card-renderer";
@@ -241,6 +242,19 @@ export function hasActiveSetRulesPlugin(
   );
 }
 
+export const CUSTOM_SHOWCASE_FAMILIES = [
+  { value: "", label: "Enchanting Tales" },
+  { value: "memory", label: "Memory Corridor" },
+  { value: "fable", label: "Fable" },
+  { value: "ring", label: "Ring" },
+  { value: "dragon", label: "Dragon Hoard" },
+  { value: "stronghold", label: "Stronghold" },
+  { value: "elemental", label: "Elemental" },
+  { value: "panel", label: "Comic panel" },
+  { value: "archive", label: "Mystical Archive" },
+  { value: "invocation", label: "Invocation" },
+] satisfies { value: CardShowcaseFamily | ""; label: string }[];
+
 export const CUSTOM_FRAME_STYLES: readonly {
   value: CardFrameStyle;
   label: string;
@@ -283,6 +297,8 @@ export const CUSTOM_WATERMARKS: readonly {
   { value: "golgari", label: "Golgari" },
   { value: "boros", label: "Boros" },
   { value: "simic", label: "Simic" },
+  { value: "firenation", label: "Fire Nation" },
+  { value: "kolaghan", label: "Kolaghan" },
   { value: "mirran", label: "Mirran" },
   { value: "colorpie", label: "Color Pie" },
   { value: "dungeons", label: "Dungeons" },
@@ -349,6 +365,7 @@ export interface CustomCardPrinting {
   /** Optional per-face frame accent overrides for two-face layouts (Front/Back or Left/Right). */
   frameAccents?: [CustomCardFrameAccent, CustomCardFrameAccent];
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   frameEffects?: CardFrameEffect[];
   securityStamp?: CardSecurityStamp;
@@ -424,6 +441,7 @@ export function createDefaultPrinting(
     ...(overrides.securityStamp !== undefined
       ? { securityStamp: overrides.securityStamp }
       : {}),
+    showcaseFamily: overrides.showcaseFamily ?? null,
     watermark: overrides.watermark ?? null,
     flavorTexts: overrides.flavorTexts ?? ["", ""],
     artist: overrides.artist ?? "",
@@ -447,6 +465,7 @@ export interface ImportedPrintingSeed {
   finish?: string;
   layout?: CustomCardLayout;
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   frameEffects?: (CardFrameEffect | "enchantment")[];
   securityStamp?: CardSecurityStamp;
@@ -550,6 +569,7 @@ export function hydrateImportedPrintingAndSet(params: {
     ...(params.imported.finish && CUSTOM_FOIL_FINISHES.some((f) => f.value === params.imported.finish)
       ? { finish: params.imported.finish }
       : {}),
+    showcaseFamily: params.imported.showcaseFamily ?? null,
     ...(params.imported.frameStyle
       ? { frameStyle: params.imported.frameStyle }
       : {}),
@@ -746,6 +766,7 @@ export function buildCustomCardFrameInput(params: {
     ...(printing?.securityStamp
       ? { securityStamp: printing.securityStamp }
       : {}),
+    showcaseFamily: printing?.showcaseFamily ?? null,
     watermark: printing?.watermark ?? null,
     faceIndex: effectiveFaceIndex,
     collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,

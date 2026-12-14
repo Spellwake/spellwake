@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { customCardFileV1Schema } from "@spellwake/application-contracts";
+import { CUSTOM_CARD_SHOWCASE_FAMILIES, customCardFileV1Schema } from "@spellwake/application-contracts";
 import {
   CARD_FONT_FAMILIES,
   CARD_HEIGHT,
+  CARD_SHOWCASE_FAMILIES,
   CARD_WIDTH,
   computeSagaChapterLayout,
   supportsNyxFrame,
@@ -32,6 +33,47 @@ describe("frame registration and printing metadata", () => {
     layout: "normal",
     face: { name: "Arc", typeLine: "Instant", manaCost: "{U}", oracleText: "Draw a card." },
   } as const;
+
+  test("Showcase families use their own plates, stat badges and stamp surrounds", () => {
+    expect(CARD_SHOWCASE_FAMILIES).toEqual(CUSTOM_CARD_SHOWCASE_FAMILIES);
+    const input = {
+      ...spell, frameStyle: "showcase",
+      face: { ...spell.face, typeLine: "Legendary Creature", power: "2", toughness: "3" },
+    } as const;
+    for (const showcaseFamily of CARD_SHOWCASE_FAMILIES) {
+      const spec = resolveCardFrameSpec({ ...input, showcaseFamily });
+      const plates = spec.layers.flatMap((l) => l.kind === "image" ? [l.asset] : []);
+      const root = "showcase/" + showcaseFamily;
+      expect(plates).toContain(root + "/card/U.webp");
+      expect(plates).toContain(root + (showcaseFamily === "invocation" ? "/pt.webp" : "/pt/U.webp"));
+      expect(plates.every((path) => path.startsWith(root + "/"))).toBe(true);
+      expect(spec.geometry.showcaseFamily).toBe(showcaseFamily);
+    }
+    const unstamped = resolveCardFrameSpec({ ...input, showcaseFamily: "fable", securityStamp: "none" });
+    expect(unstamped.layers).toContainEqual({ kind: "image", asset: "showcase/fable/nonstamp/U.webp" });
+    const standard = resolveCardFrameSpec(input);
+    expect(standard.layers[0]).toEqual({ kind: "image", asset: "showcase/base/U.webp" });
+    expect(resolveCardFrameSpec({ ...spell, showcaseFamily: "ring" })).toEqual(resolveCardFrameSpec(spell));
+  });
+
+  test("two-color Showcase rails keep their colors and optional bars", () => {
+    const input = {
+      ...spell, frameStyle: "showcase", face: { ...spell.face, manaCost: "{U}{R}" },
+    } as const;
+    for (const showcaseFamily of ["memory", "fable", "stronghold", "ring", "invocation"] as const) {
+      const spec = resolveCardFrameSpec({ ...input, showcaseFamily });
+      expect(spec.layers[0]).toMatchObject({
+        kind: "dual_split",
+        leftAsset: "showcase/" + showcaseFamily + "/card/U.webp",
+        rightAsset: "showcase/" + showcaseFamily + "/card/R.webp",
+      });
+    }
+    for (const watermark of ["kolaghan", "firenation"]) {
+      expect(resolveCardFrameSpec({ ...input, watermark }).layers).toContainEqual(
+        expect.objectContaining({ kind: "watermark", asset: "watermarks/" + watermark + ".webp" }),
+      );
+    }
+  });
 
   test("Read ahead and wrapped abilities do not create extra Saga chapters", () => {
     const text = "Read ahead (Choose a chapter.)\nI — Draw a card.\nThen discard a card.\nII, III — Scry 1.";
@@ -1013,6 +1055,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
       existingSets: [DEFAULT_CUSTOM_SET],
       imported: {
         frameStyle: "showcase",
+        showcaseFamily: "ring",
         borderColor: "gold",
         watermark: "dragon",
         setCode: "myx",
@@ -1042,6 +1085,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(importedResult.printing.frameStyle).toBe("showcase");
     expect(importedResult.printing.borderColor).toBe("gold");
     expect(importedResult.printing.watermark).toBe("dragon");
+    expect(importedResult.printing.showcaseFamily).toBe("ring");
     expect(importedResult.printing.frameAccents).toEqual(["W", "B"]);
     expect(importedResult.printing.artDataUrls).toEqual([
       "data:image/webp;base64,AAAA",
@@ -1084,6 +1128,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(cloned[0]!.frameStyle).toBe("showcase");
     expect(cloned[0]!.borderColor).toBe("gold");
     expect(cloned[0]!.watermark).toBe("dragon");
+    expect(cloned[0]!.showcaseFamily).toBe("ring");
     expect(cloned[0]!.frameAccents).toEqual(["W", "B"]);
     expect(cloned[0]!.artDataUrls).toEqual([null, "data:image/png;base64,BBBB"]);
   });

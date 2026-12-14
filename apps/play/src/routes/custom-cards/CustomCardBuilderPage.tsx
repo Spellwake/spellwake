@@ -28,6 +28,7 @@ import {
   type CardFrameStyle,
   type CardSecurityStamp,
   type CardWatermarkId,
+  type CardShowcaseFamily,
 } from "@spellwake/card-renderer";
 import {
   ActionButton,
@@ -98,6 +99,7 @@ import {
   CUSTOM_FOIL_FINISHES,
   CUSTOM_FRAME_EFFECTS,
   CUSTOM_FRAME_STYLES,
+  CUSTOM_SHOWCASE_FAMILIES,
   CUSTOM_SECURITY_STAMPS,
   CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
@@ -1024,6 +1026,7 @@ export function CustomCardBuilderPage({
       ...(activePrinting.securityStamp !== undefined
         ? { securityStamp: activePrinting.securityStamp }
         : {}),
+      showcaseFamily: activePrinting.showcaseFamily ?? null,
       watermark: activePrinting.watermark ?? null,
       flavorTexts: [...activePrinting.flavorTexts] as [string, string],
       artist: activePrinting.artist,
@@ -1216,6 +1219,7 @@ export function CustomCardBuilderPage({
       ...(primaryPrinting.securityStamp && primaryPrinting.securityStamp !== "auto"
         ? { securityStamp: primaryPrinting.securityStamp }
         : {}),
+      showcaseFamily: primaryPrinting.showcaseFamily ?? null,
       watermark: primaryPrinting.watermark ?? null,
       setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
       collectorNumber: primaryPrinting.collectorNumber?.trim() || null,
@@ -2280,6 +2284,19 @@ export function CustomCardBuilderPage({
                         }
                       />
                     </div>
+                    {activePrinting.frameStyle === "showcase" && layout === "normal" && (
+                      <div className={s.fieldGroup}>
+                        <span className={s.fieldLabel}>Showcase treatment</span>
+                        <SelectMenu
+                          label="Showcase treatment"
+                          value={activePrinting.showcaseFamily ?? ""}
+                          options={CUSTOM_SHOWCASE_FAMILIES}
+                          onValueChange={(val) =>
+                            updateActivePrinting({ showcaseFamily: val ? (val as CardShowcaseFamily) : null })
+                          }
+                        />
+                      </div>
+                    )}
                     <div className={s.fieldGroup}>
                       <span className={s.fieldLabel}>Frame color</span>
                       <SelectMenu

@@ -9,6 +9,9 @@
 import { MEASURED_FRAME_GEOMETRY } from "./card-frame-geometry.generated";
 import {
   CARD_HEIGHT,
+  CARD_SHOWCASE_FAMILIES,
+  type CardShowcaseFamily,
+  resolveEffectiveSecurityStamp,
   CARD_WATERMARK_IDS,
   CARD_WIDTH,
   computeSagaChapterLayout,
@@ -1340,6 +1343,127 @@ export function supportsNyxFrame(input: CardFaceFrameInput): boolean {
     ["normal", "modal_dfc", "transform", "adventure", "omen", "prototype", "leveler", "mutate"].includes(layout);
 }
 
+// The optional Showcase pack contains full-canvas layers, including its
+// own stat badges and some separate top bars and stamp surrounds.
+function showcaseColor(color: FrameColorKey): string {
+  if (color === "gold") return "M";
+  if (color === "artifact" || color === "vehicle") return "A";
+  if (color === "land" || color === "colorless") return "C";
+  return color;
+}
+
+function addShowcaseLayers(
+  layers: CompositorLayer[],
+  family: CardShowcaseFamily,
+  primary: FrameColorKey,
+  secondary: FrameColorKey | null,
+  dualMode: DualBlendMode,
+  legendary: boolean,
+  stamped: boolean,
+  stats: boolean,
+): void {
+  const root = `showcase/${family}`;
+  const split = secondary && (dualMode === "dual_hybrid" ||
+    ["memory", "fable", "stronghold", "ring", "invocation"].includes(family));
+  const color = dualMode === "dual_gold" ? "M" : showcaseColor(primary);
+  if (family === "archive") {
+    for (const box of ["namebox", "typebox", "textbox"]) {
+      layers.push({ kind: "image", asset: `${root}/${box}.webp` });
+    }
+  }
+  function add(part: string): void {
+    if (secondary && split && part !== "pt") {
+      layers.push({
+        kind: "dual_split",
+        leftAsset: `${root}/${part}/${showcaseColor(primary)}.webp`,
+        rightAsset: `${root}/${part}/${showcaseColor(secondary)}.webp`,
+        featherMask: "masks/right-half-feather.png",
+      });
+    } else {
+      const key = family === "invocation" && color === "A" ? "C" : color;
+      layers.push({ kind: "image", asset: `${root}/${part}/${key}.webp` });
+    }
+  }
+  add("card");
+  if (family === "invocation") {
+    if (stats) layers.push({ kind: "image", asset: `${root}/pt.webp`, rect: [901, 1196, 91, 201] });
+    return;
+  }
+  if (legendary) add("crown");
+  else if (family === "stronghold" || family === "elemental") add("noncrown");
+  if (family === "fable") add(stamped ? "stamp" : "nonstamp");
+  if (family === "ring" && stamped) add("stamp");
+  if (family === "panel" && !stamped) add("nonstamp");
+  if (family === "ring" && dualMode === "dual_gold") {
+    // Keep both colored rails around the circular art window, with gold bars and rules.
+    layers.push({
+      kind: "image", asset: `${root}/card/M.webp`,
+      regions: [[70, 60, 920, 94], [71, 825, 920, 547]],
+    });
+  }
+  if (stats) add("pt");
+}
+
+function alignShowcase(g: CompositedFrameGeometry, family: CardShowcaseFamily): void {
+  const light = "#fffaf0";
+  const dark = "#151311";
+  g.showcaseFamily = family;
+  g.boxInk = g.flavorInk = dark;
+  g.isDarkBox = false;
+  g.rulesRect = [95, 945, 872, 383];
+  switch (family) {
+    case "archive":
+      g.titleX = g.typeX = 92;
+      g.ptTextCenter = [904, 1405];
+      break;
+    case "invocation":
+      g.titleX = 100;
+      g.titleBaselineY = 147;
+      g.manaCenterY = 123;
+      g.artRect = [120, 220, 822, 586];
+      g.artClipRadius = 0;
+      g.rulesRect = [101, 977, 784, 365];
+      g.ptTextCenter = [946, 1277];
+      break;
+    case "memory":
+      g.titleX = 80;
+      g.typeX = 77;
+      g.typeInk = g.ptInk = light;
+      g.ptTextCenter = [909, 1371];
+      g.rulesRect = [81, 946, 900, 371];
+      break;
+    case "fable":
+      g.titleBaselineY = 138;
+      g.manaCenterY = 118;
+      g.ptTextCenter = [908, 1374];
+      break;
+    case "ring":
+      g.titleInk = g.typeInk = g.ptInk = light;
+      break;
+    case "dragon":
+      g.typeInk = g.ptInk = light;
+      g.titleBaselineY = 142;
+      g.manaCenterY = 122;
+      g.rulesRect = [101, 979, 860, 343];
+      break;
+    case "stronghold":
+      g.titleBaselineY = 119;
+      g.manaCenterY = 100;
+      break;
+    case "elemental":
+      g.titleInk = g.typeInk = light;
+      g.typeX = 156;
+      break;
+    case "panel":
+      g.titleInk = g.typeInk = light;
+      g.typeX = g.titleX = 66;
+      g.typeBaselineY = 870;
+      g.rarityCenterY = g.indicatorCenterY = 850;
+      g.rulesRect = [77, 942, 908, 375];
+      break;
+  }
+}
+
 /**
  * Resolve a card face input into a deterministic compositor layer stack and geometry spec.
  * Pure function with zero DOM or network access; safe for unit tests and SSR.
@@ -1405,6 +1529,9 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     (input.frameAccent ?? "auto") === "auto" && /^[WUBRG]$/.test(primaryColor) && !secondaryColor;
   const layers: CompositorLayer[] = [];
   let darkReverseBars = false;
+  const family = style === "showcase" && layout === "normal" && !isBattle &&
+    input.showcaseFamily && CARD_SHOWCASE_FAMILIES.includes(input.showcaseFamily)
+    ? input.showcaseFamily : null;
 
   if (isBattle) {
     const c1 = mapAssetColor(primaryColor, false, false);
@@ -1701,6 +1828,9 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     } else {
       layers.push({ kind: "image", asset: `${style}/base/${c1}.webp` });
     }
+  } else if (family) {
+    addShowcaseLayers(layers, family, primaryColor, secondaryColor, dualMode,
+      isLegendary, resolveEffectiveSecurityStamp(input, true) !== "none", hasPtBox);
   } else if (style === "showcase") {
     const c1 = mapAssetColor(primaryColor, true, false);
     if (secondaryColor) {
@@ -2090,6 +2220,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     isBattle,
   });
 
+  if (family) alignShowcase(geometry, family);
   if (darkReverseBars) {
     geometry.titleInk = geometry.typeInk = "#fff9ed";
     geometry.hasHeaderShadow = true;
@@ -2212,6 +2343,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   const usesOvalHoloArch =
     stampOverride === "oval" || (stampOverride === "auto" && isRareOrMythic && !isUniversesBeyond);
   if (
+    !family &&
     usesOvalHoloArch &&
     geometry.showHoloStamp &&
     borderColor === "black" &&
@@ -2285,6 +2417,7 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   // Borderless, Leveler, Flip, Aftermath, and Station handle their own PT boxes.
   if (
     hasPtBox &&
+    !family &&
     !geometry.isRetroTypography &&
     style !== "borderless" &&
     !isBattle &&

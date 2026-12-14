@@ -207,6 +207,7 @@ export function computePrintingVisualSignature(
     borderColor: printing?.borderColor ?? "black",
     frameEffects: printing?.frameEffects ?? [],
     securityStamp: printing?.securityStamp ?? null,
+    showcaseFamily: printing?.showcaseFamily ?? null,
     watermark: printing?.watermark ?? null,
     flavorTexts: printing?.flavorTexts ?? [null, null],
     artist: printing?.artist ?? "",

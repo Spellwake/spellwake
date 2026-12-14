@@ -488,6 +488,11 @@ export function composeResolvedCardFrameCanvas(
     // Require at least the primary base layer to avoid rendering a broken partial stack.
     const firstLayer = spec.layers[0];
     if (!firstLayer) return null;
+    // A missing top bar or stat layer would leave text floating on art.
+    if (spec.geometry.showcaseFamily &&
+        loadedEntries.some(([path, image]) => path.startsWith("showcase/") && !image)) {
+      return null;
+    }
     if (firstLayer.kind === "image" && !images.get(firstLayer.asset)) return null;
     if (
       firstLayer.kind === "dual_split" &&
@@ -517,7 +522,7 @@ export function composeResolvedCardFrameCanvas(
 
     ctx.clearRect(0, 0, CARD_WIDTH, CARD_HEIGHT);
     // Registration can push a scan's baked corners outside the card.
-    if (spec.geometry.isRetroTypography) {
+    if (spec.geometry.isRetroTypography || spec.geometry.showcaseFamily) {
       ctx.beginPath();
       ctx.roundRect(0, 0, CARD_WIDTH, CARD_HEIGHT, 50);
       ctx.clip();
