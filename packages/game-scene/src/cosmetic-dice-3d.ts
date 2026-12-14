@@ -4074,7 +4074,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
         band(new V(), zAxis, rd, 0.035, h === 1 ? bright : metal, 56);
         band(new V(), zAxis, rd - 0.067, 0.012, edge, 56);
         for (let i = 0; i < 32; i++) {
-          let x = (tau * i) / 32;
+          const x = (tau * i) / 32;
           const angle = new V(Math.cos(x), Math.sin(x), 0);
           post(
             angle.clone().multiplyScalar(rd - 0.069),
