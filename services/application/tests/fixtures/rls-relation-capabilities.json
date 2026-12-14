@@ -2358,6 +2358,16 @@
     }
   },
   {
+    "relation": "format_announcement_membership",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "format_card_points",
     "kind": "table",
     "reads": {
@@ -4769,6 +4779,36 @@
         "house_bonus_coins",
         "house_bonus_max_players"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "system_announcement",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "system_announcement_baseline",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "system_announcement_seen",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },

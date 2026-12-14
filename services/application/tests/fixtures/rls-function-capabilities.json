@@ -28,6 +28,20 @@
     ]
   },
   {
+    "name": "acknowledge_system_announcement",
+    "arguments": "p_account uuid, p_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "acknowledge_system_announcement_batch",
+    "arguments": "p_account uuid, p_ids uuid[]",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "acquire_automation_sync_lease",
     "arguments": "p_domain text, p_owner text, p_lease_seconds integer",
     "roles": [
@@ -1372,6 +1386,13 @@
     ]
   },
   {
+    "name": "publish_format_membership",
+    "arguments": "p_format text, p_members jsonb, p_exited text[], p_observed_at timestamp with time zone",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "publish_game_replay",
     "arguments": "p_game uuid, p_revision numeric, p_checkpoint uuid, p_through numeric, p_artifact text, p_visibility text, p_schema text, p_qualification text",
     "roles": [
@@ -1388,6 +1409,13 @@
   {
     "name": "publish_set_supply_pool",
     "arguments": "p_set_code text, p_starting_pack_units bigint, p_normal_pack_units bigint, p_ratio_bps integer, p_unlocked_pack_units bigint, p_origin text, p_release_ref text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_system_announcement",
+    "arguments": "p_key text, p_title text, p_summary text, p_kind text, p_format text, p_publish_at timestamp with time zone, p_expires_at timestamp with time zone, p_printing_id uuid",
     "roles": [
       "service_role"
     ]
@@ -2187,6 +2215,13 @@
   },
   {
     "name": "read_my_stripe_customer",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_system_announcements",
     "arguments": "",
     "roles": [
       "authenticated"

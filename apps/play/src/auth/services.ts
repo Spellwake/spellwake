@@ -4,6 +4,7 @@ import { ApplicationApi } from "../data/application-api";
 import { matchSideboardClient } from "../data/match-sideboard";
 import { rankedQueueTimingClient } from "../data/ranked-queue-timing";
 import { openingThrowClient } from "../data/opening-throw";
+import { announcementClient } from "../data/system-announcements";
 import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
@@ -15,6 +16,7 @@ export type ApplicationServices = {
   matchSideboard: ReturnType<typeof matchSideboardClient>;
   rankedQueueTiming: ReturnType<typeof rankedQueueTimingClient>;
   openingThrow?: ReturnType<typeof openingThrowClient>;
+  announcements?: ReturnType<typeof announcementClient>;
   tableInvites: ReturnType<typeof tableInvitationClient>;
   authOrigin: string;
   persistence: AuthPersistence;
@@ -83,6 +85,7 @@ export function createApplicationServices(
       matchSideboard: matchSideboardClient(client),
       rankedQueueTiming: rankedQueueTimingClient(client),
       openingThrow: openingThrowClient(client),
+      announcements: announcementClient(client),
       tableInvites: tableInvitationClient(client),
       authOrigin: authUrl,
       persistence,

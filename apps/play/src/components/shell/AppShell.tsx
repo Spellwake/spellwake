@@ -44,6 +44,7 @@ import { CompactNavigation, CompactSections } from "./CompactNavigation";
 import { SectionRail } from "./SectionRail";
 import { useShellNotifications } from "./use-shell-notifications";
 import { useActiveSystemEvent } from "./use-active-system-event";
+import { SystemAnnouncements } from "./SystemAnnouncements";
 import { useGlobalGamepad } from "./use-global-gamepad";
 import * as s from "./shell.css";
 
@@ -280,6 +281,9 @@ export function AppShell(): ReactElement {
             {!isEntering && <AccountOverlays accountButton={accountButton} />}
             {!isEntering && (
               <MessagesOverlay trigger={messagesButton} updates={updates} />
+            )}
+            {hasChrome && destination && !isMessagesOpen && (
+              <SystemAnnouncements />
             )}
           </div>
         </OverlayPresentation>

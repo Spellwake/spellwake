@@ -37,6 +37,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub mod creature_rules;
+mod membership;
 
 const MAX_EXTRACTION_PASSES: usize = 20;
 const SCRYFALL_PACE_MS: u64 = 75;
@@ -59,7 +60,15 @@ pub(crate) fn run_domain_sync(
 
     match domain {
         "daily_prices" => sync_daily_prices(),
-        "scryfall_catalog" => sync_scryfall_catalog(&client, backend, release),
+        "scryfall_catalog" => {
+            let result = sync_scryfall_catalog(&client, backend, release)?;
+            // The calendar can change independently of the Scryfall bulk revision.
+            // A calendar outage must not invalidate a successful catalogue import.
+            if let Err(reason) = membership::sync_standard(&client, backend) {
+                tracing::warn!(%reason, "Standard rotation check deferred until next catalogue wake");
+            }
+            Ok(result)
+        }
         "mtgjson_sealed" => sync_mtgjson_sealed(&client, backend),
         "sealed_msrp" => sync_sealed_msrp(&client),
         "commander_brackets" => sync_commander_brackets(&client, backend, release),
@@ -1235,7 +1244,8 @@ fn sync_scryfall_catalog(
         .ok_or_else(|| "missing_scryfall_default_cards_uri".to_owned())?
         .to_owned();
     let bulk_client = build_bulk_download_http_client()?;
-    let (supported_count, unsupported_count, total_printings, legality_entries) =
+    let observed_at = Utc::now();
+    let (supported_count, unsupported_count, total_printings, legality_entries, crucible_sets) =
         std::thread::scope(|scope| {
             let vocab_ref = &vocabulary;
             let bulk_client_ref = &bulk_client;
@@ -1251,11 +1261,12 @@ fn sync_scryfall_catalog(
                     })?;
                     evaluator.flush_to_backend(backend, true)?;
                     let legality_entries = evaluator.legality_entries();
-                    Ok::<(usize, usize, usize, Vec<Value>), String>((
+                    Ok::<_, String>((
                         evaluator.supported_count,
                         evaluator.unsupported_count,
                         evaluator.total_printings,
                         legality_entries,
+                        evaluator.crucible_sets,
                     ))
                 })
                 .map_err(|_| "sync_compiler_thread_spawn_failed".to_owned())?
@@ -1299,6 +1310,16 @@ fn sync_scryfall_catalog(
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
         }
+        membership::publish(
+            backend,
+            "crucible",
+            &crucible_sets
+                .into_iter()
+                .map(|code| (code.clone(), code))
+                .collect(),
+            &[],
+            observed_at,
+        )?;
         tracing::info!(
             legality_revision_id = legality_revision_id.as_deref().unwrap_or("none"),
             legality_rows_published,
@@ -2149,6 +2170,22 @@ fn fetch_scryfall_query_names(
     query: &str,
 ) -> Result<Vec<String>, String> {
     let mut names = BTreeSet::new();
+    visit_scryfall_search(client, query, |card| {
+        if let Some(name) = card.get("name").and_then(Value::as_str) {
+            names.insert(normalize_card_name(name));
+        }
+        Ok(())
+    })?;
+    Ok(names.into_iter().collect())
+}
+
+fn visit_scryfall_search(
+    client: &reqwest::blocking::Client,
+    query: &str,
+    mut visit: impl FnMut(&Value) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut expected = None;
+    let mut received = 0;
     let mut next_url = Some(format!(
         "https://api.scryfall.com/cards/search?q={}&unique=cards",
         url_encode_query(query)
@@ -2163,26 +2200,37 @@ fn fetch_scryfall_query_names(
         }
         pages += 1;
         let page = fetch_json(client, &url)?;
-        if let Some(items) = page.get("data").and_then(Value::as_array) {
-            for card in items {
-                if let Some(name) = card.get("name").and_then(Value::as_str) {
-                    names.insert(normalize_card_name(name));
-                }
-            }
+        if pages == 1 {
+            expected = page.get("total_cards").and_then(Value::as_u64);
         }
+        let items = page
+            .get("data")
+            .and_then(Value::as_array)
+            .ok_or("scryfall_search_missing_cards")?;
+        for card in items {
+            visit(card)?;
+        }
+        received += items.len();
         let has_more = page
             .get("has_more")
             .and_then(Value::as_bool)
-            .unwrap_or(false);
+            .ok_or("scryfall_search_missing_pagination")?;
         next_url = if has_more {
-            page.get("next_page")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
+            Some(
+                page.get("next_page")
+                    .and_then(Value::as_str)
+                    .filter(|url| url.starts_with("https://api.scryfall.com/cards/search?"))
+                    .ok_or("scryfall_search_invalid_next_page")?
+                    .to_owned(),
+            )
         } else {
             None
         };
     }
-    Ok(names.into_iter().collect())
+    if expected != Some(received as u64) || received == 0 {
+        return Err("scryfall_search_incomplete".to_owned());
+    }
+    Ok(())
 }
 
 fn url_encode_query(raw: &str) -> String {
@@ -2311,13 +2359,14 @@ fn sync_commander_brackets(
     release: Option<&crate::native_game::CommanderRelease>,
 ) -> Result<Option<String>, String> {
     // Sequential paced Scryfall queries (respecting Scryfall's 50-100ms policy).
+    // Publish the complete Game Changer list before unrelated tag or combo queries.
+    let game_changers = membership::sync_game_changers(client, backend)?;
+    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
     let mld = fetch_scryfall_query_names(client, "otag:mass-land-denial f:commander")?;
     std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
     let extra_turns = fetch_scryfall_query_names(client, "otag:extra-turn f:commander")?;
     std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
     let tutors = fetch_scryfall_query_names(client, "otag:tutor -t:land f:commander")?;
-    std::thread::sleep(Duration::from_millis(SCRYFALL_PACE_MS));
-    let game_changers = fetch_scryfall_query_names(client, "is:gamechanger")?;
     let permanent_fast_mana = crate::commander_brackets::default_permanent_fast_mana_card_names();
 
     // Query Commander Spellbook's filtered 2-card API (~4k combos, <5 MiB RAM)
@@ -2345,6 +2394,7 @@ fn sync_commander_brackets(
         "nonlandTutorCardNames": tutors,
         "permanentFastManaCardNames": permanent_fast_mana,
         "twoCardCombos": combos_json,
+        "gameChangerOracleIds": game_changers.keys().collect::<Vec<_>>(),
         "gameChangerCount": game_changers.len(),
     }))
     .map_err(|_| "manifest_serialize_failed".to_owned())?;
