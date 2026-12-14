@@ -206,6 +206,7 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
 const FORMAT_SLUG_LABELS: Record<string, string> = {
   paupercommander: "Pauper Commander",
   "pre-fire-modern": "Pre-FIRE Modern",
+  crucible: "Crucible",
   "canadian-highlander": "Canadian Highlander",
   canadianhighlander: "Canadian Highlander",
   oldschool: "Old School",
@@ -247,6 +248,7 @@ const FORMAT_NAME_ALIASES: Record<string, readonly string[]> = {
   "penny dreadful": ["penny", "pennydreadful"],
   "pauper commander": ["paupercommander", "pauper-commander"],
   "pre-fire modern": ["pre-fire-modern", "prefiremodern"],
+  crucible: ["crucible"],
   "canadian highlander": ["canadian-highlander", "canadianhighlander", "vintage"],
   "tiny leaders reborn": ["tlr", "tinyleadersreborn", "tiny-leaders-reborn"],
   "tiny leaders": ["tlr"],

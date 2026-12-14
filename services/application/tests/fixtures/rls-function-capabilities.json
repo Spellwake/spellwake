@@ -210,6 +210,13 @@
     ]
   },
   {
+    "name": "cancel_crucible_scheduled_release",
+    "arguments": "p_release_key text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "cancel_deletion_work",
     "arguments": "p_actor uuid, p_kind text, p_target uuid",
     "roles": [
@@ -594,6 +601,13 @@
   {
     "name": "deliver_native_match_handoff",
     "arguments": "p_handoff uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "dispatch_due_crucible_release_notifications",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -993,6 +1007,13 @@
     ]
   },
   {
+    "name": "list_crucible_scheduled_releases",
+    "arguments": "p_include_canceled boolean",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "list_friend_event_invitations",
     "arguments": "p_friend_id uuid",
     "roles": [
@@ -1023,6 +1044,13 @@
   {
     "name": "manage_ai_slot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_kind text, p_slot uuid, p_expected numeric, p_revision uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "mark_crucible_releases_legality_synced",
+    "arguments": "p_release_keys text[]",
     "roles": [
       "service_role"
     ]
@@ -1325,6 +1353,13 @@
   {
     "name": "publish_commander_bracket_manifest",
     "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_crucible_legality",
+    "arguments": "p_source_ref text, p_set_codes text[], p_banned_names text[]",
     "roles": [
       "service_role"
     ]
@@ -2557,6 +2592,13 @@
     ]
   },
   {
+    "name": "read_published_crucible_releases",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_qualified_between_game_command",
     "arguments": "p_subject uuid, p_session uuid, p_original jsonb",
     "roles": [
@@ -2790,6 +2832,13 @@
   {
     "name": "read_unsupported_card_definitions",
     "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_upcoming_crucible_events",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -3315,6 +3364,13 @@
     "arguments": "p_actor uuid, p_restriction_id uuid, p_explanation text"
   },
   {
+    "name": "sweep_due_crucible_releases",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "sweep_scheduled_events_service",
     "roles": [
       "service_role"
@@ -3419,6 +3475,13 @@
   {
     "name": "upsert_card_sets_metadata",
     "arguments": "p_sets jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_crucible_scheduled_release",
+    "arguments": "p_release_key text, p_kind text, p_title text, p_summary text, p_printing_id uuid, p_publish_at timestamp with time zone, p_effective_at timestamp with time zone, p_payload jsonb, p_notify_players boolean",
     "roles": [
       "service_role"
     ]

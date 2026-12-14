@@ -16,6 +16,7 @@ export type FormatScope = "all" | "constructed" | "limited";
 export const CONSTRUCTED_FORMAT_NAMES = [
   "Canadian Highlander",
   "Commander",
+  "Crucible",
   "Duel Commander",
   "Legacy",
   "Modern",
@@ -36,6 +37,7 @@ export const CONSTRUCTED_FORMAT_NAMES = [
 const FORMAT_ALIASES: Readonly<Record<string, string>> = {
   "canadian highlander": "canlander",
   commander: "edh",
+  crucible: "rotating standard block",
   "duel commander": "duel edh 1v1",
   "pauper commander": "pedh pauper edh",
   "old school 93/94": "oldschool 9394",

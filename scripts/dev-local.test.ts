@@ -227,6 +227,9 @@ describe("dev-local API environment assembly", () => {
     expect(result.hasCommanderAdmission).toBe(true);
     expect(result.hasAiRuntime).toBe(true);
     expect(result.env["SPELLWAKE_API_BIND"]).toBe("127.0.0.1:59090");
+    expect(result.env["SPELLWAKE_CRUCIBLE_MANIFEST"]).toBe(
+      join(import.meta.dir, "..", "formats", "crucible", "manifest.json"),
+    );
     expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_RECORDS"]).toBe("10000");
     expect(result.env["SPELLWAKE_NATIVE_RECOVERY_MAX_BYTES"]).toBe("67108864");
     expect(result.env["SPELLWAKE_SUPABASE_URL"]).toBe(LOCAL_SUPABASE_URL);

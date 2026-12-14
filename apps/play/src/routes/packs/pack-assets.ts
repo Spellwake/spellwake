@@ -425,6 +425,14 @@ export const FORMAT_SHOWCASE_PRINTINGS: Readonly<
     frame: "2003",
     scryfallId: "35b57113-b39a-460b-b4aa-02606b40bbd0",
   },
+  crucible: {
+    name: "Nykthos, Shrine to Nyx",
+    set: "THS",
+    collectorNumber: "223",
+    releasedAt: "2013-09-27",
+    frame: "2003",
+    scryfallId: "834b27a0-dfd7-4f96-8cde-cacac4b24acc",
+  },
 };
 
 const FORMAT_SHOWCASE_ALIASES: Readonly<Record<string, string>> = {

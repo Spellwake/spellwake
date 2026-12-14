@@ -1346,6 +1346,32 @@
     }
   },
   {
+    "relation": "crucible_scheduled_release",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "id",
+        "release_key",
+        "kind",
+        "title",
+        "summary",
+        "printing_id",
+        "publish_at",
+        "effective_at",
+        "payload",
+        "notify_players",
+        "published_notified_at",
+        "legality_synced_at",
+        "canceled_at",
+        "created_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "cube",
     "kind": "table",
     "reads": {

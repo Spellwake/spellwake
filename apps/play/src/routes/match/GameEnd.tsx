@@ -131,7 +131,11 @@ export function GameEndBand({
       {!builder && (
         <section className={s.band} data-outcome={outcome}>
           <div className={s.crest} aria-hidden>
-            <SpellwakeLogo className={s.mark} />
+            <SpellwakeLogo
+              className={s.mark}
+              active={next?.kind === "waiting"}
+              mode={next?.kind === "waiting" ? "loader" : "interactive"}
+            />
           </div>
           <h2 className={s.bandTitle} role="status">
             {title}

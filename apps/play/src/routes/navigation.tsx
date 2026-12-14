@@ -141,6 +141,8 @@ export function pageTitleFor(pathname: string): string {
     if (third === "draft") section = "Draft";
     else if (third === "deckbuild") section = "Deckbuild";
     else section = "Event";
+  } else if (first === "crucible") {
+    section = "Crucible";
   } else if (first === "sign-in") {
     section = "Sign In";
   } else if (first === "sign-up") {

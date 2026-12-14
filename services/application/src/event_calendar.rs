@@ -401,6 +401,20 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             "Standard Champion",
         ),
         slot(
+            "mon-crucible-eu",
+            CalendarWeekday::Monday,
+            17,
+            "Europe Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Crucible",
+            "crucible",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Crucible Champion",
+        ),
+        slot(
             "mon-pauper-eu",
             CalendarWeekday::Monday,
             18,
@@ -529,6 +543,20 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             "Premodern Champion",
         ),
         slot(
+            "tue-crucible-west",
+            CalendarWeekday::Wednesday,
+            4,
+            "West Coast & APAC",
+            ScheduledEventKind::WeeklySwiss,
+            "Crucible",
+            "crucible",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Crucible Champion",
+        ),
+        slot(
             "wed-modern-apac",
             CalendarWeekday::Wednesday,
             9,
@@ -541,6 +569,20 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             4,
             64,
             "Modern Champion",
+        ),
+        slot(
+            "wed-duel-commander-eu",
+            CalendarWeekday::Wednesday,
+            17,
+            "Europe Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Duel Commander",
+            "duel",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Duel Commander Champion",
         ),
         slot(
             "wed-commander-b3-eu",
@@ -557,6 +599,20 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             "Commander Bracket 3 Champion",
         ),
         // Thursday UTC (includes Wednesday night Americas slots)
+        slot(
+            "wed-duel-commander-na",
+            CalendarWeekday::Thursday,
+            0,
+            "Americas Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Duel Commander",
+            "duel",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Duel Commander Champion",
+        ),
         slot(
             "wed-modern-na",
             CalendarWeekday::Thursday,
@@ -699,6 +755,20 @@ pub fn default_collection_weekly_calendar() -> Vec<WeeklyCalendarSlot> {
             "Phantom Draft 3-0 Trophy",
         ),
         // Saturday UTC (includes Friday night Americas FNM slots)
+        slot(
+            "fri-crucible-na",
+            CalendarWeekday::Saturday,
+            0,
+            "Americas Prime",
+            ScheduledEventKind::WeeklySwiss,
+            "Crucible",
+            "crucible",
+            None,
+            &swiss_entry,
+            4,
+            64,
+            "Crucible Champion",
+        ),
         slot(
             "fri-draft-na",
             CalendarWeekday::Saturday,
@@ -1611,8 +1681,8 @@ mod tests {
         };
 
         let events = materialize_collection_calendar_window(monday_day, 28, Some(&pre));
-        // 4 weeks * 40 weekly slots (160) + 9 prerelease (Fri-Sun 18/20/21 UTC) - 5 overlapping slots = 164.
-        assert_eq!(events.len(), 164);
+        // 4 weeks * 45 weekly slots (180) + 9 prerelease (Fri-Sun 18/20/21 UTC) - 5 overlapping slots = 184.
+        assert_eq!(events.len(), 184);
         assert_eq!(format_unix_day_iso(monday_day), "2026-11-30");
 
         // No two events may have overlapping 30-minute open windows.
@@ -1823,8 +1893,8 @@ mod tests {
             assert!(ev.unix_day >= target_monday && ev.unix_day < target_monday + 7);
         }
 
-        // 40 recurring baseline + 3..=5 bonus wildcards = 43..=45 events.
-        assert!((43..=45).contains(&week.len()));
+        // 45 recurring baseline + 3..=5 bonus wildcards = 48..=50 events.
+        assert!((48..=50).contains(&week.len()));
 
         // Every Limited event has a concrete set code stamped.
         for ev in &week {

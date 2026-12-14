@@ -17,21 +17,26 @@ import * as s from "./shell.css";
 const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
 
 /** Desktop destinations with one gold marker that glides smoothly on a spring. */
-function DestinationNav({
-  current,
+export function DestinationNav<Id extends string>({
+  items,
+  label,
+  currentId,
+  prefetchRoute,
   notifications,
   activeSystemEvent,
 }: {
-  current: Destination | undefined;
-  notifications?: Partial<Record<Destination["id"], boolean>> | undefined;
+  items: readonly { id: Id; label: string; path: string }[];
+  label: string;
+  currentId: Id | undefined;
+  prefetchRoute?: (path: string) => void;
+  notifications?: Partial<Record<Id, boolean>> | undefined;
   activeSystemEvent?: ActiveSystemEventSummary | null | undefined;
 }): ReactElement {
   const animate = useAllowsControlMotion();
-  const prefetchRoute = usePrefetchRoute();
   return (
-    <nav className={s.destinationNav} aria-label="Application">
-      {destinations.map((destination) => {
-        const isCurrent = destination.id === current?.id;
+    <nav className={s.destinationNav} aria-label={label}>
+      {items.map((destination) => {
+        const isCurrent = destination.id === currentId;
         const hasNotification = Boolean(notifications?.[destination.id]);
         return (
           <Link
@@ -39,8 +44,8 @@ function DestinationNav({
             to={destination.path}
             className={s.destinationLink}
             aria-current={isCurrent ? "page" : undefined}
-            onPointerEnter={() => prefetchRoute(destination.path)}
-            onFocus={() => prefetchRoute(destination.path)}
+            onPointerEnter={() => prefetchRoute?.(destination.path)}
+            onFocus={() => prefetchRoute?.(destination.path)}
           >
             <span className={s.destinationLabel}>
               {destination.label}
@@ -86,32 +91,20 @@ function DestinationNav({
   );
 }
 
-/** Application header shared by every device layout. Compact layouts hide the destination labels. */
-export function AppHeader({
-  current,
-  coins,
-  destinationNotifications,
-  activeSystemEvent,
-  onSignOut,
-  hasDestinations,
+/** Shared top bar, including the animated home link and its divider. */
+export function HeaderFrame({
   children,
+  className,
 }: {
-  current: Destination | undefined;
-  coins: number | null;
-  /** Top-level destinations that currently have pending attention. */
-  destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
-  /** Active joinable system event surfaced as a quick-join badge beside League. */
-  activeSystemEvent?: ActiveSystemEventSummary | null;
-  /** Null where there is no account to leave, which keeps Sign out off the menu. */
-  onSignOut: (() => void) | null;
-  /** False on compact layouts, where the dock carries the destinations. */
-  hasDestinations: boolean;
-  /** Navigation that shares the header, between the mark and the account actions. */
-  children?: ReactNode;
+  children: ReactNode;
+  className?: string;
 }): ReactElement {
   const [logoHovered, setLogoHovered] = useState(false);
   return (
-    <header className={s.header} data-frame="header">
+    <header
+      className={className ? `${s.header} ${className}` : s.header}
+      data-frame="header"
+    >
       <div className={s.headerBackdrop} aria-hidden="true" />
       <svg
         className={s.logoDip}
@@ -136,9 +129,43 @@ export function AppHeader({
       >
         <SpellwakeLogo active={logoHovered} className={s.logoMark} />
       </Link>
+      {children}
+    </header>
+  );
+}
+
+/** Application header shared by every device layout. Compact layouts hide the destination labels. */
+export function AppHeader({
+  current,
+  coins,
+  destinationNotifications,
+  activeSystemEvent,
+  onSignOut,
+  hasDestinations,
+  children,
+}: {
+  current: Destination | undefined;
+  coins: number | null;
+  /** Top-level destinations that currently have pending attention. */
+  destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
+  /** Active joinable system event surfaced as a quick-join badge beside League. */
+  activeSystemEvent?: ActiveSystemEventSummary | null;
+  /** Null where there is no account to leave, which keeps Sign out off the menu. */
+  onSignOut: (() => void) | null;
+  /** False on compact layouts, where the dock carries the destinations. */
+  hasDestinations: boolean;
+  /** Navigation that shares the header, between the mark and the account actions. */
+  children?: ReactNode;
+}): ReactElement {
+  const prefetchRoute = usePrefetchRoute();
+  return (
+    <HeaderFrame>
       {hasDestinations && (
         <DestinationNav
-          current={current}
+          items={destinations}
+          label="Application"
+          currentId={current?.id}
+          prefetchRoute={prefetchRoute}
           notifications={destinationNotifications}
           activeSystemEvent={activeSystemEvent}
         />
@@ -153,6 +180,6 @@ export function AppHeader({
           />
         </span>
       </GlobalUtilityCluster>
-    </header>
+    </HeaderFrame>
   );
 }
