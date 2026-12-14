@@ -35,5 +35,8 @@ export const runtimeAssets = [
   "rooms/arcane-sanctum/manifest.json",
   "rooms/arcane-sanctum/table.glb",
   "rooms/arcane-sanctum/vault.hdr",
+  "rooms/cartographers-cabin/manifest.json",
+  "rooms/cartographers-cabin/table.glb",
+  "rooms/cartographers-cabin/vault.hdr",
   ...playmatRuntimeAssets,
 ] as const;
