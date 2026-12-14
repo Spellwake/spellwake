@@ -1,5 +1,6 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import * as builder from "../builder/builder.css";
 import * as messages from "../messages/messages.css";
 
 const { font, ink, glass, type, radius, shadow } = t;
@@ -451,30 +452,54 @@ export const steps = style({
   marginLeft: "auto",
   fontSize: screen(type.sm),
 });
-export const pairing = style({
-  ...column,
-  flex: "1 0 auto",
-  justifyContent: "center",
-  gap: "8px",
+const pairGrid = style({
+  display: "grid",
+  alignItems: "center",
+  gridTemplateColumns: "44PX minmax(0, 1fr) 24%",
+  gap: "4%",
   borderBottom: hairline,
-  padding: "14px 6%",
-  maxHeight: "300px",
+  paddingInline: "5%",
+  "@media": {
+    [narrow]: {
+      gridTemplateColumns: "34PX minmax(0, 1fr) 25%",
+      gap: "3%",
+      paddingInline: "4%",
+    },
+  },
 });
-export const summary = style({
-  ...row,
-  justifyContent: "space-between",
+globalStyle(pairGrid + " > :first-child", { textAlign: "center" });
+globalStyle(pairGrid + " > :last-child", { textAlign: "right" });
+export const pairColumns = style([pairGrid, quiet, { minHeight: "40PX" }]);
+export const pairing = style([
+  pairGrid,
+  {
+    flex: "1 0 auto",
+    paddingBlock: "14PX",
+    selectors: { '&[data-pod="false"]': { maxHeight: "166PX" } },
+  },
+]);
+export const tableNumber = style({
+  font: "500 " + screen(type.xl) + "/1.2 " + font.display,
+});
+export const seats = style({ ...column, gap: "10PX" });
+globalStyle(seats + ' [data-winner="true"]', { color: ink.goldBright });
+export const pairStatus = style({
+  ...column,
+  gap: "4PX",
+  overflowWrap: "anywhere",
   color: ink.secondary,
-  fontSize: screen(type.xs),
+  selectors: { '&[data-playing="true"]': { color: t.status.successInk } },
+  "@media": { [narrow]: { fontSize: screen(type.xs) } },
 });
-export const pairSeat = style({
-  ...row,
-  gap: "10px",
-  selectors: { '&[data-winner="true"]': { color: ink.goldBright } },
-});
+export const score = style({ fontSize: screen(type.lg), color: ink.primary });
 globalStyle(standing + '[data-self="true"],' + pairing + '[data-self="true"]', {
   background: t.chrome.selected,
   color: ink.goldBright,
   boxShadow: "inset 2px 0 " + ink.gold,
+});
+// Show the payout list on the same frame as the native modal backdrop.
+export const prizeDialog = style({
+  selectors: { '&[data-presentation="dialog"]': { transition: "none" } },
 });
 export const prize = style({
   ...row,
@@ -482,9 +507,44 @@ export const prize = style({
   gap: "18px",
   borderBottom: hairline,
 });
-export const deckDialog = style({ width: "min(560px,96vw)" });
-export const deckBody = style({ ...column, height: "min(65dvh,760px)" });
+export const deckDialog = style({
+  selectors: { '&[data-presentation="dialog"]': { width: "min(600PX,96vw)" } },
+});
+globalStyle(deckDialog + " [data-dialog-body]", { padding: 0 });
+// Give both pickers room for "Mana value", including when sorting by mana.
+const stackControls = "deck (inline-size < 40rem)";
+globalStyle(deckDialog + " ." + builder.sortBox, {
+  flex: "0 1 14rem",
+  minWidth: 0,
+  "@container": { [stackControls]: { flex: "1 1 0" } },
+});
+globalStyle(deckDialog + " ." + builder.viewToggle, {
+  "@container": {
+    [stackControls]: {
+      flexBasis: "100%",
+      display: "flex",
+      justifyContent: "center",
+    },
+  },
+});
+globalStyle(deckDialog + " [data-segment-label]", { display: "inline" });
+globalStyle(deckDialog + ' [role="radiogroup"][data-size] label', {
+  "@container": { [stackControls]: { paddingInline: t.space.md } },
+});
+export const deckBody = style({ ...column, height: "min(72dvh,800PX)" });
 export const deckTabPane = style([
   column,
-  { flex: 1, border: 0, background: "transparent" },
+  {
+    flex: 1,
+    selectors: {
+      "&&": {
+        border: 0,
+        borderRadius: 0,
+        boxShadow: "none",
+        backdropFilter: "none",
+        WebkitBackdropFilter: "none",
+        background: "transparent",
+      },
+    },
+  },
 ]);

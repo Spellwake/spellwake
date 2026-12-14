@@ -1179,6 +1179,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
             (() => {
               const oppositeSection: LimitedSection =
                 selectedEntry.section === "main" ? "sideboard" : "main";
+              const destination = oppositeSection === "main" ? "Main" : "Sideboard";
               const oppositeCount = (
                 oppositeSection === "main" ? mainboard : sideboard
               ).filter((c) => poolKey(c) === selectedEntry.poolKey).length;
@@ -1227,6 +1228,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                   <div className={s.moves}>
                     <ActionButton
                       treatment="compact-form"
+                      aria-label={`Move every copy to ${destination}`}
                       disabled={locked}
                       onClick={() =>
                         moveDraftedCopies(
@@ -1236,8 +1238,7 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
                         )
                       }
                     >
-                      {selectedEntry.quantity > 1 ? `Move all ${selectedEntry.quantity}` : "Move"} to{" "}
-                      {selectedEntry.section === "main" ? "Sideboard" : "Main"}
+                      {destination}
                     </ActionButton>
                   </div>
                 </>

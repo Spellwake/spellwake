@@ -816,6 +816,13 @@ export function TournamentHubPage(): ReactElement {
                   </div>
                 )}
               </div>
+              {pairings.length > 0 && (
+                <div className={s.pairColumns}>
+                  <span>{isCommanderPods ? "Pod" : "Table"}</span>
+                  <span>Players</span>
+                  <span>Status</span>
+                </div>
+              )}
               <div className={s.rows} key={activeFilterRound}>
                 {!pairings.length && (
                   <StageEmpty>
@@ -823,36 +830,49 @@ export function TournamentHubPage(): ReactElement {
                   </StageEmpty>
                 )}
                 {pairings.map((p) => (
-                  <div key={p.id} className={s.pairing} data-self={p.isSelf}>
-                    <div className={s.summary}>
-                      <span>
-                        {p.isPod ? "Pod" : "Table"} {p.tableNumber}
-                      </span>
-                      {p.state === "completed" && !p.isPod && !p.isBye
-                        ? p.isDraw
-                          ? "Draw"
-                          : "Final"
-                        : p.status}
+                  <div
+                    key={p.id}
+                    className={s.pairing}
+                    data-self={p.isSelf}
+                    data-pod={p.isPod}
+                  >
+                    <span className={s.tableNumber}>{p.tableNumber}</span>
+                    <div className={s.seats}>
+                      {p.players.map((player, idx) => (
+                        <div
+                          key={player.participantId}
+                          className={s.person}
+                          data-winner={p.winnerIndex === idx}
+                        >
+                          <TableSeatAvatar
+                            accountId={player.accountId}
+                            isBot={player.isBot}
+                            aiTier={player.aiTier}
+                            diameter={36}
+                          />
+                          <span className={s.player} title={player.name}>
+                            {player.name}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                    {p.players.map((player, idx) => (
-                      <div
-                        key={player.participantId}
-                        className={s.pairSeat}
-                        data-winner={p.winnerIndex === idx}
-                      >
-                        <TableSeatAvatar
-                          accountId={player.accountId}
-                          isBot={player.isBot}
-                          aiTier={player.aiTier}
-                          diameter={36}
-                        />
-                        <span className={s.player}>{player.name}</span>
-                        {!p.isPod &&
-                          !p.isBye &&
-                          p.state === "completed" &&
-                          (idx === 0 ? p.aGameWins : p.bGameWins)}
-                      </div>
-                    ))}
+                    <div
+                      className={s.pairStatus}
+                      data-playing={p.state === "active" && !p.isBye}
+                    >
+                      {p.state === "completed" && !p.isPod && !p.isBye ? (
+                        <>
+                          <span className={s.quiet}>
+                            {p.isDraw ? "Draw" : "Final"}
+                          </span>
+                          <span className={s.score}>
+                            {p.aGameWins}–{p.bGameWins}
+                          </span>
+                        </>
+                      ) : (
+                        p.status
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -942,6 +962,7 @@ export function TournamentHubPage(): ReactElement {
       <Dialog
         open={dialog === "prizes"}
         title="Prizes"
+        className={s.prizeDialog}
         onClose={() => setDialog(null)}
       >
         {prizes.length ? (
