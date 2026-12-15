@@ -1,10 +1,14 @@
+/* global Buffer, Bun, Response, URL, console, process */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { build } from "vite";
+import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 import { dividerTokens } from "@spellwake/ui/dividers";
+import { DEFAULT_POLICY_SECTION } from "@spellwake/ui/policy/sections";
 import {
   ArrowDown,
   ArrowRight,
@@ -21,11 +25,15 @@ import {
 import { faVolumeXmark } from "@fortawesome/free-solid-svg-icons/faVolumeXmark";
 import { appAssetSource, tableAssetSource } from "../play/scripts/release-asset-source";
 import { checkRuntimeAsset } from "../play/scripts/check-runtime-asset";
+import { renderProductCopy } from "../play/scripts/product-copy.ts";
 
 const root = import.meta.dir;
 const inline = process.argv.includes("--portable");
 const dist = join(root, inline ? "review" : "dist");
 const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
+const policyOrigin = release
+  ? "https://app.spellwake.com"
+  : (await import("../../scripts/dev-local")).LOCAL_WEB_URL;
 const runtime =
   process.env.SPELLWAKE_RUNTIME_ASSETS ||
   process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR ||
@@ -69,6 +77,37 @@ const bundle = await Bun.build({
 if (!bundle.success) throw new AggregateError(bundle.logs, "Browser build failed");
 const js = await bundle.outputs[0].text();
 const assetMap = new Map();
+// The reader uses the same React component and vanilla-extract styles as the app.
+// Keep React and the documents out of the opening animation's bundle.
+const { output } = await build({
+  root,
+  configFile: false,
+  publicDir: false,
+  plugins: [vanillaExtractPlugin()],
+  build: {
+    write: false,
+    rolldownOptions: {
+      input: join(root, "src/policy.tsx"),
+      preserveEntrySignatures: "strict",
+      onwarn(warning, warn) {
+        // This module runs entirely in the browser.
+        if (warning.code === "MODULE_LEVEL_DIRECTIVE" && warning.message.includes("use client")) return;
+        warn(warning);
+      },
+    },
+  },
+});
+const policy = output.find((file) => file.type === "chunk" && file.isEntry);
+const policyStyle = output.find((file) => file.fileName.endsWith(".css"));
+if (!policy || !policyStyle || output.length !== 2)
+  throw new Error("Expected a standalone policy module and styles");
+const policyUrl = inline
+  ? `data:text/javascript;base64,${Buffer.from(policy.code).toString("base64")}`
+  : "./policy.js";
+if (!inline) {
+  writeFileSync(join(dist, policyUrl), policy.code);
+  assetMap.set("policy.js", "policy.js");
+}
 const mediaUrl = (name) => "media/" + name.replaceAll("/", "-");
 function asset(name) {
   if (assetMap.has(name)) return assetMap.get(name);
@@ -121,7 +160,7 @@ const notices = [
   readFileSync(import.meta.resolveSync("@fontsource-variable/plus-jakarta-sans/LICENSE"), "utf8"),
   "Volume Xmark by Fonticons, Inc. · Font Awesome Free https://fontawesome.com/icons/volume-xmark · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
 ];
-// Render shared application icons once, without shipping React to the browser.
+// Render shared application icons once for the static page.
 function VolumeMuted() {
   // Center the free glyph in the same square as the app's volume-high icon.
   const [width, height, , , path] = faVolumeXmark.icon;
@@ -154,11 +193,14 @@ const brandMotion = readFileSync(runtimePath("logo-morph.json"), "utf8").replace
 const css = [
   `:root { --divider-cut-x: ${dividerTokens.cutX}; }`,
   readFileSync(join(root, "src/style.css"), "utf8"),
+  policyStyle.source,
   "/*!",
   ...notices,
   "*/",
 ].join("\n");
-const html = readFileSync(join(root, "index.html"), "utf8")
+const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
+  .replace("@policyPage", `${policyOrigin}/${DEFAULT_POLICY_SECTION}`)
+  .replace("@policyModule", () => policyUrl)
   .replace(/@art\((\w+)\)/g, (_, chapter) => chapterImage(chapterArt[chapter]))
   .replace(/@icon\((\w+)\)/g, (_, name) => renderToStaticMarkup(createElement(icons[name])))
   .replace("/* STYLE */", () => css)

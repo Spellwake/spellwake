@@ -5,6 +5,7 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import runtimeHashes from "./runtime-hashes.json" with { type: "json" };
 import { devMatchRooms } from "./scripts/dev-match-rooms.ts";
+import { DESCRIPTION, renderProductCopy } from "./scripts/product-copy.ts";
 import { defineConfig, type Plugin } from "vite";
 import { designPixels } from "./scripts/design-pixels.ts";
 import react from "@vitejs/plugin-react";
@@ -169,8 +170,7 @@ const SITE_WEBMANIFEST = JSON.stringify(
   {
     name: "Spellwake",
     short_name: "Spellwake",
-    description:
-      "Free, open source MTG for the community. Play any card in Open Play, or collect, trade, and compete with zero pay-to-win.",
+    description: DESCRIPTION,
     start_url: "/",
     display: "standalone",
     background_color: "#070d14",
@@ -210,6 +210,7 @@ const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 function webSeoStaticPlugin(): Plugin {
   return {
     name: "spellwake-web-seo-static",
+    transformIndexHtml: renderProductCopy,
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const clean = (req.url ?? "/").split("?")[0] ?? "/";

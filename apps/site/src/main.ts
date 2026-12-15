@@ -11,8 +11,9 @@ const mark = select<HTMLImageElement>("#static-mark");
 const canvas = select<HTMLCanvasElement>("#weave");
 const still = new Image();
 still.src = film.poster;
-const menu = select<HTMLDialogElement>("dialog");
+const menu = select<HTMLDialogElement>("#navigation");
 const menuButton = select("#menu");
+const policyLink = select<HTMLAnchorElement>("#policy-link");
 const drawer = select("#navigation nav");
 const tools = select(".tools");
 const header = select("header");
@@ -73,7 +74,9 @@ let touching = false;
 let presentation: "hidden" | "playback" | "effect" = "hidden";
 let restarting = false;
 const height = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
-const stopped = () => paused || menu.open || document.hidden;
+let policyOpen = false;
+const overlayOpen = () => menu.open || policyOpen;
+const stopped = () => paused || overlayOpen() || document.hidden;
 const skip = () => {
   time = SWEEP;
   dirty = true;
@@ -121,7 +124,7 @@ function jump(i: number) {
 }
 function updatePause() {
   if (blocked || stopped()) trail.clear();
-  audio.hold(menu.open || document.hidden);
+  audio.hold(overlayOpen() || document.hidden);
   dirty = true;
 }
 function togglePause() {
@@ -145,7 +148,7 @@ function updateFilm() {
 function updateControls() {
   // A few pixels of trackpad bounce at a midpoint shouldn't replay a chapter change.
   const chapter = active >= 0 && Math.abs(p - active) < 0.5 + chapterMargin ? active : Math.round(p);
-  const visibility = paused || menu.open ? 1 : ease(6.49, 7.11, time);
+  const visibility = paused || overlayOpen() ? 1 : ease(6.49, 7.11, time);
   chrome.style.opacity = String(visibility);
   chrome.style.visibility = visibility > 0 ? "visible" : "hidden";
   const inactive = visibility < 0.55;
@@ -309,7 +312,7 @@ function openNavigation() {
   updateFilm();
   updatePause();
 }
-async function closeNavigation(destination?: number) {
+async function closeNavigation(destination?: number | typeof import("./policy").showPolicy) {
   if (!menu.classList.contains("shown")) return;
   menuButton.setAttribute("aria-expanded", "false");
   menuButton.setAttribute("aria-label", "Open navigation");
@@ -320,11 +323,37 @@ async function closeNavigation(destination?: number) {
   menu.close();
   header.append(tools);
   menuButton.focus({ preventScroll: true });
+  if (typeof destination === "function") {
+    // Hand off the pause and focus without stacking two dialogs.
+    policyOpen = true;
+    destination(select("#policy-root"), mark.src, () => {
+      policyOpen = false;
+      last = performance.now();
+      updatePause();
+      updateFilm();
+    });
+    return;
+  }
   last = performance.now();
   updatePause();
   if (destination !== undefined) jump(destination);
   updateFilm();
 }
+policyLink.addEventListener("click", async (event) => {
+  // Retain the standalone page for open-in-new-tab and failed module loads.
+  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (policyLink.hasAttribute("aria-busy")) return;
+  policyLink.setAttribute("aria-busy", "true");
+  try {
+    const { showPolicy }: typeof import("./policy") = await import(policyLink.dataset.module!);
+    void closeNavigation(showPolicy);
+  } catch {
+    if (menu.classList.contains("shown")) location.assign(policyLink.href);
+  } finally {
+    policyLink.removeAttribute("aria-busy");
+  }
+});
 menuButton.addEventListener("click", () => {
   if (menu.classList.contains("shown")) void closeNavigation();
   else openNavigation();
@@ -337,7 +366,7 @@ menu.addEventListener("click", (e) => {
   if (e.target === menu && e.clientX < menu.getBoundingClientRect().left) void closeNavigation();
 });
 addEventListener("keydown", (e) => {
-  if (menu.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (overlayOpen() || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape" && time < SWEEP) {
     skip();
     return;

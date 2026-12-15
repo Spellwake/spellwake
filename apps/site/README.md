@@ -11,6 +11,8 @@ bun run site:dev
 
 Open http://127.0.0.1:6236/ for the local preview. Run the build again after edits and refresh. Use the `PORT` environment variable to change the port.
 
+**Policy & Terms** opens the same dialog used in the app, starting on Community agreement. The reader, documents and styles live in `@spellwake/ui/policy`. Rebuild both clients after changes. The site loads `policy.js` on demand and the portable copy embeds it for offline reading. Opening the link in another tab uses the play app’s standalone `/agreement` page (local port 6204 for reviews).
+
 ## Inputs and output
 
 - The build reads the runtime asset directory from `SPELLWAKE_RUNTIME_ASSETS`, defaulting to `~/.cache/sw-app-runtime`.

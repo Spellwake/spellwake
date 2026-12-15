@@ -168,7 +168,43 @@ export const controlTokens = createGlobalTheme(":root", {
     panel: "0 20px 48px rgba(0, 0, 0, 0.46)",
     modal: "0 28px 72px rgba(0, 0, 0, 0.70)",
   },
+  // Long-form documents use a denser reading scale than application controls.
+  document: {
+    title: "30px",
+    compactTitle: "25px",
+    compactHeading: "17.5px",
+    tab: "16px",
+    body: "14px",
+    note: "13.5px",
+    outline: "13px",
+    label: "11px",
+    headingInk: "#e6cfa0",
+    accent: "#d7b77c",
+    summaryFill: "rgba(12, 16, 23, 0.48)",
+    quoteFill: "rgba(10, 14, 20, 0.72)",
+    tabRadius: "8px",
+    markerRadius: "2px",
+  },
 });
+
+/** Shell surfaces sampled from the approved desktop references. */
+export const shellTokens = {
+  ground: "#070d14",
+  ink: "#f6e9d3",
+  active: "#ffe8b9",
+  line: "#f4da98",
+  glow: "#e8c072",
+  headerEdge: "rgba(248, 234, 204, 0.18)",
+  divider: "rgba(248, 234, 204, 0.16)",
+  avatarEdge: "rgba(232, 196, 122, 0.72)",
+  headerHeight: "82px",
+  railWidth: "260px",
+  stagePadTop: "36px",
+  stagePadInline: "40px",
+  compactBar: "80px",
+  serif: controlTokens.font.display,
+  sans: controlTokens.font.face,
+} as const;
 
 /**
  * Canonical visual tokens for every Two-Tone Split Stage preview dialog

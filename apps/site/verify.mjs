@@ -1,8 +1,15 @@
+/* global URL, console, process */
+/* global AudioContext, DOMMatrix, HTMLCanvasElement, Image, WebGL2RenderingContext, document,
+          getComputedStyle, innerHeight, innerWidth, requestAnimationFrame, scrollY, window */
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 
 // Exercise the portable build without a server or external requests.
 const url = new URL("./review/Spellwake.html", import.meta.url).href;
+const agreementUrl =
+  process.env.SPELLWAKE_RELEASE_ASSETS === "true"
+    ? "https://app.spellwake.com/agreement"
+    : "http://127.0.0.1:6204/agreement";
 
 async function checkSoundPreference(allowed) {
   const policy = allowed ? "no-user-gesture-required" : "document-user-activation-required";
@@ -368,7 +375,7 @@ try {
       });
     const toggle = page.locator("#menu");
     const origin = await toggle.boundingBox();
-    const waitForClose = () => page.waitForSelector("dialog", { state: "hidden" });
+    const waitForClose = () => page.waitForSelector("#navigation", { state: "hidden" });
     for (const method of ["toggle", "escape"]) {
       await press("#menu");
       assert.equal(await toggle.getAttribute("aria-expanded"), "true");
@@ -398,7 +405,7 @@ try {
             entries.map((link) => [link.innerText.trim(), link.href, link.target]),
           ),
           [
-            ["Policy & Terms", "https://app.spellwake.com/policy", "_blank"],
+            ["Policy & Terms", agreementUrl, "_blank"],
             ["Discord", "https://discord.gg/KBquKDGFuA", "_blank"],
             ["Patreon", "https://patreon.spellwake.com/membership", "_blank"],
           ],
@@ -422,6 +429,53 @@ try {
       assert.equal(await toggle.getAttribute("aria-label"), "Open navigation");
       assert.equal(await page.evaluate(() => document.activeElement.id), "menu");
     }
+    const policy = page.getByRole("dialog", { name: "Policy & Terms" });
+    const reader = policy.getByRole("tabpanel");
+    const beforePolicy = await page.evaluate(() => window.scrollY);
+    const wasPlaying = await playing();
+    await press("#menu");
+    await press("#policy-link");
+    await policy.waitFor();
+    await waitForClose();
+    assert.equal(page.url(), url);
+    assert.equal(page.context().pages().length, 1);
+    assert.equal(await playing(), false);
+    const agreement = reader.getByRole("heading", { name: "Community agreement", exact: true });
+    await agreement.waitFor();
+    await policy.getByRole("img", { name: "Spellwake" }).evaluate((img) => img.decode());
+    assert.ok(await reader.evaluate((el) => el.clientHeight > 0 && el.scrollHeight > el.clientHeight));
+    // Let the last keyboard scroll delta land before switching documents.
+    await reader.evaluate((pane) => {
+      pane.addEventListener(
+        "scrollend",
+        () => {
+          window.policyScrolled = true;
+        },
+        { once: true },
+      );
+    });
+    await reader.press("End");
+    await page.waitForFunction(() => window.policyScrolled);
+    assert.ok(await reader.evaluate((el) => el.scrollTop > 0));
+    await policy.getByRole("tab", { name: "Community agreement" }).press("ArrowRight");
+    await reader.getByRole("heading", { name: "Privacy policy", exact: true }).waitFor();
+    assert.equal(await reader.evaluate((el) => el.scrollTop), 0);
+    const terms = policy.getByRole("tab", { name: "Terms & conditions" });
+    if (mobile) await terms.tap();
+    else await terms.click();
+    await reader.getByRole("heading", { name: "Terms & conditions", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => window.scrollY), beforePolicy);
+    if (mobile) await policy.getByRole("button", { name: "Close Policy & Terms" }).tap();
+    else await page.keyboard.press("Escape");
+    await policy.waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => document.activeElement.id), "menu");
+    assert.equal(await page.evaluate(() => window.scrollY), beforePolicy);
+    if (wasPlaying) await page.waitForFunction(() => !document.querySelector("#film").paused);
+    await press("#menu");
+    await press("#policy-link");
+    await agreement.waitFor();
+    await policy.getByRole("button", { name: "Close Policy & Terms" }).click();
+    await policy.waitFor({ state: "detached" });
     const chapters = [
       ["everyone", "For everyone", "Free forever", "https://discord.gg/KBquKDGFuA"],
       ["free", "Free forever", "Open source"],
@@ -611,6 +665,7 @@ try {
   }
   const plain = await browser.newPage({ javaScriptEnabled: false, offline: true });
   await plain.goto(new URL("./dist/index.html", import.meta.url).href);
+  assert.equal(await plain.locator("#policy-link").getAttribute("data-module"), "./policy.js");
   await plain.locator("noscript a").click({ trial: true });
   await plain.close();
   console.log("Static fallback passed");

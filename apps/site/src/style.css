@@ -27,7 +27,8 @@
   scrollbar-width: none;
   overscroll-behavior-y: none;
 }
-::-webkit-scrollbar {
+:root::-webkit-scrollbar,
+.drawer-items::-webkit-scrollbar {
   display: none;
 }
 * {
@@ -392,13 +393,13 @@ main {
   height: auto;
   padding: var(--gutter);
 }
-header {
+.interface header {
   transition: color 0.18s;
 }
-body.light header {
+body.light .interface header {
   color: #241f1a;
 }
-header,
+.interface header,
 footer,
 .tools,
 .action,
@@ -406,7 +407,7 @@ footer,
   display: flex;
   align-items: center;
 }
-header,
+.interface header,
 footer {
   justify-content: space-between;
 }
@@ -697,7 +698,7 @@ footer button {
 .interface[inert] :is(.prompts span, .credit) {
   transition: none;
 }
-dialog {
+#navigation {
   position: fixed;
   inset: 0 0 0 auto;
   width: min(100%, clamp(440px, 43vw, 620px));
@@ -712,14 +713,14 @@ dialog {
   color: var(--paper);
   container-type: inline-size;
 }
-dialog::backdrop {
+#navigation::backdrop {
   background: transparent;
   backdrop-filter: blur(0);
   transition:
     background-color 0.25s,
     backdrop-filter 0.25s;
 }
-dialog.shown::backdrop {
+#navigation.shown::backdrop {
   background: #04070d66;
   backdrop-filter: blur(6px);
 }
@@ -732,7 +733,7 @@ dialog.shown::backdrop {
   align-items: center;
   height: var(--header-height);
 }
-dialog nav {
+#navigation nav {
   position: absolute;
   inset: 0;
   display: flex;
@@ -746,7 +747,7 @@ dialog nav {
   transform: translateX(100%);
   transition: transform 0.28s cubic-bezier(0.48, 0, 0.68, 0.4);
 }
-dialog.shown nav {
+#navigation.shown nav {
   transform: translateX(0);
   transition: transform 0.44s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
@@ -785,6 +786,12 @@ dialog.shown nav {
   height: clamp(44px, 6.8vh, 64px);
   font-size: clamp(16px, 3.6cqi, 19px);
   font-weight: 500;
+}
+#policy-link[aria-busy] {
+  cursor: progress;
+}
+#policy-root {
+  font-weight: 400;
 }
 .drawer-items button + a {
   margin-top: clamp(12px, 2vh, 24px);

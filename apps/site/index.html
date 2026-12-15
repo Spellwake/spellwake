@@ -4,14 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#080b11">
-<title>Spellwake — Play Magic: The Gathering for free</title>
-<meta name="description" content="Spellwake is a free, unofficial open-source tabletop for Magic: The Gathering. Build decks, play with friends, open packs, and trade cards.">
+<title>Spellwake — @spellwakeTagline</title>
+<meta name="description" content="@spellwakeDescription">
 <link rel="canonical" href="https://spellwake.com/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://spellwake.com/">
 <meta property="og:title" content="Spellwake">
-<meta property="og:description" content="A love letter to Magic: The Gathering. Play with friends and trade cards on a free, open-source digital tabletop.">
+<meta property="og:description" content="@spellwakeDescription">
 <meta property="og:image" content="https://app.spellwake.com/og-image.png">
+<meta property="og:image:alt" content="Spellwake — @spellwakeDescription">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" as="image" href="@asset(logo.svg)" fetchpriority="high">
 <link rel="preload" as="image" href="@asset(opening.jpg)" fetchpriority="high">
@@ -54,19 +55,19 @@
     </section>
     <section class="copy free">
       <h2>Free <br>forever<span>.</span></h2>
-      <p>In <strong>Open Play</strong>, take on friends or bots with any supported card.</p>
+      <p>In <strong>Open Play</strong>, take on friends or bots with any card.</p>
       <p>In <strong>Collection Play</strong>, earn coins as you play, open packs, and trade for that last card you need.</p>
       <p>We never sell coins, cards, or packs for real money.</p>
     </section>
     <section class="copy open">
       <h2>Open <br>source<span>.</span></h2>
-      <p>Ever wonder how Spellwake resolves a stack full of triggers?</p>
-      <p>From the rules engine to the tabletop, the code is yours to read, change, and share.</p>
+      <p>Ever wonder how our open-source rules engine resolves a stack full of triggers?</p>
+      <p>From the engine to the tabletop, the code is yours to read, change, and share.</p>
       <a class="text-link" href="https://github.com/Spellwake/spellwake"><span>View on GitHub</span> @icon(ArrowUpRight)</a>
     </section>
     <section class="end" id="get-spellwake" aria-labelledby="download-title">
       <h2 id="download-title">Spellwake</h2>
-      <p class="tagline">An unofficial open-source digital tabletop for MTG.</p>
+      <p class="tagline">@spellwakeTagline</p>
       <div class="actions">
         <button class="action primary" id="download" aria-controls="download-note" aria-expanded="false">@icon(Download)Download</button>
         <a class="action" href="https://app.spellwake.com/">@icon(Globe)Open in browser</a>
@@ -120,8 +121,8 @@
       <button data-jump="2">Free forever @icon(ArrowRight)</button>
       <button data-jump="3">Open source @icon(ArrowRight)</button>
       <button data-jump="4">Download @icon(ArrowRight)</button>
-      <a href="https://app.spellwake.com/policy" target="_blank" rel="noopener noreferrer">
-        @icon(Handshake)Policy &amp; Terms @icon(ArrowUpRight)
+      <a id="policy-link" href="@policyPage" data-module="@policyModule" aria-haspopup="dialog" target="_blank" rel="noopener noreferrer">
+        @icon(Handshake)Policy &amp; Terms @icon(ArrowRight)
       </a>
       <a href="https://discord.gg/KBquKDGFuA" target="_blank" rel="noopener noreferrer">
         @icon(Discord)Discord @icon(ArrowUpRight)
@@ -132,11 +133,12 @@
     </div>
   </nav>
 </dialog>
+<div id="policy-root"></div>
 <noscript>
   <style>body { height:auto } #world, .interface, #skip { display:none }</style>
   <img src="@asset(logo.svg)" alt="" width="72">
   <h1>Spellwake</h1>
-  <p>An unofficial open-source digital tabletop for MTG.</p>
+  <p>@spellwakeTagline</p>
   <p>Open Play and Collection Play are free forever.</p>
   <a class="action primary" href="https://app.spellwake.com/">@icon(Globe)Open in browser</a>
 </noscript>

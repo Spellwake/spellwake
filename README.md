@@ -4,8 +4,12 @@
   </a>
   <h1>Spellwake</h1>
   <p>
-    An unofficial digital tabletop for Magic: The Gathering, powered by a deterministic Rust rules engine,
-    a Postgres 17 / Supabase API, and a Three.js WebGL2 client built with React and Tauri.
+    An unofficial open-source digital tabletop for MTG.<br />
+    Play any card in Open Play, or collect, trade, and compete with zero pay-to-win.
+  </p>
+  <p>
+    Our open-source rules engine is written in Rust and runs deterministically.
+    Spellwake uses a Postgres 17 / Supabase API and a Three.js WebGL2 client built with React and Tauri.
   </p>
   <p>
     <a href="https://spellwake.com"><strong>Website</strong></a>

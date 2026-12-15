@@ -7,6 +7,8 @@
     ".": "./src/index.ts",
     "./dividers": "./src/divider-tokens.ts",
     "./icons": "./src/icons.tsx",
+    "./policy": "./src/policy/PolicyCommitmentDialog.tsx",
+    "./policy/sections": "./src/policy/sections.ts",
     "./tokens": "./src/controls.css.ts",
     "./motion": "./src/control-motion.ts"
   },
