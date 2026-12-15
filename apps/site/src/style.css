@@ -16,6 +16,7 @@
   --night: #07090e;
   --serif: Lora, Georgia, serif;
   --header-height: 48px;
+  --menu-size: 40px;
   --gutter: clamp(20px, 3.5vmin, 60px);
   font:
     450 16px/1.5 "Plus Jakarta Sans",
@@ -411,7 +412,6 @@ body.light .interface header {
 }
 .interface header,
 footer,
-.tools,
 .action,
 .progress {
   display: flex;
@@ -450,22 +450,20 @@ footer {
   opacity: 0;
 }
 .tools {
-  --gap: clamp(18px, 2.4vw, 50px);
-  position: relative;
+  display: grid;
+  /* Keep the toggle's column reserved while it lives in the drawer. */
+  grid-template: 100% / auto var(--menu-size);
+  align-items: center;
+  height: var(--header-height);
+  gap: clamp(18px, 2.4vw, 50px);
 }
 #download-jump[inert] {
   opacity: 0;
   visibility: hidden;
 }
-.tools:has([inert]) #menu {
-  right: 0;
-}
 #menu {
-  position: absolute;
-  right: calc(100% + var(--gap));
-  transition: right 0.25s ease;
-  width: 40px;
-  height: 40px;
+  width: var(--menu-size);
+  height: var(--menu-size);
   display: grid;
   place-content: center;
   gap: 6px;
@@ -517,11 +515,11 @@ footer {
   box-shadow:
     inset 0 1px 0 #ffffff0f,
     0 6px 18px #00000047;
+  --action-feedback:
+    background-color var(--feedback), border-color var(--feedback), box-shadow var(--feedback),
+    transform var(--feedback);
   transition:
-    background-color var(--feedback),
-    border-color var(--feedback),
-    box-shadow var(--feedback),
-    transform var(--feedback),
+    var(--action-feedback),
     opacity var(--feedback);
 }
 .action svg {
@@ -574,6 +572,10 @@ footer {
   height: 44px;
   padding-inline: 19px;
   font-size: clamp(15px, 1.1vw, 17px);
+  transition:
+    var(--action-feedback),
+    opacity 0.22s ease-in-out,
+    visibility 0.22s;
 }
 footer {
   color: color-mix(in srgb, var(--paper), #241f1a var(--footer-ink, 0%));
@@ -718,7 +720,8 @@ footer button {
   margin: 0;
   border: 0;
   padding: 0;
-  overflow: hidden;
+  /* Only the list scrolls. Focusing a sliding link must not pan the header. */
+  overflow: clip;
   background: transparent;
   color: var(--paper);
   container-type: inline-size;
@@ -944,7 +947,7 @@ noscript h1 {
     width: 38px;
   }
   .tools {
-    --gap: 12px;
+    gap: 12px;
   }
   .action,
   #download-jump {

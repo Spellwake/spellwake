@@ -5,6 +5,46 @@ export const burnSeconds = 2.05;
 export const burnRadius = (aspect: number, filmHeight: number) =>
   Math.min(0.139, aspect * 0.11, filmHeight * 0.196);
 
+// Newest first. Each pulse has an origin, an animation start time and a strength
+// derived from the interval between physical presses.
+export const markPulseCount = 4;
+export class MarkBursts {
+  readonly samples = new Float32Array(markPulseCount * 4).fill(-1);
+  pointerId: number | null = null;
+  private lastPress = -Infinity;
+  private growth = 0;
+
+  clear() {
+    this.pointerId = null;
+    this.samples.fill(-1);
+    this.lastPress = -Infinity;
+    this.growth = 0;
+  }
+
+  press(event: PointerEvent, x: number, y: number, time: number) {
+    // Input timestamps preserve the actual click speed even when rendering lags.
+    const gap = event.timeStamp - this.lastPress;
+    const pace = gap >= 700 ? 0 : 1 / (1 + (gap / 260) ** 2);
+    this.growth = pace * (0.36 + 0.64 * this.growth);
+    this.lastPress = event.timeStamp;
+    this.pointerId = event.pointerId;
+    this.emit(x, y, time, this.growth);
+  }
+
+  hold(x: number, y: number, time: number, size: number) {
+    const elapsed = time - this.samples[2];
+    const moved = Math.hypot(x - this.samples[0], y - this.samples[1]);
+    if (elapsed >= 0.18 || (elapsed >= 0.055 && moved > size * 0.09)) {
+      this.emit(x, y, time, 0);
+    }
+  }
+
+  private emit(x: number, y: number, time: number, growth: number) {
+    this.samples.copyWithin(4, 0);
+    this.samples.set([x, y, time, growth]);
+  }
+}
+
 export class BurnTrail {
   readonly samples = new Float32Array(trailCapacity * 3).fill(-10);
   private index = 0;

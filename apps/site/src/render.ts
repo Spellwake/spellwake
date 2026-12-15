@@ -11,7 +11,7 @@ export type Scene = {
   chapter: number;
   finish: number;
   pointer: Float32Array;
-  burst: Float32Array;
+  bursts: Float32Array;
   ignitions: Float32Array | null;
 };
 
@@ -62,6 +62,9 @@ export function createRenderer(
       },
       array(key: string, v: Float32Array) {
         gl!.uniform3fv(at(key), v);
+      },
+      array4(key: string, v: Float32Array) {
+        gl!.uniform4fv(at(key), v);
       },
       sample(key: string, map: WebGLTexture, unit = 0) {
         gl!.activeTexture(gl!.TEXTURE0 + unit);
@@ -242,7 +245,7 @@ export function createRenderer(
     bind(lines.fb, width, height);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     common(silk);
-    if (finish > 0) silk.array("burst", state.burst);
+    if (finish > 0) silk.array4("bursts[0]", state.bursts);
     silk.sample("paths", paths, 2);
     gl!.enable(gl!.BLEND);
     gl!.blendFunc(gl!.ONE, gl!.ONE);

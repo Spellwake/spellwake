@@ -150,8 +150,10 @@ try {
             }
           }
           if (total) {
-            window.markProbe.current = radius / (total * size);
-            window.markProbe.peak = Math.max(window.markProbe.peak, window.markProbe.current);
+            const probe = window.markProbe;
+            probe.frames++;
+            probe.current = radius / (total * size);
+            probe.peak = Math.max(probe.peak, probe.current);
           }
         };
         // Count vertices submitted during the opening, a local burn and the first scroll.
@@ -398,11 +400,50 @@ try {
       });
     const toggle = page.locator("#menu");
     const origin = await toggle.boundingBox();
+    const shortcut = await page.locator("#download-jump").boundingBox();
+    assert.ok(shortcut.x + shortcut.width < origin.x, "The Download shortcut belongs left of the menu");
+    assert.ok(Math.abs(width - origin.x - origin.width - gaps[1]) < 0.1);
+    await page.locator("#download-jump").evaluate((button) => {
+      window.shortcutFades = [];
+      button.addEventListener("transitionrun", (event) => {
+        if (event.propertyName === "opacity" && !event.pseudoElement) window.shortcutFades.push(button.inert);
+      });
+    });
+    const checkDrawerLayer = async (open) => {
+      const button = page.locator("header #download-jump");
+      assert.deepEqual(await button.boundingBox(), shortcut);
+      assert.equal(
+        await button.evaluate((el) => {
+          const { x, y, width, height } = el.getBoundingClientRect();
+          const top = document.elementFromPoint(x + width / 2, y + height / 2);
+          return top.closest("#navigation nav") ? "drawer" : top.closest("button")?.id;
+        }),
+        open ? "drawer" : "download-jump",
+      );
+      assert.deepEqual(await page.evaluate(() => window.shortcutFades), []);
+    };
+    const checkScrollFade = async (hidden) => {
+      await page.waitForFunction((hidden) => {
+        const el = document.querySelector("#download-jump");
+        const style = getComputedStyle(el);
+        return (
+          el.inert === hidden &&
+          style.opacity === (hidden ? "0" : "1") &&
+          style.visibility === (hidden ? "hidden" : "visible")
+        );
+      }, hidden);
+      assert.deepEqual(await toggle.boundingBox(), origin);
+      assert.deepEqual(
+        await page.evaluate(() => window.shortcutFades.splice(0)),
+        mode === "reduce" ? [] : [hidden],
+      );
+    };
     const waitForClose = () => page.waitForSelector("#navigation", { state: "hidden" });
     for (const method of ["toggle", "escape"]) {
       await press("#menu");
       assert.equal(await toggle.getAttribute("aria-expanded"), "true");
       assert.equal(await toggle.getAttribute("aria-label"), "Close navigation");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "menu");
       assert.deepEqual(await toggle.boundingBox(), origin);
       if (mode === "reduce") {
         assert.equal(
@@ -413,6 +454,7 @@ try {
       await page.locator("dialog").evaluate(async (el) => {
         await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
       });
+      await checkDrawerLayer(true);
       assert.deepEqual(
         await toggle.locator("span").evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).rotate)),
         ["45deg", "-45deg"],
@@ -448,10 +490,19 @@ try {
       if (method === "escape") await page.keyboard.press("Escape");
       else await press("#menu");
       await waitForClose();
+      await checkDrawerLayer(false);
       assert.equal(await toggle.getAttribute("aria-expanded"), "false");
       assert.equal(await toggle.getAttribute("aria-label"), "Open navigation");
       assert.equal(await page.evaluate(() => document.activeElement.id), "menu");
     }
+    await scrollToChapter(4);
+    await checkScrollFade(true);
+    await press("#menu");
+    await page.keyboard.press("Escape");
+    await waitForClose();
+    assert.equal(await page.isVisible("#download-jump"), false);
+    await scrollToChapter(0);
+    await checkScrollFade(false);
     const policy = page.getByRole("dialog", { name: "Policy & Terms" });
     const reader = policy.getByRole("tabpanel");
     const beforePolicy = await page.evaluate(() => window.scrollY);
@@ -616,22 +667,54 @@ try {
       "Lora",
     );
     assert.equal(await page.isVisible("#download-jump"), false);
+    assert.deepEqual(await toggle.boundingBox(), origin);
     assert.equal(await page.isVisible("#download-note"), false);
     if (useGL) {
       const x = width / 2;
       const y = height * (mobile ? 0.28 : 0.27);
-      await page.evaluate(() => {
-        window.markProbe = { peak: 0 };
-      });
+      const tapMark = () => (mobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      const startProbe = () =>
+        page.evaluate(() => {
+          window.markProbe = { peak: 0, frames: 0, start: window.performance.now() };
+        });
+      const measureClicks = async (count, gap) => {
+        await startProbe();
+        for (let i = 0; i < count; i++) {
+          if (i > 0) await page.waitForTimeout(gap);
+          await tapMark();
+        }
+        const end = await page.evaluate(() => window.performance.now());
+        await page.waitForFunction((end) => {
+          const probe = window.markProbe;
+          return probe.frames >= 14 && window.performance.now() - end > 750 && probe.current < 0.31;
+        }, end);
+        return page.evaluate(() => window.markProbe.peak);
+      };
+      await startProbe();
       await page.waitForFunction(() => window.markProbe.current < 0.27);
-      if (mobile) await page.touchscreen.tap(x, y);
-      else {
+      if (!mobile) {
         await page.mouse.move(x, y);
         await page.waitForFunction(() => window.markProbe.current > 0.28);
-        await page.mouse.click(x, y);
       }
-      await page.waitForFunction(() => window.markProbe.peak > 0.39 && window.markProbe.current < 0.32);
-      if (!mobile) await page.mouse.move(10, 10);
+      const single = await measureClicks(1, 0);
+      assert.ok(single > 0.285 && single < 0.325, "Single burst radius " + single);
+      // Hold the click count constant so only the interval can change the peak.
+      const slow = await measureClicks(5, 350);
+      const fast = await measureClicks(5, 95);
+      assert.ok(slow > single && fast > slow + 0.045, "Burst radii " + [single, slow, fast]);
+      if (!mobile) {
+        await startProbe();
+        await page.mouse.down();
+        // Check for fresh motion well after the initial click would have settled.
+        await page.waitForFunction(() => {
+          const probe = window.markProbe;
+          return probe.frames >= 20 && window.performance.now() - probe.start > 1400 && probe.current > 0.296;
+        });
+        assert.ok((await page.evaluate(() => window.markProbe.peak)) < 0.325, "Hold grew the burst");
+        await page.mouse.up();
+        await page.waitForFunction(() => window.markProbe.current < 0.294);
+        await page.mouse.move(10, 10);
+      }
       await page.waitForFunction(() => window.markProbe.current < 0.27);
       await page.evaluate(() => {
         window.markProbe = null;
@@ -721,6 +804,7 @@ try {
       await checkJump('.progress [data-jump="4"]', 4);
     }
     await press("#menu");
+    assert.deepEqual(await toggle.boundingBox(), origin);
     await checkJump('#navigation [data-jump="0"]', 0);
     await waitForClose();
     assert.equal(await prompt.innerText(), "Scroll");

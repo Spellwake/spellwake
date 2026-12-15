@@ -1,3 +1,5 @@
+import { markPulseCount } from "./trail";
+
 // Both passes evaluate the same moving curve. A pair of particles takes off at
 // one quarter and three quarters of each stroke as its ends fade.
 export const flow = `
@@ -81,7 +83,7 @@ vec4 projectPoint(vec2 p){return vec4(p*vec2(2./aspect,-2.),0.,1.);}
 export const strandVertex = `#version 300 es
 precision highp float;
 ${flow}
-uniform vec3 burst;
+uniform vec4 bursts[${markPulseCount}];
 out vec4 color;
 // Work in logo heights so the force has the same reach on a phone and a desktop.
 vec2 hoverPush(vec2 delta){
@@ -90,9 +92,9 @@ vec2 hoverPush(vec2 delta){
  float push=.046*exp2(-5.5*r2)+.068*exp2(-34.*r2);
  return delta*inversesqrt(r2+.00065)*push;
 }
-vec2 closingMark(vec2 pos,float size){
- float age=clockTime-burst.z;
- if(pointer[0].z<.001&&age>=1.)return pos;
+vec2 closingMark(vec2 pos,float size,float u,out float flash){
+ flash=0.;
+ if(pointer[0].z<.001&&clockTime-bursts[0].z>=.54)return pos;
  // Blend a little of the trailing field into the live point. Vary the bend
  // by strand so the fibers keep their texture as they part.
  vec2 offset=vec2(0.);
@@ -101,18 +103,40 @@ vec2 closingMark(vec2 pos,float size){
    vec2 tail=hoverPush((pos-pointer[2].xy)/size);
    offset=mix(live,tail,.22)*pointer[0].z*(.68+.64*seed.z);
  }
- if(age<1.){
-   // The pulse stays at the press. Nearby fibers lift first, then the tips.
+ // Newer pulses take over nearby strands as they rise, leaving the earlier
+ // motion to settle behind a drag. A hold always uses single-click strength.
+ vec2 scatter=vec2(0.);
+ for(int i=${markPulseCount - 1};i>=0;i--){
+   vec4 burst=bursts[i];
+   float age=clockTime-burst.z;
+   if(age>=.54)continue;
+   float growth=burst.w;
    vec2 delta=(pos-burst.xy)/size;
-   float r=length(delta);
-   float t=age-min(r,1.)*(.11+.07*seed.y);
-   float kick=smoothstep(0.,.095,t)*(1.-smoothstep(.09,.61+.12*seed.z,t));
+   float r2=dot(delta,delta);
+   float jitter=fract(seed.x*37.+seed.z*19.+burst.z*1.71);
+   float t=age-.034*jitter;
+   float kick=smoothstep(0.,.035+.04*seed.w,t)*(1.-smoothstep(.075,.28+.22*seed.y,t));
    float proximity=1.-smoothstep(.46,.72,length(burst.xy-center())/size);
-   vec2 direction=delta+.035*polar(tau*seed.x);
-   direction*=inversesqrt(dot(direction,direction)+.0008);
-   offset+=direction*proximity*kick*exp2(-2.2*r*r)*(.12+.14*seed.y);
+   float weight=proximity*kick*exp2(-24.*r2/(1.+3.2*growth));
+   float force=.65+2.85*growth;
+   vec2 outward=delta*inversesqrt(r2+.001);
+   float angle=tau*jitter+t*(seed.w-.5)*34.+.5*u*sin(32.*t+tau*seed.z);
+   float loose=smoothstep(.82,1.,seed.y);
+   vec2 motion=outward*(.044+.065*seed.z+.055*growth)+polar(angle)*(.055+.12*loose+.045*u);
+   scatter=mix(scatter,force*motion,weight);
+   flash=mix(flash,force*(.72+3.*loose),weight);
  }
- return pos+spin(.1+.58*(seed.w-.5))*offset*size*finish;
+ mat2 bend=spin(.1+.58*(seed.w-.5))*size*finish;
+ vec2 base=pos+bend*offset;
+ if(flash<=0.)return base;
+ // Round off the longest flights above the wordmark, varying the reach
+ // per strand so their tips don't collect along a straight edge.
+ vec2 shift=bend*scatter;
+ vec2 edge=mix(vec2(-.48*aspect,-.48),vec2(.48*aspect,-.058),step(vec2(0.),shift));
+ float sideReach=min(1.,abs(base.x+shift.x)/min(.44*aspect,.39));
+ edge.y-=sign(shift.y)*(.075*sideReach*sideReach+.032*seed.x);
+ vec2 room=max(vec2(.005),(edge-base)*sign(shift));
+ return base+room*tanh(shift/room);
 }
 void main(){
  float u=float(gl_VertexID)/8.;
@@ -137,7 +161,8 @@ void main(){
  bool endMode=chapter>3.;
  if(!endMode)p=launch(p,u);
  float size=sizeOfMark();
- p=endMode?closingMark(p,size):avoid(p,clamp(size*.21,.055,.14),size*.054);
+ float flash=0.;
+ p=endMode?closingMark(p,size,u,flash):avoid(p,clamp(size*.21,.055,.14),size*.054);
  float lit=.5+.5*sin(19.*mix(1.-v,v,side())-clockTime*5.8+lane*5.);
  float ripple=.5+.5*cos(114.*lane+.65*sin(v*13.+clockTime*2.)+.4*clockTime);
  float glint=(.12+.88*pow(lit,5.))*(.24+.76*ripple);
@@ -148,7 +173,7 @@ void main(){
  alpha*=taper*(.68+.75*min(1.,aspect));
  alpha*=1.+.64*smoothstep(2.54,3.91,time);
  if(endMode){
-   alpha*=finish*.44;
+   alpha*=finish*.44*(1.+flash);
  }else{
    float reveal=smoothstep(.42,1.42,time-seed.y*.60-.17*u);
    alpha*=reveal*(1.-handoff())*(1.+.88*early);

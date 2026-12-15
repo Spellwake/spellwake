@@ -1,7 +1,7 @@
 import { select, all, ease, clamp, chapterStage } from "./chapters";
 import { createRenderer, SWEEP } from "./render";
 import { SCROLL_BURN_END } from "./burn";
-import { BurnTrail, burnRadius } from "./trail";
+import { BurnTrail, burnRadius, MarkBursts } from "./trail";
 import { ambience } from "./sound";
 import { bindBrandMotion } from "./brand";
 import { etchCard } from "./etching";
@@ -16,7 +16,6 @@ const menuButton = select("#menu");
 const policyLink = select<HTMLAnchorElement>("#policy-link");
 const drawer = select("#navigation nav");
 const tools = select(".tools");
-const header = select("header");
 const advance = select("#advance");
 const downloadJump = select("#download-jump");
 const download = select("#download");
@@ -53,8 +52,7 @@ const updateCredits = Array.from(document.querySelectorAll<HTMLImageElement>(".l
 const brand = select(".brand");
 bindBrandMotion(brand, reduced);
 const pointer = new Float32Array(18);
-// Position and scene time of the latest press on the closing mark.
-const burst = new Float32Array([0, 0, -1]);
+const markPress = new MarkBursts();
 const trail = new BurnTrail();
 let engine: ReturnType<typeof createRenderer> | undefined;
 let clockTime = 0;
@@ -88,13 +86,14 @@ function scroll() {
   target = clamp(scrollY / height()) * 4;
   if (target > 0 && time < SWEEP) skip();
   if (target > 0) trail.release();
+  if (target < 3.8) markPress.clear();
   dirty = true;
 }
 function seekChapter(i: number) {
   // Move the scrollbar and the renderer together. Only manual scrolling
   // should interpolate the scenes and play the intervening chapter accents.
   trail.clear();
-  burst[2] = -1;
+  markPress.clear();
   scrollTo({ top: (i * height()) / 4, behavior: "instant" });
   p = target = i;
 }
@@ -139,6 +138,7 @@ brand.addEventListener("click", () => {
 });
 function updatePause() {
   if (blocked || stopped()) trail.clear();
+  if (stopped()) markPress.clear();
   audio.hold(overlayOpen() || document.hidden);
   dirty = true;
 }
@@ -208,11 +208,20 @@ function filmInput(e: PointerEvent) {
   trail.move(x, y, clockTime, burnRadius(aspect, filmHeight));
   dirty = true;
 }
+const closingMarkSize = () => Math.min(0.315, (innerWidth / innerHeight) * 0.465);
+function pressMark(event: PointerEvent) {
+  if (p < 3.8 || target < 3.8 || !engine || stopped() || reduced.matches) return;
+  // Use the closing mark's center and height in the shader's coordinate system.
+  if (Math.hypot(x, y + (innerWidth <= innerHeight ? 0.22 : 0.23)) >= closingMarkSize() * 0.6) return;
+  markPress.press(event, x, y, clockTime);
+}
 function pointerInput(e: PointerEvent) {
   if (blocked && e.type === "pointerdown" && e.target === document.body && p === 0) togglePause();
   if (time >= SWEEP && p === 0) return filmInput(e);
+  if (p >= 3.8 && !e.isPrimary) return;
   if (e.target instanceof Element && e.target.closest("a,button,dialog")) {
     if (p > 3.1) lastMove = -5000;
+    if (markPress.pointerId === e.pointerId) markPress.pointerId = null;
     return;
   }
   x = (e.clientX - innerWidth * 0.5) / innerHeight;
@@ -224,11 +233,9 @@ function pointerInput(e: PointerEvent) {
     }
   if (e.type === "pointerdown" && e.isPrimary && e.button === 0) {
     held = true;
-    if (p >= 3.8 && engine && !stopped() && !reduced.matches) {
-      burst[0] = x;
-      burst[1] = y;
-      burst[2] = clockTime;
-    }
+    pressMark(e);
+  } else if (markPress.pointerId === e.pointerId && !(e.buttons & 1)) {
+    markPress.pointerId = null;
   }
   touching = e.pointerType === "touch";
   lastMove = performance.now();
@@ -238,12 +245,14 @@ addEventListener("pointermove", pointerInput, { passive: true });
 addEventListener("pointerdown", pointerInput, { passive: true });
 function releasePointer(e: PointerEvent) {
   if (e.pointerId === trail.pointerId) trail.release();
+  if (e.pointerId === markPress.pointerId) markPress.pointerId = null;
   held = false;
 }
 addEventListener("pointerup", releasePointer);
 addEventListener("pointercancel", releasePointer);
 addEventListener("blur", () => {
   trail.release();
+  markPress.clear();
   held = false;
 });
 document.addEventListener("pointerleave", (event) => {
@@ -254,6 +263,7 @@ document.addEventListener("pointerleave", (event) => {
 });
 function wake(dt: number, now: number) {
   const recent = now - lastMove;
+  if (markPress.pointerId !== null) markPress.hold(x, y, clockTime, closingMarkSize());
   const lingering = !touching && lastMove >= 0 ? (p > 3.1 ? 0.8 : time < 5.36 ? 0.35 : 0) : 0;
   const strength =
     (held && p <= 3.1 ? 1.32 : Math.max(lingering, 1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
@@ -273,7 +283,7 @@ function wake(dt: number, now: number) {
 }
 function configure() {
   trail.clear();
-  burst[2] = -1;
+  markPress.clear();
   dirty = true;
   engine?.resize();
   scroll();
@@ -325,10 +335,12 @@ for (const el of progress) el.addEventListener("click", () => jump(Number(el.dat
 sound.addEventListener("click", audio.toggle);
 function openNavigation() {
   menuButton.setAttribute("aria-label", "Close navigation");
-  // Keep the same toggle and Download button interactive in the modal's top layer.
+  // Only the toggle moves into the modal. The drawer slides over Download.
   if (!menu.open) {
-    select(".drawer-head").append(tools);
+    select(".drawer-head").append(menuButton);
+    menuButton.autofocus = true;
     menu.showModal();
+    menuButton.autofocus = false;
     select(".drawer-items").scrollTop = 0;
     // Establish the offscreen panel and unfolded bars before the opening transition.
     drawer.getBoundingClientRect();
@@ -347,7 +359,7 @@ async function closeNavigation(showPolicy?: typeof import("./policy").showPolicy
   await Promise.allSettled(drawer.getAnimations().map((animation) => animation.finished));
   if (menu.classList.contains("shown")) return;
   menu.close();
-  header.append(tools);
+  tools.append(menuButton);
   menuButton.focus({ preventScroll: true });
   if (showPolicy) {
     // Hand off the pause and focus without stacking two dialogs.
@@ -408,6 +420,7 @@ addEventListener("keydown", (e) => {
 });
 function fallback() {
   trail.clear();
+  markPress.clear();
   engine = undefined;
   canvas.style.visibility = "hidden";
   skip();
@@ -495,7 +508,7 @@ function renderScene() {
 }
 function drawCanvas(finish: number, ignitions: Float32Array | null) {
   try {
-    engine!.draw({ time, clockTime, chapter: p, finish, pointer, burst, ignitions });
+    engine!.draw({ time, clockTime, chapter: p, finish, pointer, bursts: markPress.samples, ignitions });
   } catch (err) {
     console.warn("Playing the native video.", err);
     fallback();

@@ -39,7 +39,7 @@ With WebGL 2 enabled, the same canvas presents both the burn and the intact pict
 
 The chapter tabs, Download shortcut, navigation drawer and arrow keys go straight to the selected scene. Manual scrolling plays the full transitions. The Spellwake tab and Back to top go to gameplay. The top-left mark replays the opening.
 
-On Download, the gold strands bend gently at a distance and part more strongly near the pointer. Click or tap the mark to send the strands outward in a short pulse before they settle back together.
+On Download, the gold strands bend gently at a distance and part more strongly near the pointer. Click or tap for a small burst. The faster you click, the farther the strands scatter. A short pause resets the effect. Hold or drag over the mark to keep sending small bursts through the strands.
 
 Press Escape to skip the opening, or use Tab to focus the skip control. With focus on the page, Space pauses or resumes playback. Opening the navigation drawer pauses playback and sound until the drawer closes. Escape closes it and returns focus to the menu button.
 
