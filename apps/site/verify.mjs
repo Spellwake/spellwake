@@ -1,6 +1,6 @@
 /* global URL, console, process */
-/* global AudioContext, DOMMatrix, HTMLCanvasElement, Image, WebGL2RenderingContext, document,
-          getComputedStyle, innerHeight, innerWidth, requestAnimationFrame, scrollY, window */
+/* global AudioContext, DOMMatrix, HTMLCanvasElement, Image, MutationObserver, WebGL2RenderingContext, document,
+          getComputedStyle, innerHeight, innerWidth, scrollY, window */
 import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 
@@ -129,7 +129,30 @@ try {
         window.videoFrames = 0;
         WebGL2RenderingContext.prototype.drawArrays = function (...args) {
           if (this.canvas.dataset.mode === "playback") window.videoFrames++;
-          return fullscreen.apply(this, args);
+          fullscreen.apply(this, args);
+          if (!window.markProbe || this.getParameter(this.FRAMEBUFFER_BINDING)) return;
+          // Measure how far the gold strands spread from the center, in logo heights.
+          const w = this.drawingBufferWidth;
+          const h = this.drawingBufferHeight;
+          const size = Math.min(h * 0.315, w * 0.465);
+          const half = Math.floor(size * 0.7);
+          const n = 2 * half;
+          const pixels = new Uint8Array(n * n * 4);
+          const cy = h * (w > h ? 0.73 : 0.72);
+          this.readPixels(w / 2 - half, cy - half, n, n, this.RGBA, this.UNSIGNED_BYTE, pixels);
+          let total = 0;
+          let radius = 0;
+          for (let y = 0; y < n; y += 4) {
+            for (let x = 0; x < n; x += 4) {
+              const light = Math.max(0, pixels[(y * n + x) * 4] - 65);
+              total += light;
+              radius += light * Math.hypot(x - half, y - half);
+            }
+          }
+          if (total) {
+            window.markProbe.current = radius / (total * size);
+            window.markProbe.peak = Math.max(window.markProbe.peak, window.markProbe.current);
+          }
         };
         // Count vertices submitted during the opening, a local burn and the first scroll.
         const draw = WebGL2RenderingContext.prototype.drawArraysInstanced;
@@ -594,6 +617,26 @@ try {
     );
     assert.equal(await page.isVisible("#download-jump"), false);
     assert.equal(await page.isVisible("#download-note"), false);
+    if (useGL) {
+      const x = width / 2;
+      const y = height * (mobile ? 0.28 : 0.27);
+      await page.evaluate(() => {
+        window.markProbe = { peak: 0 };
+      });
+      await page.waitForFunction(() => window.markProbe.current < 0.27);
+      if (mobile) await page.touchscreen.tap(x, y);
+      else {
+        await page.mouse.move(x, y);
+        await page.waitForFunction(() => window.markProbe.current > 0.28);
+        await page.mouse.click(x, y);
+      }
+      await page.waitForFunction(() => window.markProbe.peak > 0.39 && window.markProbe.current < 0.32);
+      if (!mobile) await page.mouse.move(10, 10);
+      await page.waitForFunction(() => window.markProbe.current < 0.27);
+      await page.evaluate(() => {
+        window.markProbe = null;
+      });
+    }
     await press("#download");
     assert.ok(await page.isVisible("#download-note"));
     const browserLink = page.getByRole("link", { name: "Open in browser" });
@@ -631,23 +674,59 @@ try {
     assert.ok(
       await page.evaluate(() => Array.from(document.images).every((image) => image.naturalWidth > 0)),
     );
-    // Chromium can consume the next wheel gesture while finishing a smooth scroll,
-    // even after the scroll position has reached the last pixel.
+    await page.waitForSelector('.progress [data-jump="0"][aria-current="true"]', { state: "attached" });
+    // A click must move both the scroll position and the rendered scene directly.
     await page.evaluate(() => {
-      document.addEventListener("scrollend", function onEnd() {
-        if (Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) >= 1) return;
-        document.removeEventListener("scrollend", onEnd);
-        requestAnimationFrame(() => requestAnimationFrame(() => (window.jumpFinished = true)));
-      });
+      window.visitedChapters = [];
+      const tabs = document.querySelector(".progress");
+      new MutationObserver(() => {
+        window.visitedChapters.push(Number(tabs.querySelector('[aria-current="true"]').dataset.jump));
+      }).observe(tabs, { subtree: true, attributeFilter: ["aria-current"] });
     });
-    await press("#download-jump");
+    const checkJump = async (selector, destination) => {
+      await press(selector);
+      await page.waitForFunction(
+        (i) => document.querySelector('.progress [aria-current="true"]').dataset.jump === String(i),
+        destination,
+      );
+      const result = await page.evaluate(
+        (i) => ({
+          distance: Math.abs(scrollY - ((document.documentElement.scrollHeight - innerHeight) * i) / 4),
+          chapters: window.visitedChapters.splice(0),
+        }),
+        destination,
+      );
+      assert.ok(result.distance < 1, selector + " missed the scroll position");
+      assert.deepEqual(result.chapters, [destination], selector + " showed another chapter");
+    };
+    await checkJump("#download-jump", 4);
     await page.waitForSelector("#download-jump", { state: "hidden" });
     assert.ok(await page.isVisible("#download"));
     if (!mobile) assert.equal(await page.evaluate(() => document.activeElement.id), "download");
     assert.equal(await page.isVisible("#download-note"), false);
     await page.keyboard.press("Tab");
     assert.ok(await browserLink.evaluate((el) => el === document.activeElement));
-    await page.waitForFunction(() => window.jumpFinished);
+    if (await page.isVisible(".progress")) {
+      await checkJump('.progress [data-jump="1"]', 1);
+      // A second selection can arrive before a transition's first snapshot.
+      await page.evaluate(() => {
+        for (const i of [2, 4, 1]) document.querySelector(`.progress [data-jump="${i}"]`).click();
+      });
+      await page.evaluate(() => document.activeViewTransition?.finished);
+      assert.equal(await page.locator('.progress [aria-current="true"]').getAttribute("data-jump"), "1");
+      await page.evaluate(() => window.visitedChapters.splice(0));
+      await checkJump('.progress [data-jump="3"]', 3);
+      await checkJump('.progress [data-jump="0"]', 0);
+      assert.equal(await prompt.innerText(), "Scroll");
+      await checkJump('.progress [data-jump="4"]', 4);
+    }
+    await press("#menu");
+    await checkJump('#navigation [data-jump="0"]', 0);
+    await waitForClose();
+    assert.equal(await prompt.innerText(), "Scroll");
+    await press("#menu");
+    await checkJump('#navigation nav [data-jump="4"]', 4);
+    await waitForClose();
     await page.mouse.move(width / 2, height / 2);
     await page.mouse.wheel(0, -height * 8);
     await page.waitForFunction(() => scrollY === 0);

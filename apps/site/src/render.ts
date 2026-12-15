@@ -11,6 +11,7 @@ export type Scene = {
   chapter: number;
   finish: number;
   pointer: Float32Array;
+  burst: Float32Array;
   ignitions: Float32Array | null;
 };
 
@@ -241,6 +242,7 @@ export function createRenderer(
     bind(lines.fb, width, height);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     common(silk);
+    if (finish > 0) silk.array("burst", state.burst);
     silk.sample("paths", paths, 2);
     gl!.enable(gl!.BLEND);
     gl!.blendFunc(gl!.ONE, gl!.ONE);

@@ -39,6 +39,16 @@ body {
   height: 620vh;
   height: 620svh;
 }
+/* Crossfade just the two selected views. Keep the controls usable mid-fade. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(root),
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: ease-out;
+}
 a,
 button {
   color: inherit;

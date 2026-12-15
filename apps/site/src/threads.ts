@@ -81,7 +81,39 @@ vec4 projectPoint(vec2 p){return vec4(p*vec2(2./aspect,-2.),0.,1.);}
 export const strandVertex = `#version 300 es
 precision highp float;
 ${flow}
+uniform vec3 burst;
 out vec4 color;
+// Work in logo heights so the force has the same reach on a phone and a desktop.
+vec2 hoverPush(vec2 delta){
+ float r2=dot(delta,delta);
+ // A gentle push on the outer strands, with a steeper gradient near the pointer.
+ float push=.046*exp2(-5.5*r2)+.068*exp2(-34.*r2);
+ return delta*inversesqrt(r2+.00065)*push;
+}
+vec2 closingMark(vec2 pos,float size){
+ float age=clockTime-burst.z;
+ if(pointer[0].z<.001&&age>=1.)return pos;
+ // Blend a little of the trailing field into the live point. Vary the bend
+ // by strand so the fibers keep their texture as they part.
+ vec2 offset=vec2(0.);
+ if(pointer[0].z>.001){
+   vec2 live=hoverPush((pos-pointer[0].xy)/size);
+   vec2 tail=hoverPush((pos-pointer[2].xy)/size);
+   offset=mix(live,tail,.22)*pointer[0].z*(.68+.64*seed.z);
+ }
+ if(age<1.){
+   // The pulse stays at the press. Nearby fibers lift first, then the tips.
+   vec2 delta=(pos-burst.xy)/size;
+   float r=length(delta);
+   float t=age-min(r,1.)*(.11+.07*seed.y);
+   float kick=smoothstep(0.,.095,t)*(1.-smoothstep(.09,.61+.12*seed.z,t));
+   float proximity=1.-smoothstep(.46,.72,length(burst.xy-center())/size);
+   vec2 direction=delta+.035*polar(tau*seed.x);
+   direction*=inversesqrt(dot(direction,direction)+.0008);
+   offset+=direction*proximity*kick*exp2(-2.2*r*r)*(.12+.14*seed.y);
+ }
+ return pos+spin(.1+.58*(seed.w-.5))*offset*size*finish;
+}
 void main(){
  float u=float(gl_VertexID)/8.;
  float angle=seed.x*tau;
@@ -105,7 +137,7 @@ void main(){
  bool endMode=chapter>3.;
  if(!endMode)p=launch(p,u);
  float size=sizeOfMark();
- p=avoid(p,clamp(size*.21,.055,.14),size*.054);
+ p=endMode?closingMark(p,size):avoid(p,clamp(size*.21,.055,.14),size*.054);
  float lit=.5+.5*sin(19.*mix(1.-v,v,side())-clockTime*5.8+lane*5.);
  float ripple=.5+.5*cos(114.*lane+.65*sin(v*13.+clockTime*2.)+.4*clockTime);
  float glint=(.12+.88*pow(lit,5.))*(.24+.76*ripple);

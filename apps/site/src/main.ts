@@ -50,8 +50,11 @@ const updateCredits = Array.from(document.querySelectorAll<HTMLImageElement>(".l
   if (!image.complete) image.addEventListener("load", update, { once: true });
   return update;
 });
-bindBrandMotion(select(".brand"), reduced);
+const brand = select(".brand");
+bindBrandMotion(brand, reduced);
 const pointer = new Float32Array(18);
+// Position and scene time of the latest press on the closing mark.
+const burst = new Float32Array([0, 0, -1]);
 const trail = new BurnTrail();
 let engine: ReturnType<typeof createRenderer> | undefined;
 let clockTime = 0;
@@ -64,6 +67,7 @@ let ready = false,
 let last = performance.now();
 let target = 0,
   p = 0;
+let pendingChapter: number | undefined;
 let x = 0,
   y = 0,
   px = 0,
@@ -72,7 +76,6 @@ let x = 0,
   intensity = 0;
 let touching = false;
 let presentation: "hidden" | "playback" | "effect" = "hidden";
-let restarting = false;
 const height = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
 let policyOpen = false;
 const overlayOpen = () => menu.open || policyOpen;
@@ -82,46 +85,58 @@ const skip = () => {
   dirty = true;
 };
 function scroll() {
-  if (restarting) return;
   target = clamp(scrollY / height()) * 4;
   if (target > 0 && time < SWEEP) skip();
   if (target > 0) trail.release();
   dirty = true;
 }
-function jump(i: number) {
-  if (menu.open) {
-    void closeNavigation(i);
-    return;
-  }
+function seekChapter(i: number) {
+  // Move the scrollbar and the renderer together. Only manual scrolling
+  // should interpolate the scenes and play the intervening chapter accents.
   trail.clear();
-  if (i === 0) {
-    // An interrupted smooth scroll can deliver one last offset before paint.
-    // Pin the opening for that frame without filtering small trackpad motions.
-    restarting = true;
-    scrollTo({ top: 0, behavior: "instant" });
-    requestAnimationFrame(() => {
-      if (restarting && scrollY !== 0) scrollTo({ top: 0, behavior: "instant" });
-      restarting = false;
-    });
-    p = target = 0;
-    clockTime = time = 0;
-    lastMove = -5000;
-    intensity = 0;
-    held = false;
-    pointer.fill(0);
-    film.pause();
-    film.currentTime = 0;
-    blocked = false;
-    paused = reduced.matches;
-    if ((!engine && ready) || reduced.matches) skip();
-    updatePause();
-  } else {
-    restarting = false;
-    skip();
-    scrollTo({ top: (i * height()) / 4, behavior: reduced.matches || paused ? "instant" : "smooth" });
-  }
-  dirty = true;
+  burst[2] = -1;
+  scrollTo({ top: (i * height()) / 4, behavior: "instant" });
+  p = target = i;
 }
+function jump(i: number) {
+  pendingChapter = i;
+  const show = () => {
+    // A skipped view transition still runs its update callback.
+    if (pendingChapter !== i) return;
+    pendingChapter = undefined;
+    seekChapter(i);
+    skip();
+    // Paint the destination in the same update as the view transition snapshot.
+    if (ready) renderScene();
+  };
+  if (menu.open) {
+    // The drawer's exit already provides the transition.
+    void closeNavigation();
+    show();
+  } else if (!reduced.matches && !paused && active !== i && document.startViewTransition) {
+    void document.startViewTransition(show).ready.catch((error) => {
+      if (error.name !== "AbortError") throw error;
+    });
+  } else {
+    show();
+  }
+}
+brand.addEventListener("click", () => {
+  pendingChapter = undefined;
+  seekChapter(0);
+  clockTime = time = 0;
+  lastMove = -5000;
+  intensity = 0;
+  held = false;
+  pointer.fill(0);
+  film.pause();
+  film.currentTime = 0;
+  blocked = false;
+  paused = reduced.matches;
+  if ((!engine && ready) || reduced.matches) skip();
+  updatePause();
+  if (ready) renderScene();
+});
 function updatePause() {
   if (blocked || stopped()) trail.clear();
   audio.hold(overlayOpen() || document.hidden);
@@ -196,7 +211,10 @@ function filmInput(e: PointerEvent) {
 function pointerInput(e: PointerEvent) {
   if (blocked && e.type === "pointerdown" && e.target === document.body && p === 0) togglePause();
   if (time >= SWEEP && p === 0) return filmInput(e);
-  if (e.target instanceof Element && e.target.closest("a,button,dialog")) return;
+  if (e.target instanceof Element && e.target.closest("a,button,dialog")) {
+    if (p > 3.1) lastMove = -5000;
+    return;
+  }
   x = (e.clientX - innerWidth * 0.5) / innerHeight;
   y = e.clientY / innerHeight - 0.5;
   if (intensity < 0.001)
@@ -204,7 +222,14 @@ function pointerInput(e: PointerEvent) {
       pointer[i] = x;
       pointer[i + 1] = y;
     }
-  if (e.type === "pointerdown") held = true;
+  if (e.type === "pointerdown" && e.isPrimary && e.button === 0) {
+    held = true;
+    if (p >= 3.8 && engine && !stopped() && !reduced.matches) {
+      burst[0] = x;
+      burst[1] = y;
+      burst[2] = clockTime;
+    }
+  }
   touching = e.pointerType === "touch";
   lastMove = performance.now();
   if (!reduced.matches) dirty = true;
@@ -229,9 +254,9 @@ document.addEventListener("pointerleave", (event) => {
 });
 function wake(dt: number, now: number) {
   const recent = now - lastMove;
-  const lingering = !touching && (time < 5.36 || p > 3.1) && lastMove >= 0 ? 0.35 : 0;
+  const lingering = !touching && lastMove >= 0 ? (p > 3.1 ? 0.8 : time < 5.36 ? 0.35 : 0) : 0;
   const strength =
-    (held ? 1.32 : Math.max(lingering, 1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
+    (held && p <= 3.1 ? 1.32 : Math.max(lingering, 1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
   intensity += (strength - intensity) * (1 - Math.exp(-dt * 16));
   for (let i = 5; i > 0; i--) {
     const n = i * 3;
@@ -248,6 +273,7 @@ function wake(dt: number, now: number) {
 }
 function configure() {
   trail.clear();
+  burst[2] = -1;
   dirty = true;
   engine?.resize();
   scroll();
@@ -275,7 +301,7 @@ skipButton.addEventListener("click", () => {
   skip();
   updateFilm();
   updateControls();
-  select(".brand").focus({ preventScroll: true });
+  brand.focus({ preventScroll: true });
 });
 function showDownloadNote(open: boolean) {
   downloadNote.hidden = !open;
@@ -293,7 +319,7 @@ advance.addEventListener("click", () => {
   if (time < 6.49) {
     skip();
     updateFilm();
-  } else jump((active + 1) % 5);
+  } else jump(((pendingChapter ?? active) + 1) % 5);
 });
 for (const el of progress) el.addEventListener("click", () => jump(Number(el.dataset.jump)));
 sound.addEventListener("click", audio.toggle);
@@ -312,7 +338,7 @@ function openNavigation() {
   updateFilm();
   updatePause();
 }
-async function closeNavigation(destination?: number | typeof import("./policy").showPolicy) {
+async function closeNavigation(showPolicy?: typeof import("./policy").showPolicy) {
   if (!menu.classList.contains("shown")) return;
   menuButton.setAttribute("aria-expanded", "false");
   menuButton.setAttribute("aria-label", "Open navigation");
@@ -323,10 +349,10 @@ async function closeNavigation(destination?: number | typeof import("./policy").
   menu.close();
   header.append(tools);
   menuButton.focus({ preventScroll: true });
-  if (typeof destination === "function") {
+  if (showPolicy) {
     // Hand off the pause and focus without stacking two dialogs.
     policyOpen = true;
-    destination(select("#policy-root"), mark.src, () => {
+    showPolicy(select("#policy-root"), mark.src, () => {
       policyOpen = false;
       last = performance.now();
       updatePause();
@@ -336,7 +362,6 @@ async function closeNavigation(destination?: number | typeof import("./policy").
   }
   last = performance.now();
   updatePause();
-  if (destination !== undefined) jump(destination);
   updateFilm();
 }
 policyLink.addEventListener("click", async (event) => {
@@ -377,7 +402,7 @@ addEventListener("keydown", (e) => {
   }
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
     e.preventDefault();
-    const current = Math.max(0, active);
+    const current = Math.max(0, pendingChapter ?? active);
     jump(e.key === "ArrowRight" ? Math.min(4, current + 1) : Math.max(0, current - 1));
   }
 });
@@ -429,6 +454,9 @@ function animate(now: number) {
     if (before < 4.98 && time >= 4.98) audio.accent(55, 3.1);
     wake(dt, now);
   }
+  renderScene();
+}
+function renderScene() {
   updateControls();
   updateFilm();
   const useGL = !!engine && !reduced.matches;
@@ -467,7 +495,7 @@ function animate(now: number) {
 }
 function drawCanvas(finish: number, ignitions: Float32Array | null) {
   try {
-    engine!.draw({ time, clockTime, chapter: p, finish, pointer, ignitions });
+    engine!.draw({ time, clockTime, chapter: p, finish, pointer, burst, ignitions });
   } catch (err) {
     console.warn("Playing the native video.", err);
     fallback();
