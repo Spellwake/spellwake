@@ -43,6 +43,7 @@ DECLARE
   v_cnt bigint;
 
   -- Step 2: Stripe
+  v_previous_provider text;
   v_cosmetic_paid uuid := gen_random_uuid();
   v_stripe_req uuid := gen_random_uuid();
   v_terms jsonb;
@@ -259,11 +260,17 @@ BEGIN
     'cancelUrl', 'https://app.example/cancel'
   );
 
+  -- Only new purchases require Stripe. Replay and settlement must survive a provider switch.
+  SELECT provider INTO STRICT v_previous_provider FROM app.cosmetic_checkout WHERE singleton FOR UPDATE;
+  UPDATE app.cosmetic_checkout SET provider = 'stripe' WHERE singleton;
   SET LOCAL ROLE service_role;
   v_res := app.reserve_stripe_purchase(v_seller_sub, v_seller_sess, v_stripe_req, v_cosmetic_paid, v_terms);
   IF v_res->>'status' IS DISTINCT FROM 'success' THEN RAISE EXCEPTION 'reserve_stripe_purchase failed: %', v_res; END IF;
   v_purchase_id := (v_res#>>'{data,resourceId}')::uuid;
 
+  RESET ROLE;
+  UPDATE app.cosmetic_checkout SET provider = v_previous_provider WHERE singleton;
+  SET LOCAL ROLE service_role;
   v_res2 := app.reserve_stripe_purchase(v_seller_sub, v_seller_sess, v_stripe_req, v_cosmetic_paid, NULL);
   IF v_res2 IS DISTINCT FROM v_res THEN RAISE EXCEPTION 'reserve_stripe_purchase replay mismatch: %', v_res2; END IF;
 
