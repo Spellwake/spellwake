@@ -118,7 +118,6 @@ export function FeedbackSpecimen({
           <EmptyState
             treatment="panel"
             title="No packs yet"
-            description="Your packs will appear here."
           />
         ) : view === "DL-04:matches" ? (
           <DeckNoMatches clearFilters={clearFilters} />

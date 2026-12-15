@@ -93,7 +93,7 @@ async fn financial_payment_and_delivery_retries_grant_once_while_reversal_is_ter
     assert_eq!(first["disposition"], "applied");
     let id: Uuid = first["paymentId"].as_str().unwrap().parse()?;
     assert_eq!(commit(&c, &body, &Uuid::new_v4().to_string()).await?, first);
-    assert_eq!(c.query_one("SELECT count(*)::bigint FROM app.cosmetic_grant WHERE patreon_payment_id=$1 AND state='active'", &[&id]).await?.get::<_,i64>(0),1);
+    assert_eq!(c.query_one("SELECT count(*)::bigint FROM app.cosmetic_grant WHERE patreon_payment_id=$1 AND cosmetic_id=$2 AND state='active'", &[&id,&f.cosmetic]).await?.get::<_,i64>(0),1);
     c.execute(
         "UPDATE app.patreon_membership SET active=false,active_tier_id=NULL WHERE id=$1",
         &[&f.member],
@@ -399,7 +399,7 @@ async fn reversal_waits_for_inflight_payment_and_revokes_its_grant_once() -> Tes
         .await?
         .get::<_, bool>(0)
     );
-    assert_eq!(c.query_one("SELECT count(*)::bigint FROM app.cosmetic_grant WHERE account_id=$1 AND state='revoked'", &[&f.actor]).await?.get::<_,i64>(0),1);
+    assert_eq!(c.query_one("SELECT count(*)::bigint FROM app.cosmetic_grant WHERE account_id=$1 AND cosmetic_id=$2 AND state='revoked'", &[&f.actor,&f.cosmetic]).await?.get::<_,i64>(0),1);
     Ok(())
 }
 

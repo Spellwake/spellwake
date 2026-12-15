@@ -82,6 +82,10 @@ pub(crate) fn permanent(
         subtypes(vocabulary, labels),
         BTreeSet::new(),
         ProgramKind::Permanent(PermanentDefinition {
+            as_enters_body: None,
+            entry_tap_unless_pay_life: None,
+            x_mana_allowed_types: std::collections::BTreeSet::new(),
+            x_mana_max_one_per_color: false,
             entry_tap: None,
             attachment: None,
             printed_pt: printed_pt.map(|(power, toughness)| pt(power, toughness).into()),
@@ -132,6 +136,7 @@ pub(crate) fn effect(parts: Vec<ResolvedPartSpec>, duration: ResolvedDuration) -
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     }
@@ -1093,7 +1098,7 @@ pub(crate) fn cleanup_simultaneous() {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::Literal(2.into()),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 }),
             )],
         ),
@@ -1650,6 +1655,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         )));
     }
@@ -1667,7 +1673,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                 spellwake_engine::program::ValueExpr::Literal(3.into()),
             ),
-            exile_if_dies: false,
+            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
         }),
     ));
     body.push(add_creature(ResolvedDuration::NoStatedDuration));
@@ -1680,7 +1686,7 @@ pub(crate) fn latent_damage(shield: bool, multiplier: bool, shield_first: bool) 
             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                 spellwake_engine::program::ValueExpr::Literal(3.into()),
             ),
-            exile_if_dies: false,
+            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
         }),
     ));
     let game = world(
@@ -1932,7 +1938,7 @@ pub(crate) fn cleanup_noncreature_marks() {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::Literal(2.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }),
                 )],
             ),
@@ -2294,8 +2300,18 @@ pub(crate) fn success_not_intent(grant_first: bool) {
         .iter()
         .find(|selection| selection.bucket == CharacteristicBucket::Type)
         .unwrap();
-    assert!(selection.original_waits.is_empty());
-    assert_eq!(selection.chosen, EffectInstanceKey::Resolved(first_id));
+    // CR 613.8a + CR 205.3d: Adding a creature subtype (`Elf`) to a noncreature artifact
+    // depends on the Layer 4 effect that adds `Creature`, because applying `Creature` changes
+    // what the subtype-granting effect actually does to the object (from no-op under CR 205.3d
+    // to adding `Elf`). Therefore `c` always applies before `g` regardless of timestamp order.
+    assert_eq!(
+        selection.original_waits,
+        BTreeSet::from([spellwake_engine::characteristics::ComponentWait {
+            waiting: EffectInstanceKey::Resolved(g),
+            prerequisite: EffectInstanceKey::Resolved(c),
+        }])
+    );
+    assert_eq!(selection.chosen, EffectInstanceKey::Resolved(c));
     // CL-DEP-SUCCESS-NOT-INTENT-GC/a1; CL-DEP-SUCCESS-NOT-INTENT-CG/a1
     assert_eq!(
         evaluated
@@ -2306,8 +2322,8 @@ pub(crate) fn success_not_intent(grant_first: bool) {
             .map(|part| part.key)
             .collect::<Vec<_>>(),
         vec![
-            EffectInstanceKey::Resolved(first_id),
-            EffectInstanceKey::Resolved(second_id)
+            EffectInstanceKey::Resolved(c),
+            EffectInstanceKey::Resolved(g),
         ]
     );
     // CL-DEP-SUCCESS-NOT-INTENT-GC/a2; CL-DEP-SUCCESS-NOT-INTENT-CG/a2
@@ -2316,7 +2332,7 @@ pub(crate) fn success_not_intent(grant_first: bool) {
         &v,
         x,
         &[CardType::Artifact, CardType::Creature],
-        if grant_first { &[] } else { &["Elf"] },
+        &["Elf"],
         Some((2, 3)),
     );
 }

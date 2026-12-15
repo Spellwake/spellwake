@@ -108,9 +108,9 @@ The component specifications below document the archived implementation and serv
 
 The approved hybrid joins Moonlit Atelier main-content controls with Astral Vault top and side navigation. Dark illustrated surroundings supply atmosphere; quiet, readable control surfaces sit above them. This describes the implemented component workshop, not a reconstruction of every object in the reference composition.
 
-The user selected `assets/reference/hybrid-ui/reference.png` on October 31, 2026 and authorized replacing the earlier control appearance. That decision supersedes older palette and low-fidelity constraints in PRODUCT.md. The reference establishes visual character, but its generated lettering cannot establish an exact font identity.
+The hybrid direction establishes the visual character for the component workshop; specific font identities are defined in the token table above rather than inferred from reference artwork.
 
-The people-rail inbox has a scoped reference variant selected on November 2, 2026: `assets/ui-study/social-inbox-directions-2026-11-02/04-thread-with-people-rail-v4-invitations.png`. Its warmer conversation materials and serif roles apply to that surface. The surrounding application retains the hybrid controls above.
+The people-rail inbox uses warmer conversation materials and serif roles scoped to that surface, while the surrounding application retains the hybrid controls above.
 
 **Key Characteristics:**
 
@@ -228,6 +228,19 @@ Cards in the small library composition are workshop examples, not a shared deck-
 A warm conversation panel pairs one active thread with a vertical portrait rail. The panel is at most 560px wide and 579px high, further constrained by Radix available height and the viewport. The desktop rail is 81px, reducing to 64px below 480px. Below 640px, the panel width is the viewport minus 32px. History scrolls independently above the compact composer; narrow layouts wrap timestamps and invitation metadata.
 
 Trade invitations contain an exchange icon, title, Trade and Decline. Game invitations contain a group icon, title, format and arrangement, Join and Decline. These cards do not preview items, occupancy or decks. Inbox action controls retain shared Button behavior with scoped reference typography, radii and trim. Portraits remain host supplied; the local demo's three portraits and request emblem are in-progress crops from the approved reference atlas, not production asset approval. The optional host-owned `requestBadgeFraming` is presentation data; connected people keep the existing vector fallback. Panel, text and action controls remain real DOM.
+
+### Coin Amounts (`CoinAmount`)
+
+Every coin value in the application follows two strict rules:
+
+1. **Position & Alignment (Always Vertically Centered):**
+   - **Standalone numbers, table columns, balances, and ledger rows:** Place the approved `coin.webp` icon to the **left** of the number (`[coin] 500`, `Entries + [coin] 150 / player`).
+   - **Sentence-style CTA buttons:** Place `coin.webp` to the **right** of the number so it reads naturally as the word "coins" (`Buy 1 for 55 [coin]`, `Sell 1 for 48 [coin]`, `Join for 500 [coin]`).
+   - In both positions, the coin icon is **always vertically centered** with its adjacent text (`display: inline-flex; align-items: center; line-height: 1`, `display: block` on `<img>`).
+2. **Semantic Color (`tone` prop on `<CoinAmount>` — never green or red on coin amounts):**
+   - `gold` (`t.ink.gold`, default): balances, prizes, rewards, yields/profit, and marketplace prices.
+   - `primary` / `muted` (`t.ink.primary` / `t.ink.muted`): entry costs, fees, and secondary metadata/breakdowns so costs stay calm beside gold yields.
+   - `inverse` (`t.ink.inverse`): dark ink inside light/ivory primary CTA buttons (`Buy 1 for 55 [coin]`).
 
 ## Do's and Don'ts
 

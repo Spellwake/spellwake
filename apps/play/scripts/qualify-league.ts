@@ -327,9 +327,9 @@ await withPlayE2eRuntime(
           "league season: displays active season ratings for Standard and Modern",
           async () => {
             await page.goto(`${runtime.origin}/league/season`);
-            await page.getByText("1,620").first().waitFor();
-            await page.getByText("Standard").first().waitFor();
-            await page.getByText("Dec 31").first().waitFor();
+            await page.getByRole("button", { name: /Standard.*1,620/ }).waitFor();
+            await page.getByRole("button", { name: /Modern.*1,480/ }).waitFor();
+            await page.getByLabel(/^Season ends in /).waitFor();
           },
         );
 

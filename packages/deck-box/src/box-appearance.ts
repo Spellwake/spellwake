@@ -12,3 +12,6 @@ export type BoxAppearance = {
   faceArt: string | null;
 };
 export const DEFAULT_APPEARANCE: BoxAppearance = { colors: [], faceArt: null };
+
+/** Warm brass on both interactive cases and their cached thumbnails. */
+export const DEFAULT_CUBE_TRIM = "gold";

@@ -1,0 +1,101 @@
+import { expect, test } from "bun:test";
+import * as THREE from "three";
+import {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  buildDice3DAssembly,
+  dieLanding,
+} from "./cosmetic-dice-3d";
+import { TabletopPropsRig } from "./tabletop-props";
+
+const sizes = [4, 6, 8, 10, 12, 20] as const;
+test("the top triangle of every die landing carries the requested atlas number, upright", () => {
+  const built = buildDice3DAssembly(ALL_COSMETIC_DICE_3D_SPECS[0]!, {
+    includePolyhedralSet: true,
+  });
+  for (const n of sizes) {
+    const geo = (built[`d${n}`]!.children[0] as THREE.Mesh).geometry;
+    const uv = geo.getAttribute("uv"),
+      position = geo.getAttribute("position");
+    const cols = n === 6 ? 3 : 4,
+      rows = n === 6 ? 2 : 5;
+    const verticesPerFace = n === 12 ? 9 : n === 6 || n === 10 ? 6 : 3;
+    const numbers = new Set<number>();
+    for (let i = 0; i < n * verticesPerFace; i += verticesPerFace) {
+      const face =
+        1 +
+        Math.floor(uv.getX(i) * cols) +
+        cols * Math.floor((1 - uv.getY(i)) * rows);
+      numbers.add(face);
+      const q = dieLanding(n, face);
+      const vertex = (j: number) =>
+        new THREE.Vector3().fromBufferAttribute(position, j).applyQuaternion(q);
+      const v = vertex(i);
+      for (let k = 1; k < verticesPerFace; k++)
+        expect(vertex(i + k).y).toBeCloseTo(v.y, 5);
+      expect(v.y).toBeGreaterThan(0);
+
+      const up = n === 6 ? vertex(i + 2).sub(vertex(i + 1)) : v;
+      expect(up.z).toBeLessThan(0);
+      expect(up.x).toBeCloseTo(0, 5);
+    }
+    expect(numbers.size).toBe(n);
+  }
+  built.dispose();
+});
+
+test("normal, fast and reduced motion rolls agree, including a change of set during play", () => {
+  let anchor!: THREE.Group;
+  const rig = new TabletopPropsRig({
+    onMount: (root) => {
+      anchor = root;
+    },
+  });
+  rig.rollD20(5);
+  const first = anchor.children[0]!.children[0];
+  rig.setDiceStyle("store-dice-living-flame-glass");
+  expect(anchor.children[0]!.children[0]).not.toBe(first);
+  for (const mode of ["normal", "fast", "reduced"]) {
+    rig.configure({
+      fastMode: mode === "fast",
+      reducedMotion: mode === "reduced",
+    });
+    for (const n of sizes) {
+      for (let i = 1; i <= n; i++) {
+        expect(rig.rollDie(n, i)).toBe(i);
+        for (let k = 0; k < 60; k++) rig.step(1 / 60);
+        const holder = anchor.children[0]!;
+        const selected = holder.children.filter((c) => c.visible);
+        expect(selected).toHaveLength(1);
+        holder.updateMatrixWorld(true);
+        expect(
+          new THREE.Box3().setFromObject(selected[0]!, true).min.y,
+        ).toBeCloseTo(0, 4);
+        expect(
+          anchor.children[0]!.quaternion.angleTo(dieLanding(n, i)),
+        ).toBeLessThan(1e-6);
+      }
+    }
+    for (const side of ["heads", "tails"] as const) {
+      expect(rig.flipCoin(side)).toBe(side);
+      for (let k = 0; k < 60; k++) rig.step(1 / 60);
+      expect(
+        new THREE.Vector3(0, 1, 0).applyQuaternion(
+          anchor.children[1]!.quaternion,
+        ).y,
+      ).toBeCloseTo(side === "heads" ? 1 : -1);
+    }
+  }
+  rig.dispose();
+});
+
+test("the first roll or flip only reveals the piece that was requested", () => {
+  for (const coin of [true, false]) {
+    let anchor!: THREE.Group;
+    const rig = new TabletopPropsRig({ onMount: (group) => { anchor = group; } });
+    if (coin) rig.flipCoin("heads");
+    else rig.rollD20(20);
+    rig.step(1 / 60);
+    expect(anchor.children.map((group) => group.visible)).toEqual([!coin, coin]);
+    rig.dispose();
+  }
+});

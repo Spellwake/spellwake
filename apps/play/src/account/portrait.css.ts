@@ -1,32 +1,55 @@
 import { createVar, style } from "@vanilla-extract/css";
 import { standardMotion } from "@spellwake/ui/motion";
-import { shellTokens } from "../components/shell/shell.css";
 import { cssEase, motionLanguage as m } from "../lib/motion";
 
-/** The circle's diameter. The host sets it, so one portrait serves every size. */
+/** The seal's outer square diameter. The host sets it, so one portrait serves every size. */
 export const size = createVar();
 
 export const portrait = style({
   position: "relative",
+  isolation: "isolate",
   flex: "none",
   display: "block",
   width: size,
   height: size,
+  selectors: {
+    '&[data-mode="2d"]': {
+      filter: "drop-shadow(0 3px 10px rgba(0, 0, 0, 0.55))",
+    },
+  },
 });
+
+/**
+ * Circular portrait aperture calibrated to the 512px baked 2D WebP seals
+ * (inner aperture ~58-60% centered at `[50%, 50%]`). Sized to `61.5%` so the
+ * circular art tucks cleanly behind the opaque inner metal lip with zero dark
+ * hairline gap and never leaks past the outer rim. Compact HUD sizes (<52px)
+ * scale the seal to `118%` and the aperture proportionally to `72%`.
+ */
 export const clip = style({
   position: "absolute",
   inset: 0,
+  margin: "auto",
+  width: "61.5%",
+  height: "61.5%",
   display: "grid",
   placeItems: "center",
   overflow: "hidden",
   borderRadius: "50%",
-  border: `1.5px solid ${shellTokens.avatarEdge}`,
+  clipPath: "circle(50% at 50% 50%)",
   background: "radial-gradient(circle at 50% 35%,#2a2f38,#11161d 70%)",
   color: "#d9c9a8",
-  boxShadow: "0 0 0 1px #00000066, 0 6px 22px #00000080",
+  selectors: {
+    '&[data-compact="true"]': {
+      width: "72%",
+      height: "72%",
+    },
+  },
 });
+
 /** The stand-in figure shown where no picture is chosen. */
 export const blank = style({ width: "62%", height: "62%" });
+
 /**
  * Artwork placed by its crop: the element's own size sets the zoom, and its
  * translation, a fraction of that size, puts the chosen point at the centre.
@@ -47,20 +70,30 @@ export const art = style({
     },
   },
 });
-export const badge = style({
+
+/** Baked 512px transparent 2D WebP portrait seal overlaying the circular avatar aperture. */
+export const sealFrame = style({
   position: "absolute",
-  right: "1%",
-  bottom: "1%",
+  inset: 0,
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+  userSelect: "none",
+  pointerEvents: "none",
+  zIndex: 1,
+  selectors: {
+    '&[data-compact="true"]': {
+      inset: "-9%",
+      width: "118%",
+      height: "118%",
+    },
+  },
+});
+
+/** Interactive 3D WebGL stage filling the hero portrait slot. */
+export const stage3D = style({
+  position: "absolute",
+  inset: 0,
   display: "grid",
   placeItems: "center",
-  width: "25%",
-  height: "25%",
-  minWidth: "14px",
-  minHeight: "14px",
-  borderRadius: "50%",
-  border: `1.5px solid ${shellTokens.avatarEdge}`,
-  background: "radial-gradient(circle at 50% 30%,#3a2d1c,#17120c 75%)",
-  color: "#ffe8b9",
-  boxShadow: "0 2px 8px #000000a6",
 });
-export const badgeMark = style({ width: "66%", height: "66%" });

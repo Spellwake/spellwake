@@ -21,7 +21,9 @@ use trajectories::*;
 #[test]
 fn instruction_types_reject_at_all_three_native_battlefield_operation_boundaries() {
     let vocabulary = vocabulary();
-    for forbidden in [CardType::Instant, CardType::Sorcery] {
+    // CardType::Instant is now admitted for Stage 2 type-changing effects;
+    // CardType::Sorcery remains rejected at all three native battlefield boundaries.
+    for forbidden in [CardType::Sorcery] {
         for operation in [
             TypeOperation::Add(BTreeSet::from([forbidden])),
             TypeOperation::Remove(BTreeSet::from([forbidden])),

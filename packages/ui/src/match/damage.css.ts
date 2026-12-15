@@ -1,14 +1,16 @@
 import { style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
+
 export const prompt = style({
-  color: "#fff1df",
+  color: t.color.ink,
   WebkitFontSmoothing: "antialiased",
-  font: '400 1.875rem/1.2 Baskerville,"Times New Roman",serif',
-  letterSpacing: ".025em",
-  textShadow: "0 1px 3px #0e190c",
+  font: '500 22px/1.25 "Lora", Georgia, serif',
+  letterSpacing: ".02em",
+  textShadow: "0 2px 8px rgba(0, 0, 0, 0.72)",
   display: "flex",
   alignItems: "baseline",
   justifyContent: "center",
-  gap: 12,
+  gap: 10,
   flexWrap: "wrap",
   fontVariantNumeric: "tabular-nums",
 });

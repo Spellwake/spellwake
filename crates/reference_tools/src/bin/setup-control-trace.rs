@@ -93,6 +93,13 @@ fn input(
                 total: b.into(),
             },
         ],
+        table_variant: spellwake_engine::variants::TableVariant::StandardFfa,
+        seat_teams: std::collections::BTreeMap::new(),
+        range_of_influence: None,
+        planechase: None,
+        archenemy: None,
+        emperor: None,
+        kingdoms: None,
     }
 }
 fn registry_facts(cards: &GameObjects, labels: &[(u64, &str)]) -> Value {

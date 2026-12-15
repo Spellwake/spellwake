@@ -1,5 +1,7 @@
 import { style } from "@vanilla-extract/css";
-import { controlTokens } from "../controls.css";
+import { controlTokens as t } from "../controls.css";
+
+const serif = '"Lora", Georgia, serif';
 
 export const badge = style({
   boxSizing: "border-box",
@@ -8,75 +10,84 @@ export const badge = style({
   justifyContent: "center",
   verticalAlign: "middle",
   borderRadius: 999,
-  border: "1px solid #a7a576",
-  paddingInline: 14,
-  height: 44,
-  color: "#f4efd7",
-  textShadow: "0 1px 2px #000, 0 0 0.4px currentColor",
-  background:
-    "linear-gradient(172deg,#303826 0%,#272e1c 42%,#152015 78%,#1b2819)",
-  boxShadow: "inset 0 1px 2px #e5dca947, inset 0 -1px 2px #0c0e09",
-  minWidth: 135,
-  font: `23px/1 ${controlTokens.font.face}`,
+  border: "1px solid rgba(134, 214, 152, 0.45)",
+  paddingInline: 18,
+  height: 42,
+  color: "#d4f5db",
+  background: "rgba(22, 46, 34, 0.52)",
+  backdropFilter: t.effect.backdrop,
+  WebkitBackdropFilter: t.effect.backdrop,
+  boxShadow: "inset 0 1px 0 rgba(212, 245, 219, 0.18)",
+  minWidth: 132,
+  font: `600 17px/1 ${t.font.face}`,
   WebkitFontSmoothing: "antialiased",
   selectors: {
     '&[data-status="editing"]': {
-      minWidth: 153,
-      height: 42,
-      fontSize: 21,
-      borderColor: "#968d7e",
-      color: "#f0ede2",
-      background:
-        "linear-gradient(165deg,#272726,#1b1d1d 48%,#101517 83%,#1a1c1c)",
+      minWidth: 118,
+      borderColor: t.color.edge,
+      color: t.color.ink,
+      background: "rgba(13, 17, 25, 0.52)",
+      boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.12)",
     },
-    '&[data-status="confirmed"]': { minWidth: 170, borderColor: "#b5bd74" },
+    '&[data-status="confirmed"]': {
+      minWidth: 132,
+      borderColor: t.color.gold,
+      color: t.color.gold,
+      background: "rgba(215, 183, 124, 0.16)",
+      boxShadow: "inset 0 1px 0 rgba(255, 248, 224, 0.2)",
+    },
   },
 });
+
 export const badgeContent = style({
   display: "inline-flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: 11,
+  gap: 7,
 });
+
 export const mark = style({
-  width: 26,
-  height: 26,
+  width: 15,
+  height: 15,
   flex: "none",
-  color: "#a3ce79",
+  color: "#8ce0a0",
   selectors: {
     [`${badge}[data-status="editing"] &`]: {
-      width: 20,
-      height: 20,
-      color: "currentColor",
+      width: 14,
+      height: 14,
+      color: t.color.muted,
+    },
+    [`${badge}[data-status="confirmed"] &`]: {
+      color: t.color.gold,
     },
   },
 });
+
 export const statusLine = style({ width: "100%", minWidth: 0 });
+
 export const sentence = style({
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
-  gap: "clamp(8px, 2.5%, 22px)",
-  font: 'italic 26px/1.2 "Times New Roman", serif',
-  color: "#eee5cf",
+  gap: "16px",
+  font: `italic 19px/1.3 ${serif}`,
+  color: t.color.muted,
   textAlign: "center",
-  textShadow: "0 1px 3px #000",
   WebkitFontSmoothing: "antialiased",
   selectors: {
     "&::before, &::after": {
       content: '""',
       flex: "1 1 0",
-      height: 2,
+      height: 1,
       background:
-        "linear-gradient(90deg,#c8b599 0%,#e6d4af 75%,#c8b599 93%,transparent)",
+        "linear-gradient(90deg, transparent, rgba(215, 183, 124, 0.45))",
     },
     "&::after": { transform: "scaleX(-1)" },
   },
 });
+
 export const words = style({
   minWidth: 0,
-  maxWidth: "90%",
-  position: "relative",
-  top: -2,
+  maxWidth: "86%",
   overflowWrap: "anywhere",
 });

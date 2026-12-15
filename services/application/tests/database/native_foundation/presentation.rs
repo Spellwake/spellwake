@@ -301,11 +301,10 @@ async fn presentation_pool_ai_uses_sponsor_entitlements_not_the_viewing_human() 
     let viewer=c.query_one("SELECT auth_subject,(test_fixture.claims_for_subject(auth_subject)->>'session_id')::uuid FROM app.account WHERE id=$1", &[&room.other]).await?;
     let (subject, session) = (viewer.get(0), viewer.get(1));
     let free:Value=c.query_one("SELECT jsonb_build_object('backId',default_back_id,'sleeveId',default_sleeve_id,'diceId',default_dice_id,'playmatId',NULL) FROM app.profile WHERE account_id=$1", &[&room.other]).await?.get(0);
-    let sponsor_free: Uuid = c
-        .query_one("SELECT app.free_cosmetic($1,'back')", &[&room.source.actor])
+    let expected_ai: Value = c
+        .query_one("SELECT app.resolve_bot_appearance($1,$2)", &[&ai, &free])
         .await?
         .get(0);
-    assert_ne!(json!(sponsor_free), free["backId"]);
     cosmetics::purchase(&c, room.other, paid).await?;
     let no_sponsor_grant = read_as(&c, &f, subject, session, &free).await?;
     assert_eq!(
@@ -315,11 +314,20 @@ async fn presentation_pool_ai_uses_sponsor_entitlements_not_the_viewing_human() 
             .len(),
         3
     );
-    assert_eq!(seat_back(&no_sponsor_grant, ai), &json!(sponsor_free));
+    let ai_seat = |value: &Value| {
+        value["data"]["presentation"]["seats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["seatId"] == json!(ai))
+            .unwrap()["appearance"]
+            .clone()
+    };
+    assert_eq!(ai_seat(&no_sponsor_grant), expected_ai);
     cosmetics::purchase(&c, room.source.actor, paid).await?;
     assert_eq!(
-        seat_back(&read_as(&c, &f, subject, session, &free).await?, ai),
-        &json!(paid)
+        ai_seat(&read_as(&c, &f, subject, session, &free).await?),
+        expected_ai
     );
     Ok(())
 }
@@ -358,9 +366,114 @@ async fn presentation_sponsored_account_deck_resolves_against_its_actual_owner()
     let paid = cosmetics::cosmetic(&c, "back").await?;
     cosmetics::purchase(&c, owner, paid).await?;
     choose_back(&c, owner, deck, paid).await?;
+    let expected_ai: Value = c
+        .query_one("SELECT app.resolve_bot_appearance($1,$2)", &[&ai, &free])
+        .await?
+        .get(0);
     let current = read(&c, &f, &free).await?;
     assert_eq!(seat_back(&current, f.seat), &json!(paid));
-    assert_eq!(seat_back(&current, ai), &json!(paid));
+    let ai_appearance = current["data"]["presentation"]["seats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["seatId"] == json!(ai))
+        .unwrap()["appearance"]
+        .clone();
+    assert_eq!(ai_appearance, expected_ai);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn bot_random_cosmetics_cover_all_store_kinds_and_exclude_patreon_and_unpriced() -> TestResult
+{
+    let c = connection().await?;
+    let patreon_ids: std::collections::HashSet<String> = c
+        .query("SELECT cosmetic_id::text FROM app.tier_cosmetic", &[])
+        .await?
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    let unpriced_ids: std::collections::HashSet<String> = c
+        .query(
+            "SELECT id::text FROM app.cosmetic WHERE NOT is_free AND price_cents IS NULL AND price_coins IS NULL",
+            &[],
+        )
+        .await?
+        .into_iter()
+        .map(|row| row.get(0))
+        .collect();
+    let free = json!({
+        "backId": "00000000-0000-4000-8000-000000000001",
+        "sleeveId": "00000000-0000-4000-8000-000000000002",
+        "diceId": "00000000-0000-4000-8000-000000000003",
+        "playmatId": null
+    });
+    let mut saw_default = std::collections::HashMap::<&str, usize>::new();
+    let mut saw_random = std::collections::HashMap::<&str, usize>::new();
+    let slots = [
+        ("backId", Some("00000000-0000-4000-8000-000000000001")),
+        ("sleeveId", Some("00000000-0000-4000-8000-000000000002")),
+        ("diceId", Some("00000000-0000-4000-8000-000000000003")),
+        ("playmatId", None),
+        ("petId", None),
+        ("cardEffectId", None),
+        ("sleeveEffectId", None),
+        ("playmatEffectId", None),
+    ];
+    for i in 1u128..=120 {
+        let seat_id = Uuid::from_u128(0x0000_b070_0000_4000_8000_0000_0000_0000 + i);
+        let first: Value = c
+            .query_one(
+                "SELECT app.resolve_bot_appearance($1,$2)",
+                &[&seat_id, &free],
+            )
+            .await?
+            .get(0);
+        let second: Value = c
+            .query_one(
+                "SELECT app.resolve_bot_appearance($1,$2)",
+                &[&seat_id, &free],
+            )
+            .await?
+            .get(0);
+        assert_eq!(first, second, "bot appearance must be stable per seat");
+        let opening_only: Value = c
+            .query_one("SELECT app.resolve_bot_appearance($1,NULL)", &[&seat_id])
+            .await?
+            .get(0);
+        assert_eq!(first["diceId"], opening_only["diceId"]);
+        let parsed: spellwake_application::cosmetics::AppearanceSelection =
+            serde_json::from_value(first.clone())?;
+        assert!(parsed.validate().is_ok());
+        for (key, default_id) in slots {
+            let value = first.get(key).and_then(Value::as_str);
+            if value == default_id {
+                *saw_default.entry(key).or_default() += 1;
+            } else {
+                let picked = value.expect("non-default slot must be a UUID string");
+                assert!(
+                    !patreon_ids.contains(picked),
+                    "bot picked Patreon cosmetic {picked} for {key}"
+                );
+                assert!(
+                    !unpriced_ids.contains(picked),
+                    "bot picked unpriced exclusive cosmetic {picked} for {key}"
+                );
+                *saw_random.entry(key).or_default() += 1;
+            }
+        }
+    }
+    for (key, _) in slots {
+        assert!(
+            *saw_default.get(key).unwrap_or(&0) > 0,
+            "expected default picks for {key}"
+        );
+        assert!(
+            *saw_random.get(key).unwrap_or(&0) > 0,
+            "expected random store picks for {key}"
+        );
+    }
     Ok(())
 }
 
@@ -779,5 +892,50 @@ async fn presentation_keeps_original_match_across_authenticated_mode_format_and_
         }
         c.batch_execute("COMMIT").await?;
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn cosmetics_wick_tracks_the_seat_owner_without_mutating_gameplay() -> TestResult {
+    use spellwake_application::player_wire::PlayerPresentation;
+
+    let c = connection().await?;
+    let f = native(&c, "bo1").await?;
+    let free = free_selection(&c, &f).await?;
+    let (owner, _) = owner_deck(&c, &f).await?;
+    let before = native_counts(&c, &f).await?;
+    let wick = c
+        .query_one(
+            "SELECT id FROM app.cosmetic WHERE asset_ref='store-pet-wick'",
+            &[],
+        )
+        .await?
+        .get::<_, Uuid>(0);
+    let payment = cosmetics::purchase(&c, owner, wick).await?;
+    c.execute(
+        "UPDATE app.profile SET default_pet_id=$1 WHERE account_id=$2",
+        &[&wick, &owner],
+    )
+    .await?;
+    let seats = |value: Value| -> PlayerPresentation {
+        serde_json::from_value(value["data"]["presentation"].clone()).unwrap()
+    };
+    let live = seats(read(&c, &f, &free).await?);
+    assert_eq!(live.seats.len(), 2);
+    for seat in live.seats {
+        assert_eq!(
+            seat.appearance.pet_id,
+            (seat.seat_id == f.seat).then_some(wick)
+        );
+    }
+    c.execute(
+        "UPDATE app.purchase SET state='refunded' WHERE id=$1",
+        &[&payment],
+    )
+    .await?;
+    let after = seats(read(&c, &f, &free).await?);
+    assert!(after.seats.iter().all(|s| s.appearance.pet_id.is_none()));
+    assert_eq!(native_counts(&c, &f).await?, before);
     Ok(())
 }

@@ -60,6 +60,31 @@ impl EffectWindow {
         Ok(object)
     }
 
+    /// Put an already-entered battlefield creature into combat blocking `attacker` (CR 509.5g).
+    pub(super) fn put_blocking(
+        &mut self,
+        id: ObjectId,
+        attacker: ObjectId,
+    ) -> Result<(), EffectError> {
+        let Some(object) = self.window.cards().get(id).cloned() else {
+            return Ok(());
+        };
+        let effective_controller = self
+            .evaluated_characteristics()?
+            .get(id)
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.is_creature())
+            .and_then(|p| p.controller);
+        if let Some(controller) = effective_controller
+            && let Some(combat) = &mut self.combat
+            && let Some(combatant) = Combatant::from_object_with_controller(&object, controller)
+            && combat.enter_blocking(combatant, attacker)
+        {
+            self.characteristics
+                .record_blocked_by_this_turn(id, attacker);
+        }
+        Ok(())
+    }
+
     pub(super) fn put_attacking_at(
         &mut self,
         object: ObjectId,

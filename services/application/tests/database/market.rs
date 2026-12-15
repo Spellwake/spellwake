@@ -196,19 +196,22 @@ async fn market_restrictions_apply_to_both_sides_and_cancellation_is_required_to
     let (seller, _, asset) = stocked_seller(&client).await?;
     let (buyer, _) = buyer(&client).await?;
     let (restricted_buyer, _) = new_buyer(&client).await?;
-    // Restricted (immature) accounts cannot create sell listings (Day-1 Marketplace is Buy-Only).
+    // A buyer who does not own the asset cannot list it.
     assert_eq!(
         list(&client, restricted_buyer, asset, "1", "500", Uuid::new_v4()).await?["status"],
         "fail"
     );
-    // Restricted buyers obey thin-market ceilings and the 1,000-coin/day cap.
-    let expensive = resource(list(&client, seller, asset, "2", "3901", Uuid::new_v4()).await?);
+    // All buyers must take the lowest active ask. Removing it makes the next price eligible.
+    let expensive = resource(list(&client, seller, asset, "1", "3901", Uuid::new_v4()).await?);
+    let cheapest = resource(list(&client, seller, asset, "1", "3900", Uuid::new_v4()).await?);
     assert_eq!(
         buy(&client, restricted_buyer, expensive, "3901", Uuid::new_v4()).await?["status"],
         "fail"
     );
-    resource(cancel(&client, seller, expensive).await?);
-    let listing = resource(list(&client, seller, asset, "2", "3900", Uuid::new_v4()).await?);
+    resource(cancel(&client, seller, cheapest).await?);
+    resource(buy(&client, restricted_buyer, expensive, "3901", Uuid::new_v4()).await?);
+    assert_eq!(coins(&client, restricted_buyer).await?, "10599");
+    let listing = resource(list(&client, seller, asset, "1", "3900", Uuid::new_v4()).await?);
     assert_eq!(
         buy(&client, seller, listing, "3900", Uuid::new_v4()).await?["status"],
         "fail"

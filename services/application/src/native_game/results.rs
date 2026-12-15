@@ -13,6 +13,8 @@ use spellwake_engine::{
 #[derive(Clone)]
 pub(super) struct NativeActivity {
     seats: Vec<(NativeSeatBinding, u64)>,
+    milestones: super::milestone_activity::MilestoneGameTracker,
+    last_milestone_facts: Vec<super::milestone_activity::MilestoneFact>,
 }
 impl NativeActivity {
     pub(super) fn initial(
@@ -28,9 +30,25 @@ impl NativeActivity {
         {
             return Err(NativeCheckpointError::Invalid);
         }
+        let mut starting_life = std::collections::BTreeMap::new();
+        for seat in roster {
+            if let Some(life) = candidate
+                .state()
+                .execution()
+                .life_total(seat.native_seat)
+                .and_then(|v| String::from(v.clone()).parse::<i64>().ok())
+            {
+                starting_life.insert(seat.native_seat, life);
+            }
+        }
         Ok(Self {
             seats: roster.iter().map(|seat| (*seat, 0)).collect(),
+            milestones: super::milestone_activity::MilestoneGameTracker::new(starting_life),
+            last_milestone_facts: Vec::new(),
         })
+    }
+    pub(super) fn milestone_facts(&self) -> &[super::milestone_activity::MilestoneFact] {
+        &self.last_milestone_facts
     }
     pub(super) fn own_turns(&self, seat: Uuid) -> Option<u64> {
         self.seats
@@ -81,13 +99,24 @@ impl NativeActivity {
                 return Err(NativeCheckpointError::Invalid);
             }
         }
-        self.follow_calendar(
+        let mut activity = self.follow_calendar(
             prior_position,
             active,
             candidate.turn_transitions(),
             next.turn().map(|turn| turn.position()),
             next_active,
-        )
+        )?;
+        // A local adjustment (including a lethal one) cannot establish a milestone.
+        // Keep turn accounting and terminal adjudication intact through replay.
+        #[cfg(debug_assertions)]
+        if next.developer_adjusted() {
+            activity.last_milestone_facts.clear();
+            return Ok(activity);
+        }
+        activity.last_milestone_facts = activity
+            .milestones
+            .evaluate_transition(next, candidate.rules_journal());
+        Ok(activity)
     }
     fn follow_calendar(
         &self,
@@ -167,6 +196,7 @@ fn first_position(number: u64) -> TurnPosition {
         step: Step::Untap,
         cleanup_iteration: 0,
         additional_damage: false,
+        last_strike_damage: false,
     }
 }
 #[derive(Serialize)]
@@ -285,6 +315,12 @@ impl PreparedNativeResults {
     ) -> Result<NativeArtifactRef, NativeCheckpointError> {
         self.0.retain(store)
     }
+    pub(crate) fn retain_new(
+        &self,
+        store: &NativeArtifactStore,
+    ) -> Result<NativeArtifactRef, NativeCheckpointError> {
+        self.0.retain_new(store)
+    }
     pub(super) fn verify_retained(
         &self,
         store: &NativeArtifactStore,
@@ -298,6 +334,10 @@ impl NativeCheckpoint {
     /// AI seat counts do not belong to their sponsor; this grants no rewards.
     pub fn own_turns(&self, seat: Uuid) -> Option<u64> {
         self.activity.own_turns(seat)
+    }
+    /// Derived milestone & win-cause facts emitted on this checkpoint's transition.
+    pub(super) fn milestone_facts(&self) -> &[super::milestone_activity::MilestoneFact] {
+        self.activity.milestone_facts()
     }
     /// Derive an actual root terminal result at this checkpoint's exact basis.
     /// # Errors

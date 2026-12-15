@@ -1,59 +1,83 @@
 import {
+  createContext,
+  useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
+  useState,
   type CSSProperties,
   type KeyboardEvent,
   type ReactElement,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { assignInlineVars } from "@vanilla-extract/dynamic";
 import { motion } from "motion/react";
 import {
-  Ban,
-  Box,
+  CardsBlank,
   Check,
-  Droplets,
-  GalleryVerticalEnd,
-  Layers,
+  DiceD20,
+  NotdogRectangle,
+  NotdogRectangleVertical,
   PawPrint,
+  Playmat,
   RectangleVertical,
-  RotateCcw,
-  Scroll,
   Shuffle,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
-import { LoadingShape, LoadingState } from "@spellwake/ui";
+  type IconComponent,
+} from "@spellwake/ui/icons";
 import {
-  paintPlaymatCanvas,
-  resolvePlaymat,
-} from "spellwake-renderer-benchmark/playmats";
+  CardsIcon,
+  LoadingShape,
+  LoadingState,
+  SplitStageBackdrop,
+} from "@spellwake/ui";
+import {
+  petForId,
+  type PetSpec,
+  createCosmeticDiceTileSubject,
+  renderCosmeticSleeveTile3D,
+  sleeveFilmKind,
+  resolveDice3DSpec,
+} from "@spellwake/game-scene";
+import { Model3D } from "@spellwake/stage-3d";
 import type { PlaymatEffectId } from "spellwake-renderer-benchmark/playmat-effects";
 import {
-  paintCardWearPreview,
-  paintSleeveWearPreview,
-  type WearTierId,
-} from "spellwake-renderer-benchmark/wear-effects";
+  renderCosmeticEffectTile3D,
+  renderCosmeticPlaymatTile3D,
+} from "spellwake-renderer-benchmark/cosmetic-effect-3d";
+import type { WearTierId } from "spellwake-renderer-benchmark/wear-effects";
+import {
+  MAGIC_CARD_BACK_URL,
+  resolveSleeveFinish,
+} from "../../cosmetics/card-backs";
 import {
   KIND_LABEL,
+  displayCosmeticName,
   type CosmeticItem,
   type CosmeticKind,
 } from "../../cosmetics/cosmetic-sources";
 import { usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
+import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { useActivePlaymat } from "../../cosmetics/use-active-playmat";
+import { useAccountSummary } from "../../data/account";
+import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
 import { useWearSeeds, type WearTarget } from "../../cosmetics/wear-effects";
-import { motionLanguage as m } from "../../lib/motion";
+import { BrowseTile } from "../../components/stage";
+import { CosmeticDice3D } from "./CosmeticDice3D";
+import { CosmeticEffect3D } from "./CosmeticEffect3D";
+import { CosmeticSleeve3D } from "./CosmeticSleeve3D";
 import * as s from "./cosmetics.css";
+import * as pets from "./pets.css";
 
-const KIND_ICON: Readonly<Record<CosmeticKind, LucideIcon>> = {
-  sleeve: GalleryVerticalEnd,
+const KIND_ICON: Readonly<Record<CosmeticKind, IconComponent>> = {
+  sleeve: CardsBlank,
   back: RectangleVertical,
-  dice: Box,
-  playmat: Scroll,
-  card_effect: Sparkles,
-  sleeve_effect: Layers,
-  playmat_effect: Droplets,
+  dice: DiceD20,
+  playmat: Playmat,
+  card_effect: CardsIcon,
+  sleeve_effect: NotdogRectangleVertical,
+  playmat_effect: NotdogRectangle,
   pet: PawPrint,
 };
 /** Pip positions for the five face, which the approved dice show. */
@@ -65,6 +89,74 @@ const FIVE: readonly (readonly [number, number])[] = [
   [72, 72],
 ];
 
+const WEAR_TILE_CACHE = new Map<string, string>();
+const CHARCOAL_SLEEVE_COLOR_HEX = 0x16181e;
+
+/**
+ * Latch true once a tile canvas approaches the viewport (140px margin) so
+ * off-screen cosmetic tiles do not queue GPU 3D renders on dialog open.
+ */
+function useTileNearViewport(
+  ref: RefObject<HTMLElement | null>,
+  disabled: boolean,
+): boolean {
+  const [near, setNear] = useState(
+    () => disabled || typeof IntersectionObserver === "undefined",
+  );
+
+  useEffect(() => {
+    if (disabled || near) return;
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setNear(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setNear(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "140px 0px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref, disabled, near]);
+
+  return disabled || near;
+}
+
+/** A deck or cube can supply its own card face, back, sleeve and playmat. */
+export type CosmeticPreviewContextValue = {
+  cardFaceUrl?: string | null;
+  backId?: string | null;
+  sleeveId?: string | null;
+  playmatId?: string | null;
+};
+
+const CosmeticPreviewContext = createContext<CosmeticPreviewContextValue>({});
+
+export function CosmeticPreviewProvider({
+  value,
+  children,
+}: {
+  value: CosmeticPreviewContextValue;
+  children: ReactNode;
+}): ReactElement {
+  const defaults = useAccountSummary().data?.defaults;
+  const selection = useMemo(() => ({
+    backId: defaults?.backId ?? null,
+    sleeveId: defaults?.sleeveId ?? null,
+    ...value,
+  }), [defaults?.backId, defaults?.sleeveId, value]);
+  return (
+    <CosmeticPreviewContext.Provider value={selection}>
+      {children}
+    </CosmeticPreviewContext.Provider>
+  );
+}
+
 function WearLookCanvas({
   target,
   tier,
@@ -75,21 +167,147 @@ function WearLookCanvas({
   size: "tile" | "preview";
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
+  const previewCtx = useContext(CosmeticPreviewContext);
   const { seedFor } = useWearSeeds();
   const seed = seedFor(target, tier);
-  const width = size === "preview" ? 200 : 120;
-  const height = size === "preview" ? 280 : 168;
+  const backId = previewCtx.backId ?? null;
+  const sleeveId = previewCtx.sleeveId ?? null;
+  const activeSleeve = resolveSleeve3DSpec(sleeveId);
+  const activeBack = resolveDeckSleeve({ sleeveId: null, backId });
+  const reverse = resolveDeckSleeve({ sleeveId, backId });
+  const sleeveColorHex =
+    activeSleeve?.solidHex ??
+    (activeSleeve?.finishKind?.startsWith("charcoal")
+      ? CHARCOAL_SLEEVE_COLOR_HEX
+      : activeSleeve
+        ? 0x172540
+        : CHARCOAL_SLEEVE_COLOR_HEX);
+  const visible = size === "preview" || nearViewport;
+  const magicBackUrl = usePaintedSleeveDataUrl(activeBack, visible, 512);
+  const sleeveFilm = sleeveFilmKind(activeSleeve);
+  const sleeveFinish = resolveSleeveFinish(activeSleeve?.id);
+  const sleeveBackUrl = usePaintedSleeveDataUrl(
+    reverse,
+    target === "sleeve" && visible,
+    sleeveFilm ? 768 : 256,
+    Boolean(sleeveFilm),
+  );
+  const cardFaceUrl = previewCtx.cardFaceUrl || DEFAULT_PREVIEW_CARD_FACE_URL;
+  const width = 200;
+  const height = 280;
+  const cacheKey = `${target}:${tier}:${seed}:${cardFaceUrl}:${activeBack?.id}:${target === "sleeve" ? `${activeSleeve?.id ?? sleeveColorHex}:${sleeveFinish}:${sleeveBackUrl ? "1" : "0"}` : ""}`;
 
   useEffect(() => {
+    if (size === "preview") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
-    if (target === "card") {
-      paintCardWearPreview(ctx, width, height, tier, seed);
-    } else {
-      paintSleeveWearPreview(ctx, width, height, tier, seed);
+    ctx.clearRect(0, 0, width, height);
+
+    let cancelled = false;
+    const paintDataUrl = (url: string): void => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = url;
+    };
+
+    const cached = WEAR_TILE_CACHE.get(cacheKey);
+    if (cached) {
+      paintDataUrl(cached);
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [target, tier, seed, width, height]);
+
+    if (!nearViewport) return;
+    if (!magicBackUrl || (target === "sleeve" && !sleeveBackUrl)) return;
+
+    const controller = new AbortController();
+    const tileSpec =
+      target === "card"
+        ? ({
+            mode: "card_wear",
+            tier,
+            seed,
+            cardFaceUrl,
+            magicBackUrl,
+          } as const)
+        : ({
+            mode: "sleeve_wear",
+            tier,
+            seed,
+            cardFaceUrl,
+            magicBackUrl,
+            sleeveColorHex,
+            sleeveFilm,
+            sleeveFinish,
+            ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
+          } as const);
+
+    void renderCosmeticEffectTile3D(
+      tileSpec,
+      width,
+      height,
+      controller.signal,
+    ).then((rendered) => {
+      if (cancelled || !rendered) return;
+      WEAR_TILE_CACHE.set(cacheKey, rendered);
+      paintDataUrl(rendered);
+    });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [
+    target,
+    tier,
+    seed,
+    size,
+    nearViewport,
+    cacheKey,
+    cardFaceUrl,
+    magicBackUrl,
+    sleeveColorHex,
+    sleeveFilm,
+    sleeveFinish,
+    sleeveBackUrl,
+  ]);
+
+  if (size === "preview") {
+    if (!magicBackUrl || (target === "sleeve" && !sleeveBackUrl)) return <span />;
+    return (
+      <CosmeticEffect3D
+        spec={
+          target === "card"
+            ? {
+                mode: "card_wear",
+                tier,
+                seed,
+                cardFaceUrl,
+                magicBackUrl,
+              }
+            : {
+                mode: "sleeve_wear",
+                tier,
+                seed,
+                cardFaceUrl,
+                magicBackUrl,
+                sleeveColorHex,
+                sleeveFilm,
+                sleeveFinish,
+                ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
+              }
+        }
+        height={292}
+      />
+    );
+  }
 
   return (
     <span className={s.wearFrame} aria-hidden="true">
@@ -103,7 +321,7 @@ function WearLookCanvas({
   );
 }
 
-/** Pattern seed display + Randomize / Reset buttons for wear and playmat effects. */
+/** Discreet top-right Randomize control for wear and playmat effects. */
 export function WearSeedControls({
   item,
 }: {
@@ -115,34 +333,16 @@ export function WearSeedControls({
   if (item?.look && "playmatEffect" in item.look) {
     const effectId = item.look.playmatEffect.id;
     if (effectId === "clean") return null;
-    const seed = playmatSeeds.seedFor(effectId);
-    const customized = playmatSeeds.isCustomSeed(effectId);
     return (
       <div className={s.seedControls}>
-        <span className={s.seedTag}>
-          Pattern #{seed}
-          {customized ? " · Custom" : " · Default"}
-        </span>
-        <div className={s.seedActions}>
-          <button
-            type="button"
-            className={s.seedButton}
-            onClick={() => playmatSeeds.randomizeSeed(effectId)}
-          >
-            <Shuffle aria-hidden="true" />
-            <span>Randomize</span>
-          </button>
-          {customized && (
-            <button
-              type="button"
-              className={s.seedButton}
-              onClick={() => playmatSeeds.resetSeed(effectId)}
-            >
-              <RotateCcw aria-hidden="true" />
-              <span>Reset</span>
-            </button>
-          )}
-        </div>
+        <button
+          type="button"
+          className={s.seedButton}
+          onClick={() => playmatSeeds.randomizeSeed(effectId)}
+        >
+          <Shuffle aria-hidden="true" />
+          <span>Randomize</span>
+        </button>
       </div>
     );
   }
@@ -150,34 +350,16 @@ export function WearSeedControls({
   if (!item?.look || !("wear" in item.look)) return null;
   const { target, tier } = item.look.wear;
   if (tier === "nm") return null;
-  const seed = wearSeeds.seedFor(target, tier);
-  const customized = wearSeeds.isCustomSeed(target, tier);
   return (
     <div className={s.seedControls}>
-      <span className={s.seedTag}>
-        Pattern #{seed}
-        {customized ? " · Custom" : " · Default"}
-      </span>
-      <div className={s.seedActions}>
-        <button
-          type="button"
-          className={s.seedButton}
-          onClick={() => wearSeeds.randomizeSeed(target, tier)}
-        >
-          <Shuffle aria-hidden="true" />
-          <span>Randomize</span>
-        </button>
-        {customized && (
-          <button
-            type="button"
-            className={s.seedButton}
-            onClick={() => wearSeeds.resetSeed(target, tier)}
-          >
-            <RotateCcw aria-hidden="true" />
-            <span>Reset</span>
-          </button>
-        )}
-      </div>
+      <button
+        type="button"
+        className={s.seedButton}
+        onClick={() => wearSeeds.randomizeSeed(target, tier)}
+      >
+        <Shuffle aria-hidden="true" />
+        <span>Randomize</span>
+      </button>
     </div>
   );
 }
@@ -186,48 +368,60 @@ const PLAYMAT_TILE_CACHE = new Map<string, string>();
 
 function PlaymatLookCanvas({
   playmatId,
+  effectId,
+  effectSeed,
   size,
 }: {
   playmatId: string;
+  effectId?: PlaymatEffectId;
+  effectSeed?: number;
   size: "tile" | "preview";
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const spec = resolvePlaymat(playmatId);
-  const width = size === "preview" ? 560 : 240;
-  const height = size === "preview" ? 350 : 150;
-  const cacheKey = `${playmatId}:${width}x${height}`;
+  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
+  const width = 260;
+  const height = 164;
+  const cacheKey = `3d:${playmatId}:${effectId ?? "clean"}:${effectSeed ?? 0}`;
+  const spec = useMemo(() => ({
+    mode: "playmat" as const,
+    playmatId,
+    effectId,
+    effectSeed,
+    assetBaseUrl: import.meta.env.BASE_URL,
+  }), [playmatId, effectId, effectSeed]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !spec) return;
+    if (size === "preview") return;
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    const cached = PLAYMAT_TILE_CACHE.get(cacheKey);
+    if (!cached && !nearViewport) return;
 
-    if (size === "tile") {
-      const cached = PLAYMAT_TILE_CACHE.get(cacheKey);
-      if (cached) {
-        const img = new Image();
-        img.onload = () => {
-          ctx.clearRect(0, 0, width, height);
-          ctx.drawImage(img, 0, 0, width, height);
-        };
-        img.src = cached;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const paint = async () => {
+      const rendered = cached ?? await renderCosmeticPlaymatTile3D(spec, width, height, signal);
+      if (signal.aborted) return;
+      if (!rendered) {
+        console.error("Unable to render playmat", spec.playmatId);
         return;
       }
-    }
+      PLAYMAT_TILE_CACHE.set(cacheKey, rendered);
+      const img = new Image();
+      img.onload = () => {
+        if (!signal.aborted) ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = rendered;
+    };
+    void paint();
 
-    return paintPlaymatCanvas(ctx, width, height, spec, {
-      assetBaseUrl: import.meta.env.BASE_URL,
-      onReady: () => {
-        if (size === "tile") {
-          try {
-            PLAYMAT_TILE_CACHE.set(cacheKey, canvas.toDataURL("image/jpeg", 0.88));
-          } catch {
-            // Canvas may be tainted in non-standard preview hosts; skip caching.
-          }
-        }
-      },
-    });
-  }, [spec, size, width, height, cacheKey]);
+    return () => controller.abort();
+  }, [spec, size, nearViewport, cacheKey]);
+
+  if (size === "preview") {
+    return <CosmeticEffect3D spec={spec} height={292} />;
+  }
 
   return (
     <span className={s.playmatFrame} aria-hidden="true">
@@ -248,41 +442,195 @@ function PlaymatEffectLookCanvas({
   effectId: PlaymatEffectId;
   size: "tile" | "preview";
 }): ReactElement {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const previewCtx = useContext(CosmeticPreviewContext);
   const equippedPlaymatId = useActivePlaymat();
   const { seedFor } = usePlaymatEffectSeeds();
-  const seed = seedFor(effectId);
-  const width = size === "preview" ? 560 : 240;
-  const height = size === "preview" ? 350 : 150;
-  // Preview on the player's equipped playmat when set; otherwise on a crisp neutral playmat.
-  const baseSpec =
-    resolvePlaymat(equippedPlaymatId) ??
-    resolvePlaymat(effectId === "dusty" ? "obsidian-and-brass" : "woven-natural-linen");
+  // A bare table has no surface to demonstrate wear on. Use a sample only in this preview.
+  const playmatId = previewCtx.playmatId ?? equippedPlaymatId ?? "gilded-sunburst";
+  return (
+    <PlaymatLookCanvas
+      playmatId={playmatId}
+      effectId={effectId}
+      effectSeed={seedFor(effectId)}
+      size={size}
+    />
+  );
+}
+
+const SLEEVE_TILE_CACHE = new Map<string, string>();
+const DEFAULT_PREVIEW_CARD_FACE_URL =
+  "https://cards.scryfall.io/normal/front/f/2/f29ba16f-c8fb-42fe-aabf-87089cb214a7.jpg";
+
+function Sleeve3DLookCanvas({
+  sleeveId,
+}: {
+  sleeveId: string;
+}): ReactElement {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const nearViewport = useTileNearViewport(canvasRef, false);
+  const previewCtx = useContext(CosmeticPreviewContext);
+  const spec = resolveSleeve3DSpec(sleeveId);
+  const cardBackStyle =
+    spec?.defaultBackStyle ??
+    resolveSleeve3DSpec(previewCtx.backId)?.defaultBackStyle;
+  const width = 200;
+  const height = 280;
+  const cacheKey = `3d:${sleeveId}:${cardBackStyle}:${width}x${height}`;
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !baseSpec) return;
-    return paintPlaymatCanvas(ctx, width, height, baseSpec, {
-      assetBaseUrl: import.meta.env.BASE_URL,
-      effect: { id: effectId, seed },
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    if (!spec || !cardBackStyle) return;
+
+    let cancelled = false;
+    const paintDataUrl = (url: string): void => {
+      const img = new Image();
+      img.onload = () => {
+        if (cancelled) return;
+        ctx.clearRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = url;
+    };
+
+    const cached = SLEEVE_TILE_CACHE.get(cacheKey);
+    if (cached) {
+      paintDataUrl(cached);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!nearViewport) return;
+
+    const controller = new AbortController();
+    void renderCosmeticSleeveTile3D(spec, {
+      cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
+      magicBackUrl: MAGIC_CARD_BACK_URL,
+      cardBackStyle,
+      width,
+      height,
+      signal: controller.signal,
+    }).then((rendered) => {
+      if (cancelled) return;
+      if (rendered) {
+        SLEEVE_TILE_CACHE.set(cacheKey, rendered);
+        paintDataUrl(rendered);
+        return;
+      }
+      console.error("Unable to render cosmetic", spec.id);
     });
-  }, [baseSpec, effectId, seed, width, height]);
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [spec, cardBackStyle, nearViewport, cacheKey]);
 
   return (
-    <span className={s.playmatFrame} aria-hidden="true">
+    <span className={s.sleeveTileFrame} aria-hidden="true">
       <canvas
         ref={canvasRef}
         width={width}
         height={height}
-        className={s.playmatCanvas}
+        className={s.sleeveTileCanvas}
       />
     </span>
   );
 }
 
+function Dice3DLookCanvas({
+  diceId,
+}: {
+  diceId: string;
+}): ReactElement {
+  const spec = resolveDice3DSpec(diceId);
+
+  const createSubject = useMemo(
+    () => () => createCosmeticDiceTileSubject(spec!),
+    [spec],
+  );
+
+  if (!spec) {
+    return <span className={s.diceTileFrame} aria-hidden="true" />;
+  }
+
+  return (
+    <span className={s.diceTileFrame} aria-hidden="true">
+      <Model3D
+        createSubject={createSubject}
+        subjectKey={`dice-tile:${diceId}`}
+        lighting="dice"
+        exposure={1.15}
+        stillWidth={180}
+        stillHeight={180}
+        maxTiltY={0.28}
+        maxTiltX={0.18}
+        className={s.sleeveTileCanvas}
+      />
+    </span>
+  );
+}
+
+function PetLook({ pet, preview }: { pet: PetSpec; preview: boolean }): ReactElement {
+  const flare = useRef(0);
+  const press = useRef<[number, number] | null>(null);
+  const factory = useMemo(
+    () => () => pet.subject(import.meta.env.BASE_URL, flare, preview),
+    [pet, preview],
+  );
+  const model = (
+    <Model3D
+      style={{ position: "absolute", inset: 0 }}
+      createSubject={factory}
+      subjectKey={`${pet.id}-${preview ? "preview" : "tile"}`}
+      orbit={preview}
+      hoverTilt={false}
+      stillWidth={220}
+      stillHeight={220}
+      className={s.sleeveTileCanvas}
+    />
+  );
+  if (!preview)
+    return (
+      <span
+        aria-hidden="true"
+        className={s.diceTileFrame}
+        style={{ position: "relative" }}
+      >
+        {model}
+      </span>
+    );
+  return (
+    <button
+      type="button"
+      aria-label={pet.action}
+      className={pets.preview}
+      onPointerDown={(event) => {
+        press.current = [event.clientX, event.clientY];
+      }}
+      onClick={(event) => {
+        const start = press.current;
+        if (
+          event.detail === 0 ||
+          (start &&
+            Math.hypot(event.clientX - start[0], event.clientY - start[1]) < 6)
+        )
+          flare.current++;
+        press.current = null;
+      }}
+    >
+      {model}
+    </button>
+  );
+}
+
 const paintOf = (item: CosmeticItem): string | null =>
   !item.look ||
+  "sleeve3d" in item.look ||
+  "dice3d" in item.look ||
   "wear" in item.look ||
   "playmat" in item.look ||
   "playmatEffect" in item.look
@@ -304,6 +652,49 @@ export function ItemLook({
   kind: CosmeticKind;
   size?: "tile" | "preview";
 }): ReactElement {
+  const previewCtx = useContext(CosmeticPreviewContext);
+  const previewCardFaceUrl =
+    previewCtx.cardFaceUrl || DEFAULT_PREVIEW_CARD_FACE_URL;
+  const activeBackStyle = resolveSleeve3DSpec(
+    previewCtx.backId,
+  )?.defaultBackStyle;
+  if (kind === "pet" && item) {
+    const pet = petForId(item.id);
+    if (pet) return <PetLook pet={pet} preview={size === "preview"} />;
+  }
+  if (item?.look && "sleeve3d" in item.look) {
+    const spec = resolveSleeve3DSpec(item.look.sleeve3d.id);
+    if (spec && size === "preview") {
+      const cardBackStyle = spec.defaultBackStyle ?? activeBackStyle;
+      if (!cardBackStyle) return <span />;
+      return (
+        <CosmeticSleeve3D
+          spec={spec}
+          cardFaceUrl={previewCardFaceUrl}
+          cardBackStyle={cardBackStyle}
+          magicBackUrl={MAGIC_CARD_BACK_URL}
+          cameraPreset="back"
+          autoRotate={false}
+          showPedestal={false}
+          hoverTilt
+          height={340}
+          transparent
+        />
+      );
+    }
+    if (spec) {
+      return <Sleeve3DLookCanvas sleeveId={spec.id} />;
+    }
+  }
+  if (item?.look && "dice3d" in item.look) {
+    const spec = resolveDice3DSpec(item.look.dice3d.id);
+    if (spec && size === "preview") {
+      return <CosmeticDice3D key={spec.id} spec={spec} />;
+    }
+    if (spec) {
+      return <Dice3DLookCanvas diceId={spec.id} />;
+    }
+  }
   if (item?.look && "wear" in item.look) {
     return (
       <WearLookCanvas
@@ -324,12 +715,33 @@ export function ItemLook({
       />
     );
   }
+  if (item?.look && "imageUrl" in item.look) {
+    return (
+      <span
+        className={s.renderFrame}
+        data-kind={kind}
+        data-size={size}
+        aria-hidden="true"
+      >
+        <img
+          className={s.renderImage}
+          src={item.look.imageUrl}
+          alt=""
+          loading={size === "preview" ? "eager" : "lazy"}
+          decoding="async"
+          draggable={false}
+        />
+      </span>
+    );
+  }
   const painted = item ? paintOf(item) : null;
   if (!item || !painted) {
-    const Icon = item ? KIND_ICON[kind] : Ban;
+    if (!item && kind === "pet") {
+      return <PawPrint aria-hidden="true" className={pets.insetPaw} />;
+    }
+    const Icon = KIND_ICON[kind];
     return (
-      <span className={s.blank} aria-hidden="true">
-        {/* None is an empty frame. A known item without artwork shows its kind. */}
+      <span className={s.blank} data-kind={kind} aria-hidden="true">
         {item && <Icon />}
       </span>
     );
@@ -360,23 +772,36 @@ export function ItemLook({
 export function ItemPreview({
   item,
   kind,
+  showBackdrop = true,
 }: {
   item: CosmeticItem | null;
   kind: CosmeticKind;
+  showBackdrop?: boolean;
 }): ReactElement {
+  if (kind === "dice" && item?.look && "dice3d" in item.look) {
+    return <ItemLook item={item} kind={kind} size="preview" />;
+  }
+  if (kind === "pet" && item) {
+    const pet = petForId(item.id);
+    if (pet) return <PetLook pet={pet} preview />;
+  }
   let shown: ReactNode = null;
-  if (item?.look && "wear" in item.look) {
+  if (
+    item?.look &&
+    ("sleeve3d" in item.look ||
+      "dice3d" in item.look ||
+      "wear" in item.look ||
+      "playmat" in item.look ||
+      "playmatEffect" in item.look)
+  ) {
     shown = (
-      <span className={s.single}>
+      <span className={s.sleeve3dStage}>
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );
-  } else if (
-    item?.look &&
-    ("playmat" in item.look || "playmatEffect" in item.look)
-  ) {
+  } else if (item?.look && "imageUrl" in item.look) {
     shown = (
-      <span className={s.bigMat}>
+      <span className={s.renderStage}>
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );
@@ -411,21 +836,30 @@ export function ItemPreview({
         <ItemLook item={item} kind={kind} size="preview" />
       </span>
     );
+  const backdropArtUrl =
+    showBackdrop && item?.look && "imageUrl" in item.look
+      ? item.look.imageUrl
+      : null;
   return (
-    <span className={s.stage} aria-hidden="true">
-      <span className={s.floor} />
-      {/* None previews as an empty stage. */}
-      {shown && (
-        <span key={`${kind}:${item?.id ?? "none"}`} className={s.shown}>
-          {shown}
-        </span>
-      )}
-    </span>
+    <>
+      {showBackdrop && <SplitStageBackdrop artUrl={backdropArtUrl} />}
+      <span className={s.stage} aria-hidden="true">
+        <span className={s.floor} />
+        {/* None previews as an empty stage. */}
+        {shown && (
+          <span key={`${kind}:${item?.id ?? "none"}`} className={s.shown}>
+            {shown}
+          </span>
+        )}
+      </span>
+    </>
   );
 }
 
-/** The five categories, as a tab list that reads top to bottom or side to side. */
-export function CategoryList({
+export const COSMETIC_KIND_ICON = KIND_ICON;
+
+/** Horizontal animated category strip for the Split Stage Appearance modal. */
+export function CategoryStrip({
   categories,
   current,
   onChange,
@@ -436,65 +870,66 @@ export function CategoryList({
   onChange: (kind: CosmeticKind) => void;
   panelId: string;
 }): ReactElement {
-  const id = useId();
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    const index = categories.indexOf(current);
-    const step =
-      event.key === "ArrowDown" || event.key === "ArrowRight"
-        ? 1
-        : event.key === "ArrowUp" || event.key === "ArrowLeft"
-          ? -1
-          : 0;
-    const next =
-      event.key === "Home"
-        ? categories[0]
-        : event.key === "End"
-          ? categories.at(-1)
-          : step !== 0
-            ? categories[(index + step + categories.length) % categories.length]
-            : undefined;
-    if (!next) return;
-    event.preventDefault();
-    onChange(next);
-    event.currentTarget
-      .querySelector<HTMLElement>(`[data-kind="${next}"]`)
-      ?.focus();
-  };
+  const plateId = useId();
   return (
     <div
+      className={s.splitTabs}
       role="tablist"
-      aria-label="Categories"
-      aria-orientation="vertical"
-      className={s.categories}
-      onKeyDown={onKeyDown}
+      aria-label="Cosmetic categories"
+      onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
+        const index = categories.indexOf(current);
+        if (index < 0) return;
+        let nextIndex: number | null = null;
+        if (event.key === "ArrowRight") {
+          nextIndex = (index + 1) % categories.length;
+        } else if (event.key === "ArrowLeft") {
+          nextIndex = (index - 1 + categories.length) % categories.length;
+        } else if (event.key === "Home") {
+          nextIndex = 0;
+        } else if (event.key === "End") {
+          nextIndex = categories.length - 1;
+        }
+        if (nextIndex === null) return;
+        event.preventDefault();
+        const nextKind = categories[nextIndex];
+        if (!nextKind) return;
+        onChange(nextKind);
+        const tabs =
+          event.currentTarget.querySelectorAll<HTMLButtonElement>(
+            '[role="tab"]',
+          );
+        tabs[nextIndex]?.focus();
+      }}
     >
       {categories.map((kind) => {
         const Icon = KIND_ICON[kind];
-        const isSelected = kind === current;
+        const isActive = kind === current;
         return (
           <button
             key={kind}
             type="button"
             role="tab"
-            data-kind={kind}
-            className={s.category}
-            aria-selected={isSelected}
+            aria-selected={isActive}
             aria-controls={panelId}
-            tabIndex={isSelected ? 0 : -1}
+            tabIndex={isActive ? 0 : -1}
+            className={s.splitTab}
             onClick={() => onChange(kind)}
           >
-            {isSelected && (
+            {isActive && (
               <motion.span
-                layoutId={`${id}-plate`}
-                className={s.categoryPlate}
+                layoutId={`split-cat-${plateId}`}
+                className={s.splitTabPlate}
                 transition={{
-                  duration: m.duration.marker,
-                  ease: m.ease.travel,
+                  type: "spring",
+                  stiffness: 480,
+                  damping: 36,
                 }}
               />
             )}
-            <Icon aria-hidden="true" />
-            <span className={s.categoryLabel}>{KIND_LABEL[kind]}</span>
+            <span className={s.splitTabInner}>
+              <Icon aria-hidden="true" />
+              <span>{KIND_LABEL[kind]}</span>
+            </span>
           </button>
         );
       })}
@@ -509,25 +944,31 @@ export type Tile = {
   detail?: string | null;
 };
 
-/** The choices of one category. The selected one is marked, and a tick shows the chosen default. */
+/** The choices of one category. The inspected tile is outlined, and a tick marks the active default. */
 export function TileGrid({
   kind,
   tiles,
   selectedId,
   showTick,
+  checkedId,
   onSelect,
   state,
   emptyText,
+  footer,
 }: {
   kind: CosmeticKind;
   tiles: readonly Tile[];
   selectedId: string | null;
-  /** True where the selection is a choice being made, as in Default settings. */
+  /** True where a checkmark marks the active choice. */
   showTick: boolean;
+  /** Explicit item id that receives the checkmark; defaults to `selectedId` when omitted. */
+  checkedId?: string | null | undefined;
   onSelect: (itemId: string | null) => void;
   /** "failed" with nothing loaded shows an empty gallery, never "nothing here". */
   state: "loading" | "ready" | "failed";
   emptyText: string;
+  /** Optional footer rendered at the bottom of the scrollable grid. */
+  footer?: ReactNode;
 }): ReactElement {
   if (tiles.length === 0) {
     if (state === "loading")
@@ -540,34 +981,57 @@ export function TileGrid({
           </div>
         </LoadingState>
       );
-    return <p className={s.empty}>{state === "ready" ? emptyText : ""}</p>;
+    return (
+      <>
+        <p className={s.empty}>{state === "ready" ? emptyText : ""}</p>
+        {footer}
+      </>
+    );
   }
+  const tickedId = checkedId !== undefined ? checkedId : selectedId;
   return (
     <div className={s.grid}>
-      {tiles.map(({ item, detail }) => {
+      {tiles.map(({ item, detail }, index) => {
         const itemId = item?.id ?? null;
         const isSelected = itemId === selectedId;
+        const isTicked = showTick && itemId === tickedId;
         return (
-          <button
+          <motion.div
             key={itemId ?? "none"}
-            type="button"
-            className={s.tile}
-            aria-pressed={isSelected}
-            onClick={() => onSelect(itemId)}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{
+              duration: 0.22,
+              ease: [0.22, 1, 0.36, 1],
+              delay: Math.min(index, 11) * 0.022,
+            }}
           >
-            <span className={s.tileArt}>
-              <ItemLook item={item} kind={kind} />
-              {showTick && isSelected && (
-                <span className={s.tick} aria-hidden="true">
-                  <Check />
+            <BrowseTile
+              selected={isSelected}
+              className={s.cosmeticTile}
+              artBoxClassName={s.cosmeticTileArtBox}
+              tiltOptions={{ maxX: 12, maxY: 14, scale: 1.04 }}
+              art={<ItemLook item={item} kind={kind} />}
+              artOverlay={
+                isTicked ? (
+                  <span className={s.tick} aria-hidden="true">
+                    <Check />
+                  </span>
+                ) : undefined
+              }
+              onClick={() => onSelect(itemId)}
+            >
+              <span className={s.tileBody}>
+                <span className={s.tileName}>
+                  {item ? displayCosmeticName(item.name, item.kind) : "None"}
                 </span>
-              )}
-            </span>
-            <span className={s.tileName}>{item?.name ?? "None"}</span>
-            {detail && <span className={s.tilePrice}>{detail}</span>}
-          </button>
+                {detail && <span className={s.tilePrice}>{detail}</span>}
+              </span>
+            </BrowseTile>
+          </motion.div>
         );
       })}
+      {footer}
     </div>
   );
 }

@@ -1,0 +1,1232 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k1a-priority-retargeting-control-and-search-locks",
+  "title": "Holding vs passing priority, Commandeer partial retargeting of illegal modes, Guardian Sunmare into Grand Abolisher, and white control-changing targeting/timing rules",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:04Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen, and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "115.7d",
+        "summary": "If an effect allows a player to 'choose new targets' for a spell or ability, the player may leave any number of targets unchanged even if those targets have become illegal."
+      },
+      {
+        "rule": "117.2e",
+        "summary": "Players do not receive priority during the resolution of a spell or ability."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, activate an ability, or take a special action, that player receives priority afterward."
+      },
+      {
+        "rule": "117.4",
+        "summary": "If all players pass in succession, the spell or ability on top of the stack resolves immediately."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "Targets are announced as part of casting a spell or activating an ability; if an effect specifies a target of an opponent's choice, that opponent chooses the target."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If a spell or ability has at least one remaining legal target on resolution, it resolves and does as much as possible, ignoring illegal targets."
+      },
+      {
+        "rule": "611.2b",
+        "summary": "A continuous effect with a duration such as 'for as long as [this permanent] remains tapped' ends as soon as that condition ceases to be true."
+      },
+      {
+        "rule": "701.12b",
+        "summary": "If either target of a fight instruction is illegal or no longer on the battlefield on resolution, neither creature deals or is dealt damage."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "Searching a library is performed as the spell or ability resolves, not chosen on announcement."
+      },
+      {
+        "rule": "702.27a",
+        "summary": "Buyback is an optional additional cost that puts the resolving spell into its owner's hand instead of the graveyard."
+      },
+      {
+        "rule": "702.171a",
+        "summary": "Saddle N is an activated sorcery-speed ability that taps other creatures with total power N or greater to make the Mount saddled until end of turn."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (BtSO7fOKucg-02, r19xJKLH2YI-01, PPwD44L4HGg-01, r9Ir145LqNs-01, r9Ir145LqNs-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering consecutive priority passes resolving Seething Song vs holding priority to copy it, Commandeer leaving newly illegal fight targets unchanged on Inscription of Abundance, Guardian Sunmare putting Grand Abolisher into play with no mid-resolution response window, Preacher/Evangelize opponent-chosen control with duration and Buyback, and Jabari's Influence postcombat timing and targeting restrictions."
+  },
+  "required_capabilities": [
+    "casting.postcombat-timing-and-attacker-target-restriction-101-2",
+    "control.preacher-tapped-duration-and-evangelize-buyback-611-2b",
+    "priority.consecutive-passes-resolve-before-copy-117-4",
+    "priority.no-window-during-search-resolution-117-2e",
+    "stack.commandeer-leaves-illegal-targets-unchanged-115-7d"
+  ],
+  "cards": {
+    "seething_song": {
+      "name": "Seething Song",
+      "oracle_id": "64bf8929-f5f2-4d50-8667-13b1d007bcfc",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Add {R}{R}{R}{R}{R}."
+    },
+    "reverberate": {
+      "name": "Reverberate",
+      "oracle_id": "a1f55890-31c5-4ed4-a2cd-7a4a9f05f8ca",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "inscription": {
+      "name": "Inscription of Abundance",
+      "oracle_id": "a5e28749-18ea-4a2b-b7d9-905cf2913d4e",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Kicker {2}{G}\nChoose one. If this spell was kicked, choose any number instead.\n• Put two +1/+1 counters on target creature.\n• Target player gains X life, where X is the greatest power among creatures they control.\n• Target creature you control fights target creature you don't control."
+    },
+    "commandeer": {
+      "name": "Commandeer",
+      "oracle_id": "ad7d854b-d303-40eb-acd6-03a8023e05e7",
+      "mana_cost": "{5}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may exile two blue cards from your hand rather than pay this spell's mana cost.\nGain control of target noncreature spell. You may choose new targets for it. (If that spell is an artifact, enchantment, or planeswalker, the permanent enters under your control.)"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sunmare": {
+      "name": "Guardian Sunmare",
+      "oracle_id": "3b319540-4db1-43d3-8f4d-f5a276ad78e4",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Horse Mount",
+      "oracle_text": "Ward {2}\nWhenever this creature attacks while saddled, search your library for a nonland permanent card with mana value 3 or less, put it onto the battlefield, then shuffle.\nSaddle 4",
+      "power": "5",
+      "toughness": "5"
+    },
+    "baloth": {
+      "name": "Rumbling Baloth",
+      "oracle_id": "3191c6ca-4d25-4ba3-bfe1-4aeab1295573",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "",
+      "power": "4",
+      "toughness": "4"
+    },
+    "abolisher": {
+      "name": "Grand Abolisher",
+      "oracle_id": "c749f23c-40c0-4159-b84c-a70cbb062c14",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "preacher": {
+      "name": "Preacher",
+      "oracle_id": "d5ea9176-30c1-4152-9086-322f39245f46",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "You may choose not to untap this creature during your untap step.\n{T}: For as long as this creature remains tapped, gain control of target creature of an opponent's choice they control.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "evangelize": {
+      "name": "Evangelize",
+      "oracle_id": "23a60803-6b0f-48ee-aa3b-12a3c5fc62cf",
+      "mana_cost": "{4}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Buyback {2}{W}{W} (You may pay an additional {2}{W}{W} as you cast this spell. If you do, put this card into your hand as it resolves.)\nGain control of target creature of an opponent's choice they control."
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "jabaris_influence": {
+      "name": "Jabari's Influence",
+      "oracle_id": "8930b1ce-80ac-48b6-a368-ccff9fd01d38",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Cast this spell only after combat.\nGain control of target nonartifact, nonblack creature that attacked you this turn and put a -1/-0 counter on it."
+    },
+    "ebon_knight": {
+      "name": "Knight of the Ebon Legion",
+      "oracle_id": "3b4eaa50-dff6-4825-97da-42b2f5554218",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Vampire Knight",
+      "oracle_text": "{2}{B}: This creature gets +3/+3 and gains deathtouch until end of turn.\nAt the beginning of your end step, if a player lost 4 or more life this turn, put a +1/+1 counter on this creature. (Damage causes loss of life.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "darksteel_myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "passing-priority-resolves-seething-song-before-copy-vs-holding-priority",
+      "name": "Passing priority on Seething Song lets it resolve before Reverberate can target it, whereas holding priority copies it successfully",
+      "summary": "When Player A casts Seething Song and both players pass priority consecutively (CR 117.4), Seething Song resolves immediately with no extra priority window for Player A to copy it. Casting a second Seething Song and holding priority (CR 117.3c) lets Player A cast Reverberate targeting it before passing.",
+      "rules": [
+        "117.3c",
+        "117.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "song_1",
+            "card": "seething_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "song_2",
+            "card": "seething_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reverberate",
+            "card": "reverberate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "song_1",
+            "description": "Player A casts the first Seething Song for {2}{R}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to check whether Player B has a response."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B also passes priority; both consecutive passes resolve Seething Song immediately."
+          },
+          "checkpoint": {
+            "id": "song-1-already-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "song_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 5
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "reverberate",
+            "target": "song_1",
+            "description": "Player A tries to copy the already-resolved Seething Song with Reverberate."
+          },
+          "checkpoint": {
+            "id": "cannot-copy-resolved-song",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "reverberate",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "song_2",
+            "description": "Player A casts the second Seething Song ({2}{R}), leaving {R}{R} floating, and holds priority under CR 117.3c."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reverberate",
+            "target": "song_2",
+            "description": "Holding priority, Player A immediately casts Reverberate ({R}{R}) targeting the second Seething Song."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reverberate copies Seething Song and both the copy and original resolve."
+          },
+          "checkpoint": {
+            "id": "held-priority-copy-produces-ten-red",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "song_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "reverberate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 10
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "passing-priority-resolves-seething-song-before-copy-vs-holding-priority",
+          "rules": [
+            "117.3c",
+            "117.4"
+          ],
+          "description": "When Player A casts Seething Song and both players pass priority consecutively (CR 117.4), Seething Song resolves immediately with no extra priority window for Player A to copy it. Casting a second Seething Song and holding priority (CR 117.3c) lets Player A cast Reverberate targeting it before passing."
+        }
+      ]
+    },
+    {
+      "id": "commandeer-inscription-of-abundance-keeps-newly-illegal-fight-targets",
+      "name": "Commandeering a kicked Inscription of Abundance lets the new controller retarget the counter mode while leaving newly illegal fight targets unchanged",
+      "summary": "Player A casts kicked Inscription of Abundance choosing counters on A's Colossal Dreadmaw and fighting Dreadmaw against B's Grizzly Bears. Player B steals it with Commandeer, retargets the counter mode to Grizzly Bears, and leaves the fight targets unchanged under CR 115.7d even though both are now illegal from B's perspective. On resolution (CR 608.2b, 701.12b), Bears receives two +1/+1 counters and no fight occurs.",
+      "rules": [
+        "115.7d",
+        "608.2b",
+        "701.12b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 7
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "inscription",
+            "card": "inscription",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "commandeer",
+            "card": "commandeer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "inscription",
+            "kicked": true,
+            "modes": [
+              0,
+              2
+            ],
+            "targets": [
+              "dreadmaw",
+              "dreadmaw",
+              "bears"
+            ],
+            "description": "Player A casts kicked Inscription of Abundance choosing Mode 0 (target Dreadmaw) and Mode 2 (Dreadmaw fights Bears)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "commandeer",
+            "target": "inscription",
+            "description": "Player B casts Commandeer targeting Inscription of Abundance."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choices": [
+              "bears",
+              "dreadmaw",
+              "bears"
+            ],
+            "description": "Commandeer resolves; Player B gains control of Inscription, retargets Mode 0 to Grizzly Bears, and leaves Mode 2's now-illegal fight targets unchanged under CR 115.7d."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Inscription of Abundance resolves: Mode 0 puts two +1/+1 counters on Grizzly Bears, and Mode 2's fight does not happen."
+          },
+          "checkpoint": {
+            "id": "bears-pumped-and-no-fight-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dreadmaw",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dreadmaw",
+                "damage": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commandeer-inscription-of-abundance-keeps-newly-illegal-fight-targets",
+          "rules": [
+            "115.7d",
+            "608.2b",
+            "701.12b"
+          ],
+          "description": "Player A casts kicked Inscription of Abundance choosing counters on A's Colossal Dreadmaw and fighting Dreadmaw against B's Grizzly Bears. Player B steals it with Commandeer, retargets the counter mode to Grizzly Bears, and leaves the fight targets unchanged under CR 115.7d even though both are now illegal from B's perspective. On resolution (CR 608.2b, 701.12b), Bears receives two +1/+1 counters and no fight occurs."
+        }
+      ]
+    },
+    {
+      "id": "guardian-sunmare-puts-grand-abolisher-onto-battlefield-before-response",
+      "name": "Saddled Guardian Sunmare searches out Grand Abolisher on resolution with no priority window to respond once it is chosen",
+      "summary": "Guardian Sunmare's attack trigger searches Player A's library as it resolves (CR 701.23a), and players receive no priority mid-resolution (CR 117.2e). Once Grand Abolisher enters the battlefield, its static lock immediately prevents Player B from casting Lightning Bolt during Player A's turn (CR 101.2).",
+      "rules": [
+        "101.2",
+        "117.2e",
+        "701.23a",
+        "702.171a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sunmare",
+            "card": "sunmare",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "baloth",
+            "card": "baloth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "abolisher",
+            "card": "abolisher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sunmare",
+            "ability": "saddle",
+            "targets": [
+              "baloth"
+            ],
+            "description": "Player A activates Saddle 4 on Guardian Sunmare by tapping 4/4 Rumbling Baloth."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Guardian Sunmare becomes saddled until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "sunmare"
+            ],
+            "description": "Player A attacks with saddled Guardian Sunmare, putting its search trigger on the stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_card": "abolisher",
+            "description": "Guardian Sunmare's trigger resolves without interruption, putting Grand Abolisher onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "grand-abolisher-entered-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "abolisher",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "bolt",
+            "target": "abolisher",
+            "description": "Player B attempts to cast Lightning Bolt targeting Grand Abolisher during Player A's turn."
+          },
+          "checkpoint": {
+            "id": "bolt-blocked-by-grand-abolisher",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "abolisher",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "guardian-sunmare-puts-grand-abolisher-onto-battlefield-before-response",
+          "rules": [
+            "101.2",
+            "117.2e",
+            "701.23a",
+            "702.171a"
+          ],
+          "description": "Guardian Sunmare's attack trigger searches Player A's library as it resolves (CR 701.23a), and players receive no priority mid-resolution (CR 117.2e). Once Grand Abolisher enters the battlefield, its static lock immediately prevents Player B from casting Lightning Bolt during Player A's turn (CR 101.2)."
+        }
+      ]
+    },
+    {
+      "id": "preacher-and-evangelize-opponent-chosen-target-duration-and-buyback",
+      "name": "Preacher takes opponent-chosen creature only while tapped, while Buyback Evangelize takes opponent-chosen creature permanently and returns to hand",
+      "summary": "Both Preacher and Evangelize let the opponent choose which creature they control is targeted (CR 601.2c). Preacher's control-changing effect lasts only as long as Preacher remains tapped (CR 611.2b), reverting when Preacher untaps, whereas Evangelize with Buyback paid permanently changes control and returns to hand on resolution (CR 702.27a).",
+      "rules": [
+        "601.2c",
+        "611.2b",
+        "702.27a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "preacher",
+            "card": "preacher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false,
+            "tapped": false
+          },
+          {
+            "alias": "evangelize",
+            "card": "evangelize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crow",
+            "card": "storm_crow",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "preacher",
+            "target": "bears",
+            "description": "Player A activates Preacher ({T}); Player B chooses Grizzly Bears as the target."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Preacher's ability resolves; Player A gains control of Grizzly Bears while Preacher stays tapped."
+          },
+          "checkpoint": {
+            "id": "preacher-steals-bears-while-tapped",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "preacher",
+                "tapped": true
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "evangelize",
+            "buyback": true,
+            "target": "crow",
+            "description": "Player A casts Evangelize with Buyback ({6}{W}{W}{W}); Player B chooses Storm Crow as the target."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Evangelize resolves, permanently giving Player A control of Storm Crow and returning Evangelize to hand via Buyback."
+          },
+          "checkpoint": {
+            "id": "evangelize-buyback-returns-to-hand",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "crow",
+                "controller": "A"
+              },
+              {
+                "kind": "object-zone",
+                "object": "evangelize",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's turn; Preacher remains tapped so Player A still controls Grizzly Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's turn where Preacher untaps during the untap step."
+          },
+          "checkpoint": {
+            "id": "preacher-untap-reverts-bears-while-crow-stays",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "preacher",
+                "tapped": false
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "B"
+              },
+              {
+                "kind": "object-controller",
+                "object": "crow",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "preacher-and-evangelize-opponent-chosen-target-duration-and-buyback",
+          "rules": [
+            "601.2c",
+            "611.2b",
+            "702.27a"
+          ],
+          "description": "Both Preacher and Evangelize let the opponent choose which creature they control is targeted (CR 601.2c). Preacher's control-changing effect lasts only as long as Preacher remains tapped (CR 611.2b), reverting when Preacher untaps, whereas Evangelize with Buyback paid permanently changes control and returns to hand on resolution (CR 702.27a)."
+        }
+      ]
+    },
+    {
+      "id": "jabaris-influence-postcombat-restriction-and-target-legality",
+      "name": "Jabari's Influence cannot be cast during combat or target black/artifact attackers, but steals a green attacker postcombat with a -1/-0 counter",
+      "summary": "Jabari's Influence enforces both a 'Cast this spell only after combat' restriction (CR 101.2) and a nonartifact, nonblack creature-that-attacked-you targeting restriction. Casting it in combat or targeting a black or artifact attacker is rejected, while casting it in postcombat main on Grizzly Bears takes control and puts a -1/-0 counter on it (1/2).",
+      "rules": [
+        "101.2",
+        "601.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 5
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "knight",
+            "card": "ebon_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "myr",
+            "card": "darksteel_myr",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "influence",
+            "card": "jabaris_influence",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_plains_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "b_plains_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "b_plains_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "b_plains_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "b_plains_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "bears",
+              "knight",
+              "myr"
+            ],
+            "description": "Player A attacks Player B with Grizzly Bears, Knight of the Ebon Legion (black), and Darksteel Myr (artifact)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "influence",
+            "target": "bears",
+            "description": "During combat, Player B attempts to cast Jabari's Influence targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "jabari-rejected-during-combat",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "influence",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat finishes (Player B takes 3 combat damage) and the turn enters Postcombat Main."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_1",
+            "description": "Player B taps Plains 1 for {W}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_2",
+            "description": "Player B taps Plains 2 for {W}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_3",
+            "description": "Player B taps Plains 3 for {W}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_4",
+            "description": "Player B taps Plains 4 for {W}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_plains_5",
+            "description": "Player B taps Plains 5 for {W}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "influence",
+            "target": "knight",
+            "description": "Player B attempts to target black attacker Knight of the Ebon Legion."
+          },
+          "checkpoint": {
+            "id": "jabari-rejected-black-target",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "influence",
+            "target": "myr",
+            "description": "Player B attempts to target artifact attacker Darksteel Myr."
+          },
+          "checkpoint": {
+            "id": "jabari-rejected-artifact-target",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "influence",
+            "target": "bears",
+            "description": "Player B legally casts Jabari's Influence postcombat targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jabari's Influence resolves, stealing Grizzly Bears with a -1/-0 counter."
+          },
+          "checkpoint": {
+            "id": "jabari-steals-bears-with-minus-counter",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "B"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "-1/-0": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 1,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "jabaris-influence-postcombat-restriction-and-target-legality",
+          "rules": [
+            "101.2",
+            "601.2c"
+          ],
+          "description": "Jabari's Influence enforces both a 'Cast this spell only after combat' restriction (CR 101.2) and a nonartifact, nonblack creature-that-attacked-you targeting restriction. Casting it in combat or targeting a black or artifact attacker is rejected, while casting it in postcombat main on Grizzly Bears takes control and puts a -1/-0 counter on it (1/2)."
+        }
+      ]
+    }
+  ]
+}

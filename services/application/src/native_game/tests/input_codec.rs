@@ -41,6 +41,8 @@ pub(super) fn verify(scope: &NativeScope<'_>, prepared: &PreparedNativeInput) {
 }
 fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
     let command = match &input.command {
+        #[cfg(debug_assertions)]
+        GameCommand::Developer(_) => "developer",
         GameCommand::Concede => "concede",
         GameCommand::CastWithResources { .. } => "cast-with-resources",
         GameCommand::CastUntargeted { .. } => "cast-untargeted",
@@ -49,6 +51,9 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
         GameCommand::Suspend { .. } => "suspend",
         GameCommand::CastFaceDown { .. } => "cast-face-down",
         GameCommand::TurnFaceUp { .. } => "turn-face-up",
+        GameCommand::PayToIgnoreStatic { .. } => "pay-to-ignore-static",
+        GameCommand::RevealCompanion { .. } => "reveal-companion",
+        GameCommand::CompanionPutIntoHand { .. } => "companion-put-into-hand",
         GameCommand::PlayLand { .. } => "play-land",
         GameCommand::PlayLandWithEntryColor { .. } => "play-land-with-entry-color",
         GameCommand::PlayLandWithEntryReveal { .. } => "play-land-with-entry-reveal",
@@ -62,11 +67,15 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
         GameCommand::ActivateWithRestrictedMana { .. } => "activate-with-restricted-mana",
         GameCommand::ActivateUntargetedAbility { .. } => "activate-untargeted-ability",
         GameCommand::Ninjutsu { .. } => "ninjutsu",
+        GameCommand::Augment { .. } => "augment",
         GameCommand::Transmute { .. } => "transmute",
+        GameCommand::DiscardSpecialAction { .. } => "discard-special-action",
         GameCommand::Cycle { .. } => "cycle",
+        GameCommand::CycleWithX { .. } => "cycle-with-x",
         GameCommand::ActivateGranted { .. } => "activate-granted",
         GameCommand::ActivateEmblem { .. } => "activate-emblem",
         GameCommand::ActivatePermanentTargets { .. } => "activate-permanent-targets",
+        GameCommand::ActivateSlotTargets { .. } => "activate-slot-targets",
         GameCommand::ActivateLoyaltyX { .. } => "activate-loyalty-x",
         GameCommand::ActivateModalAbility { .. } => "activate-modal-ability",
         GameCommand::ActivateAbility { .. } => "activate-ability",
@@ -82,6 +91,7 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
                 "reply",
                 Some(match choice {
                     // Diagnostic family only: no public codec or roundtrip support.
+                    DecisionReply::TriggerSlotTargets { .. } => "trigger-slot-targets",
                     DecisionReply::ZoneReplacement(_) => "zone-replacement-native-unsupported",
                     DecisionReply::LibraryTop(
                         spellwake_engine::effects::LibraryTopReply::Search { .. }
@@ -162,6 +172,39 @@ fn family(input: &GameInput) -> (&'static str, Option<&'static str>) {
 fn passing() -> GameState {
     state(vec![])
 }
+#[cfg(debug_assertions)]
+#[test]
+fn developer_adjustments_reconstruct_exactly_from_private_inputs() {
+    use crate::player_wire::{DeveloperChange, DeveloperCounter};
+    let mut source = passing();
+    source
+        .register_conjure_card("Forest", Program::land(Default::default(), vec![]))
+        .unwrap();
+    let view = scope(&source, viewer_a());
+    for change in [
+        DeveloperChange::GiveCard {
+            name: "Forest".into(),
+            definition_id: uuid::Uuid::from_u128(1),
+            printing_id: uuid::Uuid::from_u128(2),
+        },
+        DeveloperChange::AddMana {
+            amounts: [1, 0, 0, 2, 0, 3].map(Into::into),
+        },
+        DeveloperChange::SetLife { total: 8.into() },
+        DeveloperChange::AddCounters {
+            counter: DeveloperCounter::Energy,
+            amount: 2.into(),
+        },
+    ] {
+        let original = command(&view, PlayerAction::Developer { change });
+        // Receipt lookup rejects JSON numbers even where serde could decode them.
+        let raw = serde_json::value::to_raw_value(&original).unwrap();
+        assert!(crate::source_protocol::original_source_octets(&raw).is_some());
+        let prepared = view.propose(&original).unwrap();
+        verify(&view, &prepared);
+    }
+}
+
 fn pass_record(source: &GameState) -> (NativeScope<'_>, Vec<u8>) {
     let view = scope(source, viewer_a());
     let prepared = view
@@ -401,7 +444,7 @@ fn locator_bijections_reject_aliases_wrong_types_and_invalid_indices() {
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::literal(2),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                         },
                     ))],
                 ),

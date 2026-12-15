@@ -16,6 +16,9 @@ describe("fair-play-stats", () => {
       ranked: true,
       games: { you: 2, them: 1 },
       startedAt: "2026-11-29T12:00:00Z",
+      durationSec: 840,
+      deckName: "Azorius Control",
+      rating: { before: 1824, delta: 18, after: 1842 },
       wentFirst: true,
     },
     {
@@ -40,7 +43,7 @@ describe("fair-play-stats", () => {
     },
   ];
 
-  test("summarizes win rate and play/draw percentages cleanly", () => {
+  test("summarizes win rate, streaks, and play/draw percentages cleanly", () => {
     expect(summarizeMatchHistory(sample)).toEqual({
       totalMatches: 3,
       wins: 2,
@@ -50,6 +53,8 @@ describe("fair-play-stats", () => {
       wentFirstCount: 2,
       wentSecondCount: 1,
       playFirstPct: 66.7,
+      currentStreak: { outcome: "won", count: 1 },
+      bestWinStreak: 1,
     });
   });
 
@@ -58,10 +63,10 @@ describe("fair-play-stats", () => {
     const lines = csv.split("\n");
     expect(lines).toHaveLength(4);
     expect(lines[0]).toBe(
-      "match_id,started_at,format,ranked,outcome,went_first,games_you,games_them,opponents",
+      "match_id,started_at,format,ranked,deck_name,duration_sec,outcome,rating_before,rating_delta,rating_after,went_first,games_you,games_them,opponents",
     );
     expect(lines[1]).toBe(
-      "m-1,2026-11-29T12:00:00Z,Standard,true,won,play,2,1,Alice",
+      "m-1,2026-11-29T12:00:00Z,Standard,true,Azorius Control,840,won,1824,18,1842,play,2,1,Alice",
     );
     expect(lines[2]).toContain('"Bob, Jr.; Cara"');
 

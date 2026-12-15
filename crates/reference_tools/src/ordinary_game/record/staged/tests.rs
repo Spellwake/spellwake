@@ -308,11 +308,58 @@ fn actual_native_error_retains_source_policy_and_complete_typed_error() {
     });
 }
 
+fn report_bytes(report: &impl serde::Serialize) -> std::io::BufReader<std::fs::File> {
+    use std::io::{BufReader, BufWriter, Seek};
+    let mut file = tempfile::tempfile().unwrap();
+    {
+        let mut writer = BufWriter::new(&mut file);
+        serde_json::to_writer(&mut writer, report).unwrap();
+        std::io::Write::flush(&mut writer).unwrap();
+    }
+    file.rewind().unwrap();
+    BufReader::new(file)
+}
+
+fn assert_same_report_bytes(
+    mut expected: impl std::io::BufRead,
+    mut actual: impl std::io::BufRead,
+) {
+    let mut offset = 0_u64;
+    loop {
+        let left = expected.fill_buf().unwrap();
+        let right = actual.fill_buf().unwrap();
+        let count = left.len().min(right.len());
+        if count == 0 {
+            assert!(
+                left.is_empty() && right.is_empty(),
+                "report lengths differ at byte {offset}"
+            );
+            return;
+        }
+        if let Some(index) = left[..count]
+            .iter()
+            .zip(&right[..count])
+            .position(|(a, b)| a != b)
+        {
+            panic!("report differs at byte {}", offset + index as u64);
+        }
+        expected.consume(count);
+        actual.consume(count);
+        offset += count as u64;
+    }
+}
+
 #[test]
 fn complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes() {
     let fixture = fixture();
-    let old = super::super::run_case(fixture.case, fixture.setup.seed.creature_vocabulary.clone());
-    assert!(old.completed(), "{:?}", old.failure);
+    eprintln!("Recording the original fixture.");
+    let expected = {
+        let report =
+            super::super::run_case(fixture.case, fixture.setup.seed.creature_vocabulary.clone());
+        assert!(report.completed(), "{:?}", report.failure);
+        report_bytes(&report)
+    };
+    eprintln!("Reference report recorded. Starting capture replay.");
     captured(&fixture, || {
         let mut recorder = Recorder::new(fixture.case);
         execute_fixture(&fixture, &mut recorder).unwrap();
@@ -328,11 +375,17 @@ fn complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes(
                 .count(),
             recorder.report.accepted.len()
         );
-        assert_eq!(
-            serde_json::to_vec(&recorder.report).unwrap(),
-            serde_json::to_vec(&old).unwrap()
-        );
-        let output = emit(&recorder);
+        let mut actual = report_bytes(&recorder.report);
+        drop(recorder);
+        assert_same_report_bytes(expected, &mut actual);
+        std::io::Seek::rewind(&mut actual).unwrap();
+        eprintln!("Replay matches the original bytes. Verifying the installed capture.");
+        // Read the byte-verified replay directly as the
+        // capture input so the typed recorder and the JSON tree never coexist.
+        let report: Value = serde_json::from_reader(actual).unwrap();
+        let mut record = json!({"observations":{"data":{"runs":[]}}});
+        record["observations"]["data"]["runs"] = Value::Array(vec![report]);
+        let output = crate::current_capture::finish_record("ordinary-staged-unit", record).unwrap();
         assert_eq!(completion(&output, 0)["stage"], "Installed");
     });
 }

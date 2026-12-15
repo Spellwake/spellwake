@@ -1,0 +1,28 @@
+{
+  "sourceDeckRef": "crucible:s1:cloud-patrol",
+  "name": "Cloud Patrol",
+  "tier": "starter",
+  "archetypeTags": [
+    "tempo",
+    "flying",
+    "welcome"
+  ],
+  "cards": [
+    {"name": "Elite Vanguard", "quantity": 3, "section": "main"},
+    {"name": "Blinding Mage", "quantity": 3, "section": "main"},
+    {"name": "Stormfront Pegasus", "quantity": 3, "section": "main"},
+    {"name": "Augury Owl", "quantity": 3, "section": "main"},
+    {"name": "Wild Griffin", "quantity": 3, "section": "main"},
+    {"name": "Cloud Elemental", "quantity": 3, "section": "main"},
+    {"name": "Azure Drake", "quantity": 2, "section": "main"},
+    {"name": "Serra Angel", "quantity": 2, "section": "main"},
+    {"name": "Air Servant", "quantity": 2, "section": "main"},
+    {"name": "Pacifism", "quantity": 3, "section": "main"},
+    {"name": "Unsummon", "quantity": 3, "section": "main"},
+    {"name": "Mighty Leap", "quantity": 2, "section": "main"},
+    {"name": "Foresee", "quantity": 2, "section": "main"},
+    {"name": "Plains", "quantity": 12, "section": "main"},
+    {"name": "Island", "quantity": 12, "section": "main"},
+    {"name": "Terramorphic Expanse", "quantity": 2, "section": "main"}
+  ]
+}

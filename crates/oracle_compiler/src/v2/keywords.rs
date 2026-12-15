@@ -7,8 +7,8 @@ use crate::ast::{CardTypeMask, ColorMask, CompareOp, ControllerRelation, StatKin
 use crate::v2::cost::parse_cost_list;
 use crate::v2::filter::{parse_object_filter, parse_subject_ref};
 use crate::v2::ir::{
-    AnaphoraRef, FilterPredicate, KeywordKind, KeywordParam, KeywordSpec, ObjectFilter,
-    SharedProperty, StatBound, SubjectRef, ValueExpr,
+    AnaphoraRef, CraftMaterialSpec, FilterPredicate, KeywordKind, KeywordParam, KeywordSpec,
+    ObjectFilter, SharedProperty, StatBound, SubjectRef, ValueExpr,
 };
 use crate::v2::lexer::TokenKind;
 use crate::v2::parser::{PResult, TokenStream, opt, try_parse};
@@ -17,8 +17,11 @@ use crate::vocab::{lookup_card_type, lookup_color, lookup_supertype};
 /// Parse a typed [`KeywordKind`] (multi-word and single-word CR 702 keywords).
 pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
     const MULTI_WORD_KEYWORDS: &[(&[&str], KeywordKind)] = &[
+        (&["land", "casualty"], KeywordKind::LandCasualty),
         (&["first", "strike"], KeywordKind::FirstStrike),
         (&["double", "strike"], KeywordKind::DoubleStrike),
+        (&["double", "team"], KeywordKind::DoubleTeam),
+        (&["starting", "intensity"], KeywordKind::Intensity),
         (&["split", "second"], KeywordKind::SplitSecond),
         (&["cumulative", "upkeep"], KeywordKind::CumulativeUpkeep),
         (&["basic", "landcycling"], KeywordKind::BasicLandcycling),
@@ -29,6 +32,7 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         (&["level", "up"], KeywordKind::LevelUp),
         (&["aura", "swap"], KeywordKind::AuraSwap),
         (&["hidden", "agenda"], KeywordKind::HiddenAgenda),
+        (&["double", "agenda"], KeywordKind::DoubleAgenda),
         (&["read", "ahead"], KeywordKind::ReadAhead),
         (&["commander", "ninjutsu"], KeywordKind::NinjutsuCommander),
         (
@@ -42,7 +46,35 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
             &["more", "than", "meets", "the", "eye"],
             KeywordKind::MoreThanMeetsTheEye,
         ),
+        (&["beam", "me", "up"], KeywordKind::BeamMeUp),
         (&["living", "metal"], KeywordKind::LivingMetal),
+        (&["sticker", "kicker"], KeywordKind::StickerKicker),
+        (&["space", "sculptor"], KeywordKind::SpaceSculptor),
+        (&["bands", "with", "other"], KeywordKind::BandsWithOther),
+        (&["triple", "strike"], KeywordKind::TripleStrike),
+        (&["firstest", "strike"], KeywordKind::FirstestStrike),
+        (&["last", "strike"], KeywordKind::LastStrike),
+        (&["alpha", "strike"], KeywordKind::AlphaStrike),
+        (&["super", "haste"], KeywordKind::SuperHaste),
+        (&["art", "menace"], KeywordKind::ArtMenace),
+        (&["art", "rampage"], KeywordKind::ArtRampage),
+        (&["bedtime", "story"], KeywordKind::BedtimeStory),
+        (&["grazing", "type"], KeywordKind::GrazingType),
+        (&["best", "in", "show"], KeywordKind::BestInShow),
+        (&["just", "a", "second"], KeywordKind::JustASecond),
+        (&["library", "ninjutsu"], KeywordKind::LibraryNinjutsu),
+        (&["reverse", "miracle"], KeywordKind::ReverseMiracle),
+        (&["equipment", "swap"], KeywordKind::EquipmentSwap),
+        (&["assist", "kicker"], KeywordKind::AssistKicker),
+        (&["buddy", "list"], KeywordKind::BuddyList),
+        (
+            &["landwalk", "of", "your", "choice"],
+            KeywordKind::LandwalkOfChoice,
+        ),
+        (
+            &["protection", "from", "a", "color", "of", "your", "choice"],
+            KeywordKind::ProtectionFromColorOfChoice,
+        ),
     ];
     const BANG_KEYWORDS: &[(&[&str], KeywordKind)] = &[
         (&["for", "mirrodin"], KeywordKind::ForMirrodin),
@@ -90,8 +122,14 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
     // `nonbasic landwalk`, `legendary landwalk`, `artifact landwalk`, `basic landwalk`)
     {
         let lw_cp = ts.checkpoint();
-        if ts.eat_any_word(&["snow", "nonbasic", "legendary", "artifact", "basic"])
-            && let Some(nw) = ts.peek_word()
+        if ts.eat_any_word(&[
+            "snow",
+            "snow-covered",
+            "nonbasic",
+            "legendary",
+            "artifact",
+            "basic",
+        ]) && let Some(nw) = ts.peek_word()
             && nw.to_ascii_lowercase().ends_with("walk")
             && nw.len() > "walk".len()
         {
@@ -106,7 +144,49 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         return Err(ts.err("expected keyword"));
     };
     let low = w.to_ascii_lowercase();
-    let kind = match low.as_str() {
+    let kind = if let Some(kw) = lookup_single_word_keyword(&low) {
+        kw
+    } else {
+        match low.as_str() {
+            _ if (ts.vocab.lookup_subtype(&low).is_some() || lookup_card_type(&low).is_some())
+                && ts.eat_word("offering") =>
+            {
+                KeywordKind::Offering
+            }
+            other
+                if other.ends_with("cycling")
+                    && other.len() > "cycling".len()
+                    && parse_typecycling_prefix(
+                        &other[..other.len() - "cycling".len()],
+                        ts.vocab,
+                    )
+                    .is_some() =>
+            {
+                KeywordKind::Typecycling
+            }
+            other
+                if other.ends_with("walk")
+                    && other.len() > "walk".len()
+                    && parse_landwalk_prefix(
+                        None,
+                        &other[..other.len() - "walk".len()],
+                        ts.vocab,
+                    )
+                    .is_some() =>
+            {
+                KeywordKind::Landwalk
+            }
+            _ => {
+                ts.restore(cp);
+                return Err(ts.err("expected known MTG keyword"));
+            }
+        }
+    };
+    Ok(kind)
+}
+
+fn lookup_single_word_keyword(word: &str) -> Option<KeywordKind> {
+    let kind = match word {
         "flying" => KeywordKind::Flying,
         "deathtouch" => KeywordKind::Deathtouch,
         "haste" => KeywordKind::Haste,
@@ -169,6 +249,41 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         "evoke" => KeywordKind::Evoke,
         "bestow" => KeywordKind::Bestow,
         "ninjutsu" => KeywordKind::Ninjutsu,
+        "squirrellink" => KeywordKind::Squirrellink,
+        "augment" => KeywordKind::Augment,
+        "undeathtouch" => KeywordKind::Undeathtouch,
+        "knightlifelink" => KeywordKind::Knightlifelink,
+        "host" => KeywordKind::Host,
+        "daunt" => KeywordKind::Daunt,
+        "aggressive" => KeywordKind::Aggressive,
+        "forbidden" => KeywordKind::Forbidden,
+        "coststorm" => KeywordKind::Coststorm,
+        "bank" => KeywordKind::Bank,
+        "deworded" => KeywordKind::Deworded,
+        "tasty" => KeywordKind::Tasty,
+        "hope" => KeywordKind::Hope,
+        "tantrum" => KeywordKind::Tantrum,
+        "megalegendary" => KeywordKind::Megalegendary,
+        "upgrade" => KeywordKind::Upgrade,
+        "shackle" => KeywordKind::Shackle,
+        "scrycast" => KeywordKind::Scrycast,
+        "flashforward" => KeywordKind::Flashforward,
+        "multicleave" => KeywordKind::Multicleave,
+        "motivate" => KeywordKind::Motivate,
+        "reflect" => KeywordKind::Reflect,
+        "teach" => KeywordKind::Teach,
+        "spellmorph" => KeywordKind::Spellmorph,
+        "negamorph" => KeywordKind::Negamorph,
+        "proliferatelink" => KeywordKind::Proliferatelink,
+        "annihinfect" => KeywordKind::Annihinfect,
+        "nimble" => KeywordKind::Nimble,
+        "thoughtweft" => KeywordKind::Thoughtweft,
+        "positioning" => KeywordKind::Positioning,
+        "interplanar" => KeywordKind::Interplanar,
+        "spark" => KeywordKind::Spark,
+        "blurry" => KeywordKind::Blurry,
+        "denimwalk" => KeywordKind::Denimwalk,
+        "rangeling" => KeywordKind::Rangeling,
         "morph" => KeywordKind::Morph,
         "megamorph" => KeywordKind::Megamorph,
         "disguise" => KeywordKind::Disguise,
@@ -254,6 +369,10 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         "prowl" => KeywordKind::Prowl,
         "reinforce" => KeywordKind::Reinforce,
         "conspire" => KeywordKind::Conspire,
+        "planet" => KeywordKind::Planet,
+        "spaceship" => KeywordKind::Spaceship,
+        "four-faced" => KeywordKind::FourFaced,
+        "legacy" => KeywordKind::Legacy,
         "devour" => KeywordKind::Devour,
         "scavenge" => KeywordKind::Scavenge,
         "unleash" => KeywordKind::Unleash,
@@ -285,26 +404,11 @@ pub fn parse_keyword_kind(ts: &mut TokenStream<'_>) -> PResult<KeywordKind> {
         "storied" => KeywordKind::Storied,
         "tiered" => KeywordKind::Tiered,
         "web-slinging" => KeywordKind::WebSlinging,
-        _ if (ts.vocab.lookup_subtype(&low).is_some() || lookup_card_type(&low).is_some())
-            && ts.eat_word("offering") =>
-        {
-            KeywordKind::Offering
-        }
-        other
-            if other.ends_with("cycling")
-                && other.len() > "cycling".len()
-                && parse_typecycling_prefix(&other[..other.len() - "cycling".len()], ts.vocab)
-                    .is_some() =>
-        {
-            KeywordKind::Typecycling
-        }
-        other if other.ends_with("walk") && other.len() > "walk".len() => KeywordKind::Landwalk,
-        _ => {
-            ts.restore(cp);
-            return Err(ts.err("expected known MTG keyword"));
-        }
+        "intensity" => KeywordKind::Intensity,
+        "specialize" => KeywordKind::Specialize,
+        _ => return None,
     };
-    Ok(kind)
+    Some(kind)
 }
 
 fn parse_typecycling_prefix(
@@ -317,9 +421,21 @@ fn parse_typecycling_prefix(
             ..Default::default()
         });
     }
+    if let Some(st) = lookup_supertype(prefix) {
+        return Some(ObjectFilter {
+            required_supertypes: st,
+            ..Default::default()
+        });
+    }
     if let Some(sub) = vocab.lookup_subtype(prefix) {
         return Some(ObjectFilter {
             subtypes: vec![sub.to_string()],
+            ..Default::default()
+        });
+    }
+    if let Some(kw) = lookup_single_word_keyword(prefix) {
+        return Some(ObjectFilter {
+            required_keywords: vec![kw],
             ..Default::default()
         });
     }
@@ -337,8 +453,12 @@ fn parse_landwalk_prefix(
             flt.any_types = CardTypeMask::LAND;
         }
         other => {
-            let sub = vocab.lookup_subtype(other)?;
-            flt.subtypes.push(sub.to_string());
+            if let Some(ct) = lookup_card_type(other) {
+                flt.any_types = ct;
+            } else {
+                let sub = vocab.lookup_subtype(other)?;
+                flt.subtypes.push(sub.to_string());
+            }
         }
     }
     if let Some(m) = mod_word {
@@ -352,7 +472,7 @@ fn parse_landwalk_prefix(
             "legendary" => {
                 flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::LEGENDARY);
             }
-            "snow" => {
+            "snow" | "snow-covered" => {
                 flt.required_supertypes = flt.required_supertypes.union(SupertypeMask::SNOW);
             }
             "artifact" => {
@@ -456,7 +576,7 @@ fn parse_keyword_spec_inner(
             let low1 = w1.to_ascii_lowercase();
             if matches!(
                 low1.as_str(),
-                "snow" | "nonbasic" | "legendary" | "artifact" | "basic"
+                "snow" | "snow-covered" | "nonbasic" | "legendary" | "artifact" | "basic"
             ) {
                 ts.next_word();
                 if let Some(w2) = ts.peek_word() {
@@ -498,6 +618,34 @@ fn parse_keyword_spec_inner(
             }
         }
         ts.restore(lw_cp);
+    }
+    // Capture `<subtype/card-type> offering` losslessly into `KeywordParam::Filter`.
+    {
+        let off_cp = ts.checkpoint();
+        if let Some(w) = ts.peek_word() {
+            let low = w.to_ascii_lowercase();
+            let flt_opt = if let Some(ct) = lookup_card_type(&low) {
+                Some(ObjectFilter {
+                    all_types: ct,
+                    ..Default::default()
+                })
+            } else {
+                ts.vocab.lookup_subtype(&low).map(|sub| ObjectFilter {
+                    subtypes: vec![sub.to_string()],
+                    ..Default::default()
+                })
+            };
+            if let Some(flt) = flt_opt {
+                ts.next_word();
+                if ts.eat_word("offering") {
+                    return Ok(KeywordSpec {
+                        kind: KeywordKind::Offering,
+                        param: Some(KeywordParam::Filter(Box::new(flt))),
+                    });
+                }
+            }
+        }
+        ts.restore(off_cp);
     }
     let kind = parse_keyword_kind(ts)?;
     let param = match kind {
@@ -621,6 +769,10 @@ fn parse_keyword_spec_inner(
                     .map(KeywordParam::Number)
             }
         }
+        KeywordKind::Intensity => ts
+            .next_number(false)
+            .and_then(|n| u16::try_from(n).ok())
+            .map(KeywordParam::Number),
         KeywordKind::Devour => parse_x_bound_or_number(ts).or_else(|| {
             // `Devour <filter> <N|X>` (e.g. `Devour artifact 1`)
             let dcp = ts.checkpoint();
@@ -664,6 +816,9 @@ fn parse_keyword_spec_inner(
         | KeywordKind::Bestow
         | KeywordKind::Ninjutsu
         | KeywordKind::NinjutsuCommander
+        | KeywordKind::Augment
+        | KeywordKind::Undeathtouch
+        | KeywordKind::Host
         | KeywordKind::Morph
         | KeywordKind::Megamorph
         | KeywordKind::Disguise
@@ -695,12 +850,28 @@ fn parse_keyword_spec_inner(
         | KeywordKind::LevelUp
         | KeywordKind::Scavenge
         | KeywordKind::Freerunning
+        | KeywordKind::Specialize
         | KeywordKind::MoreThanMeetsTheEye
         | KeywordKind::Replicate
         | KeywordKind::Sneak
         | KeywordKind::Mayhem
         | KeywordKind::Transmute
-        | KeywordKind::WebSlinging => {
+        | KeywordKind::WebSlinging
+        | KeywordKind::BeamMeUp
+        | KeywordKind::StickerKicker
+        | KeywordKind::Shackle
+        | KeywordKind::Scrycast
+        | KeywordKind::Flashforward
+        | KeywordKind::Multicleave
+        | KeywordKind::Motivate
+        | KeywordKind::Reflect
+        | KeywordKind::LibraryNinjutsu
+        | KeywordKind::Teach
+        | KeywordKind::Spellmorph
+        | KeywordKind::ReverseMiracle
+        | KeywordKind::EquipmentSwap
+        | KeywordKind::Negamorph
+        | KeywordKind::AssistKicker => {
             let _ = ts.eat_em_dash();
             opt(ts, parse_cost_list).map(KeywordParam::Cost)
         }
@@ -713,6 +884,7 @@ fn parse_keyword_spec_inner(
                 (&["a", "tapped", "fish"], GiftKind::TappedFish),
                 (&["an", "octopus"], GiftKind::Octopus),
                 (&["an", "extra", "turn"], GiftKind::ExtraTurn),
+                (&["the", "monarchy"], GiftKind::Monarchy),
             ];
             GIFT_PHRASES
                 .iter()
@@ -731,14 +903,21 @@ fn parse_keyword_spec_inner(
             }
         }
         KeywordKind::Craft => {
-            // `Craft with [one or more | two | four or more] [<filter>, ...] {cost}`
+            // `Craft with [one or more | two | four or more | six] [<filter>, ...] {cost}`
             if ts.eat_word("with") {
-                let count_cp = ts.checkpoint();
-                if ts.next_number(false).is_some() {
-                    let _ = ts.eat_phrase(&["or", "more"]);
-                } else {
-                    ts.restore(count_cp);
-                }
+                let parse_craft_count = |ts: &mut TokenStream<'_>| -> (u8, Option<u8>) {
+                    let count_cp = ts.checkpoint();
+                    if let Some(n) = ts.next_number(false)
+                        && let Ok(n_u8) = u8::try_from(n.max(1))
+                    {
+                        let or_more = ts.eat_phrase(&["or", "more"]);
+                        (n_u8, (!or_more).then_some(n_u8))
+                    } else {
+                        ts.restore(count_cp);
+                        (1u8, Some(1u8))
+                    }
+                };
+                let (min_count, max_count) = parse_craft_count(ts);
                 let first_flt = if ts.eat_phrase(&["that", "share", "a", "card", "type"]) {
                     ObjectFilter {
                         predicates: vec![FilterPredicate::SharesPropertyWith {
@@ -751,35 +930,40 @@ fn parse_keyword_spec_inner(
                 } else {
                     opt(ts, parse_object_filter).unwrap_or_default()
                 };
-                let mut flts = vec![first_flt];
+                let mut materials = vec![CraftMaterialSpec {
+                    min_count,
+                    max_count,
+                    filter: first_flt,
+                }];
                 loop {
                     let ccp = ts.checkpoint();
                     let had_comma = ts.eat_comma();
                     let had_and = ts.eat_word("and");
-                    if (had_comma || had_and)
-                        && let Ok(next_flt) = try_parse(ts, parse_object_filter)
-                    {
-                        flts.push(next_flt);
-                        continue;
+                    if had_comma || had_and {
+                        let (next_min, next_max) = parse_craft_count(ts);
+                        if let Ok(next_flt) = try_parse(ts, parse_object_filter) {
+                            materials.push(CraftMaterialSpec {
+                                min_count: next_min,
+                                max_count: next_max,
+                                filter: next_flt,
+                            });
+                            continue;
+                        }
                     }
                     ts.restore(ccp);
                     break;
                 }
                 let costs = opt(ts, parse_cost_list).unwrap_or_default();
-                let flt = if flts.len() == 1 {
-                    flts.remove(0)
-                } else {
-                    ObjectFilter {
-                        predicates: vec![FilterPredicate::AnyOf(flts)],
-                        ..Default::default()
-                    }
-                };
-                Some(KeywordParam::FilterAndCost(Box::new(flt), costs))
+                Some(KeywordParam::Craft {
+                    cost: costs,
+                    materials,
+                })
             } else {
                 None
             }
         }
         KeywordKind::Casualty
+        | KeywordKind::LandCasualty
         | KeywordKind::Crew
         | KeywordKind::Saddle
         | KeywordKind::Toxic
@@ -807,7 +991,9 @@ fn parse_keyword_spec_inner(
         | KeywordKind::Soulshift
         | KeywordKind::Firebending
         | KeywordKind::Teamwork
-        | KeywordKind::Amplify => parse_x_bound_or_number(ts),
+        | KeywordKind::Amplify
+        | KeywordKind::ArtRampage
+        | KeywordKind::Spaceship => parse_x_bound_or_number(ts),
         KeywordKind::Splice => {
             if ts.eat_word("onto")
                 && let Ok(flt) = try_parse(ts, parse_object_filter)
@@ -829,12 +1015,41 @@ fn parse_keyword_spec_inner(
         KeywordKind::Enchant => {
             if ts.eat_any_word(&["player", "opponent"]) {
                 None
+            } else if ts.eat_word("zone") {
+                Some(KeywordParam::EnchantAnyZone)
+            } else if let Some(z) = opt(ts, crate::v2::filter::parse_zone_ref) {
+                Some(KeywordParam::EnchantZone(z))
             } else {
-                opt(ts, parse_object_filter).map(|f| KeywordParam::Filter(Box::new(f)))
+                let mult_cp = ts.checkpoint();
+                if let Some(n) = ts
+                    .next_number(false)
+                    .and_then(|v| u8::try_from(v).ok())
+                    .filter(|&v| v >= 2)
+                    && let Ok(flt) = try_parse(ts, parse_object_filter)
+                {
+                    Some(KeywordParam::EnchantMultiple {
+                        count: n,
+                        filter: Box::new(flt),
+                    })
+                } else {
+                    ts.restore(mult_cp);
+                    opt(ts, parse_object_filter).map(|mut f| {
+                        if ts.eat_phrase(&["on", "the", "stack"]) {
+                            f.zones.push(crate::v2::ir::ZoneRef {
+                                zone: crate::v2::ir::ZoneKind::Stack,
+                                owner: crate::v2::ir::ZoneOwner::Any,
+                            });
+                        }
+                        KeywordParam::Filter(Box::new(f))
+                    })
+                }
             }
         }
         KeywordKind::Champion => {
             let _ = ts.eat_any_word(&["a", "an"]);
+            opt(ts, parse_object_filter).map(|f| KeywordParam::Filter(Box::new(f)))
+        }
+        KeywordKind::BandsWithOther => {
             opt(ts, parse_object_filter).map(|f| KeywordParam::Filter(Box::new(f)))
         }
         KeywordKind::Partner => {
@@ -846,14 +1061,30 @@ fn parse_keyword_spec_inner(
                 None
             };
             allow_commas.and_then(|commas| {
-                let mut parts = Vec::new();
-                while let Some(w) = ts.next_word() {
-                    parts.push(w);
-                    if commas && ts.eat_comma() {
-                        parts.push(",");
+                let start = ts.peek()?.span.start;
+                let mut end = start;
+                let mut consumed = false;
+                while let Some(tok) = ts.peek() {
+                    let ok = match tok.kind {
+                        TokenKind::Word(_) | TokenKind::Number(_) => true,
+                        TokenKind::Comma if commas => matches!(
+                            ts.peek_n(1).map(|next| &next.kind),
+                            Some(TokenKind::Word(_) | TokenKind::Number(_))
+                        ),
+                        _ => false,
+                    };
+                    if !ok {
+                        break;
                     }
+                    end = tok.span.end;
+                    consumed = true;
+                    ts.next_tok();
                 }
-                (!parts.is_empty()).then(|| KeywordParam::PartnerName(parts.join(" ")))
+                consumed
+                    .then(|| ts.source.get(start..end).map(str::trim))
+                    .flatten()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| KeywordParam::PartnerName(s.to_string()))
             })
         }
         _ => None,
@@ -902,9 +1133,34 @@ fn mana_value_filter_param(op: CompareOp, value: ValueExpr) -> KeywordParam {
             stat: StatKind::ManaValue,
             op,
             value: Box::new(value),
+            total: false,
+            base: false,
         }],
         ..Default::default()
     }))
+}
+
+fn eat_sticker_kind_kw(ts: &mut TokenStream<'_>) -> Option<crate::v2::ir::StickerKind> {
+    if ts.eat_phrase(&["name", "sticker"]) {
+        Some(crate::v2::ir::StickerKind::Name)
+    } else if ts.eat_phrase(&["art", "sticker"]) {
+        Some(crate::v2::ir::StickerKind::Art)
+    } else if ts.eat_phrase(&["ability", "sticker"]) {
+        Some(crate::v2::ir::StickerKind::Ability)
+    } else {
+        None
+    }
+}
+
+fn parse_small_word_count(s: &str) -> Option<u8> {
+    match s {
+        "one" | "1" => Some(1),
+        "two" | "2" => Some(2),
+        "three" | "3" => Some(3),
+        "four" | "4" => Some(4),
+        "five" | "5" => Some(5),
+        _ => s.parse::<u8>().ok().filter(|&n| n > 0),
+    }
 }
 
 fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
@@ -913,6 +1169,59 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
     }
     if ts.eat_word("everything") {
         return Some(KeywordParam::Everything);
+    }
+    if ts.eat_phrase(&["the", "artist", "of", "your", "choice"]) {
+        return Some(KeywordParam::ArtistOfYourChoice);
+    }
+    if ts.eat_word("watermarks") {
+        return Some(KeywordParam::Watermarks);
+    }
+    if ts.eat_phrase(&["die", "rolls"]) {
+        return Some(KeywordParam::DieRolls);
+    }
+    if ts.eat_phrase(&["enemy-colored", "multicolored"]) {
+        return Some(KeywordParam::EnemyColoredMulticolored);
+    }
+    if ts.eat_phrase(&["black", "borders"]) {
+        return Some(KeywordParam::BlackBorders);
+    }
+    {
+        let ncp = ts.checkpoint();
+        if ts.eat_phrase(&["names", "that", "start", "with"])
+            && ts.eat_phrase(&["the", "same", "letter", "as"])
+            && ts.eat_any_word(&["a", "an"])
+            && let Some(crate::v2::ir::StickerKind::Name) = eat_sticker_kind_kw(ts)
+            && ts.eat_word("on")
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_subject_ref),
+                Ok(crate::v2::ir::SubjectRef::Anaphora(
+                    crate::v2::ir::AnaphoraRef::It
+                ))
+            )
+        {
+            return Some(KeywordParam::NamesStartingWithStickerLetter);
+        }
+        ts.restore(ncp);
+    }
+    if ts.eat_phrase(&["even", "collector", "numbers"]) {
+        return Some(KeywordParam::CollectorNumberParity { even: true });
+    }
+    if ts.eat_phrase(&["odd", "collector", "numbers"]) {
+        return Some(KeywordParam::CollectorNumberParity { even: false });
+    }
+    // `from two-word names` / `<N>-word names`
+    {
+        let wcp = ts.checkpoint();
+        if let Some(w) = ts.peek_word()
+            && let Some(prefix) = w.to_ascii_lowercase().strip_suffix("-word")
+            && let Some(n) = parse_small_word_count(prefix)
+        {
+            ts.next_tok();
+            if ts.eat_word("names") {
+                return Some(KeywordParam::WordCountInName(n));
+            }
+        }
+        ts.restore(wcp);
     }
     // `from each color among <flt>` / `from each color` (defer relative clauses like `each color that's not ...`)
     {
@@ -928,7 +1237,7 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
             if ts.eat_word("among")
                 && let Ok(flt) = try_parse(ts, parse_object_filter)
             {
-                return Some(KeywordParam::Filter(Box::new(flt)));
+                return Some(KeywordParam::ColorsAmong(Box::new(flt)));
             }
             return Some(KeywordParam::Color(all_colors()));
         }
@@ -1113,6 +1422,14 @@ fn parse_from_clause(ts: &mut TokenStream<'_>) -> Option<KeywordParam> {
         return Some(KeywordParam::Color(colors));
     }
     ts.restore(cp);
+    if ts.eat_phrase(&["loose", "lips"]) {
+        return Some(KeywordParam::Filter(Box::new(ObjectFilter {
+            predicates: vec![FilterPredicate::HasArtFeature(
+                crate::v2::ir::ArtFeature::OpenMouthLooseLips,
+            )],
+            ..Default::default()
+        })));
+    }
     let mut first = opt(ts, parse_object_filter)?;
     attach_protection_filter_tails(ts, &mut first);
     let mut filters = vec![first];

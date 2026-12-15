@@ -236,7 +236,7 @@ fn is_digest(value: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 fn decode_inputs(bytes: &[u8]) -> Result<Inputs, String> {
-    if digest(bytes) != INPUTS_SHA256 {
+    if crate::ordinary_game::embedded_json_digest(bytes) != INPUTS_SHA256 {
         return Err("optional-payment compiled input authority mismatch".into());
     }
     let inputs: Inputs = serde_json::from_slice(bytes)

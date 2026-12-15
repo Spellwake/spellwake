@@ -21,8 +21,8 @@ export const option = style({
 });
 export const reason = style({
   display: "block",
-  marginTop: 3,
-  font: 'italic 18px/1.15 "Iowan Old Style",Georgia,serif',
+  marginTop: 4,
+  font: 'italic 18px/1.2 "Lora", Georgia, serif',
   color: "#d1c8ac",
   textShadow: "0 1px 2px #000",
 });

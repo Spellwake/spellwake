@@ -12,6 +12,7 @@ import {
   computeSurgeWindowStarting,
   generateCatalogSqlSeed,
   openSealedProduct,
+  productLineToModelKind,
   quoteSmoothV2SealedProduct,
   resolveMtgjsonCardFinish,
   windowUnitPriceCoins,
@@ -24,12 +25,20 @@ const TEST_SEED_B =
   "ffeeddccbbaa99887766554433221100908f7e6d5c4b3a291807f6e5d4c3b2a1";
 
 describe("universal MTG sealed product catalog & mint-on-open engine", () => {
-  test("covers every single one of the 22 product lines and all 11 3D models", () => {
+  test("covers every single one of the 22 product lines and all 16 3D models across curated and imported products", () => {
     const linesPresent = new Set(
       UNIVERSAL_SEALED_CATALOG_LIST.map((item) => item.productLine),
     );
+    const imported = compileMtgjsonSetToSealedProducts({
+      code: "TST",
+      name: "Test Expansion",
+      sealedProduct: [
+        { name: "Planeswalker Deck", category: "deck", subtype: "planeswalker" },
+        { name: "Middle-earth Scene Box", category: "box_set" },
+      ],
+    });
     const modelsPresent = new Set(
-      UNIVERSAL_SEALED_CATALOG_LIST.map((item) => item.physicalModelKind),
+      [...UNIVERSAL_SEALED_CATALOG_LIST, ...imported].map((item) => item.physicalModelKind),
     );
     for (const line of SEALED_PRODUCT_LINES) {
       expect(linesPresent.has(line)).toBe(true);
@@ -232,6 +241,10 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
 
     // "Showcase" / "Slipcase" must never misclassify as wholesale sealed_case.
     expect(classifyMtgjsonProductLine("box_set", undefined, "Foundations Showcase Slipcase")).toBe("box_set");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Modern Horizons 3 Play Booster")).toBe("play_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Champions of Kamigawa Draft Booster")).toBe("draft_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Foundations Collector Booster")).toBe("collector_booster");
+    expect(classifyMtgjsonProductLine(undefined, undefined, "Foundations Booster Box")).toBe("booster_box");
 
     // Collector boosters emit foil commons/uncommons (never nonfoil).
     const neo = openSealedProduct(UNIVERSAL_SEALED_CATALOG, "neo_collector_booster", { seedHex: seed1 });
@@ -314,6 +327,27 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     expect(
       resolveMtgjsonCardFinish({ promoTypes: ["manafoil"], sheetFoil: true }),
     ).toEqual({ finishKind: "pattern_foil", patternKind: "mana_foil" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["confettifoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "confetti" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["oilslick"], sheetFoil: true }),
+    ).toEqual({ finishKind: "oil_slick" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["textured"], sheetFoil: true }),
+    ).toEqual({ finishKind: "textured" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["raisedfoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "raised_foil" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["ripplefoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "ripple" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["firstplacefoil"], sheetFoil: true }),
+    ).toEqual({ finishKind: "first_place" });
+    expect(
+      resolveMtgjsonCardFinish({ promoTypes: ["silverscroll"], sheetFoil: true }),
+    ).toEqual({ finishKind: "silver_scroll" });
     const idx = compileMtgjsonSetListToIndex([
       {
         code: "KLD",
@@ -332,6 +366,79 @@ describe("universal MTG sealed product catalog & mint-on-open engine", () => {
     ]);
     expect(idx[0]?.productLine).toBe("prerelease_pack");
     expect(idx[0]?.physicalModelKind).toBe("prerelease_pack");
-    expect(idx[0]?.basePriceCoins).toBe(6500);
+    expect(idx[0]?.basePriceCoins).toBe(6000);
+
+    // Bulk discounts & Collector Box pack-equivalent parity
+    const bulkIdx = compileMtgjsonSetListToIndex([
+      {
+        code: "FDN",
+        name: "Foundations",
+        type: "core",
+        releaseDate: "2024-11-15",
+        sealedProduct: [
+          {
+            uuid: "fdn-bundle-1",
+            name: "Foundations Bundle",
+            category: "bundle",
+            subtype: "bundle",
+          },
+          {
+            uuid: "fdn-gift-1",
+            name: "Foundations Gift Bundle",
+            category: "bundle",
+            subtype: "gift_bundle",
+          },
+          {
+            uuid: "fdn-box-1",
+            name: "Foundations Play Booster Box",
+            category: "booster_box",
+            subtype: "play",
+            contents: { sealed: [{ count: 36, name: "Foundations Play Booster", set: "fdn", uuid: "p" }] },
+          },
+          {
+            uuid: "fdn-cbox-1",
+            name: "Foundations Collector Booster Box",
+            category: "booster_box",
+            subtype: "collector",
+            contents: { sealed: [{ count: 12, name: "Foundations Collector Booster", set: "fdn", uuid: "c" }] },
+          },
+        ],
+      },
+    ]);
+    const byTitle = (t: string) => bulkIdx.find((e) => e.title === t);
+    expect(byTitle("Foundations Bundle")?.basePriceCoins).toBe(8550); // 5% off 9,000
+    expect(byTitle("Foundations Gift Bundle")?.basePriceCoins).toBe(13300); // 5% off 14,000
+    expect(byTitle("Foundations Play Booster Box")?.basePriceCoins).toBe(32400); // 10% off 36,000
+    expect(byTitle("Foundations Play Booster Box")?.packEquivalentUnits).toBe(36);
+    expect(byTitle("Foundations Collector Booster Box")?.basePriceCoins).toBe(54000); // 10% off 60,000
+    expect(byTitle("Foundations Collector Booster Box")?.packEquivalentUnits).toBe(60);
+    expect(byTitle("Foundations Gift Bundle")?.physicalModelKind).toBe("bundle_box");
+  });
+
+  test("routes classic Starter Decks, Secret Lair Bundles, Commander/Precon Decks, Toolkits, and Draft Nights accurately with title-only input", () => {
+    const cases: readonly [string, string, string][] = [
+      ["Alpha Starter Deck", "tournament_pack", "vintage_deck_box"],
+      ["Ravnica Tournament Pack", "tournament_pack", "vintage_deck_box"],
+      ["Secret Lair Bundle April Superdrop Full of Foils", "secret_lair", "secret_lair_sleeve"],
+      ["Secret Lair Drop Dandân Deck", "secret_lair", "secret_lair_sleeve"],
+      ["Secret Lair Commander Deck Angels They're Just Like Us", "commander_deck", "commander_precon_box"],
+      ["Warhammer 40,000 Commander Deck Forces of the Imperium", "commander_deck", "commander_precon_box"],
+      ["Tenth Edition Theme Deck Arcanis's Guile", "precon_deck", "vintage_deck_box"],
+      ["Duel Decks: Elves vs. Goblins", "duel_deck", "starter_kit_box"],
+      ["Amonkhet Deck Builder's Toolkit", "bundle", "bundle_box"],
+      ["Foundations Gift Bundle", "gift_bundle", "bundle_box"],
+      ["Lorwyn Eclipsed Draft Night", "multiplayer_box", "multiplayer_board_box"],
+      ["Planechase Anthology", "multiplayer_box", "multiplayer_board_box"],
+      ["Ravnica: Clue Edition", "multiplayer_box", "multiplayer_board_box"],
+      ["Amonkhet Booster Battle Pack", "starter_kit", "starter_kit_box"],
+      ["Double Masters Box Topper Pack", "promo_pack", "booster_pack"],
+      ["Tarkir: Dragonstorm Prerelease Booster Abzan", "play_booster", "booster_pack"],
+      ["Ravnica Allegiance Mythic Edition", "booster_box", "booster_box"],
+    ];
+    for (const [title, expectedLine, expectedModel] of cases) {
+      const line = classifyMtgjsonProductLine(undefined, undefined, title);
+      expect(line, `productLine for "${title}"`).toBe(expectedLine);
+      expect(productLineToModelKind(line), `modelKind for "${title}"`).toBe(expectedModel);
+    }
   });
 });

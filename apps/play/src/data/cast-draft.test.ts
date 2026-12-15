@@ -392,6 +392,16 @@ describe("a modal spell (MC-01 to MC-06)", () => {
     });
   });
 
+  test("Back returns to the single chosen mode and changing it offers only new targets", () => {
+    const damage = draftOf(chooseCastMode([abrade], choosing, 0));
+    const edit = draftOf(backCast(damage));
+    expect(edit).toMatchObject({ stage: "mode", modes: [0] });
+    expect(canGoBack(edit)).toBe(false);
+    const destroy = draftOf(chooseCastMode([abrade], edit, 1));
+    expect(castTargets([abrade], destroy)).toEqual([ball]);
+    expect(destroy.targets).toEqual([null]);
+  });
+
   test("the target sends the cast with the mode and its target together", () => {
     const destroy = draftOf(chooseCastMode([abrade], choosing, 1));
     const step = chooseCastTarget([abrade], destroy, ball);
@@ -577,7 +587,8 @@ describe("a spell that asks for two modes (MM-00 to MM-07)", () => {
     );
     expect(targeting).toMatchObject({ stage: "target", step: 0 });
     expect(currentStep(quiet, targeting)?.ask).toBe("Choose a permanent");
-    expect(canGoBack(targeting)).toBe(false);
+    expect(canGoBack(targeting)).toBe(true);
+    expect(draftOf(backCast(targeting))).toMatchObject({ stage: "mode", modes: [1, 3] });
     const step = chooseCastTarget(quiet, targeting, island);
     expect(step).toMatchObject({
       kind: "submit",
@@ -627,11 +638,22 @@ describe("a spell that asks for two modes (MM-00 to MM-07)", () => {
       expect(currentStep(loud, second)?.ask).toBe("Choose a permanent");
       const again = draftOf(backCast(second));
       expect(again).toMatchObject({ step: 0, targets: [boltSpell, null] });
-      expect(canGoBack(again)).toBe(false);
+      expect(canGoBack(again)).toBe(true);
       // Another spell replaces the first choice and goes on.
       expect(draftOf(chooseCastTarget(loud, again, growthSpell))).toMatchObject(
         { step: 1, targets: [growthSpell, null] },
       );
+    });
+
+    test("editing modes keeps retained targets and never transfers one to a different effect", () => {
+      const second = draftOf(chooseCastTarget(loud, first, boltSpell));
+      const editing = draftOf(backCast(draftOf(backCast(second))));
+      expect(editing.stage).toBe("mode");
+      const retained = draftOf(confirmCastModes(loud, mark(loud, editing, 1, 3)));
+      expect(retained.targets).toEqual([boltSpell]);
+      const changed = draftOf(confirmCastModes(loud, mark(loud, editing, 0, 3)));
+      expect(changed.targets).toEqual([null]);
+      expect(castTargets(loud, changed)).toContainEqual(island);
     });
 
     test("the last target casts, each mode with its own target", () => {
@@ -757,13 +779,16 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     expect(confirmShares(offers, zero)).toEqual({ kind: "ignored" });
   });
 
-  test("the first target takes everything; each further one takes one from a target that can spare it (DC-02 to DC-06)", () => {
+  test("each newly pressed target takes 1 point up to the total (DC-02 to DC-06)", () => {
     const one = press(zero, elf);
-    expect(amounts(one)).toEqual([3]);
+    expect(amounts(one)).toEqual([1]);
+    expect(canConfirmShares(offers, one)).toBe(false);
     const two = press(one, grizzly);
-    expect(amounts(two)).toEqual([2, 1]);
+    expect(amounts(two)).toEqual([1, 1]);
+    expect(canConfirmShares(offers, two)).toBe(false);
     const three = press(two, angel);
     expect(amounts(three)).toEqual([1, 1, 1]);
+    expect(canConfirmShares(offers, three)).toBe(true);
     // A fourth target is not offered.
     expect(canAddShare(offers, three, alex)).toBe(false);
     expect(toggleShare(offers, three, alex)).toEqual({ kind: "ignored" });
@@ -775,20 +800,25 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     expect(amounts(removed)).toEqual([1, 1]);
     expect(sharedOut(removed)).toBe(2);
     expect(canConfirmShares(offers, removed)).toBe(false);
-    const two = press(zero, elf, grizzly);
+    const two = draftOf(adjustShare(offers, press(zero, elf, grizzly), elf, 1));
+    expect(amounts(two)).toEqual([2, 1]);
     const alone = press(two, elf);
     expect(alone.shares).toEqual([{ target: grizzly, amount: 1 }]);
-    // Chosen again, it takes what was left over.
+    // Chosen again, it starts with 1 so additional targets or + can assign the rest.
     expect(press(alone, elf).shares).toEqual([
       { target: grizzly, amount: 1 },
-      { target: elf, amount: 2 },
+      { target: elf, amount: 1 },
     ]);
     expect(press(press(zero, elf), elf).shares).toEqual([]);
   });
 
-  test("minus returns one; plus takes what is left before it takes from another (DC-04)", () => {
-    const two = press(zero, elf, grizzly);
-    expect(canShareMinus(offers, two, grizzly)).toBe(false);
+  test("minus returns one or removes a target at 1; plus takes what is left before it takes from another (DC-04)", () => {
+    const two = draftOf(adjustShare(offers, press(zero, elf, grizzly), elf, 1));
+    expect(amounts(two)).toEqual([2, 1]);
+    expect(canShareMinus(offers, two, grizzly)).toBe(true);
+    expect(draftOf(adjustShare(offers, two, grizzly, -1)).shares).toEqual([
+      { target: elf, amount: 2 },
+    ]);
     expect(canSharePlus(offers, two, elf)).toBe(false);
     expect(adjustShare(offers, two, elf, 1)).toEqual({ kind: "ignored" });
     expect(amounts(draftOf(adjustShare(offers, two, grizzly, 1)))).toEqual([
@@ -802,13 +832,20 @@ describe("a divided amount (DC-00 to DC-11)", () => {
     ]);
     const three = press(zero, elf, grizzly, angel);
     for (const target of [elf, grizzly, angel]) {
-      expect(canShareMinus(offers, three, target)).toBe(false);
+      expect(canShareMinus(offers, three, target)).toBe(true);
       expect(canSharePlus(offers, three, target)).toBe(false);
     }
+    expect(draftOf(adjustShare(offers, three, angel, -1)).shares).toEqual([
+      { target: elf, amount: 1 },
+      { target: grizzly, amount: 1 },
+    ]);
   });
 
   test("Confirm casts at the chosen targets and carries the shares for the game's question (DC-10)", () => {
-    const step = confirmShares(offers, press(zero, grizzly, alex));
+    const assigned = draftOf(
+      adjustShare(offers, press(zero, grizzly, alex), grizzly, 1),
+    );
+    const step = confirmShares(offers, assigned);
     expect(step).toMatchObject({
       kind: "submit",
       // In the game's own order of targets, not the order pressed.
@@ -939,9 +976,10 @@ describe("the preview's two-mode, two-target and divided spells", () => {
     const zero = draftOf(beginCast([offer], offer.source));
     const guide = offer.divide!.targets[0]!;
     const one = draftOf(toggleShare([offer], zero, guide));
+    const two = draftOf(toggleShare([offer], one, alex));
     const step = confirmShares(
       [offer],
-      draftOf(toggleShare([offer], one, alex)),
+      draftOf(adjustShare([offer], two, guide, 1)),
     );
     if (step.kind !== "submit" || !step.division) throw new Error("Not sent.");
     if (step.action.kind !== "cast-with-resources") throw new Error("Wrong.");

@@ -38,7 +38,7 @@ fn all_real_madness_cards_discard_then_pay_the_printed_price_and_resolve() {
         let Some(bound) = registry.resolve(&id) else {
             continue;
         };
-        let Some(cost) = bound.instruction.madness.as_ref() else {
+        let Some(cost) = bound.instruction.madness.as_ref().map(|m| &m.mana) else {
             continue;
         };
         let text = without_reminder(row.faces[0].oracle_text.as_deref().unwrap()).unwrap();

@@ -21,6 +21,7 @@ mod input_codec;
 pub(in crate::native_game) mod projection;
 mod replies;
 mod wire_audit;
+mod wire_parity;
 use fixture::*;
 
 fn shape_basis() -> GameBasis {
@@ -124,7 +125,7 @@ fn action_state() -> GameState {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -160,7 +161,7 @@ fn action_state() -> GameState {
                                 amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                     spellwake_engine::program::ValueExpr::literal(1),
                                 ),
-                                exile_if_dies: false,
+                                exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                             },
                         ))],
                     ),

@@ -1,30 +1,62 @@
+import { COIN_ICON_SRC } from "../lib/coin-asset";
 import {
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   type ReactElement,
   type RefObject,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
-import { parseAsString, useQueryState } from "nuqs";
-import { Dialog } from "@spellwake/ui";
+import { parseAsString, useQueryStates } from "nuqs";
+import type { ActiveSessionResponse } from "@spellwake/application-contracts";
+import { Dialog, toast } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
-import { useDeviceClass } from "../lib/display-scale";
+import { ownerBearer } from "../data/account";
+import { tableInviteLocation } from "../data/table-invite";
 import {
-  MessagesPanel,
-  type MessagesView,
+  preloadImageUrl,
+  usePrefetchPublicPlayerIdentities,
+} from "../account/player-portrait";
+import { useSocialPeople, useSocialStatus } from "../data/social";
+import { useDeviceClass } from "../lib/display-scale";
+import type {
+  ActiveLobbyInviteTarget,
+  MessagesView,
 } from "../routes/messages/MessagesPanel";
 import { useConnectedMessaging } from "./connected-messaging";
-import { useDemoMessaging } from "./demo-messaging";
 import type { MessagingSource } from "./messaging-sources";
 import { useConnectedUpdates } from "./connected-updates";
-import { useDemoUpdates } from "./demo-updates";
 import type { UpdatesSource } from "./updates-source";
 import { tradePath } from "../trade/trade-sources";
 
+const LazyMessagesPanel = lazy(() =>
+  import("../routes/messages/MessagesPanel").then((m) => ({
+    default: m.MessagesPanel,
+  })),
+);
+
 /** `?messages=` carries what Messages shows: a person, Requests, Find People, or the first friend. */
 export function useMessagesParam() {
-  return useQueryState("messages", parseAsString);
+  const [params, setParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
+  const setMessages = useCallback(
+    (
+      next: string | null,
+      options?: Parameters<typeof setParams>[1],
+    ) =>
+      setParams(
+        next !== null ? { messages: next, player: null } : { messages: null },
+        options,
+      ),
+    [setParams],
+  );
+  return [params.messages, setMessages] as const;
 }
 const viewOf = (value: string, source: MessagingSource): MessagesView => {
   if (value === "updates") return { kind: "updates" };
@@ -41,66 +73,138 @@ function Host({
   source,
   updates,
   trigger,
+  activeLobby,
+  onInviteToTable,
 }: {
   value: string;
   source: MessagingSource;
   updates: UpdatesSource;
   trigger: RefObject<HTMLElement | null>;
+  activeLobby: ActiveLobbyInviteTarget | null;
+  onInviteToTable: ((personId: string, personName: string) => Promise<void>) | null;
 }): ReactElement {
   const [, setValue] = useMessagesParam();
+  const [, setOverlayParams] = useQueryStates({
+    messages: parseAsString,
+    player: parseAsString,
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const isPhone = useDeviceClass() === "phone";
+  const inLiveSession =
+    location.pathname.startsWith("/match") ||
+    location.pathname.startsWith("/events/");
   const view = viewOf(value, source);
   const panel = useRef<HTMLDivElement>(null);
   // "open" becomes the first friend once the friends are known, so their thread loads.
-  const opened = value === "open" && source.status === "ready" ? view : null;
+  const openedTarget =
+    value === "open" && source.status === "ready"
+      ? view.kind === "person"
+        ? view.id
+        : view.kind
+      : null;
   useEffect(() => {
-    if (opened)
-      void setValue(opened.kind === "person" ? opened.id : opened.kind, {
+    if (openedTarget)
+      void setValue(openedTarget, {
         history: "replace",
       });
-  }, [opened, setValue]);
+  }, [openedTarget, setValue]);
   const close = useCallback(() => {
     void setValue(null);
     trigger.current?.focus();
   }, [setValue, trigger]);
-  // A press outside the panel closes it, as the approved panel does.
+  // A press outside the panel or Escape closes it, unless a modal dialog/menu is open above it.
   useEffect(() => {
     if (isPhone) return;
     const onPress = (event: PointerEvent) => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
+        return;
+      }
       const target = event.target as Element | null;
       if (
         target &&
         !panel.current?.contains(target) &&
         !trigger.current?.contains(target) &&
         !target.closest(
-          "[role=dialog], [role=menu], [data-radix-popper-content-wrapper]",
+          "[data-messages-trigger=true], [role=dialog], [role=menu], [data-radix-popper-content-wrapper]",
         )
       )
         close();
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const blockingOverlay = Array.from(
+        document.querySelectorAll(
+          'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]',
+        ),
+      ).some(
+        (el) =>
+          el.matches('dialog[open], [role="alertdialog"], [role="menu"]') ||
+          !panel.current?.contains(el),
+      );
+      if (blockingOverlay) {
+        return;
+      }
+      event.preventDefault();
+      close();
+    };
     document.addEventListener("pointerdown", onPress);
-    return () => document.removeEventListener("pointerdown", onPress);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPress);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [isPhone, close, trigger]);
+  const handleView = useCallback(
+    (next: MessagesView) =>
+      void setValue(next.kind === "person" ? next.id : next.kind),
+    [setValue],
+  );
+  const handleTrade = useCallback(
+    (personId: string) =>
+      void navigate(tradePath(personId), {
+        // Back and Done return to this surface with this person's thread open.
+        state: { from: `${location.pathname}?messages=${personId}` },
+      }),
+    [navigate, location.pathname],
+  );
+  const handleJoin = useCallback(
+    (target?: { roomId?: string; eventId?: string }) => {
+      if (target?.eventId) {
+        void navigate(
+          tableInviteLocation({ eventId: target.eventId, inviteCode: null }),
+        );
+        return;
+      }
+      void navigate(
+        target?.roomId
+          ? `/open-play/lobby?room=${encodeURIComponent(target.roomId)}`
+          : "/open-play/lobby",
+      );
+    },
+    [navigate],
+  );
+  const handleOpenProfile = useCallback(
+    (personId: string) => void setOverlayParams({ player: personId }),
+    [setOverlayParams],
+  );
   const body = (
-    <MessagesPanel
-      source={source}
-      updates={updates}
-      view={view}
-      onView={(next) =>
-        void setValue(next.kind === "person" ? next.id : next.kind)
-      }
-      onClose={close}
-      onTrade={(personId) =>
-        void navigate(tradePath(personId), {
-          // Back and Done return to this surface with this person's thread open.
-          state: { from: `${location.pathname}?messages=${personId}` },
-        })
-      }
-      onJoin={() => void navigate("/open-play/lobby")}
-      presentation={isPhone ? "sheet" : "panel"}
-    />
+    <Suspense fallback={null}>
+      <LazyMessagesPanel
+        source={source}
+        updates={updates}
+        view={view}
+        onView={handleView}
+        onClose={close}
+        onTrade={handleTrade}
+        onJoin={handleJoin}
+        onOpenProfile={handleOpenProfile}
+        activeLobby={activeLobby}
+        onInviteToTable={onInviteToTable}
+        inLiveSession={inLiveSession}
+        presentation={isPhone ? "sheet" : "panel"}
+      />
+    </Suspense>
   );
   if (isPhone)
     return (
@@ -117,26 +221,73 @@ function Host({
   return <div ref={panel}>{body}</div>;
 }
 
-const useIsPreview = (): boolean =>
-  useAccount().state.status === "unconfigured";
 const OTHER_VIEWS = new Set(["updates", "requests", "find", "open"]);
-function PreviewHost(props: {
-  value: string;
-  updates: UpdatesSource;
-  trigger: RefObject<HTMLElement | null>;
-}) {
-  const view = props.value;
-  const source = useDemoMessaging(OTHER_VIEWS.has(view) ? null : view);
-  return <Host {...props} source={source} />;
-}
 function AccountHost(props: {
   value: string;
   updates: UpdatesSource;
   trigger: RefObject<HTMLElement | null>;
 }) {
+  const { state, services } = useAccount();
+  const queryClient = useQueryClient();
+  const owner =
+    state.status === "ready" &&
+    state.session.state !== "needs_registration" &&
+    state.session.accountId
+      ? { ...state.session, accountId: state.session.accountId }
+      : null;
   const view = props.value;
   const source = useConnectedMessaging(OTHER_VIEWS.has(view) ? null : view);
-  return <Host {...props} source={source} />;
+  const readyFriends = source.status === "ready" ? source.friends : null;
+  const visibleFriendIds = useMemo(
+    () => (readyFriends ? readyFriends.slice(0, 24).map((f) => f.id) : []),
+    [readyFriends],
+  );
+  usePrefetchPublicPlayerIdentities(visibleFriendIds);
+
+  const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
+    queryKey: ["my-active-session", owner?.accountId],
+    enabled: Boolean(owner && services),
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const res = await services.api.readMyActiveSession(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return res.status === "success" ? res.data : null;
+    },
+  });
+
+  const syncEvent = activeSessionQuery.data?.activeSyncEvent ?? null;
+  const activeLobby: ActiveLobbyInviteTarget | null =
+    syncEvent && syncEvent.state === "lobby" && syncEvent.isHost
+      ? { eventId: syncEvent.eventId, title: syncEvent.title }
+      : null;
+
+  const handleInviteToTable = useCallback(
+    async (personId: string, personName: string) => {
+      if (!services || !activeLobby) return;
+      try {
+        await services.tableInvites.send(activeLobby.eventId, personId);
+        void queryClient.invalidateQueries({ queryKey: ["table-invites-dm"] });
+        void queryClient.invalidateQueries({ queryKey: ["table-invite"] });
+        toast.success(`Invited ${personName} to ${activeLobby.title}`);
+      } catch {
+        toast.error("Couldn’t send the invitation.");
+      }
+    },
+    [services, activeLobby, queryClient],
+  );
+
+  return (
+    <Host
+      {...props}
+      source={source}
+      activeLobby={activeLobby}
+      onInviteToTable={activeLobby ? handleInviteToTable : null}
+    />
+  );
 }
 
 /** Messages over whatever screen is open, while the address names it. */
@@ -148,24 +299,44 @@ export function MessagesOverlay({
   updates: UpdatesSource;
 }): ReactElement | null {
   const [value] = useMessagesParam();
-  const isPreview = useIsPreview();
   if (!value) return null;
-  return isPreview ? (
-    <PreviewHost value={value} updates={updates} trigger={trigger} />
-  ) : (
-    <AccountHost value={value} updates={updates} trigger={trigger} />
-  );
+  return <AccountHost value={value} updates={updates} trigger={trigger} />;
+}
+
+/** The account's updates for the header and Messages, read once for both. */
+export function useUpdates(enrichDetails = true): UpdatesSource {
+  return useConnectedUpdates(enrichDetails);
 }
 
 /**
- * The account's updates for the header and Messages, read once for both. The
- * preview's stand-in is used only in a build with no application API.
+ * Total unread badge count for the header utility cluster:
+ * combines non-DM updates, unread direct messages, and incoming friend requests.
  */
-export function useUpdates(): UpdatesSource {
-  const isPreview = useIsPreview();
-  // `?updates=none` shows the preview with no updates.
-  const [param] = useQueryState("updates", parseAsString);
-  const preview = useDemoUpdates(param === "none" ? "none" : "some");
-  const account = useConnectedUpdates();
-  return isPreview ? preview : account;
+export function useMessagingUnreadCount(updates: UpdatesSource): number {
+  const { state } = useAccount();
+  const isConnectedReady =
+    state.status === "ready" && state.session.state !== "needs_registration";
+  const status = useSocialStatus(null, isConnectedReady);
+  const threads = useSocialPeople("threads", "", isConnectedReady);
+  const updatesUnread = updates.status === "ready" ? updates.unread : 0;
+  const unreadDms = Number(status.data?.unreadMessages ?? 0);
+  const incomingRequests = useMemo(() => {
+    const seenPeople = new Set<string>();
+    let count = 0;
+    for (const page of threads.data?.pages ?? []) {
+      for (const person of page.items) {
+        if (seenPeople.has(person.id)) continue;
+        seenPeople.add(person.id);
+        if (person.relationship === "incoming_request") {
+          count += 1;
+        }
+      }
+    }
+    return count;
+  }, [threads.data]);
+  useEffect(() => {
+    if (!isConnectedReady) return;
+    preloadImageUrl(COIN_ICON_SRC);
+  }, [isConnectedReady]);
+  return updatesUnread + unreadDms + incomingRequests;
 }

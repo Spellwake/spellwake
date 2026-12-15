@@ -86,8 +86,8 @@ async fn profile_art_exact_receipts_cas_reset_and_pending_reads_preserve_other_p
         "success"
     );
     assert_eq!(
-        change(&c, subject, session, Uuid::new_v4(), &Value::Null, &art).await?["data"]["art"],
-        "catalogue art unavailable"
+        change(&c, subject, session, Uuid::new_v4(), &Value::Null, &art).await?["status"],
+        "success"
     );
     assert_eq!(
         c.query_one(

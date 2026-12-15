@@ -1,6 +1,6 @@
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import { motion, useIsPresent } from "motion/react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { controlMotion } from "../control-motion";
 import * as s from "./filters.css";
 export interface FilterChipProps {

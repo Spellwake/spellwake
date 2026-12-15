@@ -23,6 +23,17 @@ use crate::{
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary};
 use std::collections::BTreeSet;
 
+/// Post-exile cast permission and optional keyword action emitted when objects are exiled
+/// (CR 701.66 Airbend: owner may cast while exiled for `{2}` rather than its mana cost, and
+/// emits `PlayerTriggerAction::Airbended`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostExileGrant {
+    /// Alternative mana cost the exiled card's owner may pay to cast it while it remains exiled.
+    pub owner_alt_cost: crate::mana::ManaCost,
+    /// Optional keyword action occurrence emitted for the controller when objects are exiled.
+    pub keyword_action: Option<crate::program::PlayerTriggerAction>,
+}
+
 /// Optional constraint enforced on multi-object selection prompts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SelectionConstraint {
@@ -36,6 +47,10 @@ pub enum SelectionConstraint {
     SharedCardType,
     /// Selected objects must each be assignable to a distinct card type.
     DistinctCardTypes,
+    /// Selected objects must collectively have at least this many distinct card types among them.
+    MinDistinctCardTypes(u8),
+    /// Selected objects' combined mana value must be at most this limit (CR 608.2g, e.g. Primeval Spawn).
+    MaxTotalManaValue(u16),
 }
 
 /// How objects are selected from a [`ZoneOpSpec::source`] query.
@@ -114,8 +129,13 @@ pub enum GraveyardSemantics {
     Destroy { allow_regenerate: bool },
     /// Sacrifice (bypasses indestructible/regeneration; emits sacrifice occurrence).
     Sacrifice,
-    /// Discard from hand (emits discard occurrence).
+    /// Discard from hand as an effect (emits discard occurrence).
     Discard,
+    /// CR 118.12 / 118.12a: Discard from hand paid as a resolution-time cost
+    /// ("unless you discard ...", "you may discard ... If you do, ...").
+    /// Effects that only replace effect-caused discards (such as Library of Leng)
+    /// do not apply.
+    DiscardCost,
     /// Mill from library (emits mill occurrence).
     Mill,
 }
@@ -131,6 +151,9 @@ pub enum LibraryOrderPos {
     NthFromTop(Box<ValueExpr>),
     /// Put into owner's library and shuffle that library.
     ShuffleInto,
+    /// Put into owner's library transformed (back-face up) and shuffle that library
+    /// (`Plant a Sapling // Fully-Grown Treefolk`).
+    ShuffleIntoTransformed,
     /// Prompt `chooser` to choose top or bottom of owner's library.
     ChoiceTopOrBottom {
         chooser: Box<PlayerSelector>,
@@ -179,7 +202,20 @@ pub enum ZoneDest {
         delayed_return: Option<DelayedReturnTiming>,
         link_group: Option<LinkedExileGroup>,
     },
+    /// CR 614.1a / 608.2n: Exile a spell on the stack instead of putting it into a graveyard as it
+    /// resolves, optionally scheduling follow-up effects when it is exiled that way (e.g. Feather).
+    ExileOnResolve {
+        on_exiled: Option<Box<crate::program::ExecutableBody>>,
+    },
     Hand,
+    /// Move selected object(s) to the command zone (e.g. Leadership Vacuum, Hellkite Courser).
+    Command,
+    /// CR 407: Move to the ante zone (only when `playing_for_ante` is enabled).
+    Ante,
+    /// CR 400.11: Move to the owner's outside-the-game / sideboard zone.
+    OutsideTheGame,
+    /// Un-set (`AWOL`): move to the absolutely-removed-from-the-freaking-game-forever zone.
+    AbsolutelyRemovedFromTheFreakingGameForever,
     Library {
         position: LibraryOrderPos,
     },
@@ -206,7 +242,10 @@ pub enum DelayedZoneAction {
     ExileObjects(Vec<ObjectId>),
     SacrificeObjects(Vec<ObjectId>),
     ReturnExile(Vec<ObjectId>),
-    ReturnExileWithCounters(Vec<ObjectId>),
+    ReturnExileWithCounters {
+        objects: Vec<ObjectId>,
+        owner_controls: bool,
+    },
     ReturnExiledTargetCohort {
         next_end_step: bool,
         owner_controls: bool,
@@ -349,6 +388,28 @@ pub struct ZoneOpSpec {
     pub tag_moved: Option<(TagKey, TagValue)>,
     /// Optional player whose library is shuffled after the operation completes.
     pub shuffle_library: Option<PlayerSelector>,
+    /// Optional defending player when entering the battlefield attacking (Kaalia, Zara, Owlbear Cub).
+    pub attacking_defender: Option<PlayerSelector>,
+    /// Optional attacking creature that an entering creature enters blocking (CR 509.5g, e.g. Aetherplasm).
+    pub blocking_attacker: Option<ObjectQuery>,
+    /// When `true`, append moved/snapshot/unchosen bindings onto existing `ExecEnv` lists
+    /// rather than overwriting (used inside multi-player `ForEachPlayerQuery` loops).
+    pub append_bindings: bool,
+    /// Conditional entering counters placed on each object entering the battlefield whose
+    /// characteristics match the paired [`ObjectFilter`] (CR 614.1c, e.g. Semester's End).
+    pub conditional_entering_counters: Vec<(ObjectFilter, CounterKind, Box<ValueExpr>)>,
+    /// When `true`, each returning object enters the battlefield with the counters previously
+    /// noted for its exiled incarnation (CR 122.6 / 614.1c, e.g. Tawnos's Coffin).
+    pub enter_with_noted_counters: bool,
+    /// Optional post-exile alternative-cost cast permission and keyword action (CR 701.66 Airbend).
+    pub post_exile_grant: Option<PostExileGrant>,
+    /// Optional player performing the zone operation when distinct from the resolving controller
+    /// (e.g. "Target opponent ... exiles it face down", tracked for `PlayerSelector::ExilersOf`).
+    pub actor: Option<PlayerSelector>,
+    /// When `true`, the operation is all-or-nothing: if fewer than `min` candidates exist in
+    /// `source`, zero objects are moved and `bind_succeeded` / `last_action_succeeded` are `false`
+    /// (e.g. "Place exactly two cards named Hydra Head onto the battlefield ... If you can't, ...").
+    pub require_exact_min: bool,
 }
 
 impl ZoneOpSpec {
@@ -365,6 +426,14 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -438,6 +507,14 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -467,6 +544,14 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -601,6 +686,14 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: None,
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -617,6 +710,14 @@ impl ZoneOpSpec {
             bind_succeeded: None,
             tag_moved: None,
             shuffle_library: Some(player),
+            attacking_defender: None,
+            blocking_attacker: None,
+            append_bindings: false,
+            conditional_entering_counters: Vec::new(),
+            enter_with_noted_counters: false,
+            post_exile_grant: None,
+            actor: None,
+            require_exact_min: false,
         }
     }
 
@@ -687,10 +788,16 @@ impl ZoneOpSpec {
     }
 
     #[must_use]
-    pub fn return_delayed_exile_with_counters(objects: Vec<ObjectId>) -> Self {
+    pub fn return_delayed_exile_with_counters(
+        objects: Vec<ObjectId>,
+        owner_controls: bool,
+    ) -> Self {
         Self::move_all(
             ObjectQuery::Fixed(objects.clone()),
-            ZoneDest::Delayed(DelayedZoneAction::ReturnExileWithCounters(objects)),
+            ZoneDest::Delayed(DelayedZoneAction::ReturnExileWithCounters {
+                objects,
+                owner_controls,
+            }),
         )
     }
 
@@ -804,9 +911,18 @@ impl ZoneOpSpec {
                 _ => false,
             },
             ZoneDest::SwapZones { other } => other.uses_target(),
+            ZoneDest::ExileOnResolve { on_exiled } => on_exiled.as_deref().is_some_and(|b| {
+                b.instructions
+                    .iter()
+                    .any(crate::program::Instruction::uses_mode_target)
+            }),
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
+            | ZoneDest::Command
+            | ZoneDest::Ante
+            | ZoneDest::OutsideTheGame
+            | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly => false,
         };
@@ -815,6 +931,19 @@ impl ZoneOpSpec {
                 .shuffle_library
                 .as_ref()
                 .is_some_and(PlayerSelector::uses_target)
+            || self
+                .attacking_defender
+                .as_ref()
+                .is_some_and(PlayerSelector::uses_target)
+            || self
+                .blocking_attacker
+                .as_ref()
+                .is_some_and(ObjectQuery::uses_target)
+            || self.actor.as_ref().is_some_and(PlayerSelector::uses_target)
+            || self
+                .conditional_entering_counters
+                .iter()
+                .any(|(_, _, expr)| expr.uses_target())
     }
 
     /// Validate nested queries, filters, and value expressions against `vocabulary`.
@@ -846,6 +975,9 @@ impl ZoneOpSpec {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         self.source.validate_vocabulary(vocabulary)?;
+        if let Some(actor) = &self.actor {
+            actor.validate_vocabulary(vocabulary)?;
+        }
         match &self.selection {
             ZoneSelection::All => {}
             ZoneSelection::Random { count, chooser } => {
@@ -898,15 +1030,26 @@ impl ZoneOpSpec {
             } => chooser.validate_vocabulary(vocabulary)?,
             ZoneDest::LookOnly { viewer } => viewer.validate_vocabulary(vocabulary)?,
             ZoneDest::SwapZones { other } => other.validate_vocabulary(vocabulary)?,
+            ZoneDest::ExileOnResolve { .. } => {}
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
+            | ZoneDest::Command
+            | ZoneDest::Ante
+            | ZoneDest::OutsideTheGame
+            | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
             | ZoneDest::Library { .. }
             | ZoneDest::RevealOnly
             | ZoneDest::Delayed(_) => {}
         }
         if let Some(shuf) = &self.shuffle_library {
             shuf.validate_vocabulary(vocabulary)?;
+        }
+        if let Some(def) = &self.attacking_defender {
+            def.validate_vocabulary(vocabulary)?;
+        }
+        if let Some(blk) = &self.blocking_attacker {
+            blk.validate_vocabulary(vocabulary)?;
         }
         Ok(())
     }
@@ -1127,6 +1270,7 @@ pub fn look_top_choose_instructions(
                 max: Box::new(ValueExpr::literal(i64::from(max_picks))),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -1178,6 +1322,7 @@ pub fn look_top_choose_instructions(
                 max: Box::new(ValueExpr::literal(i64::from(sec_max))),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },
@@ -1242,6 +1387,7 @@ pub fn reveal_until_match_instructions(
                 filter: Box::new(filter),
                 count: Box::new(count.clone()),
                 include_non_matches: true,
+                max_cards: None,
             },
         },
         if exile_instead_of_reveal {
@@ -1283,6 +1429,7 @@ pub fn reveal_until_match_instructions(
                 max: Box::new(count),
                 constraint: None,
                 max_total_power: None,
+                min_total_power: None,
                 hidden: false,
                 append_bindings: false,
             },

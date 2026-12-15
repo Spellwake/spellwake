@@ -133,6 +133,7 @@ pub(in crate::keyword_creatures) fn body(text: &str, name: &str) -> Option<Execu
                 2,
                 2,
                 false,
+                false,
             ))
         }
         "Exile any number of target creatures and/or planeswalkers you control. At the beginning of the next end step, return each of them to the battlefield under its owner's control. Each of them enters with an additional +1/+1 counter on it if it's a creature and an additional loyalty counter on it if it's a planeswalker." => {
@@ -141,11 +142,12 @@ pub(in crate::keyword_creatures) fn body(text: &str, name: &str) -> Option<Execu
                 0,
                 u16::MAX,
                 true,
+                true,
             ))
         }
         _ => None,
     };
-    if let Some((filter, minimum, maximum, next_end_step)) = exile_return {
+    if let Some((filter, minimum, maximum, next_end_step, owner_controls)) = exile_return {
         return Some(
             ExecutableBody::new(
                 BodyTarget::filtered_permanent(filter),
@@ -154,7 +156,7 @@ pub(in crate::keyword_creatures) fn body(text: &str, name: &str) -> Option<Execu
                     Instruction::ZoneOp(Box::new(
                         spellwake_engine::toolbox::ZoneOpSpec::return_exiled_target_cohort(
                             next_end_step,
-                            false,
+                            owner_controls,
                         ),
                     )),
                 ],
@@ -850,24 +852,20 @@ pub(in crate::keyword_creatures) fn exile_followup(
         }
         destruction.instructions = vec![
             crate::keyword_creatures::toolbox_emit::zone_op(
-                spellwake_engine::toolbox::ZoneOpSpec {
-                    bind_snapshots: Some(spellwake_engine::toolbox::BindingId(0)),
-                    ..spellwake_engine::toolbox::ZoneOpSpec::move_all(
-                        spellwake_engine::toolbox::ObjectQuery::Targets,
-                        spellwake_engine::toolbox::ZoneDest::Graveyard {
-                            semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
-                                allow_regenerate: true,
-                            },
+                spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                    spellwake_engine::toolbox::ObjectQuery::Targets,
+                    spellwake_engine::toolbox::ZoneDest::Graveyard {
+                        semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                            allow_regenerate: true,
                         },
-                    )
-                },
+                    },
+                ),
             ),
             crate::keyword_creatures::toolbox_emit::lose_life(
                 spellwake_engine::toolbox::PlayerSelector::Resolving(ResolvingPlayer::Controller),
-                spellwake_engine::program::ValueExpr::BoundStat {
-                    binding: spellwake_engine::toolbox::BindingId(0),
+                spellwake_engine::program::ValueExpr::ObjectStat {
+                    subject: spellwake_engine::program::ValueObjectRef::TargetObject,
                     stat: spellwake_engine::program::ObjectStatKind::ManaValue,
-                    op: spellwake_engine::program::StatAggregate::Sum,
                 },
             ),
         ];

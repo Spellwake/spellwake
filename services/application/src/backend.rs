@@ -1,6 +1,7 @@
 //! Private Supabase transport shared by trusted application workers.
 //! Configuration never implements Debug/Serialize or enters workflow payloads.
-pub(crate) use crate::http_transport::{BackendError, read_json_body};
+pub use crate::http_transport::BackendError;
+pub(crate) use crate::http_transport::read_json_body;
 use crate::http_transport::{
     HttpTransport, Origin, bounded_body, read_json_body_bounded, sensitive_key,
 };
@@ -14,7 +15,7 @@ use serde_json::Value;
 use std::time::Duration;
 
 #[derive(Clone)]
-pub(crate) struct BackendConfig {
+pub struct BackendConfig {
     origin: Origin,
     key: HeaderValue,
 }
@@ -26,7 +27,7 @@ impl BackendConfig {
                 .map_err(|_| BackendError::Configuration)?,
         )
     }
-    pub(crate) fn new(base: &str, key: &str) -> Result<Self, BackendError> {
+    pub fn new(base: &str, key: &str) -> Result<Self, BackendError> {
         Ok(Self {
             origin: Origin::new(base)?,
             key: sensitive_key(key, "sb_secret_")?,
@@ -34,12 +35,68 @@ impl BackendConfig {
     }
 }
 
+/// Safe, redacted diagnostic error for trusted background RPC callers.
+/// Never exposes URLs, credentials, headers, or arbitrary row payloads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RpcDiagnosticError {
+    Configuration,
+    Transport(&'static str),
+    Http {
+        status: u16,
+        pg_code: Option<String>,
+    },
+    Decode(&'static str),
+}
+
+impl RpcDiagnosticError {
+    pub(crate) fn is_retryable(&self) -> bool {
+        match self {
+            Self::Transport(_) => true,
+            Self::Http { status, pg_code } => {
+                *status == 429
+                    || *status >= 500
+                    || matches!(pg_code.as_deref(), Some("57014" | "40001" | "40P01"))
+            }
+            Self::Configuration | Self::Decode(_) => false,
+        }
+    }
+
+    pub(crate) fn safe_tag(&self) -> String {
+        match self {
+            Self::Configuration => "config".to_owned(),
+            Self::Transport(stage) => format!("transport_{stage}"),
+            Self::Decode(stage) => format!("decode_{stage}"),
+            Self::Http {
+                status,
+                pg_code: Some(code),
+            } => format!("http_{status}_pg_{code}"),
+            Self::Http {
+                status,
+                pg_code: None,
+            } => format!("http_{status}"),
+        }
+    }
+}
+
+fn sanitize_pg_error_code(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 16
+        || !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    {
+        return None;
+    }
+    Some(trimmed.to_owned())
+}
+
 #[derive(Clone)]
-pub(crate) struct BackendClient {
+pub struct BackendClient {
     http: HttpTransport,
 }
 impl BackendClient {
-    pub(crate) fn new(
+    pub fn new(
         config: BackendConfig,
         user_agent: &'static str,
         timeout: Duration,
@@ -57,12 +114,65 @@ impl BackendClient {
     pub(crate) fn request(&self, method: Method, url: Url) -> Result<RequestBuilder, BackendError> {
         self.http.request(method, url)
     }
-    pub(crate) fn rpc<T: DeserializeOwned>(
+    pub fn rpc<T: DeserializeOwned>(&self, name: &str, payload: &Value) -> Result<T, BackendError> {
+        read_json_body(self.rpc_response(name, payload)?)
+    }
+
+    /// Invoke a trusted RPC and preserve a safe, redacted diagnostic classification
+    /// (HTTP status code and ASCII Postgres/PostgREST error code) for retry/reporting.
+    pub(crate) fn rpc_diagnostic<T: DeserializeOwned>(
         &self,
         name: &str,
         payload: &Value,
-    ) -> Result<T, BackendError> {
-        read_json_body(self.rpc_response(name, payload)?)
+    ) -> Result<T, RpcDiagnosticError> {
+        const MAX_JSON: u64 = 1024 * 1024;
+        self.rpc_bounded_diagnostic(name, payload, MAX_JSON)
+    }
+
+    /// Invoke a trusted RPC with an explicit response size bound and safe diagnostic error.
+    pub(crate) fn rpc_bounded_diagnostic<T: DeserializeOwned>(
+        &self,
+        name: &str,
+        payload: &Value,
+        maximum_bytes: u64,
+    ) -> Result<T, RpcDiagnosticError> {
+        let request = self
+            .http
+            .rpc(name)
+            .map_err(|_| RpcDiagnosticError::Configuration)?;
+        let response = request
+            .timeout(Duration::from_secs(60))
+            .json(payload)
+            .send()
+            .map_err(|err| {
+                let stage = if err.is_timeout() {
+                    "timeout"
+                } else if err.is_connect() {
+                    "connect"
+                } else {
+                    "send"
+                };
+                RpcDiagnosticError::Transport(stage)
+            })?;
+        let status = response.status();
+        if !status.is_success() {
+            let pg_code = bounded_body(response, 4096)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                .and_then(|body| {
+                    body.get("code")
+                        .and_then(Value::as_str)
+                        .and_then(sanitize_pg_error_code)
+                });
+            return Err(RpcDiagnosticError::Http {
+                status: status.as_u16(),
+                pg_code,
+            });
+        }
+        read_json_body_bounded(response, maximum_bytes).map_err(|err| match err {
+            BackendError::RequestCause { stage, .. } => RpcDiagnosticError::Decode(stage),
+            _ => RpcDiagnosticError::Decode("json"),
+        })
     }
 
     /// Read a domain's explicitly bounded source response without widening the

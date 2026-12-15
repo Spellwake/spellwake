@@ -13,14 +13,14 @@ export {
   type RenderLightingMode,
   type SceneMetrics,
 } from "./graphics";
+export { tableInk } from "./table-ink";
+export { usesFlame } from "./playable-rim";
 
 export {
   dirnameUrl,
   fetchRoomCatalog,
   fetchRoomManifest,
   joinAssetUrl,
-  PROCEDURAL_FELT_CATALOG_ENTRY,
-  PROCEDURAL_FELT_ROOM_ID,
   RoomCatalogEntrySchema,
   RoomCatalogSchema,
   RoomHeroConfigSchema,
@@ -42,8 +42,6 @@ export {
 
 export {
   createDeckStackEdgeNormalMap,
-  createFeltWeaveNormalMap,
-  createMatteSleeveMicroMaps,
   createNeopreneRubberNormalMap,
   createTabletopMicroDetailSet,
   type TabletopMicroDetailSet,
@@ -60,6 +58,7 @@ export {
   TabletopPropsRig,
   type TabletopDeckBoxColor,
   type TabletopDiceStyle,
+  type TabletopDieSides,
   type TabletopPropsOptions,
 } from "./tabletop-props";
 
@@ -71,6 +70,8 @@ export {
   type SeatPlaymatWorldPose,
   type SeatSealWorldAnchor,
 } from "./seat-seals-3d";
+
+export type { OpeningGrip } from "./opening-roll";
 
 export {
   cardTargetQuaternion,
@@ -90,7 +91,6 @@ export {
   type LiveMatchSceneState,
   type LiveSceneCard,
   type LiveScenePlaymat,
-  type LiveTargetingFocus,
   type ProjectedCardRect,
   type RoomMountRequest,
   type SceneScreenshotOptions,
@@ -117,13 +117,44 @@ export {
 } from "./harness";
 
 export {
+  PATREON_SLEEVE_CONFIGS,
+  PREMIUM_SLEEVE_CONFIGS,
+  isPatreonTierSlug,
   mountCosmeticSleeve3D,
   paintCosmeticSleeve2D,
+  renderCosmeticSleeveTile3D,
+  sleeveFilmKind,
   type CardBack3DStyle,
   type CosmeticSleeve3DHandle,
   type CosmeticSleeve3DSpec,
   type MountCosmeticSleeve3DOptions,
   type PaintCosmeticSleeve2DOptions,
+  type PatreonSleeveMaterialConfig,
+  type PatreonTierSlug,
+  type PremiumSleeveSlug,
   type Sleeve3DCameraPreset,
   type Sleeve3DFinishKind,
 } from "./cosmetic-sleeve-3d";
+
+export {
+  ALL_COSMETIC_DICE_3D_SPECS,
+  STORE_DICE_CANONICAL_IDS,
+  buildDice3DAssembly,
+  createCosmeticDiceTileSubject,
+  createBeveledD20Geometry,
+  createBeveledD6Geometry,
+  createDoubleSidedCoinGeometry,
+  dieLanding,
+  type DieSides,
+  resolveDice3DSpec,
+  type BuildDice3DAssemblyOptions,
+  type BuiltDice3DAssembly,
+  type CosmeticDice3DSpec,
+  type Dice3DArchetype,
+  type Dice3DCategory,
+  type Dice3DEmblemKind,
+} from "./cosmetic-dice-3d";
+
+export { petForId, type PetSpec } from "./pets";
+
+export {createDicePreview,type DicePreviewInput} from "./dice-preview";

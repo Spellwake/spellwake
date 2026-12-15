@@ -229,12 +229,21 @@ fn verify_retained_record(
     Ok(())
 }
 
+/// Content-bound verified projection and handle registry for one immutable
+/// `(view_ref, state_ref, program_source_id)` cut. Never crosses process or wire boundaries.
+#[derive(Clone)]
+pub(in crate::native_game) struct CachedVerifiedView {
+    references: Vec<(PlayerHandle, NativeReference)>,
+    projection: NativeProjectedSnapshot,
+}
+
 /// Unissued proposal. Persist then publish through SQL and use its first winner;
 /// a local projection does not establish which registry was issued to a player.
 pub struct PreparedNativeView {
     bytes: Vec<u8>,
     reference: NativeArtifactRef,
     snapshot: PlayerSnapshot,
+    verified: Option<CachedVerifiedView>,
 }
 impl PreparedNativeView {
     /// Private bytes include native locators and must never be a client payload.
@@ -272,6 +281,18 @@ impl PreparedNativeView {
     ) -> Result<NativeArtifact, NativeViewError> {
         Ok(store.retain_new_view(self.reference, self.bytes)?)
     }
+
+    /// Retain a newly generated live view proposal without a speculative pre-check GET,
+    /// returning the authenticated artifact and its verified in-process projection so
+    /// SQL acceptance of this exact content reference skips duplicate re-projection.
+    pub(in crate::native_game) fn retain_new_with_verified(
+        self,
+        store: &NativeArtifactStore,
+    ) -> Result<(NativeArtifact, Option<CachedVerifiedView>), NativeViewError> {
+        let verified = self.verified;
+        let artifact = store.retain_new_view(self.reference, self.bytes)?;
+        Ok((artifact, verified))
+    }
 }
 /// Restored registry and public snapshot from an independently issued artifact.
 pub struct RestoredNativeView<'a> {
@@ -280,6 +301,26 @@ pub struct RestoredNativeView<'a> {
     reference: NativeArtifactRef,
 }
 impl<'a> RestoredNativeView<'a> {
+    pub(in crate::native_game) fn to_cached(&self) -> CachedVerifiedView {
+        CachedVerifiedView {
+            references: self.scope.references.clone(),
+            projection: self.projection.clone(),
+        }
+    }
+    pub(in crate::native_game) fn from_cached(
+        source: &'a GameState,
+        binding: NativeBinding,
+        reference: NativeArtifactRef,
+        cached: CachedVerifiedView,
+    ) -> Result<Self, NativeViewError> {
+        let mut scope = NativeScope::new(source, binding)?;
+        scope.references = cached.references;
+        Ok(Self {
+            scope,
+            projection: cached.projection,
+            reference,
+        })
+    }
     pub(crate) fn into_snapshot(self) -> PlayerSnapshot {
         self.projection.into_snapshot()
     }
@@ -295,6 +336,10 @@ impl<'a> RestoredNativeView<'a> {
     /// Deliver only this snapshot, never the private registry envelope.
     pub fn snapshot(&self) -> &PlayerSnapshot {
         self.projection.snapshot()
+    }
+    /// Reuse the authoritative full-zone `LegalActionSurface` already computed during projection.
+    pub fn legal_surface(&self) -> Option<&crate::native_game::legal_surface::LegalActionSurface> {
+        self.projection.legal_surface()
     }
     /// Actual native reprojection facts, not metadata copied from stored bytes.
     /// # Errors
@@ -343,12 +388,11 @@ fn prepare_view_checked(
         return Err(NativeViewError::Invalid);
     }
     let disclosure = Disclosure::from(metadata.disclosure);
-    let snapshot = match permit {
-        Some(permit) => scope
-            .project_historical(metadata, display, permit)?
-            .into_snapshot(),
-        None => scope.project(metadata, display)?,
+    let projected = match permit {
+        Some(permit) => scope.project_historical(metadata, display, permit)?,
+        None => scope.project_with_facts(metadata, display)?,
     };
+    let snapshot = projected.snapshot().clone();
     if scope.references.len() > MAX_REFERENCES
         || serde_json::to_vec(&snapshot)
             .map_err(NativeViewError::Json)?
@@ -367,6 +411,10 @@ fn prepare_view_checked(
             })
         })
         .collect::<Result<_, NativeCodecError>>()?;
+    let verified = permit.is_none().then(|| CachedVerifiedView {
+        references: scope.references.clone(),
+        projection: projected,
+    });
     let record = Record {
         version: VERSION.into(),
         source: Source::from_scope(&scope),
@@ -390,6 +438,7 @@ fn prepare_view_checked(
         bytes,
         reference,
         snapshot: record.snapshot,
+        verified,
     })
 }
 fn issued_handle(handle: &crate::player_wire::PlayerHandle) -> bool {
@@ -554,6 +603,8 @@ mod retained_tests {
             stack: vec![],
             decisions: vec![],
             cast_offers: None,
+            land_play_offers: None,
+            has_priority_action: None,
             through_event_sequence: 9.into(),
         };
         let value = json!({

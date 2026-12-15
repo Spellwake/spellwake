@@ -31,8 +31,11 @@ impl TriggerCauseMember {
             | TriggerRelated::ManaSource(id)
             | TriggerRelated::MiracleRevealed(id)
             | TriggerRelated::LeftGame(id) => Some(*id),
+            TriggerRelated::CardDrawn { card, .. } => Some(*card),
             TriggerRelated::DamageDealtToPermanent { recipient, .. } => Some(*recipient),
-            TriggerRelated::CombatDamageToPlayer { source, .. } => Some(*source),
+            TriggerRelated::DamageReceived { permanent, .. } => *permanent,
+            TriggerRelated::CombatDamageToPlayer { source, .. }
+            | TriggerRelated::DamageToOpponent { source, .. } => Some(*source),
             TriggerRelated::CombatDamageToPlaneswalker { planeswalker, .. } => Some(*planeswalker),
             TriggerRelated::SubtypeCombatDamage { creature, .. }
             | TriggerRelated::AttachedCreatureDamaged { creature, .. } => Some(*creature),
@@ -41,6 +44,7 @@ impl TriggerCauseMember {
             TriggerRelated::DamageSource(crate::damage::DamageSourceId::Object(id)) => Some(*id),
             TriggerRelated::DeclaredSubtypeAttackers(ids) => ids.first().copied(),
             TriggerRelated::AttackGroup { creatures, .. } => creatures.first().copied(),
+            TriggerRelated::ReflexiveTrigger { subject, .. } => *subject,
             _ => None,
         }
     }
@@ -50,6 +54,9 @@ impl TriggerCauseMember {
     pub(crate) fn event_count(&self) -> spellwake_contracts::RulesInteger {
         match &self.related {
             TriggerRelated::CounterDelta { delta, .. } => delta.clone(),
+            TriggerRelated::SpellCast(cast) if cast.matched_target_count > 0 => {
+                spellwake_contracts::RulesInteger::from_usize(cast.matched_target_count)
+            }
             TriggerRelated::DeclaredSubtypeAttackers(ids) => {
                 spellwake_contracts::RulesInteger::from_usize(ids.len())
             }
@@ -57,6 +64,9 @@ impl TriggerCauseMember {
                 spellwake_contracts::RulesInteger::from_usize(creatures.len())
             }
             TriggerRelated::LifeChanged(change) => change.amount.clone(),
+            TriggerRelated::LibraryAction(lib) => {
+                spellwake_contracts::RulesInteger::from_usize(lib.looked_top_first.len())
+            }
             TriggerRelated::DamageDealtToPermanent { amount, .. }
             | TriggerRelated::CombatDamageToPlayer { amount, .. }
             | TriggerRelated::CombatDamageToPlaneswalker { amount, .. }
@@ -149,6 +159,60 @@ impl TriggerCauseSet {
     }
 }
 
+fn coalesce_same_occurrence_members(
+    members: Vec<TriggerCauseMember>,
+    fallback_player: Option<SeatId>,
+) -> Result<Vec<TriggerCauseMember>, TriggerError> {
+    let mut out: Vec<TriggerCauseMember> = Vec::new();
+    for member in members {
+        if let Some(existing) = out.iter_mut().find(|m| m.occurrence == member.occurrence) {
+            let mut merged = true;
+            match (&mut existing.related, &member.related) {
+                (TriggerRelated::Combatant(first), TriggerRelated::Combatant(attacker)) => {
+                    let first_id = *first;
+                    if let Some(player) = fallback_player
+                        .or(existing.related_player)
+                        .or(member.related_player)
+                    {
+                        existing.related = TriggerRelated::AttackGroup {
+                            attacked: crate::targets::TargetRef::Player(player),
+                            creatures: vec![first_id, *attacker],
+                        };
+                    } else {
+                        existing.related =
+                            TriggerRelated::DeclaredSubtypeAttackers(vec![first_id, *attacker]);
+                    }
+                }
+                (
+                    TriggerRelated::AttackGroup { creatures, .. }
+                    | TriggerRelated::DeclaredSubtypeAttackers(creatures),
+                    TriggerRelated::Combatant(attacker),
+                ) => {
+                    creatures.push(*attacker);
+                }
+                (
+                    TriggerRelated::AttackGroup { creatures, .. }
+                    | TriggerRelated::DeclaredSubtypeAttackers(creatures),
+                    TriggerRelated::AttackGroup {
+                        creatures: more, ..
+                    }
+                    | TriggerRelated::DeclaredSubtypeAttackers(more),
+                ) => {
+                    creatures.extend(more.iter().copied());
+                }
+                _ => merged = false,
+            }
+            if merged {
+                continue;
+            }
+        }
+        out.try_reserve(1)
+            .map_err(|_| TriggerError::TriggerCauseCapacity)?;
+        out.push(member);
+    }
+    Ok(out)
+}
+
 /// Partition one complete ordered match list before allocating any instances.
 pub(super) fn group_matches(
     event: EventId,
@@ -172,11 +236,15 @@ pub(super) fn group_matches(
                 )?);
             }
         }
-        TriggerGrouping::OneOrMoreTogether | TriggerGrouping::OneOrMoreOnceEachTurn => {
+        TriggerGrouping::OneOrMoreTogether
+        | TriggerGrouping::OneOrMoreOnceEachTurn
+        | TriggerGrouping::MaxPerTurn(_)
+        | TriggerGrouping::OncePerInstance => {
+            let coalesced = coalesce_same_occurrence_members(members, None)?;
             groups.push(TriggerCauseSet::new(
                 event,
                 TriggerCauseKey::Together,
-                members,
+                coalesced,
             )?);
         }
         TriggerGrouping::OneOrMoreByPlayer => {
@@ -202,10 +270,11 @@ pub(super) fn group_matches(
                 partition.push(member);
             }
             for (player, members) in partitions {
+                let coalesced = coalesce_same_occurrence_members(members, Some(player))?;
                 groups.push(TriggerCauseSet::new(
                     event,
                     TriggerCauseKey::Player(player),
-                    members,
+                    coalesced,
                 )?);
             }
         }
@@ -231,6 +300,7 @@ mod tests {
                     step: Step::Upkeep,
                     cleanup_iteration: 0,
                     additional_damage: false,
+                    last_strike_damage: false,
                 },
                 active: SeatId(player),
             },

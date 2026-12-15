@@ -235,6 +235,7 @@ fn genuine_opening_epoch_and_exact_root_drive_checkpoint_expectation_and_reconst
             })
             .collect(),
         entropy: vec![0.into(); 2048],
+        playing_for_ante: false,
     };
     let original = prepare_initial(ids, &program, spec()).unwrap();
     let checkpoint =

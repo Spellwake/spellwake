@@ -1,7 +1,7 @@
 import { createVar, globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { glassEdge, glassSurface, TOUCH_TARGET, touch } from "./glass.css";
-import { shellTokens } from "./shell.css";
+import { glassSurface, TOUCH_TARGET, touch } from "./glass.css";
+import { headerBox, shellTokens } from "./shell.css";
 
 const compact = ':root[data-shell="compact"] &';
 const compactPortrait =
@@ -41,10 +41,14 @@ export const taskTitleRow = style({
   gap: "10px",
   paddingLeft: "22px",
   borderLeft: `1px solid ${shellTokens.divider}`,
-  selectors: { [compact]: { paddingLeft: "12px" } },
+  selectors: {
+    [compact]: { paddingLeft: "12px" },
+    '&[data-no-back="true"]': { paddingLeft: 0, borderLeft: "none" },
+    [`${compact}[data-no-back="true"]`]: { paddingLeft: 0, borderLeft: "none" },
+  },
 });
 const titleType = {
-  font: `400 34px/1.2 ${shellTokens.serif}`,
+  font: `400 ${t.type.hero}/1.2 ${shellTokens.serif}`,
   color: shellTokens.ink,
 } as const;
 export const taskTitle = style({
@@ -54,7 +58,7 @@ export const taskTitle = style({
   whiteSpace: "nowrap",
   overflow: "hidden",
   textOverflow: "ellipsis",
-  selectors: { [compact]: { fontSize: "26px" } },
+  selectors: { [compact]: { fontSize: t.type.display } },
 });
 /** Editing happens where the title sits, in the title's own type, with no added box. */
 export const taskTitleInput = style({
@@ -66,7 +70,7 @@ export const taskTitleInput = style({
   borderBottom: `1px solid ${shellTokens.line}`,
   background: "transparent",
   outline: "none",
-  selectors: { [compact]: { fontSize: "26px" } },
+  selectors: { [compact]: { fontSize: t.type.display } },
 });
 export const taskRename = style({
   appearance: "none",
@@ -77,7 +81,7 @@ export const taskRename = style({
   height: "40px",
   padding: 0,
   border: 0,
-  borderRadius: "8px",
+  borderRadius: t.radius.md,
   background: "transparent",
   color: shellTokens.ink,
   cursor: "pointer",
@@ -99,6 +103,34 @@ export const taskActions = style({
   flexShrink: 0,
   selectors: { [compact]: { gap: "10px" } },
 });
+export const taskUtilities = style({
+  position: "relative",
+  display: "flex",
+  alignItems: "center",
+  flexShrink: 0,
+  selectors: {
+    '&[data-divided="true"]': {
+      paddingLeft: "26px",
+    },
+    '&[data-divided="true"]::before': {
+      content: '""',
+      position: "absolute",
+      left: 0,
+      top: "50%",
+      height: "46px",
+      width: "1px",
+      transform: "translateY(-50%)",
+      background:
+        "linear-gradient(180deg, transparent 0%, rgba(248, 234, 204, 0.44) 50%, transparent 100%)",
+    },
+    [`${compact}&[data-divided="true"]`]: {
+      paddingLeft: "18px",
+    },
+  },
+});
+globalStyle(`${taskUtilities} > div`, {
+  marginLeft: 0,
+});
 
 /* Immersive frame: the screen is the stage, controls float. --------------- */
 
@@ -115,46 +147,58 @@ export const immersive = style({
   isolation: "isolate",
   fontFamily: shellTokens.serif,
 });
-export const immersiveStage = style({ position: "absolute", inset: 0 });
+export const immersiveStage = style({
+  position: "absolute",
+  inset: 0,
+  // Shade the bright table edge behind the header. Leave the play area and hit targets clear.
+  selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      inset: "0 0 auto",
+      height: "min(180px, 32dvh)",
+      background: `linear-gradient(to bottom, ${t.glass.panel}, ${t.glass.recessed} 38%, transparent)`,
+      pointerEvents: "none",
+    },
+  },
+});
 export const hudLeading = style({
   position: "absolute",
-  zIndex: 2,
+  zIndex: 3,
   top: safe("top", "14px"),
   left: safe("left", "16px"),
   display: "flex",
-  gap: "10px",
+  alignItems: "center",
+  gap: "12px",
 });
-export const hudTrailing = style({
-  position: "absolute",
-  zIndex: 2,
-  top: safe("top", "14px"),
-  right: safe("right", "16px"),
-  display: "flex",
-  gap: "10px",
-  selectors: {
-    // Beside the turn panel, which takes the corner on a phone held sideways.
-    [compactLandscape]: { right: `calc(${safe("right", "16px")} + 336px)` },
+export const hudTrailing = style([
+  headerBox,
+  {
+    position: "absolute",
+    zIndex: 3,
+    top: 0,
+    right: 0,
+    pointerEvents: "none",
   },
-});
+]);
+/** Clear the utility row and its minimum touch height in compact layouts. */
+export const compactContentTop = `calc(env(safe-area-inset-top, 0px) + max(${shellTokens.compactBar}, ${TOUCH_TARGET}) + 8px)`;
 const rowFade =
-  "linear-gradient(90deg,transparent 0,#000 18px,#000 calc(100% - 18px),transparent 100%)";
-/** Seats in turn order. The row scrolls sideways when the table has more seats than width. */
+  "linear-gradient(90deg,transparent 0,#000 14px,#000 calc(100% - 14px),transparent 100%)";
+/** Strictly centered player seat plaques along top-center (Overview button hangs to the left). */
 export const hudPlayers = style({
   position: "absolute",
   zIndex: 2,
-  top: safe("top", "10px"),
-  // Clear of the three corner controls: settings, table chat and the table view.
-  left: "220px",
-  right: "110px",
+  top: safe("top", "12px"),
+  left: "136px",
+  right: "136px",
   display: "flex",
-  gap: "14px",
-  paddingBlock: "4px",
-  paddingInline: "18px",
-  overflowX: "auto",
-  overscrollBehaviorX: "contain",
-  scrollbarWidth: "none",
-  WebkitMaskImage: rowFade,
-  maskImage: rowFade,
+  alignItems: "flex-start",
+  justifyContent: "center",
+  paddingBlock: "6px 12px",
+  paddingInline: 0,
+  overflow: "visible",
+  pointerEvents: "none",
   selectors: {
     "&:focus-visible": {
       outline: `2px solid ${t.color.focus}`,
@@ -162,25 +206,42 @@ export const hudPlayers = style({
     },
     // An upright phone has no room beside the corner controls, so seats take their own row.
     [compactPortrait]: {
-      top: `calc(${safe("top", "14px")} + 72px)`,
+      top: `calc(${safe("top", "14px")} + 62px)`,
       left: 0,
       right: 0,
+      justifyContent: "flex-start",
+      paddingInline: "14px",
+      overflowX: "auto",
+      overscrollBehaviorX: "contain",
+      scrollbarWidth: "none",
+      WebkitMaskImage: rowFade,
+      maskImage: rowFade,
+      pointerEvents: "auto",
     },
     // On its side, a phone gives the right edge to the turn panel, so seats stop short of it.
-    [compactLandscape]: { left: "206px", right: "436px" },
+    [compactLandscape]: {
+      left: "126px",
+      right: "292px",
+      justifyContent: "flex-start",
+      overflowX: "auto",
+      scrollbarWidth: "none",
+      pointerEvents: "auto",
+    },
   },
 });
-/** Turn state and the actions the match offers. */
+/** Turn state, secondary zone chips, and offered actions docked at bottom-right. */
 export const hudSide = style({
   position: "absolute",
   zIndex: 2,
-  top: "84px",
-  right: safe("right", "16px"),
-  width: "404px",
+  top: "auto",
+  bottom: safe("bottom", "18px"),
+  right: safe("right", "18px"),
+  width: "280px",
   display: "flex",
   flexDirection: "column",
   alignItems: "flex-end",
-  gap: "14px",
+  gap: "9px",
+  pointerEvents: "none",
   selectors: {
     // Upright, the actions sit above the tray where a thumb reaches them.
     [compactPortrait]: {
@@ -190,9 +251,17 @@ export const hudSide = style({
       bottom: `calc(${trayHeight} + 14px)`,
       alignItems: "stretch",
     },
-    // Starting at the top edge leaves the panel clear of the tray on a short screen.
-    [compactLandscape]: { top: safe("top", "14px"), width: "320px" },
+    // The global controls keep their header position, even on a short screen.
+    [compactLandscape]: {
+      top: compactContentTop,
+      bottom: "auto",
+      width: "264px",
+    },
   },
+});
+// Re-enable pointer events on direct HUD children while keeping empty rail regions click-through.
+globalStyle(`${hudPlayers} > *, ${hudSide} > *`, {
+  pointerEvents: "auto",
 });
 // Upright, the turn panel spans the screen with the actions beneath it.
 globalStyle(
@@ -212,33 +281,4 @@ export const hudTray = style({
   bottom: 0,
   height: trayHeight,
   paddingBottom: "env(safe-area-inset-bottom, 0px)",
-});
-/** Round glass control for the corners of an immersive screen. */
-export const hudButton = style({
-  ...glassSurface,
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "54px",
-  height: "54px",
-  padding: 0,
-  flexShrink: 0,
-  borderRadius: "50%",
-  border: `1px solid ${glassEdge}`,
-  color: shellTokens.ink,
-  cursor: "pointer",
-  "@media": {
-    [touch]: {
-      width: `max(54px, ${TOUCH_TARGET})`,
-      height: `max(54px, ${TOUCH_TARGET})`,
-    },
-    "(forced-colors: active)": { border: "1px solid CanvasText" },
-  },
-  selectors: {
-    "&:hover": { color: shellTokens.active },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
-    },
-  },
 });

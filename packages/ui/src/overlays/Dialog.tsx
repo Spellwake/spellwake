@@ -8,7 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { X } from "lucide-react";
+import { X } from "../icons";
 import { Drawer } from "vaul";
 import * as s from "./dialog.css";
 
@@ -16,13 +16,23 @@ export interface DialogProps {
   open: boolean;
   title: string;
   subtitle?: string;
+  /** Optional pill or status badge rendered inline beside the dialog title. */
+  titleBadge?: ReactNode;
+  /** Optional header control (e.g. a compact search input) rendered before the close button. */
+  headerEnd?: ReactNode;
   /** Called for the close button, Escape, a press outside and, on a phone, a swipe down. It never chooses one of the actions. */
-  onClose: () => void;
+  onClose?: () => void;
   /** Holds the dialog open while its command is in flight. */
   busy?: boolean;
   size?: "compact" | "standard" | "wide";
   /** Which end of the header holds the close button. A staged editor keeps it at the start. */
   closeSide?: "start" | "end";
+  /** Set false to omit the close button when the dialog provides its own explicit dismiss action. */
+  showCloseButton?: boolean;
+  /** Set false for mandatory dialogs that cannot be dismissed via close button, Escape, backdrop click, or swipe down. */
+  dismissible?: boolean;
+  /** Set false to ignore backdrop pointer clicks (e.g. high-stakes confirmations). */
+  dismissOnBackdrop?: boolean;
   /**
    * "bare" drops the title bar: the title still names the dialog for assistive
    * technology, and the close button floats over the content's corner.
@@ -98,10 +108,15 @@ function CloseButton({
 function NativeDialog({
   title,
   subtitle,
+  titleBadge,
+  headerEnd,
   onClose,
   busy = false,
   size = "standard",
   closeSide = "end",
+  showCloseButton = true,
+  dismissible = true,
+  dismissOnBackdrop = true,
   chrome = "titled",
   className,
   returnFocusRef,
@@ -111,6 +126,11 @@ function NativeDialog({
 }: DialogProps) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
+  const canDismiss = dismissible && !busy;
+  const hasCloseButton = showCloseButton && dismissible;
+  const handleClose = () => {
+    if (canDismiss) onClose?.();
+  };
   useEffect(() => {
     const node = dialog.current;
     if (!node) return;
@@ -144,20 +164,39 @@ function NativeDialog({
         aria-labelledby={id}
         onCancel={(event) => {
           event.preventDefault();
-          if (!busy) onClose();
+          handleClose();
         }}
         onPointerDown={(event) => {
-          if (!busy && event.target === event.currentTarget) onClose();
+          if (
+            dismissOnBackdrop &&
+            canDismiss &&
+            event.target === event.currentTarget
+          )
+            handleClose();
         }}
       >
         <header className={s.head} data-close-side={closeSide}>
-          <div>
-            <h2 id={id} className={s.title} tabIndex={-1} data-dialog-title="">
-              {title}
-            </h2>
+          <div className={s.headTitle}>
+            <div className={s.titleRow}>
+              <h2 id={id} className={s.title} tabIndex={-1} data-dialog-title="">
+                {title}
+              </h2>
+              {titleBadge}
+            </div>
             {subtitle && <p className={s.subtitle}>{subtitle}</p>}
           </div>
-          <CloseButton title={title} disabled={busy} onClick={onClose} />
+          {(headerEnd || hasCloseButton) && (
+            <div className={s.headEnd}>
+              {headerEnd}
+              {hasCloseButton && (
+                <CloseButton
+                  title={title}
+                  disabled={busy}
+                  onClick={handleClose}
+                />
+              )}
+            </div>
+          )}
         </header>
         {children !== undefined && (
           <div className={s.body} data-dialog-body="">
@@ -178,10 +217,14 @@ function NativeDialog({
 function DrawerDialog({
   title,
   subtitle,
+  titleBadge,
+  headerEnd,
   onClose,
   busy = false,
   size = "standard",
   closeSide = "end",
+  showCloseButton = true,
+  dismissible = true,
   chrome = "titled",
   className,
   returnFocusRef,
@@ -196,15 +239,17 @@ function DrawerDialog({
   const [isShown, setIsShown] = useState(true);
   const content = useRef<HTMLDivElement>(null);
   const [opener] = useState(() => document.activeElement);
+  const canDismiss = dismissible && !busy;
+  const hasCloseButton = showCloseButton && dismissible;
   return (
     <Root
       open={isShown}
-      dismissible={!busy}
+      dismissible={canDismiss}
       onOpenChange={(next) => {
-        if (!next && !busy) setIsShown(false);
+        if (!next && canDismiss) setIsShown(false);
       }}
       onAnimationEnd={(isOpen) => {
-        if (!isOpen) onClose();
+        if (!isOpen && dismissible) onClose?.();
       }}
     >
       <Drawer.Portal>
@@ -237,21 +282,36 @@ function DrawerDialog({
             returnFocusRef.current.focus({ preventScroll: true });
           }}
         >
-          <span aria-hidden="true" className={s.drawerHandle} />
+          {dismissible && <span aria-hidden="true" className={s.drawerHandle} />}
           <header className={s.head} data-close-side={closeSide}>
-            <div>
-              <Drawer.Title className={s.title}>{title}</Drawer.Title>
+            <div className={s.headTitle}>
+              <div className={s.titleRow}>
+                <Drawer.Title className={s.title}>{title}</Drawer.Title>
+                {titleBadge}
+              </div>
               {subtitle && (
                 <Drawer.Description className={s.subtitle}>
                   {subtitle}
                 </Drawer.Description>
               )}
             </div>
-            <CloseButton
-              title={title}
-              disabled={busy}
-              onClick={() => setIsShown(false)}
-            />
+            {(headerEnd || hasCloseButton) && (
+              <div className={s.headEnd}>
+                {headerEnd}
+                {/* Close through Vaul so X fires the same animation-end
+                    callback as a swipe. Setting isShown directly skips it. */}
+                {hasCloseButton && (
+                  <Drawer.Close
+                    type="button"
+                    className={s.close}
+                    aria-label={`Close ${title}`}
+                    disabled={busy}
+                  >
+                    <X aria-hidden="true" />
+                  </Drawer.Close>
+                )}
+              </div>
+            )}
           </header>
           {children !== undefined && (
             <div className={s.body} data-dialog-body="">

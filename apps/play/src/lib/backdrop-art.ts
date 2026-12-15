@@ -6,7 +6,12 @@ export type BackdropArt = {
    * as fractions from the top left. Wide windows and tall phones crop around it.
    */
   focus: { x: number; y: number };
+  /** Illustrator credit shown quietly in the bottom-right corner when known. */
+  artist?: string | null;
 };
 
-/** No artwork has been chosen yet, so the frame shows its plain ground. */
+/**
+ * Optional static backdrop override. When null, the shell picks a random
+ * high-resolution nonbasic land from Scryfall on load.
+ */
 export const backdropArt: BackdropArt | null = null;

@@ -64,6 +64,19 @@ impl EffectWindow {
         )?;
         self.window = window;
         work.activation.resulting_source = after.id();
+        if work.activation.source_cost.sacrifices_source()
+            && let Some(StackPayload::Instructions(payload)) =
+                self.payloads.get_mut(&work.activation.entry)
+        {
+            payload.sacrificed_cost_objects.push(after.id());
+        }
+        if exiling
+            && after.zone() == ObjectZone::Exile
+            && let Some(StackPayload::Instructions(payload)) =
+                self.payloads.get_mut(&work.activation.entry)
+        {
+            payload.exiled_cost_objects.push(after.id());
+        }
         let movement = crate::object_identity::ObjectMovement {
             before: work.movement_before,
             after,
@@ -95,6 +108,17 @@ impl EffectWindow {
         }
         self.debit_mana_at_cut(&work.receipt, false, None, &mut append)?;
         let complete = self.rules_snapshot(None)?;
+        let modal_choice = self
+            .window
+            .stack_entry_by_id(work.activation.entry)
+            .map(|e| e.controller())
+            .and_then(|actor| {
+                self.record_modal_choice_if_any(
+                    work.activation.entry,
+                    actor,
+                    Some(work.activation.source.id()),
+                )
+            });
         self.emit_from(
             EventCause::ActivatedAbilityCompleted {
                 entry: work.activation.entry,
@@ -104,11 +128,15 @@ impl EffectWindow {
             None,
             &mut append,
             |_, _, _| {
-                Ok(vec![RulesOccurrence::ActivatedAbility {
+                let mut events = vec![RulesOccurrence::ActivatedAbility {
                     entry: work.activation.entry,
                     source: work.activation.source.clone(),
                     ability: work.activation.ability,
-                }])
+                }];
+                if let Some(choice) = modal_choice {
+                    events.push(choice);
+                }
+                Ok(events)
             },
         )?;
         self.completed_deferred_receipts = Some((work.receipt, Some(work.activation)));

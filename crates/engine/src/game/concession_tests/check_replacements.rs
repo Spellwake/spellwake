@@ -87,6 +87,9 @@ fn replacement_source(action: ZoneActionKind) -> Program {
         destination: PublicZoneDestination::Graveyard,
         replace_with: PublicZoneDestination::Exile,
         choice: ZoneReplacementChoice::OptionalAffectedPlayer,
+        from_zone: None,
+        exclude_from_zone: None,
+        cast_from_exile: false,
     });
     program
 }
@@ -129,6 +132,7 @@ fn assert_frame_v2(state: &GameState, expected_cause: &str) {
         }
         ZoneReplacementRequest::Devour { .. }
         | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+        | ZoneReplacementRequest::Amplify { .. }
         | ZoneReplacementRequest::EntryCopy { .. }
         | ZoneReplacementRequest::EntryController { .. } => {
             panic!("fixture has no controller-changing entrants")
@@ -181,7 +185,7 @@ fn assert_frame_v2(state: &GameState, expected_cause: &str) {
             ZoneEventKey::PermanentEntry { .. } => {
                 panic!("unexpected permanent entry in concession fixture")
             }
-            ZoneEventKey::DrawReveal { .. } => {
+            ZoneEventKey::DrawReveal { .. } | ZoneEventKey::DiscardSpecialAction { .. } => {
                 panic!("unexpected replaced draw in concession fixture")
             }
             ZoneEventKey::DamageFollowup { .. } | ZoneEventKey::LandPlay { .. } => {
@@ -255,6 +259,7 @@ fn reduce_to_order(run: &mut ChecksRun, expected_cleanup: bool) {
             }
             ZoneReplacementRequest::Devour { .. }
             | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+            | ZoneReplacementRequest::Amplify { .. }
             | ZoneReplacementRequest::EntryCopy { .. }
             | ZoneReplacementRequest::EntryController { .. } => {
                 panic!("fixture has no controller-changing entrants")

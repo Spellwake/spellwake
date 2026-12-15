@@ -172,6 +172,7 @@ fn continuous(part: ResolvedPartSpec, duration: ResolvedDuration) -> Instruction
                 one_shot: false,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         ))
     }
@@ -563,6 +564,7 @@ fn defiant_elf_tramples_after_lethal_even_with_prevention_and_when_all_blockers_
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 )),
             ),

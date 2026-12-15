@@ -2,9 +2,7 @@ import { useAccount } from "../../auth/AccountProvider";
 import { endCurrentSession } from "../../auth/services";
 import type { OwnIdentity } from "../../account/account-sources";
 import { useConnectedIdentity } from "../../account/connected-account";
-import { DEMO_USERNAME, useDemoIdentity } from "../../account/demo-account";
 import { useAccountSummary } from "../../data/account";
-import { coinsOf, useDemoCollection } from "../../collection/demo-collection";
 
 export type HeaderAccount = {
   /** Available coins, or null while they are unknown. */
@@ -16,24 +14,11 @@ export type HeaderAccount = {
   signOut: (() => Promise<boolean>) | null;
 };
 
-/**
- * What the header shows about the person. A build with no application API has
- * no account: it shows the preview's stand-in person and wallet, and offers
- * no sign out.
- */
+/** What the header shows about the signed-in account. */
 export function useHeaderAccount(): HeaderAccount {
   const { state, services } = useAccount();
   const summary = useAccountSummary();
-  const preview = useDemoIdentity();
   const connectedIdentity = useConnectedIdentity();
-  const [collection] = useDemoCollection();
-  if (state.status === "unconfigured")
-    return {
-      coins: coinsOf(collection),
-      username: DEMO_USERNAME,
-      identity: preview,
-      signOut: null,
-    };
   const available = Number(summary.data?.wallet.available);
   return {
     // A balance too large to show exactly is shown as unknown, never rounded.
@@ -43,6 +28,8 @@ export function useHeaderAccount(): HeaderAccount {
     signOut:
       services && state.status === "ready"
         ? () => endCurrentSession(services)
-        : null,
+        : state.status === "unconfigured"
+          ? async () => true
+          : null,
   };
 }

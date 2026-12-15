@@ -1,0 +1,2548 @@
+{
+  "Aggravated Assault": {
+    "faces": [
+      {
+        "manaCost": "{2}{R}",
+        "name": "Aggravated Assault",
+        "oracleText": "{3}{R}{R}: Untap all creatures you control. After this main phase, there is an additional combat phase followed by an additional main phase. Activate only as a sorcery.",
+        "typeLine": "Enchantment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Ajani's Welcome": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Ajani's Welcome",
+        "typeLine": "Enchantment",
+        "oracleText": "Whenever a creature you control enters, you gain 1 life.",
+        "manaCost": "{W}"
+      }
+    ]
+  },
+  "Ancient Tomb": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Ancient Tomb",
+        "oracleText": "{T}: Add {C}{C}. This land deals 2 damage to you.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Anointed Procession": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Anointed Procession",
+        "typeLine": "Enchantment",
+        "oracleText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
+        "manaCost": "{3}{W}"
+      }
+    ]
+  },
+  "Arachnogenesis": {
+    "faces": [
+      {
+        "manaCost": "{2}{G}",
+        "name": "Arachnogenesis",
+        "oracleText": "Create X 1/2 green Spider creature tokens with reach, where X is the number of creatures attacking you. Prevent all combat damage that would be dealt this turn by non-Spider creatures.",
+        "typeLine": "Instant"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Ares, God of War": {
+    "faces": [
+      {
+        "manaCost": "{1}{B}{R}",
+        "name": "Ares, God of War",
+        "oracleText": "Ares attacks each combat if able.\nWhenever an attacking creature you control dies, return that card to its owner's hand.",
+        "power": "4",
+        "toughness": "3",
+        "typeLine": "Legendary Creature — God Warrior Villain"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Bastion of Remembrance": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Bastion of Remembrance",
+        "typeLine": "Enchantment",
+        "oracleText": "When this enchantment enters, create a 1/1 white Human Soldier creature token.\nWhenever a creature you control dies, each opponent loses 1 life and you gain 1 life.",
+        "manaCost": "{2}{B}"
+      }
+    ]
+  },
+  "Beanstalk Giant": {
+    "faces": [
+      {
+        "manaCost": "{6}{G}",
+        "name": "Beanstalk Giant",
+        "oracleText": "Beanstalk Giant's power and toughness are each equal to the number of lands you control.",
+        "power": "*",
+        "toughness": "*",
+        "typeLine": "Creature — Giant"
+      },
+      {
+        "manaCost": "{2}{G}",
+        "name": "Fertile Footsteps",
+        "oracleText": "Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+        "typeLine": "Sorcery — Adventure"
+      }
+    ],
+    "layout": "adventure",
+    "rarity": "uncommon"
+  },
+  "Black Market": {
+    "faces": [
+      {
+        "manaCost": "{3}{B}{B}",
+        "name": "Black Market",
+        "oracleText": "Whenever a creature dies, put a charge counter on this enchantment.\nAt the beginning of your first main phase, add {B} for each charge counter on this enchantment.",
+        "typeLine": "Enchantment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Blackcleave Cliffs": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Blackcleave Cliffs",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {B} or {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Blaze": {
+    "faces": [
+      {
+        "manaCost": "{X}{R}",
+        "name": "Blaze",
+        "oracleText": "Blaze deals X damage to any target.",
+        "typeLine": "Sorcery"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Blood Crypt": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Blood Crypt",
+        "typeLine": "Land — Swamp Mountain",
+        "oracleText": "({T}: Add {B} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Blooming Marsh": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Blooming Marsh",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {B} or {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Bonesplitter": {
+    "faces": [
+      {
+        "manaCost": "{1}",
+        "name": "Bonesplitter",
+        "oracleText": "Equipped creature gets +2/+0.\nEquip {1}",
+        "typeLine": "Artifact — Equipment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Botanical Sanctum": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Botanical Sanctum",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {G} or {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Branching Evolution": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Branching Evolution",
+        "typeLine": "Enchantment",
+        "oracleText": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead.",
+        "manaCost": "{2}{G}"
+      }
+    ]
+  },
+  "Breeding Pool": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Breeding Pool",
+        "typeLine": "Land — Forest Island",
+        "oracleText": "({T}: Add {G} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Canopy Vista": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Canopy Vista",
+        "typeLine": "Land — Forest Plains",
+        "oracleText": "({T}: Add {G} or {W}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Cargo Ship": {
+    "faces": [
+      {
+        "manaCost": "{1}{U}",
+        "name": "Cargo Ship",
+        "oracleText": "Flying, vigilance\n{T}: Add {C}. Spend this mana only to cast an artifact spell or activate an ability of an artifact source.\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)",
+        "power": "2",
+        "toughness": "3",
+        "typeLine": "Artifact — Vehicle"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Chatterfang, Squirrel General": {
+    "faces": [
+      {
+        "manaCost": "{2}{G}",
+        "name": "Chatterfang, Squirrel General",
+        "oracleText": "Forestwalk (This creature can't be blocked as long as defending player controls a Forest.)\nIf one or more tokens would be created under your control, those tokens plus that many 1/1 green Squirrel creature tokens are created instead.\n{B}, Sacrifice X Squirrels: Target creature gets +X/-X until end of turn.",
+        "power": "3",
+        "toughness": "3",
+        "typeLine": "Legendary Creature — Squirrel Warrior"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Chrome Mox": {
+    "faces": [
+      {
+        "manaCost": "{0}",
+        "name": "Chrome Mox",
+        "oracleText": "Imprint — When this artifact enters, you may exile a nonartifact, nonland card from your hand.\n{T}: Add one mana of any of the exiled card's colors.",
+        "typeLine": "Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Cinder Glade": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Cinder Glade",
+        "typeLine": "Land — Mountain Forest",
+        "oracleText": "({T}: Add {R} or {G}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Circle of Dreams Druid": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Circle of Dreams Druid",
+        "typeLine": "Creature — Elf Druid",
+        "oracleText": "{T}: Add {G} for each creature you control.",
+        "manaCost": "{G}{G}{G}",
+        "power": "2",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Clara Oswald": {
+    "faces": [
+      {
+        "manaCost": "{6}",
+        "name": "Clara Oswald",
+        "oracleText": "Impossible Girl — If Clara Oswald is your commander, choose a color before the game begins. Clara Oswald is the chosen color.\nIf a triggered ability of a Doctor you control triggers, that ability triggers an additional time.\nDoctor's companion (You can have two commanders if the other is the Doctor.)",
+        "power": "2",
+        "toughness": "6",
+        "typeLine": "Legendary Creature — Human Advisor"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Clifftop Retreat": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Clifftop Retreat",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Mountain or a Plains.\n{T}: Add {R} or {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Coldsteel Heart": {
+    "faces": [
+      {
+        "manaCost": "{2}",
+        "name": "Coldsteel Heart",
+        "oracleText": "This artifact enters tapped.\nAs this artifact enters, choose a color.\n{T}: Add one mana of the chosen color.",
+        "typeLine": "Snow Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Concealed Courtyard": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Concealed Courtyard",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {W} or {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Conclave Mentor": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Conclave Mentor",
+        "typeLine": "Creature — Centaur Cleric",
+        "oracleText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on that creature instead.\nWhen this creature dies, you gain life equal to its power.",
+        "manaCost": "{G}{W}",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Copperline Gorge": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Copperline Gorge",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {R} or {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Cori Mountain Monastery": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Cori Mountain Monastery",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Plains or an Island.\n{T}: Add {R}.\n{3}{R}, {T}: Exile the top card of your library. Until the end of your next turn, you may play that card.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Corpse Knight": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Corpse Knight",
+        "typeLine": "Creature — Zombie Knight",
+        "oracleText": "Whenever another creature you control enters, each opponent loses 1 life.",
+        "manaCost": "{W}{B}",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Corpsejack Menace": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Corpsejack Menace",
+        "typeLine": "Creature — Fungus",
+        "oracleText": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on it instead.",
+        "manaCost": "{2}{B}{G}",
+        "power": "4",
+        "toughness": "4"
+      }
+    ]
+  },
+  "Cruel Celebrant": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Cruel Celebrant",
+        "typeLine": "Creature — Vampire",
+        "oracleText": "Whenever this creature or another creature or planeswalker you control dies, each opponent loses 1 life and you gain 1 life.",
+        "manaCost": "{W}{B}",
+        "power": "1",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Crypt Ghast": {
+    "faces": [
+      {
+        "manaCost": "{3}{B}",
+        "name": "Crypt Ghast",
+        "oracleText": "Extort (Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life.)\nWhenever you tap a Swamp for mana, add an additional {B}.",
+        "power": "2",
+        "toughness": "2",
+        "typeLine": "Creature — Spirit"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Dalkovan Encampment": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Dalkovan Encampment",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Swamp or a Mountain.\n{T}: Add {W}.\n{2}{W}, {T}: Whenever you attack this turn, create two 1/1 red Warrior creature tokens that are tapped and attacking. Sacrifice them at the beginning of the next end step.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Darkslick Shores": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Darkslick Shores",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {U} or {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Darksteel Citadel": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Darksteel Citadel",
+        "typeLine": "Artifact Land",
+        "oracleText": "Indestructible\n{T}: Add {C}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Daxos, Blessed by the Sun": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Daxos, Blessed by the Sun",
+        "typeLine": "Legendary Enchantment Creature — Demigod",
+        "oracleText": "Daxos's toughness is equal to your devotion to white. (Each {W} in the mana costs of permanents you control counts toward your devotion to white.)\nWhenever another creature you control enters or dies, you gain 1 life.",
+        "manaCost": "{W}{W}",
+        "power": "2",
+        "toughness": "*"
+      }
+    ]
+  },
+  "Deathcap Glade": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Deathcap Glade",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {B} or {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Deserted Beach": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Deserted Beach",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {W} or {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Dictate of Karametra": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Dictate of Karametra",
+        "typeLine": "Enchantment",
+        "oracleText": "Flash\nWhenever a player taps a land for mana, that player adds one mana of any type that land produced.",
+        "manaCost": "{3}{G}{G}"
+      }
+    ]
+  },
+  "Divination": {
+    "faces": [
+      {
+        "manaCost": "{2}{U}",
+        "name": "Divination",
+        "oracleText": "Draw two cards.",
+        "typeLine": "Sorcery"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Doomed Traveler": {
+    "faces": [
+      {
+        "manaCost": "{W}",
+        "name": "Doomed Traveler",
+        "oracleText": "When this creature dies, create a 1/1 white Spirit creature token with flying.",
+        "power": "1",
+        "toughness": "1",
+        "typeLine": "Creature — Human Soldier"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Doubling Season": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Doubling Season",
+        "typeLine": "Enchantment",
+        "oracleText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+        "manaCost": "{4}{G}"
+      }
+    ]
+  },
+  "Dragonskull Summit": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Dragonskull Summit",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Swamp or a Mountain.\n{T}: Add {B} or {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Dreamroot Cascade": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Dreamroot Cascade",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {G} or {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Drowned Catacomb": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Drowned Catacomb",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control an Island or a Swamp.\n{T}: Add {U} or {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Eclipsed Steppe": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Eclipsed Steppe",
+        "typeLine": "Land — Plains Swamp",
+        "oracleText": "({T}: Add {W} or {B}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Edward Kenway": {
+    "faces": [
+      {
+        "manaCost": "{2}{U}{B}{R}",
+        "name": "Edward Kenway",
+        "oracleText": "At the beginning of your end step, create a Treasure token for each tapped Assassin, Pirate, and/or Vehicle you control.\nWhenever a Vehicle you control deals combat damage to a player, look at the top card of that player's library, then exile it face down. You may play that card for as long as it remains exiled.",
+        "power": "5",
+        "toughness": "5",
+        "typeLine": "Legendary Creature — Human Assassin Pirate"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Ekthi, Contaminator Priest": {
+    "faces": [
+      {
+        "manaCost": "{3}{W}",
+        "name": "Ekthi, Contaminator Priest",
+        "oracleText": "Other Phyrexians you control get +1/+1.\nEach Equipment you control has living weapon. (Whenever an Equipment you control enters, create a 0/0 black Phyrexian Germ creature token, then attach that Equipment to it.)",
+        "power": "3",
+        "toughness": "3",
+        "typeLine": "Legendary Creature — Phyrexian Cleric"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Elvish Archdruid": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Elvish Archdruid",
+        "typeLine": "Creature — Elf Druid",
+        "oracleText": "Other Elf creatures you control get +1/+1.\n{T}: Add {G} for each Elf you control.",
+        "manaCost": "{1}{G}{G}",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Emmara, Soul of the Accord": {
+    "faces": [
+      {
+        "manaCost": "{G}{W}",
+        "name": "Emmara, Soul of the Accord",
+        "oracleText": "Whenever Emmara becomes tapped, create a 1/1 white Soldier creature token with lifelink.",
+        "power": "2",
+        "toughness": "2",
+        "typeLine": "Legendary Creature — Elf Cleric"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Essence Warden": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Essence Warden",
+        "typeLine": "Creature — Elf Shaman",
+        "oracleText": "Whenever another creature enters, you gain 1 life.",
+        "manaCost": "{G}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Federation Outpost": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Federation Outpost",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\nWhen this land enters untapped, choose one —\n• You gain 2 life.\n• Surveil 1.\n{T}: Add {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Flame of Anor": {
+    "faces": [
+      {
+        "manaCost": "{1}{U}{R}",
+        "name": "Flame of Anor",
+        "oracleText": "Choose one. If you control a Wizard as you cast this spell, you may choose two instead.\n• Target player draws two cards.\n• Destroy target artifact.\n• Flame of Anor deals 5 damage to target creature.",
+        "typeLine": "Instant"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Forest": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Forest",
+        "oracleText": "({T}: Add {G}.)",
+        "typeLine": "Basic Land — Forest"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Fyndhorn Elder": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Fyndhorn Elder",
+        "typeLine": "Creature — Elf Druid",
+        "oracleText": "{T}: Add {G}{G}.",
+        "manaCost": "{2}{G}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Glacial Fortress": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Glacial Fortress",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Plains or an Island.\n{T}: Add {W} or {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Godless Shrine": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Godless Shrine",
+        "typeLine": "Land — Plains Swamp",
+        "oracleText": "({T}: Add {W} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Grazing Gladehart": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Grazing Gladehart",
+        "typeLine": "Creature — Antelope",
+        "oracleText": "Landfall — Whenever a land you control enters, you may gain 2 life.",
+        "manaCost": "{2}{G}",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Great Arashin City": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Great Arashin City",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Forest or a Plains.\n{T}: Add {B}.\n{1}{B}, {T}, Exile a creature card from your graveyard: Create a 1/1 white Spirit creature token.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Grist, the Hunger Tide": {
+    "faces": [
+      {
+        "loyalty": "3",
+        "manaCost": "{1}{B}{G}",
+        "name": "Grist, the Hunger Tide",
+        "oracleText": "As long as Grist isn't on the battlefield, it's a 1/1 Insect creature in addition to its other types.\n+1: Create a 1/1 black and green Insect creature token, then mill a card. If an Insect card was milled this way, put a loyalty counter on Grist and repeat this process.\n−2: You may sacrifice a creature. When you do, destroy target creature or planeswalker.\n−5: Each opponent loses life equal to the number of creature cards in your graveyard.",
+        "typeLine": "Legendary Planeswalker — Grist"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Grizzly Bears": {
+    "faces": [
+      {
+        "manaCost": "{1}{G}",
+        "name": "Grizzly Bears",
+        "oracleText": "",
+        "power": "2",
+        "toughness": "2",
+        "typeLine": "Creature — Bear"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Gyre Sage": {
+    "faces": [
+      {
+        "manaCost": "{1}{G}",
+        "name": "Gyre Sage",
+        "oracleText": "Evolve (Whenever a creature you control enters, if that creature has greater power or toughness than this creature, put a +1/+1 counter on this creature.)\n{T}: Add {G} for each +1/+1 counter on this creature.",
+        "power": "1",
+        "toughness": "2",
+        "typeLine": "Creature — Elf Druid"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Hallowed Fountain": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Hallowed Fountain",
+        "typeLine": "Land — Plains Island",
+        "oracleText": "({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Hardened Scales": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Hardened Scales",
+        "typeLine": "Enchantment",
+        "oracleText": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.",
+        "manaCost": "{G}"
+      }
+    ]
+  },
+  "Haunted Ridge": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Haunted Ridge",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {B} or {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Heartbeat of Spring": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Heartbeat of Spring",
+        "typeLine": "Enchantment",
+        "oracleText": "Whenever a player taps a land for mana, that player adds one mana of any type that land produced.",
+        "manaCost": "{2}{G}"
+      }
+    ]
+  },
+  "Hinterland Harbor": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Hinterland Harbor",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Forest or an Island.\n{T}: Add {G} or {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Homer, the Hermit": {
+    "faces": [
+      {
+        "manaCost": "{B}{G}{U}",
+        "name": "Homer, the Hermit",
+        "oracleText": "Landfall — Whenever a land you control enters, any number of target players each mill X cards, where X is twice the number of Crabs, Lobsters, Nautiluses, Starfish, and/or Trilobites you control.",
+        "power": "0",
+        "toughness": "9",
+        "typeLine": "Legendary Creature — Crab Druid"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Impact Tremors": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Impact Tremors",
+        "typeLine": "Enchantment",
+        "oracleText": "Whenever a creature you control enters, this enchantment deals 1 damage to each opponent.",
+        "manaCost": "{1}{R}"
+      }
+    ]
+  },
+  "Impassioned Orator": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Impassioned Orator",
+        "typeLine": "Creature — Human Cleric",
+        "oracleText": "Whenever another creature you control enters, you gain 1 life.",
+        "manaCost": "{1}{W}",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Inkshield": {
+    "faces": [
+      {
+        "manaCost": "{3}{W}{B}",
+        "name": "Inkshield",
+        "oracleText": "Prevent all combat damage that would be dealt to you this turn. For each 1 damage prevented this way, create a 2/1 white and black Inkling creature token with flying.",
+        "typeLine": "Instant"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Inspiring Vantage": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Inspiring Vantage",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {R} or {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Inspirit, Flagship Vessel": {
+    "faces": [
+      {
+        "manaCost": "{U}{R}{W}",
+        "name": "Inspirit, Flagship Vessel",
+        "oracleText": "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 8+.)\n1+ | At the beginning of combat on your turn, put your choice of a +1/+1 counter or two charge counters on up to one other target artifact.\n8+ | Flying\nOther artifacts you control have hexproof and indestructible.",
+        "power": "5",
+        "toughness": "5",
+        "typeLine": "Legendary Artifact — Spacecraft"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Island": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Island",
+        "oracleText": "({T}: Add {U}.)",
+        "typeLine": "Basic Land — Island"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Isolated Chapel": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Isolated Chapel",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Plains or a Swamp.\n{T}: Add {W} or {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Kambal, Profiteering Mayor": {
+    "faces": [
+      {
+        "manaCost": "{1}{W}{B}",
+        "name": "Kambal, Profiteering Mayor",
+        "oracleText": "Whenever one or more tokens your opponents control enter, for each of them, create a tapped token that's a copy of it. This ability triggers only once each turn.\nWhenever one or more tokens you control enter, each opponent loses 1 life and you gain 1 life.",
+        "power": "2",
+        "toughness": "4",
+        "typeLine": "Legendary Creature — Human Advisor"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Karametra's Acolyte": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Karametra's Acolyte",
+        "typeLine": "Creature — Human Druid",
+        "oracleText": "{T}: Add an amount of {G} equal to your devotion to green. (Each {G} in the mana costs of permanents you control counts toward your devotion to green.)",
+        "manaCost": "{3}{G}",
+        "power": "1",
+        "toughness": "4"
+      }
+    ]
+  },
+  "Kazandu Nectarpot": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Kazandu Nectarpot",
+        "typeLine": "Creature — Insect",
+        "oracleText": "Landfall — Whenever a land you control enters, you gain 1 life.",
+        "manaCost": "{1}{G}",
+        "power": "1",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Kishla Village": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Kishla Village",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control an Island or a Swamp.\n{T}: Add {G}.\n{3}{G}, {T}: Surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Kopala, Warden of Waves": {
+    "faces": [
+      {
+        "manaCost": "{1}{U}{U}",
+        "name": "Kopala, Warden of Waves",
+        "oracleText": "Spells your opponents cast that target a Merfolk you control cost {2} more to cast.\nAbilities your opponents activate that target a Merfolk you control cost {2} more to activate.",
+        "power": "2",
+        "toughness": "2",
+        "typeLine": "Legendary Creature — Merfolk Wizard"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Kydele, Chosen of Kruphix": {
+    "faces": [
+      {
+        "manaCost": "{2}{G}{U}",
+        "name": "Kydele, Chosen of Kruphix",
+        "oracleText": "{T}: Add {C} for each card you've drawn this turn.\nPartner (You can have two commanders if both have partner.)",
+        "power": "2",
+        "toughness": "3",
+        "typeLine": "Legendary Creature — Human Wizard"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Leafkin Druid": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Leafkin Druid",
+        "typeLine": "Creature — Elemental Druid",
+        "oracleText": "{T}: Add {G}. If you control four or more creatures, add {G}{G} instead.",
+        "manaCost": "{1}{G}",
+        "power": "0",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Lightning Bolt": {
+    "faces": [
+      {
+        "manaCost": "{R}",
+        "name": "Lightning Bolt",
+        "oracleText": "Lightning Bolt deals 3 damage to any target.",
+        "typeLine": "Instant"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Lightning Greaves": {
+    "faces": [
+      {
+        "manaCost": "{2}",
+        "name": "Lightning Greaves",
+        "oracleText": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}",
+        "typeLine": "Artifact — Equipment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Lion's Eye Diamond": {
+    "faces": [
+      {
+        "manaCost": "{0}",
+        "name": "Lion's Eye Diamond",
+        "oracleText": "Discard your hand, Sacrifice this artifact: Add three mana of any one color. Activate only as an instant.",
+        "typeLine": "Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Llanowar Elves": {
+    "faces": [
+      {
+        "manaCost": "{G}",
+        "name": "Llanowar Elves",
+        "oracleText": "{T}: Add {G}.",
+        "power": "1",
+        "toughness": "1",
+        "typeLine": "Creature — Elf Druid"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Mana Flare": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Mana Flare",
+        "typeLine": "Enchantment",
+        "oracleText": "Whenever a player taps a land for mana, that player adds one mana of any type that land produced.",
+        "manaCost": "{2}{R}"
+      }
+    ]
+  },
+  "Mana Leak": {
+    "faces": [
+      {
+        "manaCost": "{1}{U}",
+        "name": "Mana Leak",
+        "oracleText": "Counter target spell unless its controller pays {3}.",
+        "typeLine": "Instant"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Mana Reflection": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Mana Reflection",
+        "typeLine": "Enchantment",
+        "oracleText": "If you tap a permanent for mana, it produces twice as much of that mana instead.",
+        "manaCost": "{4}{G}{G}"
+      }
+    ]
+  },
+  "Marwyn, the Nurturer": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Marwyn, the Nurturer",
+        "typeLine": "Legendary Creature — Elf Druid",
+        "oracleText": "Whenever another Elf you control enters, put a +1/+1 counter on Marwyn.\n{T}: Add an amount of {G} equal to Marwyn's power.",
+        "manaCost": "{2}{G}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Memnite": {
+    "faces": [
+      {
+        "manaCost": "{0}",
+        "name": "Memnite",
+        "oracleText": "",
+        "power": "1",
+        "toughness": "1",
+        "typeLine": "Artifact Creature — Construct"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Merfolk of the Pearl Trident": {
+    "faces": [
+      {
+        "manaCost": "{U}",
+        "name": "Merfolk of the Pearl Trident",
+        "oracleText": "",
+        "power": "1",
+        "toughness": "1",
+        "typeLine": "Creature — Merfolk"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Mind Stone": {
+    "faces": [
+      {
+        "manaCost": "{2}",
+        "name": "Mind Stone",
+        "oracleText": "{T}: Add {C}.\n{1}, {T}, Sacrifice this artifact: Draw a card.",
+        "typeLine": "Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Mirari's Wake": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Mirari's Wake",
+        "typeLine": "Enchantment",
+        "oracleText": "Creatures you control get +1/+1.\nWhenever you tap a land for mana, add one mana of any type that land produced.",
+        "manaCost": "{3}{G}{W}"
+      }
+    ]
+  },
+  "Mistrise Village": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Mistrise Village",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Mountain or a Forest.\n{T}: Add {U}.\n{U}, {T}: The next spell you cast this turn can't be countered.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Mondrak, Glory Dominus": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Mondrak, Glory Dominus",
+        "typeLine": "Legendary Creature — Phyrexian Horror",
+        "oracleText": "If one or more tokens would be created under your control, twice that many of those tokens are created instead.\n{1}{W/P}{W/P}, Sacrifice two other artifacts and/or creatures: Put an indestructible counter on Mondrak. ({W/P} can be paid with either {W} or 2 life.)",
+        "manaCost": "{2}{W}{W}",
+        "power": "4",
+        "toughness": "4"
+      }
+    ]
+  },
+  "Monument to Endurance": {
+    "faces": [
+      {
+        "manaCost": "{3}",
+        "name": "Monument to Endurance",
+        "oracleText": "Whenever you discard a card, choose one that hasn't been chosen this turn —\n• Draw a card.\n• Create a Treasure token.\n• Each opponent loses 3 life.",
+        "typeLine": "Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Mountain": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Mountain",
+        "oracleText": "({T}: Add {R}.)",
+        "typeLine": "Basic Land — Mountain"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Ni'Var Science Academy": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Ni'Var Science Academy",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\nWhen this land enters untapped, choose one —\n• Target creature gains flying until end of turn.\n• Surveil 1.\n{T}: Add {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Nightscape Familiar": {
+    "faces": [
+      {
+        "manaCost": "{1}{B}",
+        "name": "Nightscape Familiar",
+        "oracleText": "Blue spells and red spells you cast cost {1} less to cast.\n{1}{B}: Regenerate this creature.",
+        "power": "1",
+        "toughness": "1",
+        "typeLine": "Creature — Zombie"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Nirkana Revenant": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Nirkana Revenant",
+        "typeLine": "Creature — Vampire Shade",
+        "oracleText": "Whenever you tap a Swamp for mana, add an additional {B}.\n{B}: This creature gets +1/+1 until end of turn.",
+        "manaCost": "{4}{B}{B}",
+        "power": "4",
+        "toughness": "4"
+      }
+    ]
+  },
+  "Nissa, Leyline Tamer": {
+    "faces": [
+      {
+        "manaCost": "{3}{W}{U}{B}{R}",
+        "name": "Nissa, Leyline Tamer",
+        "oracleText": "Deathtouch, vigilance\nLandfall — Whenever a land you control enters, draw a card. Then if this is the first time this ability has resolved this turn, reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield and the rest on the bottom of your library in a random order.",
+        "power": "5",
+        "toughness": "5",
+        "typeLine": "Legendary Creature — Elf Wizard"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Nyxbloom Ancient": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Nyxbloom Ancient",
+        "typeLine": "Enchantment Creature — Elemental",
+        "oracleText": "Trample\nIf you tap a permanent for mana, it produces three times as much of that mana instead.",
+        "manaCost": "{4}{G}{G}{G}",
+        "power": "5",
+        "toughness": "5"
+      }
+    ]
+  },
+  "Oaken Siren": {
+    "faces": [
+      {
+        "manaCost": "{1}{U}",
+        "name": "Oaken Siren",
+        "oracleText": "Flying, vigilance\n{T}: Add {U}. Spend this mana only to cast an artifact spell or activate an ability of an artifact source.",
+        "power": "1",
+        "toughness": "2",
+        "typeLine": "Artifact Creature — Siren Pirate"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Oloro, Ageless Ascetic": {
+    "faces": [
+      {
+        "manaCost": "{3}{W}{U}{B}",
+        "name": "Oloro, Ageless Ascetic",
+        "oracleText": "At the beginning of your upkeep, you gain 2 life.\nWhenever you gain life, you may pay {1}. If you do, draw a card and each opponent loses 1 life.\nAt the beginning of your upkeep, if Oloro is in the command zone, you gain 2 life.",
+        "power": "4",
+        "toughness": "5",
+        "typeLine": "Legendary Creature — Giant Soldier"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Omnath, Locus of All": {
+    "faces": [
+      {
+        "manaCost": "{W}{U}{B/P}{R}{G}",
+        "name": "Omnath, Locus of All",
+        "oracleText": "If you would lose unspent mana, that mana becomes black instead.\nAt the beginning of your first main phase, look at the top card of your library. You may reveal that card if it has three or more colored mana symbols in its mana cost. If you do, add three mana in any combination of its colors and put it into your hand. If you don't reveal it, put it into your hand.",
+        "power": "4",
+        "toughness": "4",
+        "typeLine": "Legendary Creature — Phyrexian Elemental"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Omnath, Locus of Creation": {
+    "faces": [
+      {
+        "manaCost": "{R}{G}{W}{U}",
+        "name": "Omnath, Locus of Creation",
+        "oracleText": "When Omnath enters, draw a card.\nLandfall — Whenever a land you control enters, you gain 4 life if this is the first time this ability has resolved this turn. If it's the second time, add {R}{G}{W}{U}. If it's the third time, Omnath deals 4 damage to each opponent and each planeswalker you don't control.",
+        "power": "4",
+        "toughness": "4",
+        "typeLine": "Legendary Creature — Elemental"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Overgrown Farmland": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Overgrown Farmland",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {G} or {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Overgrown Tomb": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Overgrown Tomb",
+        "typeLine": "Land — Swamp Forest",
+        "oracleText": "({T}: Add {B} or {G}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Ovika, Enigma Goliath": {
+    "faces": [
+      {
+        "manaCost": "{5}{U}{R}",
+        "name": "Ovika, Enigma Goliath",
+        "oracleText": "Flying\nWard—{3}, Pay 3 life.\nWhenever you cast a noncreature spell, create X 1/1 red Phyrexian Goblin creature tokens, where X is the mana value of that spell. They gain haste until end of turn.",
+        "power": "6",
+        "toughness": "6",
+        "typeLine": "Legendary Creature — Phyrexian Nightmare"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Ozolith, the Shattered Spire": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Ozolith, the Shattered Spire",
+        "typeLine": "Legendary Artifact",
+        "oracleText": "If one or more +1/+1 counters would be put on an artifact or creature you control, that many plus one +1/+1 counters are put on it instead.\n{1}{G}, {T}: Put a +1/+1 counter on target artifact or creature you control. Activate only as a sorcery.\nCycling {2} ({2}, Discard this card: Draw a card.)",
+        "manaCost": "{1}{G}"
+      }
+    ]
+  },
+  "Parallel Lives": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Parallel Lives",
+        "typeLine": "Enchantment",
+        "oracleText": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
+        "manaCost": "{3}{G}"
+      }
+    ]
+  },
+  "Plains": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Plains",
+        "oracleText": "({T}: Add {W}.)",
+        "typeLine": "Basic Land — Plains"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Poison-Tip Archer": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Poison-Tip Archer",
+        "typeLine": "Creature — Elf Archer",
+        "oracleText": "Reach (This creature can block creatures with flying.)\nDeathtouch (Any amount of damage this deals to a creature is enough to destroy it.)\nWhenever another creature dies, each opponent loses 1 life.",
+        "manaCost": "{2}{B}{G}",
+        "power": "2",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Prairie Stream": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Prairie Stream",
+        "typeLine": "Land — Plains Island",
+        "oracleText": "({T}: Add {W} or {U}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Priest of Titania": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Priest of Titania",
+        "typeLine": "Creature — Elf Druid",
+        "oracleText": "{T}: Add {G} for each Elf on the battlefield.",
+        "manaCost": "{1}{G}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Primal Vigor": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Primal Vigor",
+        "typeLine": "Enchantment",
+        "oracleText": "If one or more tokens would be created, twice that many of those tokens are created instead.\nIf one or more +1/+1 counters would be put on a creature, twice that many +1/+1 counters are put on that creature instead.",
+        "manaCost": "{4}{G}"
+      }
+    ]
+  },
+  "Prosperous Innkeeper": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Prosperous Innkeeper",
+        "typeLine": "Creature — Halfling Citizen",
+        "oracleText": "When this creature enters, create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")\nWhenever another creature you control enters, you gain 1 life.",
+        "manaCost": "{1}{G}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Puresteel Paladin": {
+    "faces": [
+      {
+        "manaCost": "{W}{W}",
+        "name": "Puresteel Paladin",
+        "oracleText": "Whenever an Equipment you control enters, you may draw a card.\nMetalcraft — Equipment you control have equip {0} as long as you control three or more artifacts.",
+        "power": "2",
+        "toughness": "2",
+        "typeLine": "Creature — Human Knight"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Purphoros, God of the Forge": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Purphoros, God of the Forge",
+        "typeLine": "Legendary Enchantment Creature — God",
+        "oracleText": "Indestructible\nAs long as your devotion to red is less than five, Purphoros isn't a creature.\nWhenever another creature you control enters, Purphoros deals 2 damage to each opponent.\n{2}{R}: Creatures you control get +1/+0 until end of turn.",
+        "manaCost": "{3}{R}",
+        "power": "6",
+        "toughness": "5"
+      }
+    ]
+  },
+  "Q Continuum": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Q Continuum",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\nWhen this land enters untapped, choose one —\n• Target creature gets +1/+1 and gains vigilance until end of turn.\n• Surveil 1.\n{T}: Add {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Q, Stacking the Deck": {
+    "faces": [
+      {
+        "manaCost": "{2}{R}{R}",
+        "name": "Q, Stacking the Deck",
+        "oracleText": "When Q enters, shuffle your library, then exile cards from the top of your library until you exile a nonland card. That nonland card gains \"Exile a card from your hand: Create a copy of this card. You may cast the copy. Activate only during your turn and only if this card is exiled.\"",
+        "power": "4",
+        "toughness": "4",
+        "typeLine": "Legendary Creature — Q"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Quark's Bar": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Quark's Bar",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\nWhen this land enters untapped, choose one —\n• This land deals 1 damage to each opponent.\n• Surveil 1.\n{T}: Add {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Radiant Summit": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Radiant Summit",
+        "typeLine": "Land — Mountain Plains",
+        "oracleText": "({T}: Add {R} or {W}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Rampaging Baloths": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Rampaging Baloths",
+        "typeLine": "Creature — Beast",
+        "oracleText": "Trample\nLandfall — Whenever a land you control enters, create a 4/4 green Beast creature token.",
+        "manaCost": "{4}{G}{G}",
+        "power": "6",
+        "toughness": "6"
+      }
+    ]
+  },
+  "Razorverge Thicket": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Razorverge Thicket",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {G} or {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Rockfall Vale": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Rockfall Vale",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {R} or {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Rootbound Crag": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Rootbound Crag",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Mountain or a Forest.\n{T}: Add {R} or {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Rugged Prairie": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Rugged Prairie",
+        "oracleText": "{T}: Add {C}.\n{R/W}, {T}: Add {R}{R}, {R}{W}, or {W}{W}.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Rummaging Goblin": {
+    "faces": [
+      {
+        "manaCost": "{2}{R}",
+        "name": "Rummaging Goblin",
+        "oracleText": "{T}, Discard a card: Draw a card.",
+        "power": "1",
+        "toughness": "1",
+        "typeLine": "Creature — Goblin Rogue"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Sacred Foundry": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sacred Foundry",
+        "typeLine": "Land — Mountain Plains",
+        "oracleText": "({T}: Add {R} or {W}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sauron, the Dark Lord": {
+    "faces": [
+      {
+        "manaCost": "{3}{U}{B}{R}",
+        "name": "Sauron, the Dark Lord",
+        "oracleText": "Ward—Sacrifice a legendary artifact or legendary creature.\nWhenever an opponent casts a spell, amass Orcs 1.\nWhenever an Army you control deals combat damage to a player, the Ring tempts you.\nWhenever the Ring tempts you, you may discard your hand. If you do, draw four cards.",
+        "power": "7",
+        "toughness": "6",
+        "typeLine": "Legendary Creature — Avatar Horror"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Scorched Geyser": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Scorched Geyser",
+        "typeLine": "Land — Island Mountain",
+        "oracleText": "({T}: Add {U} or {R}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Scute Swarm": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Scute Swarm",
+        "typeLine": "Creature — Insect",
+        "oracleText": "Landfall — Whenever a land you control enters, create a 1/1 green Insect creature token. If you control six or more lands, create a token that's a copy of this creature instead.",
+        "manaCost": "{2}{G}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Seachrome Coast": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Seachrome Coast",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {W} or {U}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Shattered Sanctum": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Shattered Sanctum",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {W} or {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Shipwreck Marsh": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Shipwreck Marsh",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {U} or {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Skullclamp": {
+    "faces": [
+      {
+        "manaCost": "{1}",
+        "name": "Skullclamp",
+        "oracleText": "Equipped creature gets +1/-1.\nWhenever equipped creature dies, draw two cards.\nEquip {1}",
+        "typeLine": "Artifact — Equipment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Smoldering Marsh": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Smoldering Marsh",
+        "typeLine": "Land — Swamp Mountain",
+        "oracleText": "({T}: Add {B} or {R}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sodden Verdure": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sodden Verdure",
+        "typeLine": "Land — Forest Island",
+        "oracleText": "({T}: Add {G} or {U}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sol Ring": {
+    "faces": [
+      {
+        "manaCost": "{1}",
+        "name": "Sol Ring",
+        "oracleText": "{T}: Add {C}{C}.",
+        "typeLine": "Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Soul Warden": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Soul Warden",
+        "typeLine": "Creature — Human Cleric",
+        "oracleText": "Whenever another creature enters, you gain 1 life.",
+        "manaCost": "{W}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Soul's Attendant": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Soul's Attendant",
+        "typeLine": "Creature — Human Cleric",
+        "oracleText": "Whenever another creature enters, you may gain 1 life.",
+        "manaCost": "{W}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Spirebluff Canal": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Spirebluff Canal",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or fewer other lands.\n{T}: Add {U} or {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Spitfire Lagac": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Spitfire Lagac",
+        "typeLine": "Creature — Lizard",
+        "oracleText": "Landfall — Whenever a land you control enters, this creature deals 1 damage to each opponent.",
+        "manaCost": "{3}{R}",
+        "power": "3",
+        "toughness": "4"
+      }
+    ]
+  },
+  "Sporemound": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Sporemound",
+        "typeLine": "Creature — Fungus",
+        "oracleText": "Landfall — Whenever a land you control enters, create a 1/1 green Saproling creature token.",
+        "manaCost": "{3}{G}{G}",
+        "power": "3",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Steam Vents": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Steam Vents",
+        "typeLine": "Land — Island Mountain",
+        "oracleText": "({T}: Add {U} or {R}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Stomping Ground": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Stomping Ground",
+        "typeLine": "Land — Mountain Forest",
+        "oracleText": "({T}: Add {R} or {G}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Stormcarved Coast": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Stormcarved Coast",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {U} or {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sulfur Falls": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sulfur Falls",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control an Island or a Mountain.\n{T}: Add {U} or {R}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sundown Pass": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sundown Pass",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\n{T}: Add {R} or {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sunken Hollow": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sunken Hollow",
+        "typeLine": "Land — Island Swamp",
+        "oracleText": "({T}: Add {U} or {B}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Sunpetal Grove": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sunpetal Grove",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Forest or a Plains.\n{T}: Add {G} or {W}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Suture Priest": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Suture Priest",
+        "typeLine": "Creature — Phyrexian Cleric",
+        "oracleText": "Whenever another creature you control enters, you may gain 1 life.\nWhenever a creature an opponent controls enters, you may have that player lose 1 life.",
+        "manaCost": "{1}{W}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  },
+  "Swamp": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Swamp",
+        "oracleText": "({T}: Add {B}.)",
+        "typeLine": "Basic Land — Swamp"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Swiftfoot Boots": {
+    "faces": [
+      {
+        "manaCost": "{2}",
+        "name": "Swiftfoot Boots",
+        "oracleText": "Equipped creature has hexproof and haste. (It can't be the target of spells or abilities your opponents control. It can attack and {T} no matter when it came under your control.)\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)",
+        "typeLine": "Artifact — Equipment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Sword of Fire and Ice": {
+    "faces": [
+      {
+        "manaCost": "{3}",
+        "name": "Sword of Fire and Ice",
+        "oracleText": "Equipped creature gets +2/+2 and has protection from red and from blue.\nWhenever equipped creature deals combat damage to a player, this Equipment deals 2 damage to any target and you draw a card.\nEquip {2}",
+        "typeLine": "Artifact — Equipment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Tatyova, Benthic Druid": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Tatyova, Benthic Druid",
+        "typeLine": "Legendary Creature — Merfolk Druid",
+        "oracleText": "Landfall — Whenever a land you control enters, you gain 1 life and draw a card.",
+        "manaCost": "{3}{G}{U}",
+        "power": "3",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Tempest Hart": {
+    "faces": [
+      {
+        "manaCost": "{3}{G}",
+        "name": "Tempest Hart",
+        "oracleText": "Trample\nWhenever you cast a spell with mana value 5 or greater, put a +1/+1 counter on this creature.",
+        "power": "3",
+        "toughness": "4",
+        "typeLine": "Creature — Elemental Elk"
+      },
+      {
+        "manaCost": "{1}{U}",
+        "name": "Scan the Clouds",
+        "oracleText": "Draw two cards, then discard two cards. (Then exile this card. You may cast the creature later from exile.)",
+        "typeLine": "Instant — Adventure"
+      }
+    ],
+    "layout": "adventure",
+    "rarity": "uncommon"
+  },
+  "Temple Garden": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Temple Garden",
+        "typeLine": "Land — Forest Plains",
+        "oracleText": "({T}: Add {G} or {W}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Temple of the Dragon Queen": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Temple of the Dragon Queen",
+        "oracleText": "As this land enters, you may reveal a Dragon card from your hand. This land enters tapped unless you revealed a Dragon card this way or you control a Dragon.\nAs this land enters, choose a color.\n{T}: Add one mana of the chosen color.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Teysa Karlov": {
+    "faces": [
+      {
+        "manaCost": "{2}{W}{B}",
+        "name": "Teysa Karlov",
+        "oracleText": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+        "power": "2",
+        "toughness": "4",
+        "typeLine": "Legendary Creature — Human Advisor"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Tezzeret, Cruel Captain": {
+    "faces": [
+      {
+        "loyalty": "4",
+        "manaCost": "{3}",
+        "name": "Tezzeret, Cruel Captain",
+        "oracleText": "Whenever an artifact you control enters, put a loyalty counter on Tezzeret.\n0: Untap target artifact or creature. If it's an artifact creature, put a +1/+1 counter on it.\n−3: Search your library for an artifact card with mana value 1 or less, reveal it, put it into your hand, then shuffle.\n−7: You get an emblem with \"At the beginning of combat on your turn, put three +1/+1 counters on target artifact you control. If it's not a creature, it becomes a 0/0 Robot artifact creature.\"",
+        "typeLine": "Legendary Planeswalker — Tezzeret"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "The Jolly Balloon Man": {
+    "faces": [
+      {
+        "manaCost": "{1}{R}{W}",
+        "name": "The Jolly Balloon Man",
+        "oracleText": "Haste\n{1}, {T}: Create a token that's a copy of another target creature you control, except it's a 1/1 red Balloon creature in addition to its other colors and types and it has flying and haste. Sacrifice it at the beginning of the next end step. Activate only as a sorcery.",
+        "power": "1",
+        "toughness": "4",
+        "typeLine": "Legendary Creature — Human Clown"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "The Lonely Mountain": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "The Lonely Mountain",
+        "oracleText": "({T}: Add {R}.)\nThis land enters tapped unless you control an Equipment.\n{4}{R}, {T}: Create a 2/2 red Dwarf creature token. This ability costs {1} less to activate for each Equipment you control. Activate only as a sorcery.",
+        "typeLine": "Land — Mountain"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "The Unicomplex": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "The Unicomplex",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control two or more other lands.\nWhen this land enters untapped, choose one —\n• Put target creature card from your graveyard on top of your library.\n• Surveil 1.\n{T}: Add {B}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Thriving Bluff": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Thriving Bluff",
+        "oracleText": "This land enters tapped. As it enters, choose a color other than red.\n{T}: Add {R} or one mana of the chosen color.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Thriving Grove": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Thriving Grove",
+        "oracleText": "This land enters tapped. As it enters, choose a color other than green.\n{T}: Add {G} or one mana of the chosen color.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Thriving Heath": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Thriving Heath",
+        "oracleText": "This land enters tapped. As it enters, choose a color other than white.\n{T}: Add {W} or one mana of the chosen color.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Thriving Isle": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Thriving Isle",
+        "oracleText": "This land enters tapped. As it enters, choose a color other than blue.\n{T}: Add {U} or one mana of the chosen color.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Thriving Moor": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Thriving Moor",
+        "oracleText": "This land enters tapped. As it enters, choose a color other than black.\n{T}: Add {B} or one mana of the chosen color.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Tidus, Yuna's Guardian": {
+    "faces": [
+      {
+        "manaCost": "{G}{W}{U}",
+        "name": "Tidus, Yuna's Guardian",
+        "oracleText": "At the beginning of combat on your turn, you may move a counter from target creature you control onto a second target creature you control.\nCheer — Whenever one or more creatures you control with counters on them deal combat damage to a player, you may draw a card and proliferate. Do this only once each turn.",
+        "power": "3",
+        "toughness": "3",
+        "typeLine": "Legendary Creature — Human Warrior"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Tome of Legends": {
+    "faces": [
+      {
+        "manaCost": "{2}",
+        "name": "Tome of Legends",
+        "oracleText": "This artifact enters with a page counter on it.\nWhenever your commander enters or attacks, put a page counter on this artifact.\n{1}, {T}, Remove a page counter from this artifact: Draw a card.",
+        "typeLine": "Artifact — Book"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Tribute to the World Tree": {
+    "faces": [
+      {
+        "manaCost": "{G}{G}{G}",
+        "name": "Tribute to the World Tree",
+        "oracleText": "Whenever a creature you control enters, draw a card if its power is 3 or greater. Otherwise, put two +1/+1 counters on it.",
+        "typeLine": "Enchantment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Tunneling Geopede": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Tunneling Geopede",
+        "typeLine": "Creature — Insect",
+        "oracleText": "Landfall — Whenever a land you control enters, this creature deals 1 damage to each opponent.",
+        "manaCost": "{2}{R}",
+        "power": "3",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Uchuulon": {
+    "faces": [
+      {
+        "manaCost": "{3}{B}",
+        "name": "Uchuulon",
+        "oracleText": "Uchuulon's power is equal to the number of Crabs, Oozes, and/or Horrors you control.\nHorrific Symbiosis — At the beginning of your end step, exile up to one target creature card from an opponent's graveyard. If you do, create a token that's a copy of this creature.",
+        "power": "*",
+        "toughness": "4",
+        "typeLine": "Creature — Crab Ooze Horror"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Ugin's Labyrinth": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Ugin's Labyrinth",
+        "oracleText": "Imprint — When this land enters, you may exile a colorless card with mana value 7 or greater from your hand.\n{T}: Add {C}. If a card is exiled with this land, add {C}{C} instead.\n{T}: Return the exiled card to its owner's hand.",
+        "typeLine": "Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Urborg, Tomb of Yawgmoth": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Urborg, Tomb of Yawgmoth",
+        "oracleText": "Each land is a Swamp in addition to its other land types.",
+        "typeLine": "Legendary Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Urza, Chief Artificer": {
+    "faces": [
+      {
+        "manaCost": "{3}{W}{U}{B}",
+        "name": "Urza, Chief Artificer",
+        "oracleText": "Affinity for artifact creatures (This spell costs {1} less to cast for each artifact creature you control.)\nArtifact creatures you control have menace.\nAt the beginning of your end step, create a 0/0 colorless Construct artifact creature token with \"This token gets +1/+1 for each artifact you control.\"",
+        "power": "4",
+        "toughness": "5",
+        "typeLine": "Legendary Creature — Human Artificer"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Vernal Fen": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Vernal Fen",
+        "typeLine": "Land — Swamp Forest",
+        "oracleText": "({T}: Add {B} or {G}.)\nThis land enters tapped unless you control two or more basic lands.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Vindictive Vampire": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Vindictive Vampire",
+        "typeLine": "Creature — Vampire",
+        "oracleText": "Whenever another creature you control dies, this creature deals 1 damage to each opponent and you gain 1 life.",
+        "manaCost": "{3}{B}",
+        "power": "2",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Voja, Jaws of the Conclave": {
+    "faces": [
+      {
+        "manaCost": "{2}{R}{G}{W}",
+        "name": "Voja, Jaws of the Conclave",
+        "oracleText": "Vigilance, trample, ward {3}\nWhenever Voja attacks, put X +1/+1 counters on each creature you control, where X is the number of Elves you control. Draw a card for each Wolf you control.",
+        "power": "5",
+        "toughness": "5",
+        "typeLine": "Legendary Creature — Wolf"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Vorinclex, Monstrous Raider": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Vorinclex, Monstrous Raider",
+        "typeLine": "Legendary Creature — Phyrexian Praetor",
+        "oracleText": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+        "manaCost": "{4}{G}{G}",
+        "power": "6",
+        "toughness": "6"
+      }
+    ]
+  },
+  "Vorinclex, Voice of Hunger": {
+    "layout": "normal",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Vorinclex, Voice of Hunger",
+        "typeLine": "Legendary Creature — Phyrexian Praetor",
+        "oracleText": "Trample\nWhenever you tap a land for mana, add one mana of any type that land produced.\nWhenever an opponent taps a land for mana, that land doesn't untap during its controller's next untap step.",
+        "manaCost": "{6}{G}{G}",
+        "power": "7",
+        "toughness": "6"
+      }
+    ]
+  },
+  "Walking Ballista": {
+    "faces": [
+      {
+        "manaCost": "{X}{X}",
+        "name": "Walking Ballista",
+        "oracleText": "This creature enters with X +1/+1 counters on it.\n{4}: Put a +1/+1 counter on this creature.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+        "power": "0",
+        "toughness": "0",
+        "typeLine": "Artifact Creature — Construct"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "rare"
+  },
+  "Wastes": {
+    "faces": [
+      {
+        "manaCost": "",
+        "name": "Wastes",
+        "oracleText": "{T}: Add {C}.",
+        "typeLine": "Basic Land"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "common"
+  },
+  "Watery Grave": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Watery Grave",
+        "typeLine": "Land — Island Swamp",
+        "oracleText": "({T}: Add {U} or {B}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Whispersilk Cloak": {
+    "faces": [
+      {
+        "manaCost": "{3}",
+        "name": "Whispersilk Cloak",
+        "oracleText": "Equipped creature can't be blocked and has shroud. (It can't be the target of spells or abilities.)\nEquip {2}",
+        "typeLine": "Artifact — Equipment"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Winding Constrictor": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Winding Constrictor",
+        "typeLine": "Creature — Snake",
+        "oracleText": "If one or more counters would be put on an artifact or creature you control, that many plus one of each of those kinds of counters are put on that permanent instead.\nIf you would get one or more counters, you get that many plus one of each of those kinds of counters instead.",
+        "manaCost": "{B}{G}",
+        "power": "2",
+        "toughness": "3"
+      }
+    ]
+  },
+  "Witty Roastmaster": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Witty Roastmaster",
+        "typeLine": "Creature — Devil Citizen",
+        "oracleText": "Alliance — Whenever another creature you control enters, this creature deals 1 damage to each opponent.",
+        "manaCost": "{2}{R}",
+        "power": "3",
+        "toughness": "2"
+      }
+    ]
+  },
+  "Woodland Cemetery": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Woodland Cemetery",
+        "typeLine": "Land",
+        "oracleText": "This land enters tapped unless you control a Swamp or a Forest.\n{T}: Add {B} or {G}.",
+        "manaCost": ""
+      }
+    ]
+  },
+  "Worn Powerstone": {
+    "faces": [
+      {
+        "manaCost": "{3}",
+        "name": "Worn Powerstone",
+        "oracleText": "This artifact enters tapped.\n{T}: Add {C}{C}.",
+        "typeLine": "Artifact"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "uncommon"
+  },
+  "Xenagos, God of Revels": {
+    "faces": [
+      {
+        "manaCost": "{3}{R}{G}",
+        "name": "Xenagos, God of Revels",
+        "oracleText": "Indestructible\nAs long as your devotion to red and green is less than seven, Xenagos isn't a creature.\nAt the beginning of combat on your turn, another target creature you control gains haste and gets +X/+X until end of turn, where X is that creature's power.",
+        "power": "6",
+        "toughness": "5",
+        "typeLine": "Legendary Enchantment Creature — God"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Zaxara, the Exemplary": {
+    "faces": [
+      {
+        "manaCost": "{1}{B}{G}{U}",
+        "name": "Zaxara, the Exemplary",
+        "oracleText": "Deathtouch\n{T}: Add two mana of any one color.\nWhenever you cast a spell with {X} in its mana cost, create a 0/0 green Hydra creature token, then put X +1/+1 counters on it.",
+        "power": "2",
+        "toughness": "3",
+        "typeLine": "Legendary Creature — Nightmare Hydra"
+      }
+    ],
+    "layout": "normal",
+    "rarity": "mythic"
+  },
+  "Zendikar Resurgent": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Zendikar Resurgent",
+        "typeLine": "Enchantment",
+        "oracleText": "Whenever you tap a land for mana, add one mana of any type that land produced. (The types of mana are white, blue, black, red, green, and colorless.)\nWhenever you cast a creature spell, draw a card.",
+        "manaCost": "{5}{G}{G}"
+      }
+    ]
+  },
+  "Zulaport Cutthroat": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Zulaport Cutthroat",
+        "typeLine": "Creature — Human Rogue Ally",
+        "oracleText": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+        "manaCost": "{1}{B}",
+        "power": "1",
+        "toughness": "1"
+      }
+    ]
+  }
+}

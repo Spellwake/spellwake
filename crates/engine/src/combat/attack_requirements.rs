@@ -79,6 +79,26 @@ impl AttackersDecision {
         &self,
         selected: &[AttackDeclaration],
     ) -> Result<(), CombatError> {
+        if self.max_attackers.is_some_and(|max| selected.len() > max) {
+            return Err(CombatError::IllegalAttacker);
+        }
+        if !self.defender_target_caps.is_empty() {
+            let mut per_target: BTreeMap<TargetRef, usize> = BTreeMap::new();
+            for attack in selected {
+                let target = attack
+                    .defending_planeswalker
+                    .map_or(TargetRef::Player(attack.defender), TargetRef::Object);
+                let count = per_target.entry(target).or_insert(0);
+                *count += 1;
+                if self
+                    .defender_target_caps
+                    .get(&target)
+                    .is_some_and(|&cap| *count > cap)
+                {
+                    return Err(CombatError::IllegalDefender);
+                }
+            }
+        }
         if self.capped_defenders.is_empty() {
             return Ok(());
         }

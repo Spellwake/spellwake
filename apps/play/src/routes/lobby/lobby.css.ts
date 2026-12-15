@@ -1,5 +1,6 @@
+// TODO(legacy-ui): Legacy UI styles — replace hard-coded hex colors, solid hairline borders, and non-glass fills with shared obsidian-glass tokens and dividerTokens.cutX/cutY.
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens as t } from "@spellwake/ui/tokens";
+import { controlTokens as t, dividerTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { TOUCH_TARGET, touch } from "../../components/shell/glass.css";
 import { shellTokens } from "../../components/shell/shell.css";
@@ -38,11 +39,13 @@ export const page = style({
   containerType: "inline-size",
   flex: 1,
   minHeight: 0,
+  display: "flex",
+  flexDirection: "column",
   overflowY: "auto",
   overscrollBehavior: "contain",
   scrollbarWidth: "thin",
   scrollbarColor: "#71674f transparent",
-  padding: "48px 5% 40px 70px",
+  padding: `${shellTokens.stagePadTop} ${shellTokens.stagePadInline} 40px`,
   selectors: { [phone]: { padding: "18px 16px 150px" } },
 });
 export const head = style({
@@ -170,7 +173,7 @@ export const host = style({ color: champagne });
 export const divider = style({
   alignSelf: "stretch",
   margin: "14px 0",
-  background: rule,
+  background: dividerTokens.cutY,
   "@container": { [NARROW]: { display: "none" } },
 });
 export const controls = style({
@@ -455,8 +458,8 @@ export const starting = style({
 /** Lobby closed, full or unavailable: one card in the middle, with Back. */
 export const gap = style({
   ...panel,
+  width: "100%",
   maxWidth: "560px",
-  margin: "12vh auto 0",
   padding: "40px 44px",
   textAlign: "center",
 });
@@ -688,32 +691,6 @@ export const advancedToggle = style({
   selectors: { "&:focus-visible": focus },
 });
 export const advancedBody = style({ padding: "0 22px 6px" });
-export const toggle = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  padding: "3px",
-  border: `1px solid ${t.color.formEdge}`,
-  borderRadius: "22px",
-  background: "#0b1016",
-});
-export const toggleOption = style({
-  appearance: "none",
-  height: "38px",
-  border: 0,
-  borderRadius: "19px",
-  background: "none",
-  color: shellTokens.ink,
-  font: `22px/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&:focus-visible": focus,
-    '&[aria-checked="true"]': {
-      background: "linear-gradient(180deg,#5a4d35,#3b3223)",
-      boxShadow: `inset 0 0 0 1px ${champagne}`,
-    },
-  },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
 export const drawerFoot = style({
   display: "grid",
   gridTemplateColumns: "1fr 1fr",

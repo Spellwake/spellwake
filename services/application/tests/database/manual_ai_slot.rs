@@ -212,8 +212,13 @@ async fn manual_ai_add_checks_qualified_capacity_competitive_state_and_private_c
         add(&c, subject, session, Uuid::new_v4(), f.room, "0").await?["data"]["revision"],
         "conflict"
     );
+    // The casual host may convert their own seat to AI before the room is full.
     assert_eq!(
-        add(&c, subject, session, Uuid::new_v4(), f.room, "1").await?["data"]["capacity"],
+        add(&c, subject, session, Uuid::new_v4(), f.room, "1").await?["status"],
+        "success"
+    );
+    assert_eq!(
+        add(&c, subject, session, Uuid::new_v4(), f.room, "2").await?["data"]["capacity"],
         "full"
     );
     c.batch_execute("BEGIN ISOLATION LEVEL REPEATABLE READ")

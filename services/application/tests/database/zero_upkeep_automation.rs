@@ -1,7 +1,7 @@
 //! Live PostgreSQL integration tests for Zero-Upkeep Automation RPCs,
 //! RLS enforcement, AI hidden `system_pool` legality pruning, calendar
-//! materialization, and v5 7-slot (`3 Premier + 2 Supplemental + 2 Deep-Cut`)
-//! proportional approval supply ballots.
+//! materialization, and v6 5-slot (`2 Premier + 2 Supplemental + 1 Deep-Cut`)
+//! clamped proportional approval supply ballots + automatic Crucible drops.
 use super::{TestResult, account, connection, game_scope, pricing, set_auth_claims};
 use serde_json::{Value, json};
 use tokio_postgres::error::SqlState;
@@ -435,6 +435,13 @@ async fn commander_brackets_and_canlander_manifests_publish_and_read_authenticat
             .len(),
         2
     );
+    assert_eq!(
+        bracket_resp["data"]["manifest"]["permanentFastManaCardNames"]
+            .as_array()
+            .unwrap()
+            .len(),
+        12
+    );
 
     let canlander_resp: Value = c
         .query_one("SELECT app.read_active_canlander_points()", &[])
@@ -739,7 +746,7 @@ async fn ai_system_pool_enforces_hidden_rls_and_prunes_illegal_and_overpointed_d
 
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
-async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> TestResult {
+async fn v6_five_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> TestResult {
     let c = connection().await?;
 
     // Sweep must succeed even when called on an empty/minimal `app.season` table (IF FOUND guard).
@@ -749,7 +756,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         .get(0);
     assert!(sweep_empty.is_object(), "{sweep_empty}");
 
-    // Build a v5 7-slot ballot: 4 premier candidates (3 winners), 3 supplemental (2 winners), 3 deep_cut (2 winners).
+    // Build a v6 2+2+1 ballot: 4 premier candidates (2 winners), 3 supplemental (2 winners), 3 deep_cut (1 winner).
     let slot_kinds = [
         "premier",
         "premier",
@@ -789,16 +796,16 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
     }
     let manifest = json!({
         "version": "supply-ballot-v1",
-        "supplyCoefficient": "70",
+        "supplyCoefficient": "76",
         "sourceRef": HASH,
         "tieSeed": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "candidates": candidates
     });
 
-    // Verify `open_supply_ballot` accepts v5 `slotKind` candidates on the upcoming quarter.
+    // Verify `open_supply_ballot` accepts v6 `slotKind` candidates on the upcoming quarter.
     let upcoming_season: Uuid = c
         .query_one(
-            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC','fixture:v5-open','planned' FROM (SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+interval '3 months' AS start_value) q ON CONFLICT (year,quarter) DO UPDATE SET policy_ref=EXCLUDED.policy_ref RETURNING id",
+            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) SELECT extract(year FROM start_value)::bigint,extract(quarter FROM start_value)::bigint,start_value AT TIME ZONE 'UTC',(start_value+interval '3 months') AT TIME ZONE 'UTC','fixture:v6-open','planned' FROM (SELECT date_trunc('quarter',clock_timestamp() AT TIME ZONE 'UTC')+interval '3 months' AS start_value) q ON CONFLICT (year,quarter) DO UPDATE SET policy_ref=EXCLUDED.policy_ref RETURNING id",
             &[],
         )
         .await?
@@ -812,18 +819,18 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         .get(0);
     assert_eq!(opened["status"], "success", "{opened}");
 
-    // Seed a closed historical season (2012 Q1) with an accepted v5 ballot opening receipt so
+    // Seed a closed historical season (2012 Q1) with an accepted v6 ballot opening receipt so
     // `finalize_quarterly_supply` runs immediately through `check_quarterly_drop_source`.
     let season: Uuid = c
         .query_one(
-            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) VALUES(2012,1,'2012-01-01T00:00:00Z','2012-04-01T00:00:00Z','fixture:v5','planned') RETURNING id",
+            "INSERT INTO app.season(year,quarter,start_at,end_at,policy_ref,state) VALUES(2012,1,'2012-01-01T00:00:00Z','2012-04-01T00:00:00Z','fixture:v6','planned') RETURNING id",
             &[],
         )
         .await?
         .get(0);
     let open_receipt: Uuid = c
         .query_one(
-            "INSERT INTO app.command_receipt(principal_key,scope,target_ref,request_ref,payload_hash,state,result_ref,normalized_source) VALUES('supply-season:'||$1::uuid::text,'supply_ballot_open_v1',$1::uuid::text,'initial',app.auth_json_hash($2),'pending','',$2::jsonb||jsonb_build_object('openedAt','2011-10-01T00:00:00.000000Z')) RETURNING id",
+            "INSERT INTO app.command_receipt(principal_key,scope,target_ref,request_ref,payload_hash,state,result_ref,normalized_source) VALUES('supply-season:'||$1::uuid::text,'supply_ballot_open_v1',$1::uuid::text,'initial',app.auth_json_hash($2),'pending','',$2::jsonb||jsonb_build_object('openedAt','2011-10-08T00:00:00.000000Z')) RETURNING id",
             &[&season, &manifest],
         )
         .await?
@@ -834,7 +841,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
     )
     .await?;
 
-    // Seed 3 distinct voters with completed real games in 2011-11 (prior quarter) -> total_population = 3, quantity = 70.
+    // Seed 3 distinct voters with completed real games in 2011-11 (prior quarter) -> total_population = 3, quantity = 76.
     let mut voters = Vec::new();
     for _ in 0..3 {
         let f = game_scope::seed(&c).await?;
@@ -844,23 +851,36 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         )
         .await?;
         c.execute(
-            "INSERT INTO app.game_participation(game_id,match_seat_id,account_id,own_turns,real_game,reason,completed_at,accepted_revision) VALUES($1,$2,$3,3,true,'fixture:v5-vote','2011-11-15T00:00:00Z',0)",
+            "INSERT INTO app.game_participation(game_id,match_seat_id,account_id,own_turns,real_game,reason,completed_at,accepted_revision) VALUES($1,$2,$3,3,true,'fixture:v6-vote','2011-11-15T00:00:00Z',0)",
             &[&f.game, &f.seat, &f.account],
         )
         .await?;
         voters.push(f.account);
     }
 
-    // Exercise live `replace_supply_ballot` on the open upcoming season (triggers active), then
-    // seed historical `2012 Q1` ballot rows under replica role since `guard_ballot_history` freezes
-    // past quarters; `finalize_quarterly_supply` below still runs under normal `origin` enforcement.
+    // Exercise live `replace_supply_ballot` quota enforcement on the open upcoming season:
+    // 3 Premier picks must be rejected; a valid 2+2+1 ballot must succeed.
+    let bad_vote: Value = c
+        .query_one(
+            "SELECT app.replace_supply_ballot($1,$2,$3,$4)",
+            &[
+                &voters[0],
+                &upcoming_season,
+                &vec![sets[0], sets[1], sets[2]],
+                &Uuid::new_v4(),
+            ],
+        )
+        .await?
+        .get(0);
+    assert_eq!(bad_vote["status"], "fail", "{bad_vote}");
+
     let live_vote: Value = c
         .query_one(
             "SELECT app.replace_supply_ballot($1,$2,$3,$4)",
             &[
                 &voters[0],
                 &upcoming_season,
-                &vec![sets[0]],
+                &vec![sets[0], sets[1], sets[4], sets[5], sets[7]],
                 &Uuid::new_v4(),
             ],
         )
@@ -868,7 +888,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         .get(0);
     assert_eq!(live_vote["status"], "success", "{live_vote}");
 
-    // Voter 0 approves only sets[0] (weight = 2520/1 = 2520); Voter 1 approves 7 sets (weight = 2520/7 = 360 each).
+    // Voter 0 approves only sets[0] (weight = 2520/1 = 2520); Voter 1 approves 5 sets (weight = 2520/5 = 504 each).
     c.batch_execute("BEGIN; SET LOCAL session_replication_role = 'replica';")
         .await?;
     c.execute(
@@ -876,9 +896,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         &[&season, &voters[0], &sets[0]],
     )
     .await?;
-    for pick in [
-        sets[0], sets[1], sets[2], sets[4], sets[5], sets[7], sets[8],
-    ] {
+    for pick in [sets[0], sets[1], sets[4], sets[5], sets[7]] {
         c.execute(
             "INSERT INTO app.set_ballot(season_id,account_id,set_id,revision) VALUES($1,$2,$3,1)",
             &[&season, &voters[1], &pick],
@@ -893,7 +911,7 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         .get(0);
     assert_eq!(finalized["status"], "success", "{finalized}");
 
-    // Verify exact 7-slot drop committed (`quarterly-real-game-v5`) and `check_quarterly_drop_source` passed at COMMIT!
+    // Verify exact 5-slot community drop committed (`quarterly-real-game-v6`) and `check_quarterly_drop_source` passed at COMMIT!
     let drops = c
         .query(
             "SELECT set_id, quantity::text AS quantity_text, policy_ref FROM app.supply_drop WHERE season_id=$1 ORDER BY quantity DESC, set_id ASC",
@@ -902,21 +920,127 @@ async fn v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly() -> Te
         .await?;
     assert_eq!(
         drops.len(),
-        7,
-        "v5 ballot must commit exactly 7 winning sets"
+        5,
+        "v6 ballot without Crucible rotation must commit exactly 5 winning sets"
     );
     assert!(
         drops
             .iter()
-            .all(|r| r.get::<_, String>(2) == "quarterly-real-game-v5")
+            .all(|r| r.get::<_, String>(2) == "quarterly-real-game-v6")
     );
-    // sets[0] received 2520 + 360 = 2880 weight, strictly greater than every other winner (360 each).
+    // sets[0] received 2520 + 504 = 3024 weight, strictly greater than every other winner (504 each).
     assert_eq!(drops[0].get::<_, Uuid>(0), sets[0]);
     let top_qty: i64 = drops[0].get::<_, String>(1).parse()?;
     let second_qty: i64 = drops[1].get::<_, String>(1).parse()?;
     assert!(
         top_qty > second_qty,
-        "1/m proportional weighting must allocate strictly more supply to sets[0] ({top_qty} vs {second_qty})"
+        "clamped 1/m proportional weighting must allocate strictly more supply to sets[0] ({top_qty} vs {second_qty})"
     );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn weekly_limited_calendar_assigns_distinct_sets_per_slot() -> TestResult {
+    let mut c = connection().await?;
+    let tx = c.transaction().await?;
+
+    // Clear existing scheduled occurrences inside this rolled-back transaction and seed
+    // 10 flagship play_booster expansions so the 8 Fri/Sat core Limited slots draw from a full pool.
+    tx.batch_execute(
+        "DELETE FROM app.collection_scheduled_occurrence;
+         DELETE FROM app.automated_release_schedule;",
+    )
+    .await?;
+
+    for idx in 0..10_i32 {
+        let code = format!("DL{idx}");
+        let ext_ref = format!("scryfall-set-distinct-limited-{idx}-{}", Uuid::new_v4());
+        let set_id: Uuid = tx
+            .query_one(
+                "INSERT INTO app.card_set(external_set_ref,name,code,set_type,released_at)
+                 VALUES($1,$2,$3,'expansion',CURRENT_DATE - ($4::int * interval '15 days'))
+                 RETURNING id",
+                &[
+                    &ext_ref,
+                    &format!("Distinct Limited Set {idx}"),
+                    &code,
+                    &(idx + 1),
+                ],
+            )
+            .await?
+            .get(0);
+        tx.execute(
+            "INSERT INTO app.sealed_product(
+                sku_key,set_id,set_code,title,product_line,physical_model_kind,
+                msrp_usd_cents,base_price_coins,pack_equivalent_units,recipe_json,active,is_container
+             ) VALUES(
+                $1,$2,$3,$4,'play_booster','booster_pack',
+                549,500,1,'[{\"sheet\":\"common\",\"count\":14}]'::jsonb,true,false
+             )",
+            &[
+                &format!("dl{idx}-play-booster-{}", Uuid::new_v4().simple()),
+                &set_id,
+                &code,
+                &format!("Distinct Limited Set {idx} Play Booster"),
+            ],
+        )
+        .await?;
+    }
+
+    let inserted: i32 = tx
+        .query_one(
+            "SELECT app.materialize_collection_calendar_horizon(14)",
+            &[],
+        )
+        .await?
+        .get(0);
+    assert!(inserted >= 40, "expected full schedule, got {inserted}");
+
+    // Find the first complete Mon-Sun ISO week inside the 14-day horizon and confirm all 8
+    // core Fri/Sat Limited slots (two Keeper Drafts, one Phantom Draft and one Sealed per format) use
+    // 8 distinct sets.
+    let rows = tx
+        .query(
+            "WITH core_limited AS (
+               SELECT
+                 ((o.starts_at AT TIME ZONE 'America/New_York')::date - date '1970-01-05') / 7 AS week_idx,
+                 o.idempotency_key,
+                 upper(o.set_code) AS set_code
+               FROM app.collection_scheduled_occurrence o
+               WHERE o.event_kind IN ('friday_night_draft', 'sealed_challenge')
+                 AND o.schedule_id IS NOT NULL
+                 AND o.set_code IS NOT NULL
+             ),
+             full_week AS (
+               SELECT week_idx
+               FROM core_limited
+               GROUP BY week_idx
+               HAVING count(*) = 8
+               ORDER BY week_idx ASC
+               LIMIT 1
+             )
+             SELECT c.idempotency_key, c.set_code
+             FROM core_limited c
+             JOIN full_week fw ON fw.week_idx = c.week_idx
+             ORDER BY c.idempotency_key",
+            &[],
+        )
+        .await?;
+
+    assert_eq!(
+        rows.len(),
+        8,
+        "expected 8 core Limited slots in a full week"
+    );
+    let sets: Vec<String> = rows.iter().map(|r| r.get::<_, String>(1)).collect();
+    let unique: std::collections::BTreeSet<&str> = sets.iter().map(String::as_str).collect();
+    assert_eq!(
+        unique.len(),
+        8,
+        "expected 8 distinct sets across Fri/Sat core Limited events, got {sets:?}"
+    );
+
+    tx.rollback().await?;
     Ok(())
 }

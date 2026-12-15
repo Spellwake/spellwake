@@ -92,13 +92,19 @@ impl Origin {
         }
         Ok(Self(base))
     }
-    fn check(&self, url: &Url) -> Result<(), BackendError> {
+    fn check_with_query(&self, url: &Url) -> Result<(), BackendError> {
         if url.origin() != self.0.origin()
             || !url.username().is_empty()
             || url.password().is_some()
-            || url.query().is_some()
             || url.fragment().is_some()
         {
+            return Err(BackendError::Configuration);
+        }
+        Ok(())
+    }
+    fn check(&self, url: &Url) -> Result<(), BackendError> {
+        self.check_with_query(url)?;
+        if url.query().is_some() {
             return Err(BackendError::Configuration);
         }
         Ok(())
@@ -147,6 +153,23 @@ impl HttpTransport {
     pub(crate) fn request(&self, method: Method, url: Url) -> Result<RequestBuilder, BackendError> {
         self.origin.check(&url)?;
         Ok(self.http.request(method, url))
+    }
+    /// Build a same-origin PostgREST table GET request allowing filter/select query parameters
+    /// under `/rest/v1/`.
+    pub(crate) fn table_get(&self, path_and_query: &str) -> Result<RequestBuilder, BackendError> {
+        let url = self
+            .origin
+            .0
+            .join(path_and_query)
+            .map_err(|_| BackendError::Configuration)?;
+        self.origin.check_with_query(&url)?;
+        if !url.path().starts_with("/rest/v1/") {
+            return Err(BackendError::Configuration);
+        }
+        Ok(self
+            .http
+            .request(Method::GET, url)
+            .header("Accept", "application/json"))
     }
     pub(crate) fn rpc(&self, name: &str) -> Result<RequestBuilder, BackendError> {
         if name.is_empty()
@@ -208,7 +231,7 @@ pub(crate) fn bounded_body(mut response: Response, limit: u64) -> std::io::Resul
 
 /// Root formatting is safe; underlying source values must never be printed recursively.
 #[derive(Clone)]
-pub(crate) enum BackendError {
+pub enum BackendError {
     Configuration,
     Request,
     RequestCause {

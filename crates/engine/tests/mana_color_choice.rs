@@ -167,7 +167,7 @@ fn world() -> GameState {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }),
                 )],
                 BodyTarget::SINGLE_CREATURE,
@@ -1101,7 +1101,7 @@ fn copy_pending() -> GameState {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     }),
                 )],
                 BodyTarget::SINGLE_CREATURE,
@@ -1142,8 +1142,8 @@ fn damage_pending() -> GameState {
                 A,
                 ManaCost::free(),
                 vec![
-                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None })),
-                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None })),
+                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None, record_chosen_player: None })),
+                    Instruction::ApplyContinuous(Box::new(spellwake_engine::toolbox::ApplyContinuousSpec { selector: None, payload: spellwake_engine::toolbox::ContinuousPayload::TargetPreventionShield { amount: 1.into() }, duration: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn, condition: None, one_shot: true, as_emblem: None, emblem_label: None, record_chosen_player: None })),
                     spellwake_engine::program::Instruction::DealDamage(Box::new(
                         spellwake_engine::toolbox::DealDamageSpec {
                             source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
@@ -1151,7 +1151,7 @@ fn damage_pending() -> GameState {
                             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                 spellwake_engine::program::ValueExpr::Literal(3.into()),
                             ),
-                            exile_if_dies: false,
+                            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                         },
                     )),
                 ],

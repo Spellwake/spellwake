@@ -108,10 +108,12 @@ fn recipe_allocation_preserves_expected_value_and_dynamic_scaling() {
 
 #[test]
 fn bundle_restriction_compares_rationals_without_per_card_rounding() {
-    assert!(outgoing_allowed(&fraction(1300, 1), &fraction(1000, 1)));
-    assert!(!outgoing_allowed(&fraction(1301, 1), &fraction(1000, 1)));
-    assert!(outgoing_allowed(&fraction(0, 1), &fraction(1000, 1)));
+    for boundary in [600, 1400] {
+        assert!(outgoing_allowed(&fraction(boundary, 1), &fraction(1000, 1)));
+    }
+    for outside in [0, 599, 1401] {
+        assert!(!outgoing_allowed(&fraction(outside, 1), &fraction(1000, 1)));
+    }
     assert!(!outgoing_allowed(&fraction(1, 1), &fraction(0, 1)));
-    // 0.34 / 0.26 exceeds 1.3; rounding both display values to zero would incorrectly pass.
-    assert!(!outgoing_allowed(&fraction(34, 100), &fraction(26, 100)));
+    assert!(!outgoing_allowed(&fraction(37, 100), &fraction(26, 100)));
 }

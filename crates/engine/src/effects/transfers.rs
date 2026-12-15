@@ -178,7 +178,7 @@ impl EffectWindow {
                     entry.id(),
                     index,
                     last.plus_one.clone(),
-                    super::resolution_choices::CounterPlacement::Ordinary,
+                    super::resolution_choices::CounterPlacement::Modular,
                     append,
                 )
             }

@@ -13,10 +13,10 @@ use spellwake_card_programs::{
 };
 use spellwake_content::{CatalogFace, InventoryCard};
 use spellwake_engine::{
-    characteristics::{Color, PrintedStat},
+    characteristics::Color,
     effects::SeedCard,
     object_identity::{CardId, ObjectDestination},
-    program::{CardType, Instruction, Program, ProgramKind},
+    program::{Instruction, Program, ProgramKind},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -58,6 +58,10 @@ pub struct NativeProgramOverlay {
 }
 
 impl NativeProgramOverlay {
+    /// Borrow compiled custom card programs in this overlay for conjure catalog registration.
+    pub(super) fn programs(&self) -> impl Iterator<Item = &Program> {
+        self.programs.values().map(Arc::as_ref)
+    }
     /// Recompile and verify every frozen custom card snapshot against `vocabulary`.
     ///
     /// Fails closed if any card fails Stage 2 playability, mismatches its recorded `rules_sha256`,
@@ -88,6 +92,7 @@ impl NativeProgramOverlay {
                 layout: snap.layout.clone(),
                 rarity: snap.rarity.clone(),
                 faces: snap.faces_rules.clone(),
+                set_plugin: None,
             };
             let compiled = compile_custom_card(&compile_input, vocabulary);
             if compiled.report.rules_sha256 != snap.rules_sha256 || !compiled.report.stage2_playable
@@ -109,6 +114,7 @@ impl NativeProgramOverlay {
                     mana_cost: f.mana_cost.clone(),
                     power: f.power.clone(),
                     toughness: f.toughness.clone(),
+                    color_indicator: f.color_indicator.clone().filter(|v| !v.is_empty()),
                 })
                 .collect();
             let inv_card = InventoryCard {
@@ -250,7 +256,7 @@ impl NativeProgramOverlay {
                         .materialize(vocabulary)
                         .map_err(RegistryError::TokenDefinition)?;
                     if &materialized == definition {
-                        return general_token_description(definition, vocabulary).map(Some);
+                        return token_display::describe(definition, vocabulary).map(Some);
                     }
                 }
             }
@@ -274,6 +280,8 @@ fn match_card_face(
         return super::printed::face_characteristics_pub(
             front,
             program.printed_loyalty.as_ref(),
+            program.loyalty_is_x,
+            false,
             program.printed_defense.as_ref(),
         )
         .map(Some);
@@ -287,6 +295,8 @@ fn match_card_face(
         return super::printed::face_characteristics_pub(
             if split.left == *program { left } else { right },
             None,
+            false,
+            false,
             None,
         )
         .map(Some);
@@ -298,93 +308,15 @@ fn match_card_face(
         let [_, back] = card.faces.as_slice() else {
             return Err(NativeInitialError::Invalid);
         };
+        let is_transform_back = bound.transform_back.as_deref() == Some(program);
         return super::printed::face_characteristics_pub(
             back,
             program.printed_loyalty.as_ref(),
+            program.loyalty_is_x,
+            is_transform_back,
             program.printed_defense.as_ref(),
         )
         .map(Some);
     }
     Ok(None)
-}
-
-fn general_token_description(
-    program: &Program,
-    vocabulary: &CreatureTypeVocabulary,
-) -> Result<PlayerCharacteristics, NativeInitialError> {
-    let ProgramKind::Permanent(permanent) = &program.kind else {
-        return Err(NativeInitialError::Invalid);
-    };
-    let name = program
-        .names
-        .iter()
-        .next()
-        .map(|n| n.as_str().to_owned())
-        .unwrap_or_else(|| "Token".to_owned());
-
-    let mut type_words = vec!["Token".to_owned()];
-    for ct in &program.card_types {
-        type_words.push(match ct {
-            CardType::Artifact => "Artifact".to_owned(),
-            CardType::Battle => "Battle".to_owned(),
-            CardType::Creature => "Creature".to_owned(),
-            CardType::Enchantment => "Enchantment".to_owned(),
-            CardType::Instant => "Instant".to_owned(),
-            CardType::Kindred => "Kindred".to_owned(),
-            CardType::Land => "Land".to_owned(),
-            CardType::Planeswalker => "Planeswalker".to_owned(),
-            CardType::Sorcery => "Sorcery".to_owned(),
-        });
-    }
-
-    let mut subtypes = Vec::new();
-    for id in &program.creature_subtypes {
-        if let Some(label) = vocabulary.label(*id) {
-            subtypes.push(label.to_owned());
-        }
-    }
-    for art_sub in &program.artifact_subtypes {
-        subtypes.push(format!("{art_sub:?}"));
-    }
-    for ench_sub in &program.enchantment_subtypes {
-        subtypes.push(format!("{ench_sub:?}"));
-    }
-    let type_line = if subtypes.is_empty() {
-        type_words.join(" ")
-    } else {
-        format!("{} \u{2014} {}", type_words.join(" "), subtypes.join(" "))
-    };
-
-    let (printed_power, printed_toughness) = match permanent.printed_pt.as_ref() {
-        Some(stats) => {
-            let p = match &stats.power {
-                PrintedStat::Number(n) => Some(String::from(n.clone())),
-                _ => Some("*".to_owned()),
-            };
-            let t = match &stats.toughness {
-                PrintedStat::Number(n) => Some(String::from(n.clone())),
-                _ => Some("*".to_owned()),
-            };
-            (p, t)
-        }
-        None => (None, None),
-    };
-
-    // Effective token keywords are projected separately via `publicProperties.keywords`.
-    let rules_text = String::new();
-
-    let result = PlayerCharacteristics {
-        name,
-        type_line,
-        rules_text,
-        mana_cost: None,
-        printed_power,
-        printed_toughness,
-        printed_loyalty: program.printed_loyalty.clone().map(String::from),
-        printed_defense: program.printed_defense.clone().map(String::from),
-    };
-    if !result.valid() {
-        return Err(NativeInitialError::Invalid);
-    }
-    Ok(result)
 }

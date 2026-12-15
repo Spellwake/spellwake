@@ -11,6 +11,7 @@ use std::{
 /// A fixture has one credential mode; vendor requests cannot accidentally inherit a backend key.
 pub(crate) enum Credentials {
     Backend,
+    None,
     Form,
     Caller(String, String),
     Stripe(String),
@@ -168,7 +169,7 @@ impl Mock {
                 assert_eq!(path, step.path);
                 let (api_key, bearer, stripe_version) = match &step.credentials {
                     Credentials::Backend => (Some("sb_secret_test_only"), None, None),
-                    Credentials::Form => (None, None, None),
+                    Credentials::None | Credentials::Form => (None, None, None),
                     Credentials::Caller(key, bearer) => {
                         (Some(key.as_str()), Some(format!("Bearer {bearer}")), None)
                     }

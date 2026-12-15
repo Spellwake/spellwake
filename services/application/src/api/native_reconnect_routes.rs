@@ -96,7 +96,9 @@ pub(super) async fn read(
                             // View. Its loader already checked native projection/registry facts;
                             // never manufacture PlayerProjectionFacts from response/request copies.
                             success(PlayerReconnect {
-                                snapshot: issued.into_snapshot(),
+                                snapshot: native_view_routes::participant_snapshot(
+                                    issued.into_snapshot(),
+                                ),
                                 cursor: public,
                                 receipts: data,
                             })

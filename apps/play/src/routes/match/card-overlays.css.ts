@@ -1,0 +1,322 @@
+import { style } from "@vanilla-extract/css";
+import { controlTokens as t } from "@spellwake/ui/tokens";
+import { standardMotion, feedbackTransition } from "@spellwake/ui/motion";
+import {
+  glassEdge,
+  navigationGlass,
+  touch,
+  TOUCH_TARGET,
+} from "../../components/shell/glass.css";
+import { shellTokens } from "../../components/shell/shell.css";
+
+/* Direct Up-In-Your-Face Card Inspection (S1-07 Rev 2) ------------------- */
+
+export const inspectBackdrop = style({
+  position: "fixed",
+  inset: 0,
+  width: "100vw",
+  height: "100dvh",
+  maxWidth: "none",
+  maxHeight: "none",
+  boxSizing: "border-box",
+  border: 0,
+  margin: 0,
+  outline: "none",
+  color: t.ink.ivory,
+  background: "transparent",
+  overflow: "visible",
+  selectors: {
+    "&::backdrop": { background: "transparent" },
+  },
+});
+
+export const inspectCardImg = style({
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "cover",
+  userSelect: "none",
+  pointerEvents: "none",
+});
+
+export const inspectFallbackFace = style({
+  position: "relative",
+  width: "100%",
+  aspectRatio: "488 / 680",
+  borderRadius: t.radius.lg,
+  overflow: "hidden",
+  display: "flex",
+  flexDirection: "column",
+  padding: "18px",
+  gap: "10px",
+  background: t.glass.elevated,
+  color: t.ink.ivory,
+  fontFamily: shellTokens.serif,
+});
+
+export const inspectFallbackHeader = style({
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "baseline",
+  gap: "8px",
+  paddingBottom: "8px",
+  borderBottom: `1px solid ${glassEdge}`,
+  fontSize: t.type.xl,
+  fontWeight: 600,
+});
+
+export const inspectFallbackType = style({
+  fontSize: t.type.sm,
+  color: t.ink.gold,
+  letterSpacing: "0.02em",
+});
+
+export const inspectFallbackRules = style({
+  flex: 1,
+  margin: 0,
+  fontSize: t.type.sm,
+  lineHeight: 1.45,
+  color: t.ink.secondary,
+  whiteSpace: "pre-wrap",
+  overflowY: "auto",
+});
+
+/* All table piles share the same modal, including mixed libraries. */
+export const fanBackdrop = style({
+  position: "fixed",
+  inset: 0,
+  padding: 0,
+  margin: 0,
+  border: 0,
+  width: "100vw",
+  height: "100dvh",
+  maxWidth: "none",
+  maxHeight: "none",
+  overflow: "hidden",
+  overscrollBehavior: "contain",
+  userSelect: "none",
+  background: "transparent",
+  color: t.ink.ivory,
+  selectors: {
+    "&::backdrop": {
+      background: `radial-gradient(ellipse at center, ${t.glass.recessed}, ${t.glass.elevated})`,
+      "@media": {
+        "(max-height: 480px)": {
+          background: `radial-gradient(ellipse at center, ${t.glass.panel}, ${t.glass.elevated})`,
+        },
+      },
+    },
+  },
+});
+
+export const fanTitle = style({
+  position: "absolute",
+  left: "50%",
+  top: "11%",
+  transform: "translate(-50%, -50%)",
+  margin: 0,
+  maxWidth: "calc(100% - 132PX)",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  color: t.ink.ivory,
+  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.3 ${t.font.display}`,
+  pointerEvents: "none",
+  "@media": { "(max-aspect-ratio:3/4)": { top: "22%", maxWidth: "90vw" } },
+});
+
+export const pileHeader = style({
+  position: "absolute",
+  zIndex: 1,
+  left: "50%",
+  top: "11%",
+  transform: "translate(-50%, -50%)",
+  display: "grid",
+  justifyItems: "center",
+  gap: t.space.xs,
+  maxWidth: "94vw",
+  "@media": {
+    "(max-aspect-ratio:3/4)": { top: "18%" },
+    "(max-height: 520px)": {
+      display: "flex",
+      gap: t.space.md,
+      alignItems: "center",
+      maxWidth: "calc(100vw - 120PX)",
+    },
+  },
+});
+
+export const pileOwner = style({
+  maxWidth: "min(65vw, 360PX)",
+  minWidth: 0,
+  margin: 0,
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  color: t.ink.ivory,
+  font: `500 clamp(${t.type.lg}, 3.5dvh, ${t.type.hero})/1.2 ${t.font.display}`,
+});
+
+export const fanClose = style({
+  position: "absolute",
+  top: t.space.md,
+  right: t.space.md,
+  zIndex: 1,
+});
+
+export const fanStage = style({
+  position: "absolute",
+  width: "100%",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%,-50%)",
+  touchAction: "none",
+  outline: "none",
+  cursor: "grab",
+  selectors: { "&:active": { cursor: "grabbing" } },
+});
+
+export const fanCard = style({
+  position: "absolute",
+  left: "50%",
+  top: "50%",
+  aspectRatio: "63 / 88",
+  borderRadius: "5%",
+  overflow: "hidden",
+  background: t.ink.inverse,
+  boxShadow: t.shadow.card,
+  filter: "brightness(.84)",
+  "@media": {
+    [standardMotion]: {
+      transition: `transform ${feedbackTransition}, filter ${feedbackTransition}`,
+    },
+  },
+  selectors: {
+    [`${fanBackdrop}[data-still] &`]: { transition: "none" },
+    '&[data-table-back]': {
+      filter: "none",
+      borderRadius: "4.2% / 3%",
+      background: "transparent",
+    },
+    '&[aria-selected="true"]': {
+      filter: "none",
+      boxShadow: `0 0 0 1px ${t.color.goldEdge}, ${t.shadow.panel}`,
+    },
+    '&[aria-selected="true"]:not([data-hidden-face])': { cursor: "zoom-in" },
+    [`${fanStage}:focus-visible &[data-current]`]: {
+      outline: `2px solid ${t.ink.goldBright}`,
+      outlineOffset: "3px",
+    },
+    [`${fanStage} &[data-playable]`]: {
+      /* token-allow: exile permission halo matching the playable exile shortcut */
+      boxShadow: `0 0 0 2px #d6baff, 0 0 23px #af76ffd9, ${t.shadow.panel}`,
+    },
+  },
+});
+
+export const fanCardFallback = style({
+  position: "absolute",
+  inset: 0,
+  display: "flex",
+  flexDirection: "column",
+  justifyContent: "space-between",
+  padding: "6%",
+  background: t.glass.elevated,
+  color: t.ink.ivory,
+  textAlign: "left",
+  fontFamily: t.font.display,
+  fontSize: t.type.md,
+  overflowWrap: "anywhere",
+  pointerEvents: "none",
+});
+
+export const fanScrubWrap = style({
+  position: "absolute",
+  left: "50%",
+  transform: "translate(-50%,-50%)",
+  width: "clamp(300PX,30vw,560PX)",
+  "@media": { "(max-width:560px)": { width: "80vw" } },
+});
+
+export const fanEmpty = style({
+  position: "absolute",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%,-50%)",
+  margin: 0,
+  color: t.ink.secondary,
+  font: `400 ${t.type.lg}/1.3 ${t.font.face}`,
+  pointerEvents: "none",
+});
+
+export const fanAbility = style({
+  ...navigationGlass,
+  position: "absolute",
+  left: "50%",
+  top: "51%",
+  transform: "translate(-50%,-50%)",
+  display: "grid",
+  gap: t.space.md,
+  width: "min(80vw,420px)",
+  maxHeight: "65dvh",
+  overflowY: "auto",
+  padding: t.space.lg,
+  borderRadius: t.radius.lg,
+  border: `1px solid ${glassEdge}`,
+  color: t.ink.ivory,
+  font: `400 ${t.type.lg}/1.45 ${t.font.display}`,
+  cursor: "zoom-out",
+});
+
+/** Anchor below the tallest resource strip, even as it grows or disappears. */
+export const returnSeatWrap = style({
+  position: "absolute",
+  top: "calc(100% + 14px)",
+  left: "50%",
+  transform: "translateX(-50%)",
+  zIndex: 4,
+  pointerEvents: "auto",
+  selectors: {
+    // The compact spell stack occupies the right side immediately under the seats.
+    ':root[data-shell="compact"] &': {
+      left: "14px",
+      transform: "none",
+    },
+  },
+});
+
+export const returnSeatButton = style({
+  ...navigationGlass,
+  appearance: "none",
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "9px",
+  padding: "0 19px 0 15px",
+  minHeight: "42px",
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  boxShadow: t.shadow.card,
+  color: t.ink.primary,
+  font: `600 ${t.type.md}/1.2 ${t.font.face}`,
+  whiteSpace: "nowrap",
+  cursor: "pointer",
+  "@media": {
+    [touch]: { minHeight: `max(42px, ${TOUCH_TARGET})` },
+    [standardMotion]: {
+      transition: `color ${feedbackTransition}, border-color ${feedbackTransition}, transform ${feedbackTransition}`,
+    },
+  },
+  selectors: {
+    "&:hover": {
+      borderColor: t.chrome.selectedBorder,
+      color: t.ink.goldBright,
+      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
+    },
+    "&:active": { transform: "scale(0.98)" },
+    "&:focus-visible": {
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: "3px",
+    },
+  },
+});

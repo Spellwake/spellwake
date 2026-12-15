@@ -80,7 +80,10 @@ fn alternative_for_matching_pay_life_mv_casts_spell_by_paying_life() {
             once_each_turn: false,
             own_turn_only: false,
             pay_life_mv: true,
+            pay_generic_mv: false,
             each_player: false,
+            extra_cost: None,
+            grant_flash: false,
         },
     });
     let citadel = validated(citadel, &v);
@@ -204,7 +207,10 @@ fn alternative_for_matching_each_player_allows_opponent_free_cast() {
             once_each_turn: false,
             own_turn_only: false,
             pay_life_mv: false,
+            pay_generic_mv: false,
             each_player: true,
+            extra_cost: None,
+            grant_flash: false,
         },
     });
     let aluren = validated(aluren, &v);

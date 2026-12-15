@@ -36,7 +36,8 @@ fn aerial_doombot_bold_biochemist_brave_brawler_serpent_specialist_and_volcanic_
         }
         let ability = *cards[0]
             .program
-            .activation_restrictions
+            .activation_tables
+            .restrictions
             .iter()
             .find(|(_, r)| **r == ActivationRestriction::PowerUp)
             .unwrap()

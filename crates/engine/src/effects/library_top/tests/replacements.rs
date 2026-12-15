@@ -23,6 +23,9 @@ fn rule(id: u64, action: ZoneActionKind, from: D, to: D, optional: bool) -> Zone
         } else {
             ZoneReplacementChoice::Mandatory
         },
+        from_zone: None,
+        exclude_from_zone: None,
+        cast_from_exile: false,
     }
 }
 fn source(rules: Vec<ZoneReplacementAbility>) -> Program {
@@ -497,6 +500,7 @@ fn malformed_frame_domain_amount_and_stage_controls_preserve_whole_owned_work() 
                         }
                         ZoneReplacementRequest::Devour { .. }
                         | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+                        | ZoneReplacementRequest::Amplify { .. }
                         | ZoneReplacementRequest::EntryCopy { .. }
                         | ZoneReplacementRequest::EntryController { .. } => {
                             panic!("fixture has no controller-changing entrants")

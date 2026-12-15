@@ -52,6 +52,7 @@ pub struct LimitedEntrySchedule {
     pub entry_coins: u64,
     pub entry_pack_count: u8,
     pub burn_coins: u64,
+    pub house_bonus_coins: u64,
     pub keeps_cards: bool,
     pub requires_maturity: bool,
     pub league_match_count: u8,
@@ -65,6 +66,7 @@ impl LimitedEconomyMode {
                 entry_coins: 0,
                 entry_pack_count: 0,
                 burn_coins: 0,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: false,
                 league_match_count: 3,
@@ -73,6 +75,7 @@ impl LimitedEconomyMode {
                 entry_coins: 500,
                 entry_pack_count: 0,
                 burn_coins: 75,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: false,
                 league_match_count: 3,
@@ -81,6 +84,7 @@ impl LimitedEconomyMode {
                 entry_coins: 1_500,
                 entry_pack_count: 0,
                 burn_coins: 225,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: true,
                 league_match_count: 3,
@@ -89,6 +93,7 @@ impl LimitedEconomyMode {
                 entry_coins: 2_000,
                 entry_pack_count: 0,
                 burn_coins: 300,
+                house_bonus_coins: 0,
                 keeps_cards: false,
                 requires_maturity: true,
                 league_match_count: 5,
@@ -96,7 +101,8 @@ impl LimitedEconomyMode {
             Self::CollectionKeeperDraft => LimitedEntrySchedule {
                 entry_coins: 600,
                 entry_pack_count: 3,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 200,
                 keeps_cards: true,
                 requires_maturity: true,
                 league_match_count: 3,
@@ -104,7 +110,8 @@ impl LimitedEconomyMode {
             Self::CollectionKeeperSealed => LimitedEntrySchedule {
                 entry_coins: 600,
                 entry_pack_count: 6,
-                burn_coins: 200,
+                burn_coins: 0,
+                house_bonus_coins: 250,
                 keeps_cards: true,
                 requires_maturity: true,
                 league_match_count: 5,
@@ -522,9 +529,52 @@ pub struct ParsedCubeList {
 /// inline `#` comments, foil markers, and trailing `(SET) 123` annotations.
 pub fn parse_cubecobra_list(raw: &str) -> Result<ParsedCubeList, LimitedError> {
     let mut card_names = Vec::new();
+    let mut in_metadata = false;
+    let mut in_maybeboard = false;
     for raw_line in raw.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
+        let trimmed = raw_line.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some(inner) = trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            match inner.trim().to_ascii_lowercase().as_str() {
+                "metadata" => {
+                    in_metadata = true;
+                    continue;
+                }
+                "maybeboard" | "considering" => {
+                    in_metadata = false;
+                    in_maybeboard = true;
+                    continue;
+                }
+                "main" | "mainboard" | "deck" | "cube" | "commander" | "sideboard" => {
+                    in_metadata = false;
+                    in_maybeboard = false;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        let header_norm = trimmed
+            .trim_start_matches('#')
+            .trim()
+            .trim_end_matches(':')
+            .trim()
+            .to_ascii_lowercase();
+        if matches!(header_norm.as_str(), "maybeboard" | "considering") {
+            in_metadata = false;
+            in_maybeboard = true;
+            continue;
+        }
+        if matches!(header_norm.as_str(), "main" | "mainboard" | "cube" | "deck") {
+            in_metadata = false;
+            in_maybeboard = false;
+            continue;
+        }
+        if in_metadata || in_maybeboard || trimmed.starts_with('#') {
             continue;
         }
         // Strip inline '#' comments only (never split on '//' which is part of MTG split/DFC names).
@@ -536,6 +586,7 @@ pub fn parse_cubecobra_list(raw: &str) -> Result<ParsedCubeList, LimitedError> {
             // Explicit 0-quantity line: skip cleanly.
             continue;
         };
+        let rest = strip_leading_bracket_prefix(rest);
         let clean_name = strip_trailing_annotations(rest).trim();
         if clean_name.is_empty() {
             continue;
@@ -599,6 +650,18 @@ fn parse_optional_leading_qty(line: &str) -> Option<(usize, &str)> {
     Some((1, line))
 }
 
+fn strip_leading_bracket_prefix(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix('[')
+        && let Some((inside, after)) = rest.split_once(']')
+    {
+        let code = inside.split_once(':').map(|(s, _)| s).unwrap_or(inside);
+        if (2..=8).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return after.trim_start();
+        }
+    }
+    line
+}
+
 fn strip_trailing_annotations(mut name: &str) -> &str {
     loop {
         let before = name;
@@ -606,6 +669,15 @@ fn strip_trailing_annotations(mut name: &str) -> &str {
         for suffix in ["*F*", "*E*", "*f*", "*e*", "*Foil*", "*Etched*"] {
             if let Some(stripped) = name.strip_suffix(suffix) {
                 name = stripped.trim();
+            }
+        }
+        if let Some((head, tail)) = name.split_once('|') {
+            let set_code = tail.split('|').next().unwrap_or("").trim();
+            if (2..=8).contains(&set_code.len())
+                && set_code.bytes().all(|b| b.is_ascii_alphanumeric())
+                && !head.trim().is_empty()
+            {
+                name = head.trim();
             }
         }
         if let Some(idx) = name.rfind(" (") {
@@ -630,6 +702,7 @@ fn strip_trailing_annotations(mut name: &str) -> &str {
 pub struct LimitedPodPayoutTable {
     pub total_entries_coins: u64,
     pub total_burn_coins: u64,
+    pub total_house_bonus_coins: u64,
     pub prize_pool_coins: u64,
     pub payout_3_0: u64,
     pub payout_2_1_each: u64,
@@ -650,11 +723,15 @@ pub fn compute_8p_draft_pod_payouts(
     let sched = mode.entry_schedule();
     let total_entries = sched.entry_coins.saturating_mul(8);
     let total_burn = sched.burn_coins.saturating_mul(8);
-    let prize_pool = total_entries.saturating_sub(total_burn);
+    let total_house_bonus = sched.house_bonus_coins.saturating_mul(8);
+    let prize_pool = total_entries
+        .saturating_sub(total_burn)
+        .saturating_add(total_house_bonus);
     if prize_pool == 0 {
         return Ok(LimitedPodPayoutTable {
             total_entries_coins: total_entries,
             total_burn_coins: total_burn,
+            total_house_bonus_coins: total_house_bonus,
             prize_pool_coins: 0,
             payout_3_0: 0,
             payout_2_1_each: 0,
@@ -668,12 +745,15 @@ pub fn compute_8p_draft_pod_payouts(
         let dust_burn = prize_pool % 8;
         let effective_burn = total_burn + dust_burn;
         let effective_pool = flat * 8;
-        if flat > sched.entry_coins || effective_pool + effective_burn != total_entries {
+        if flat > sched.entry_coins
+            || effective_pool + effective_burn != total_entries + total_house_bonus
+        {
             return Err(LimitedError::InvalidPayoutConservation);
         }
         return Ok(LimitedPodPayoutTable {
             total_entries_coins: total_entries,
             total_burn_coins: effective_burn,
+            total_house_bonus_coins: total_house_bonus,
             prize_pool_coins: effective_pool,
             payout_3_0: flat,
             payout_2_1_each: flat,
@@ -685,17 +765,94 @@ pub fn compute_8p_draft_pod_payouts(
     let payout_2_1_each = (prize_pool * 40 / 100) / 3;
     let payout_1_2_each = (prize_pool * 10 / 100) / 3;
     let payout_3_0 = prize_pool - payout_2_1_each * 3 - payout_1_2_each * 3;
-    if payout_3_0 + payout_2_1_each * 3 + payout_1_2_each * 3 + total_burn != total_entries {
+    if payout_3_0 + payout_2_1_each * 3 + payout_1_2_each * 3 + total_burn
+        != total_entries + total_house_bonus
+    {
         return Err(LimitedError::InvalidPayoutConservation);
     }
     Ok(LimitedPodPayoutTable {
         total_entries_coins: total_entries,
         total_burn_coins: total_burn,
+        total_house_bonus_coins: total_house_bonus,
         prize_pool_coins: prize_pool,
         payout_3_0,
         payout_2_1_each,
         payout_1_2_each,
         payout_0_3_each: 0,
+    })
+}
+
+/// Dynamic record-bucket payout breakdown for any 3-round Limited pod size (6 to 11 players).
+/// Tier buckets use 50% (`3-0`), 40% (`2-1`), and 10% (`1-2`) renormalized over non-empty buckets,
+/// with integer-division dust awarded to the top non-empty tier's first seat (`top_tier_dust`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LimitedRecordBucketPayouts {
+    pub prize_pool_coins: u64,
+    pub payout_3_0_each: u64,
+    pub payout_2_1_each: u64,
+    pub payout_1_2_each: u64,
+    /// Remainder coins awarded to the 1st-ranked player in the highest non-empty paid tier.
+    pub top_tier_dust: u64,
+}
+
+/// Compute exact coin-conserving record-bucket payouts for a 3-round Limited pod of any size.
+///
+/// For an exact 8-player pod (`1` at 3-0, `3` at 2-1, `3` at 1-2), `payout_3_0_each + top_tier_dust`
+/// matches [`compute_8p_draft_pod_payouts`] to the exact coin.
+pub fn compute_record_pod_payouts(
+    prize_pool_coins: u64,
+    count_3_0: usize,
+    count_2_1: usize,
+    count_1_2: usize,
+) -> Result<LimitedRecordBucketPayouts, LimitedError> {
+    if prize_pool_coins == 0 || (count_3_0 == 0 && count_2_1 == 0 && count_1_2 == 0) {
+        return Ok(LimitedRecordBucketPayouts {
+            prize_pool_coins: 0,
+            payout_3_0_each: 0,
+            payout_2_1_each: 0,
+            payout_1_2_each: 0,
+            top_tier_dust: 0,
+        });
+    }
+
+    let w_3_0: u128 = if count_3_0 > 0 { 5_000 } else { 0 };
+    let w_2_1: u128 = if count_2_1 > 0 { 4_000 } else { 0 };
+    let w_1_2: u128 = if count_1_2 > 0 { 1_000 } else { 0 };
+    let total_w = w_3_0 + w_2_1 + w_1_2;
+    let pool = u128::from(prize_pool_coins);
+
+    let payout_3_0_each = if count_3_0 > 0 {
+        ((pool * w_3_0 / total_w) / (count_3_0 as u128)) as u64
+    } else {
+        0
+    };
+    let payout_2_1_each = if count_2_1 > 0 {
+        ((pool * w_2_1 / total_w) / (count_2_1 as u128)) as u64
+    } else {
+        0
+    };
+    let payout_1_2_each = if count_1_2 > 0 {
+        ((pool * w_1_2 / total_w) / (count_1_2 as u128)) as u64
+    } else {
+        0
+    };
+
+    let distributed = payout_3_0_each.saturating_mul(count_3_0 as u64)
+        + payout_2_1_each.saturating_mul(count_2_1 as u64)
+        + payout_1_2_each.saturating_mul(count_1_2 as u64);
+    let top_tier_dust = prize_pool_coins.saturating_sub(distributed);
+
+    if distributed + top_tier_dust != prize_pool_coins {
+        return Err(LimitedError::InvalidPayoutConservation);
+    }
+
+    Ok(LimitedRecordBucketPayouts {
+        prize_pool_coins,
+        payout_3_0_each,
+        payout_2_1_each,
+        payout_1_2_each,
+        top_tier_dust,
     })
 }
 
@@ -1000,18 +1157,30 @@ mod tests {
         assert_eq!(np.payout_0_3_each, 425);
         assert!(np.payout_3_0 <= 500);
 
-        // Keeper Draft & Sealed enforce locked 200 coin burn.
+        // Keeper Draft & Sealed enforce zero burn + house bonus matching SQL 20261207000800.
         assert_eq!(
             LimitedEconomyMode::CollectionKeeperDraft
                 .entry_schedule()
                 .burn_coins,
+            0
+        );
+        assert_eq!(
+            LimitedEconomyMode::CollectionKeeperDraft
+                .entry_schedule()
+                .house_bonus_coins,
             200
         );
         assert_eq!(
             LimitedEconomyMode::CollectionKeeperSealed
                 .entry_schedule()
                 .burn_coins,
-            200
+            0
+        );
+        assert_eq!(
+            LimitedEconomyMode::CollectionKeeperSealed
+                .entry_schedule()
+                .house_bonus_coins,
+            250
         );
 
         for mode in [
@@ -1027,7 +1196,7 @@ mod tests {
                     + p.payout_1_2_each * 3
                     + p.payout_0_3_each
                     + p.total_burn_coins,
-                p.total_entries_coins
+                p.total_entries_coins + p.total_house_bonus_coins
             );
         }
     }
@@ -1136,5 +1305,34 @@ mod tests {
             collection_draft_dodge_cooldown_remaining_seconds(now, &[now - 901, now - 30]),
             0
         );
+    }
+
+    #[test]
+    fn record_pod_payouts_match_8p_and_scale_to_any_pod_size() {
+        let p8_fixed =
+            compute_8p_draft_pod_payouts(LimitedEconomyMode::CollectionKeeperDraft).unwrap();
+        let p8_dyn = compute_record_pod_payouts(p8_fixed.prize_pool_coins, 1, 3, 3).unwrap();
+        assert_eq!(
+            p8_dyn.payout_3_0_each + p8_dyn.top_tier_dust,
+            p8_fixed.payout_3_0
+        );
+        assert_eq!(p8_dyn.payout_2_1_each, p8_fixed.payout_2_1_each);
+        assert_eq!(p8_dyn.payout_1_2_each, p8_fixed.payout_1_2_each);
+
+        // Non-8-player pods (6, 7, 9, 10) and draw-affected pods (0 players at 3-0) conserve coins.
+        for (pool, c30, c21, c12) in [
+            (4_800, 1, 2, 2),
+            (5_600, 1, 2, 3),
+            (7_200, 1, 3, 4),
+            (8_000, 1, 4, 4),
+            (6_400, 0, 4, 3),
+        ] {
+            let p = compute_record_pod_payouts(pool, c30, c21, c12).unwrap();
+            let total = p.payout_3_0_each * (c30 as u64)
+                + p.payout_2_1_each * (c21 as u64)
+                + p.payout_1_2_each * (c12 as u64)
+                + p.top_tier_dust;
+            assert_eq!(total, pool);
+        }
     }
 }

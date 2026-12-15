@@ -1,3 +1,11 @@
+import { resolveControlKey, type KeyboardEventLike } from "./control-input";
+import {
+  DEFAULT_MATCH_CONTROLS,
+  PRIORITY_ACTIONS,
+  type GameplayControlActionId,
+  type MatchControlsConfig,
+} from "./controls";
+
 /**
  * MTGO-grade priority shortcuts, Yield / Auto-Pass state machine, Full Control
  * toggle, and hover-cast Auto-Tap mana preview.
@@ -10,6 +18,7 @@ export interface PriorityShortcutState {
   readonly fullControl: boolean;
   readonly holdFullControlOnce: boolean;
   readonly alwaysYieldSources: ReadonlySet<string>;
+  readonly stops: ReadonlySet<string>;
 }
 
 export function createInitialPriorityState(): PriorityShortcutState {
@@ -18,117 +27,29 @@ export function createInitialPriorityState(): PriorityShortcutState {
     fullControl: false,
     holdFullControlOnce: false,
     alwaysYieldSources: new Set<string>(),
+    stops: new Set<string>(),
   };
 }
 
-export type PriorityShortcutCommand =
-  | { readonly kind: "pass_or_resolve" }
-  | { readonly kind: "toggle_smart_yield_eot" }
-  | { readonly kind: "toggle_hard_yield_eot" }
-  | { readonly kind: "toggle_full_control" }
-  | { readonly kind: "arm_full_control_once" }
-  | { readonly kind: "undo_mana" }
-  | { readonly kind: "cancel_yields" };
+export type PriorityShortcutCommand = { readonly kind: GameplayControlActionId };
 
-export interface KeyboardEventLike {
-  readonly key: string;
-  readonly code?: string;
-  readonly ctrlKey: boolean;
-  readonly shiftKey: boolean;
-  readonly altKey: boolean;
-  readonly metaKey: boolean;
-  readonly repeat?: boolean;
-  readonly target?:
-    | EventTarget
-    | {
-        readonly tagName?: string;
-        readonly isContentEditable?: boolean;
-        readonly closest?: (selector: string) => unknown;
-      }
-    | null;
-}
-
-const INTERACTIVE_SELECTOR =
-  'button, a, [role="button"], [role="link"], [role="menuitem"], [role="option"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="slider"], [role="combobox"], [role="listbox"], [role="log"]';
-
-export function isEditableTarget(
-  target: KeyboardEventLike["target"],
-): boolean {
-  if (!target || typeof target !== "object") return false;
-  const candidate = target as {
-    readonly tagName?: unknown;
-    readonly isContentEditable?: unknown;
-  };
-  if (candidate.isContentEditable === true) return true;
-  const tag =
-    typeof candidate.tagName === "string"
-      ? candidate.tagName.toUpperCase()
-      : "";
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-}
-
-export function isInteractiveTarget(
-  target: KeyboardEventLike["target"],
-): boolean {
-  if (!target || typeof target !== "object") return false;
-  const candidate = target as {
-    readonly tagName?: unknown;
-    readonly closest?: unknown;
-  };
-  const tag =
-    typeof candidate.tagName === "string"
-      ? candidate.tagName.toUpperCase()
-      : "";
-  if (tag === "BUTTON" || tag === "A") return true;
-  if (typeof candidate.closest === "function") {
-    return Boolean(
-      (candidate.closest as (selector: string) => unknown)(INTERACTIVE_SELECTOR),
-    );
-  }
-  return false;
-}
+export { isEditableTarget, isInteractiveTarget, type KeyboardEventLike } from "./control-input";
 
 /**
- * Translates a match table keyboard event into a deterministic priority command.
- * Ignores keystrokes inside editable inputs, key repeats, and Space/Enter on
- * focused interactive UI controls.
+ * Translates a match table keyboard event into a deterministic priority command
+ * using the player's configured in-game controls. Ignores keystrokes inside
+ * editable inputs, key repeats, and Space/Enter on focused interactive UI controls.
  */
 export function resolvePriorityShortcut(
   event: KeyboardEventLike,
-  options: { readonly modalOpen?: boolean } = {},
+  options: {
+    readonly modalOpen?: boolean;
+    readonly controls?: MatchControlsConfig;
+  } = {},
 ): PriorityShortcutCommand | null {
-  if (options.modalOpen || event.repeat || isEditableTarget(event.target)) {
-    return null;
-  }
-  if (event.altKey || event.metaKey) return null;
-
-  if (event.key === "F6") {
-    return event.shiftKey
-      ? { kind: "toggle_hard_yield_eot" }
-      : { kind: "toggle_smart_yield_eot" };
-  }
-  if (
-    (event.key === "Control" && event.shiftKey) ||
-    (event.key === "Shift" && event.ctrlKey)
-  ) {
-    return { kind: "toggle_full_control" };
-  }
-  if (event.key === "Control" && !event.shiftKey) {
-    return { kind: "arm_full_control_once" };
-  }
-  if (event.ctrlKey) return null;
-
-  if (event.key === " " || event.code === "Space" || event.key === "Enter") {
-    if (isInteractiveTarget(event.target)) return null;
-    return { kind: "pass_or_resolve" };
-  }
-  if (event.key === "z" || event.key === "Z") {
-    return { kind: "undo_mana" };
-  }
-  if (event.key === "Escape") {
-    return { kind: "cancel_yields" };
-  }
-  return null;
+  if (options.modalOpen) return null;
+  const kind = resolveControlKey(options.controls ?? DEFAULT_MATCH_CONTROLS, PRIORITY_ACTIONS, event);
+  return kind ? { kind } : null;
 }
 
 export function applyPriorityShortcut(
@@ -186,6 +107,16 @@ export function toggleAlwaysYieldSource(
   return { ...state, alwaysYieldSources: next };
 }
 
+export function togglePhaseStop(
+  state: PriorityShortcutState,
+  stopKey: string,
+): PriorityShortcutState {
+  const next = new Set(state.stops);
+  if (next.has(stopKey)) next.delete(stopKey);
+  else next.add(stopKey);
+  return { ...state, stops: next };
+}
+
 export function resetYieldsOnNewTurn(
   state: PriorityShortcutState,
 ): PriorityShortcutState {
@@ -199,15 +130,20 @@ export function resetYieldsOnNewTurn(
 
 export interface AutoPassContext {
   readonly hasPriority: boolean;
+  /** Only an explicit negative from this priority window permits implicit passing. */
+  readonly hasPriorityAction?: boolean | undefined;
   readonly stackTopSourceKey: string | null;
   readonly opponentActedOnStack: boolean;
   readonly blockersRequired: boolean;
   readonly mandatoryChoicePending: boolean;
+  readonly currentPhaseKey?: string | null;
+  readonly currentStepKey?: string | null;
 }
 
 /**
  * Decides whether the client should automatically emit a Pass Priority action.
- * Never auto-passes during Full Control, mandatory choices, or blocker declaration.
+ * Never auto-passes during Full Control, mandatory choices, blocker declaration,
+ * or on a phase/step where the player has armed a stop (unless Hard Yield).
  */
 export function shouldAutoPassPriority(
   state: PriorityShortcutState,
@@ -218,16 +154,15 @@ export function shouldAutoPassPriority(
   if (state.fullControl || state.holdFullControlOnce) return false;
 
   if (state.yieldMode === "hard_eot") return true;
-  if (state.yieldMode === "smart_eot") {
-    return !context.opponentActedOnStack;
-  }
   if (
-    context.stackTopSourceKey !== null &&
-    state.alwaysYieldSources.has(context.stackTopSourceKey)
+    (context.currentPhaseKey && state.stops.has(context.currentPhaseKey)) ||
+    (context.currentStepKey && state.stops.has(context.currentStepKey))
   ) {
-    return true;
+    return false;
   }
-  return false;
+  if (context.hasPriorityAction === false) return true;
+  if (state.yieldMode === "smart_eot") return !context.opponentActedOnStack;
+  return context.stackTopSourceKey !== null && state.alwaysYieldSources.has(context.stackTopSourceKey);
 }
 
 export type ManaColor = "W" | "U" | "B" | "R" | "G" | "C";
@@ -399,7 +334,6 @@ export function previewAutoTapMana(
   const usedSet = new Set<number>(chosenIndices);
   const tappedIds = chosenIndices.map((idx) => normalized[idx]!.id);
 
-  let genericUnpaid = 0;
   let remainingGeneric = genericNeeded;
   for (let idx = 0; idx < normalized.length && remainingGeneric > 0; idx += 1) {
     if (usedSet.has(idx)) continue;
@@ -407,9 +341,8 @@ export function previewAutoTapMana(
     tappedIds.push(normalized[idx]!.id);
     remainingGeneric -= 1;
   }
-  genericUnpaid = remainingGeneric;
 
-  const totalUnpaid = coloredUnpaid + genericUnpaid;
+  const totalUnpaid = coloredUnpaid + remainingGeneric;
   return {
     canPay: totalUnpaid === 0,
     tappedIds,

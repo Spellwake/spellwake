@@ -19,6 +19,7 @@ fn cast(
                 .map(|&(id, target)| SpliceChoice {
                     card: physical(state, id).id(),
                     target,
+                    extra_targets: Vec::new(),
                 })
                 .collect(),
             mana: Some(spend(mana)),

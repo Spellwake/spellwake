@@ -236,9 +236,25 @@ fn run_support_report(args: &[String]) -> ExitCode {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|arg| arg == "support-report") {
-        return run_support_report(&args[1..]);
-    }
+    let report = args.first().is_some_and(|arg| arg == "support-report");
+    // Both paths compile cards. Match the service compiler's stack even on
+    // platforms with a small default main-thread stack.
+    std::thread::Builder::new()
+        .name(if report { "support-report" } else { "registry" }.into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || {
+            if report {
+                run_support_report(&args[1..])
+            } else {
+                run_registry(args)
+            }
+        })
+        .expect("spawn compiler thread")
+        .join()
+        .expect("compiler thread panicked")
+}
+
+fn run_registry(args: Vec<String>) -> ExitCode {
     let registry = match run(&args) {
         Ok(registry) => registry,
         Err(error) => {

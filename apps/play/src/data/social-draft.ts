@@ -34,8 +34,93 @@ export function useSocialDraft(conversationId: string | null) {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const pending = useRef(new Map<string, number>());
+  const debounceTimerRef = useRef<number | null>(null);
+  const pendingSaveRef = useRef<{
+    cell: NonNullable<typeof cell>;
+    owner: NonNullable<typeof owner>;
+    key: string;
+    text: string;
+  } | null>(null);
+  const lastCommittedTextRef = useRef<Map<string, string>>(new Map());
+  const isCurrentSessionRef = useRef(isCurrentSession);
+  isCurrentSessionRef.current = isCurrentSession;
+
+  const commitSave = (entry: {
+    cell: NonNullable<typeof cell>;
+    owner: NonNullable<typeof owner>;
+    key: string;
+    text: string;
+  }) => {
+    const {
+      cell: targetCell,
+      owner: targetOwner,
+      key: targetKey,
+      text: targetText,
+    } = entry;
+    if (!isCurrentSessionRef.current(targetOwner)) return;
+    pending.current.set(targetKey, (pending.current.get(targetKey) ?? 0) + 1);
+    setSaving(targetKey);
+    void atoms
+      .set(targetCell.saveAtom, targetText)
+      .then((value) => {
+        if (!value) throw new Error("Draft write was not confirmed.");
+        lastCommittedTextRef.current.set(targetKey, value.text);
+      })
+      .catch(() => {
+        console.warn("social_draft code=save_unconfirmed");
+        if (isCurrentSessionRef.current(targetOwner)) setError(targetKey);
+      })
+      .finally(() => {
+        const remaining = (pending.current.get(targetKey) ?? 1) - 1;
+        pending.current.set(targetKey, remaining);
+        if (remaining !== 0 || !isCurrentSessionRef.current(targetOwner)) return;
+        setSaving((current) => (current === targetKey ? null : current));
+        const latest = atoms.get(targetCell.stateAtom);
+        if (latest.status === "saved") {
+          setLocal((current) =>
+            current?.key === targetKey && pendingSaveRef.current?.key !== targetKey
+              ? { key: targetKey, text: latest.value.text }
+              : current,
+          );
+        }
+      });
+  };
+  const commitSaveRef = useRef(commitSave);
+  commitSaveRef.current = commitSave;
+
+  const flushPendingSave = () => {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    const next = pendingSaveRef.current;
+    if (next) {
+      pendingSaveRef.current = null;
+      commitSaveRef.current(next);
+    }
+  };
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.hidden) flushPendingSave();
+    };
+    window.addEventListener("pagehide", flushPendingSave);
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      window.removeEventListener("pagehide", flushPendingSave);
+      document.removeEventListener("visibilitychange", onHide);
+      flushPendingSave();
+    };
+  }, [key]);
+
   useEffect(() => {
     if (durable.status === "unavailable") return;
+    if (durable.status === "saved") {
+      lastCommittedTextRef.current.set(key, durable.value.text);
+    } else if (durable.status === "empty") {
+      lastCommittedTextRef.current.delete(key);
+    }
+    if (pendingSaveRef.current?.key === key) return;
     if ((pending.current.get(key) ?? 0) === 0)
       setLocal({
         key,
@@ -53,38 +138,58 @@ export function useSocialDraft(conversationId: string | null) {
     if (Array.from(text).length > 4000) return;
     setLocal({ key, text });
     setError(null);
-    pending.current.set(key, (pending.current.get(key) ?? 0) + 1);
-    setSaving(key);
-    void atoms
-      .set(cell.saveAtom, text)
-      .then((value) => {
-        if (!value) throw new Error("Draft write was not confirmed.");
-      })
-      .catch(() => {
-        console.warn("social_draft code=save_unconfirmed");
-        if (isCurrentSession(owner)) setError(key);
-      })
-      .finally(() => {
-        const remaining = (pending.current.get(key) ?? 1) - 1;
-        pending.current.set(key, remaining);
-        if (remaining !== 0 || !isCurrentSession(owner)) return;
-        setSaving((current) => (current === key ? null : current));
-        const latest = atoms.get(cell.stateAtom);
-        if (latest.status === "saved")
-          setLocal((current) =>
-            current?.key === key ? { key, text: latest.value.text } : current,
-          );
-      });
+    pendingSaveRef.current = { cell, owner, key, text };
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      const queued = pendingSaveRef.current;
+      if (queued) {
+        pendingSaveRef.current = null;
+        commitSaveRef.current(queued);
+      }
+    }, 350);
   }
   async function clearSent(expected: string) {
     if (!cell || !owner || !isCurrentSession(owner)) return;
+    const matchesPending =
+      pendingSaveRef.current?.key === key &&
+      pendingSaveRef.current.text === expected;
+    if (matchesPending) {
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      pendingSaveRef.current = null;
+      if (isCurrentSession(owner)) {
+        setLocal((current) =>
+          current?.key === key && current.text === expected
+            ? { key, text: "" }
+            : current,
+        );
+      }
+      const priorDurable = lastCommittedTextRef.current.get(key);
+      if (priorDurable !== undefined) {
+        const clearedPrior = await atoms.set(
+          cell.clearIfTextAtom,
+          priorDurable,
+        );
+        if (clearedPrior) lastCommittedTextRef.current.delete(key);
+      }
+      return;
+    }
     const cleared = await atoms.set(cell.clearIfTextAtom, expected);
-    if (cleared && isCurrentSession(owner))
-      setLocal((current) =>
-        current?.key === key && current.text === expected
-          ? { key, text: "" }
-          : current,
-      );
+    if (cleared) {
+      lastCommittedTextRef.current.delete(key);
+      if (isCurrentSession(owner)) {
+        setLocal((current) =>
+          current?.key === key && current.text === expected
+            ? { key, text: "" }
+            : current,
+        );
+      }
+    }
   }
   return {
     text,

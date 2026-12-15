@@ -109,7 +109,7 @@ fn staff() -> Program {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     1.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         ))],
     );
@@ -285,7 +285,7 @@ fn historical_roles() -> Vec<(&'static str, Program, bool)> {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     1.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         ))],
     );
@@ -419,8 +419,9 @@ fn historical_33_roles_remain_explicit() {
     for (id, p, accept) in rows {
         let result = EffectWindow::new(seed(vec![card(1, p, ObjectDestination::Hand)], vec![]));
         // Keep the historical classification above. Current admission also covers
-        // sacrificing the source to draw and mandatory targeted triggers.
-        if accept || matches!(id, "DA-N19" | "DA-N20") {
+        // lands with a casting cost (DA-N07), sacrificing the source to draw, and
+        // mandatory targeted triggers.
+        if accept || matches!(id, "DA-N07" | "DA-N19" | "DA-N20") {
             assert!(result.is_ok(), "{id}");
         } else {
             assert_eq!(result, Err(EffectError::InvalidSetup), "{id}");

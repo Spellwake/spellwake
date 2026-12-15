@@ -1,0 +1,1024 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k5b-damage-prevention-regen-and-exile-ordering",
+  "title": "Damage redirection into prevention (Ancient Adamantoise + Vigor), combat regeneration (Wolverine), unpreventable lifelink and lethal commander damage through Teferi's Protection, Void Maw vs Dauthi Voidwalker replacement ordering, and Adeline + Divine Visitation",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "119.8",
+        "summary": "If a player's life total can't change, damage dealt to that player does not cause loss of life, though all other results of damage (such as lifelink and commander damage) still occur."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "Once a creature has been declared as a blocker, removing it from combat (such as via regeneration) leaves the attacking creature blocked."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As a resolving instant or sorcery finishes resolving, it is put into its owner's graveyard (subject to applicable replacement effects such as Dauthi Voidwalker)."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the modified event occurs with all unmodified attributes (such as 'tapped and attacking') still applying."
+      },
+      {
+        "rule": "614.9",
+        "summary": "Some replacement effects redirect damage from one object or player to another creature."
+      },
+      {
+        "rule": "615.1a",
+        "summary": "Effects that use the word 'prevent' are prevention effects that shield an object or player from damage."
+      },
+      {
+        "rule": "615.12",
+        "summary": "Some effects state that damage 'can't be prevented'; prevention effects (including protection's damage prevention) fail to prevent that damage."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement or prevention effects apply to an event, the affected player or controller of the affected object chooses which applies first."
+      },
+      {
+        "rule": "616.1f",
+        "summary": "After applying the chosen replacement effect, the game re-checks for replacement and prevention effects applicable to the modified event, adding newly applicable effects (like Vigor) and dropping inapplicable ones (like Dauthi Voidwalker)."
+      },
+      {
+        "rule": "701.15a",
+        "summary": "Regenerating a permanent creates a replacement shield: the next time it would be destroyed this turn, instead tap it, remove all damage marked on it, and remove it from combat."
+      },
+      {
+        "rule": "702.15b",
+        "summary": "Damage dealt by a source with lifelink causes its controller to gain that much life even if the damaged player's life total cannot change."
+      },
+      {
+        "rule": "702.20a",
+        "summary": "Vigilance only prevents a creature from tapping when declared as an attacker; it does not prevent an effect from putting a creature onto the battlefield tapped and attacking."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with lethal damage marked on it is destroyed as a state-based action unless replaced by a regeneration shield."
+      },
+      {
+        "rule": "903.10a",
+        "summary": "A player who has been dealt 21 or more combat damage by the same commander over the course of the game loses the game as a state-based action even if their life total did not change."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (qwskOanT4ek-01, 2g5r_PDLVGo-01, O8VEtSNCQe4-01, a1VLS_juXSM-01, D6azdN8sXZs-01, 99yUn93u63Y-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering CR 616.1f chained damage redirection from Ancient Adamantoise into Vigor prevention, CR 701.15a combat regeneration on Wolverine against First Strike, unpreventable Questing Beast combat damage through Teferi's Protection still granting Lifelink and lethal 21 commander damage (CR 119.8, 702.15b, 903.10a), CR 616.1/616.1f ordering of Void Maw before Dauthi Voidwalker on Deadly Dispute sacrifice, and Adeline + Divine Visitation creating tapped and attacking Angels despite Vigilance (CR 614.6, 702.20a)."
+  },
+  "required_capabilities": [
+    "combat.unpreventable-lifelink-and-commander-damage-vs-teferi-903-10a",
+    "replacement.combat-regeneration-removes-from-combat-701-15a",
+    "replacement.controller-orders-void-maw-before-dauthi-voidwalker-616-1",
+    "replacement.divine-visitation-preserves-adeline-tapped-attacking-614-6",
+    "replacement.redirect-chains-into-prevention-616-1f"
+  ],
+  "cards": {
+    "ancient_adamantoise": {
+      "name": "Ancient Adamantoise",
+      "oracle_id": "e6873252-653a-47a8-99b7-b2ef70aa1f7f",
+      "mana_cost": "{5}{G}{G}{G}",
+      "type_line": "Creature — Turtle",
+      "oracle_text": "Vigilance, ward {3}\nDamage isn't removed from this creature during cleanup steps.\nAll damage that would be dealt to you and other permanents you control is dealt to this creature instead.\nWhen this creature dies, exile it and create ten tapped Treasure tokens.",
+      "power": "8",
+      "toughness": "20"
+    },
+    "vigor": {
+      "name": "Vigor",
+      "oracle_id": "70787d8b-0a40-43ea-837a-9617dc13e7e5",
+      "mana_cost": "{3}{G}{G}{G}",
+      "type_line": "Creature — Elemental Incarnation",
+      "oracle_text": "Trample\nIf damage would be dealt to another creature you control, prevent that damage. Put a +1/+1 counter on that creature for each 1 damage prevented this way.\nWhen Vigor is put into a graveyard from anywhere, shuffle it into its owner's library.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "wolverine": {
+      "name": "Wolverine, Best There Is",
+      "oracle_id": "6e53a43e-5a23-4057-9bb5-281508da57af",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Legendary Creature — Mutant Berserker Hero",
+      "oracle_text": "Unrivaled Lethality — Double all damage Wolverine would deal.\nAt the beginning of each end step, if Wolverine dealt damage to another creature this turn, put a +1/+1 counter on him.\n{1}{G}: Regenerate Wolverine. (The next time he would be destroyed this turn, instead tap him, remove him from combat, and heal all damage on him.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "youthful_knight": {
+      "name": "Youthful Knight",
+      "oracle_id": "ef2a24f5-ce5e-4054-843a-2cae0c66318a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike",
+      "power": "2",
+      "toughness": "1"
+    },
+    "questing_beast": {
+      "name": "Questing Beast",
+      "oracle_id": "b685757b-521e-4353-a233-97052359723d",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Legendary Creature — Beast",
+      "oracle_text": "Vigilance, deathtouch, haste\nQuesting Beast can't be blocked by creatures with power 2 or less.\nCombat damage that would be dealt by creatures you control can't be prevented.\nWhenever Questing Beast deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "teferis_protection": {
+      "name": "Teferi's Protection",
+      "oracle_id": "0d4ecdb1-ec90-497f-a7a4-1c68092b8757",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Until your next turn, your life total can't change and you gain protection from everything. All permanents you control phase out. (While they're phased out, they're treated as though they don't exist. They phase in before you untap during your untap step.)\nExile Teferi's Protection."
+    },
+    "yargle_and_multani": {
+      "name": "Yargle and Multani",
+      "oracle_id": "980e1721-3717-4425-95a4-938dbf2ac661",
+      "mana_cost": "{3}{B}{B}{G}",
+      "type_line": "Legendary Creature — Frog Spirit Elemental",
+      "oracle_text": "",
+      "power": "18",
+      "toughness": "6"
+    },
+    "loxodon_warhammer": {
+      "name": "Loxodon Warhammer",
+      "oracle_id": "dba35ac5-7ad3-488a-a006-6b9a1d54eea5",
+      "mana_cost": "{3}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +3/+0 and has trample and lifelink.\nEquip {3}"
+    },
+    "krenko": {
+      "name": "Krenko, Mob Boss",
+      "oracle_id": "68418069-f615-40ef-ae0d-764192acae00",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Creature — Goblin Warrior",
+      "oracle_text": "{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "void_maw": {
+      "name": "Void Maw",
+      "oracle_id": "ad2a1b07-58f5-44c2-92e0-464ea2d45e7e",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Creature — Horror",
+      "oracle_text": "Trample\nIf another creature would die, exile it instead.\nPut a card exiled with this creature into its owner's graveyard: This creature gets +2/+2 until end of turn.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "dauthi_voidwalker": {
+      "name": "Dauthi Voidwalker",
+      "oracle_id": "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Dauthi Rogue",
+      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "deadly_dispute": {
+      "name": "Deadly Dispute",
+      "oracle_id": "457af74a-02b3-4659-846d-63e482667f34",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice an artifact or creature.\nDraw two cards and create a Treasure token. (It's an artifact with \"{T}, Sacrifice this token: Add one mana of any color.\")"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "adeline": {
+      "name": "Adeline, Resplendent Cathar",
+      "oracle_id": "38515f89-348b-4cf3-b7bd-1f6fe4ce2fba",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Vigilance\nAdeline's power is equal to the number of creatures you control.\nWhenever you attack, for each opponent, create a 1/1 white Human creature token that's tapped and attacking that player or a planeswalker they control.",
+      "power": "*",
+      "toughness": "4"
+    },
+    "divine_visitation": {
+      "name": "Divine Visitation",
+      "oracle_id": "5917216f-5b42-41fa-8976-401bdbeb782e",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If one or more creature tokens would be created under your control, that many 4/4 white Angel creature tokens with flying and vigilance are created instead."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "ancient-adamantoise-redirect-chains-into-vigor-prevention-616-1f",
+      "name": "Ancient Adamantoise redirecting damage from Player A and from Vigor enables Vigor to prevent it and add +1/+1 counters under CR 616.1f",
+      "summary": "Player A controls Ancient Adamantoise (8/20) and Vigor (6/6). Player B casts two Lightning Bolts: one targeting Player A and one targeting Vigor itself. Initially Vigor applies to neither event (player damage, and damage to Vigor itself). Under CR 614.9, Ancient Adamantoise redirects each 3-damage event onto itself; under CR 616.1f, re-evaluating applicable effects finds Vigor applicable to damage dealt to another creature Player A controls, preventing all 6 damage and placing six +1/+1 counters on Ancient Adamantoise (14/26, 0 damage marked, Player A remains at 20 life).",
+      "rules": [
+        "614.9",
+        "615.1a",
+        "616.1",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "adamantoise",
+            "card": "ancient_adamantoise",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vigor",
+            "card": "vigor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_player",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt_vigor",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_player",
+            "target": "A",
+            "description": "Player B casts Lightning Bolt targeting Player A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ancient Adamantoise redirects the 3 player damage to itself (CR 614.9); CR 616.1f re-checks applicable effects and Vigor prevents all 3 damage, putting three +1/+1 counters on Ancient Adamantoise."
+          },
+          "checkpoint": {
+            "id": "player-bolt-redirected-and-prevented-by-vigor",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "adamantoise",
+                "damage": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "adamantoise",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "adamantoise",
+                "power": 11,
+                "toughness": 23
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt_vigor",
+            "target": "vigor",
+            "description": "Player B casts a second Lightning Bolt targeting Vigor itself."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ancient Adamantoise redirects Vigor's 3 damage to itself (CR 614.9); CR 616.1f allows Vigor to prevent damage to another creature (Ancient Adamantoise), adding 3 more +1/+1 counters (6 total -> 14/26)."
+          },
+          "checkpoint": {
+            "id": "vigor-bolt-redirected-and-prevented-into-six-counters",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "vigor",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "adamantoise",
+                "damage": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "adamantoise",
+                "counters": {
+                  "+1/+1": 6
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "adamantoise",
+                "power": 14,
+                "toughness": 26
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "redirect-into-creature-unlocks-vigor-prevention-under-616-1f",
+          "rules": [
+            "614.9",
+            "615.1a",
+            "616.1f"
+          ],
+          "description": "Damage redirected to Ancient Adamantoise from Player A or from Vigor itself becomes damage dealt to another creature controlled by Player A, allowing Vigor to prevent it and add +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "wolverine-regeneration-shield-taps-clears-damage-removes-from-combat",
+      "name": "Wolverine's regeneration shield replaces lethal First Strike combat destruction by tapping him, clearing marked damage, and removing him from combat before regular damage",
+      "summary": "Player A attacks with Youthful Knight (2/1 First Strike) and Player B blocks with untapped Wolverine, Best There Is (2/2), then activates Wolverine's '{1}{G}: Regenerate Wolverine' shield. During First Strike combat damage, Youthful Knight deals 2 lethal damage to Wolverine. SBA 704.5g would destroy Wolverine, so the regeneration shield replaces destruction (CR 701.15a): Wolverine stays on the battlefield tapped with 0 marked damage and is removed from combat. Because Wolverine was removed from combat before regular combat damage, Youthful Knight takes 0 damage and survives, stays blocked so Player B takes 0 damage (CR 509.1h), and Wolverine's end-step creature-damage trigger does not fire.",
+      "rules": [
+        "509.1h",
+        "701.15a",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "knight",
+            "card": "youthful_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wolverine",
+            "card": "wolverine",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "knight",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with Youthful Knight (2/1 First Strike)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "wolverine",
+            "target": "knight",
+            "description": "Player B blocks Youthful Knight with untapped Wolverine, Best There Is (2/2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "wolverine",
+            "ability": "regenerate",
+            "description": "Before combat damage, Player B pays {1}{G} to activate Wolverine's regeneration shield."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wolverine's regeneration shield resolves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "First Strike combat damage deals 2 lethal damage to Wolverine; CR 701.15a replaces destruction by tapping Wolverine, clearing all marked damage, and removing him from combat before regular combat damage so Youthful Knight survives with 0 damage and remains blocked."
+          },
+          "checkpoint": {
+            "id": "wolverine-regenerated-tapped-healed-removed-from-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wolverine",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "wolverine",
+                "tapped": true
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "wolverine",
+                "damage": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "knight",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "knight",
+                "damage": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to End Step: because Wolverine was removed from combat before dealing damage, his end-step intervening-if trigger does not fire and he gets no +1/+1 counter."
+          },
+          "checkpoint": {
+            "id": "wolverine-end-step-trigger-did-not-fire",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "wolverine"
+              },
+              {
+                "kind": "object-stats",
+                "object": "wolverine",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "regeneration-replaces-destruction-taps-heals-and-exits-combat",
+          "rules": [
+            "509.1h",
+            "701.15a",
+            "704.5g"
+          ],
+          "description": "Regenerating Wolverine from First Strike lethal damage taps him, clears marked damage, and removes him from combat before regular combat damage while leaving the attacker blocked."
+        }
+      ]
+    },
+    {
+      "id": "questing-beast-unpreventable-lifelink-and-commander-damage-vs-teferis-protection",
+      "name": "Questing Beast's unpreventable combat damage through Teferi's Protection still grants Lifelink life gain and kills at 21 commander damage despite unchanged life total",
+      "summary": "Player A controls Questing Beast and commander Yargle and Multani (18/6) equipped with Loxodon Warhammer (+3/+0, trample, lifelink -> 21/6). Player B (at 40 life) casts and resolves Teferi's Protection ('your life total can't change and you gain protection from everything'). When Player A attacks Player B with the 21/6 lifelink commander, Questing Beast overrides protection's damage prevention (CR 101.2, 615.12). Although Player B's life total remains 40 (CR 119.8), the 21 combat damage is still dealt: Player A gains 21 life from Lifelink (40 -> 61, CR 702.15b), and Player B loses the game to 21 lethal commander combat damage (CR 903.10a).",
+      "rules": [
+        "101.2",
+        "119.8",
+        "615.12",
+        "702.15b",
+        "903.10a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "qbeast",
+            "card": "questing_beast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_commander",
+            "card": "yargle_and_multani",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "warhammer",
+            "card": "loxodon_warhammer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "a_commander"
+          },
+          {
+            "alias": "b_commander",
+            "card": "krenko",
+            "owner": "B",
+            "controller": "B",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "tprot",
+            "card": "teferis_protection",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "tprot",
+            "description": "Player B casts Teferi's Protection ({2}{W}) to gain protection from everything and lock life total at 40."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Teferi's Protection resolves and exiles itself."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "a_commander",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with 21/6 Lifelink commander Yargle and Multani while Questing Beast makes combat damage unpreventable."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unpreventable 21 combat damage is dealt to Player B: Player B's life stays 40 (CR 119.8), Player A gains 21 life via Lifelink (40 -> 61, CR 702.15b), and SBA CR 903.10a kills Player B from 21 commander damage."
+          },
+          "checkpoint": {
+            "id": "teferi-player-dead-at-40-life-attacker-gained-21",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 40
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 61
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "unpreventable-combat-damage-triggers-lifelink-and-commander-loss-despite-locked-life",
+          "rules": [
+            "101.2",
+            "119.8",
+            "615.12",
+            "702.15b",
+            "903.10a"
+          ],
+          "description": "When Questing Beast overrides Teferi's Protection's damage prevention, combat damage still occurs without changing Player B's life total, granting Lifelink life to Player A and accumulating lethal 21 commander damage."
+        }
+      ]
+    },
+    {
+      "id": "void-maw-ordered-before-dauthi-voidwalker-on-deadly-dispute-sacrifice",
+      "name": "Sacrificing Grizzly Bears to Deadly Dispute lets its controller apply Void Maw before Dauthi Voidwalker (0 void counters on Bears, 1 void counter on Deadly Dispute)",
+      "summary": "Player A controls Void Maw and Grizzly Bears; Player B controls Dauthi Voidwalker. Player A casts Deadly Dispute, sacrificing Grizzly Bears as an additional cost. Both Void Maw ('If another creature would die, exile it instead') and Dauthi Voidwalker ('If a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it') apply to Grizzly Bears dying. Under CR 616.1, Grizzly Bears's controller (Player A) chooses Void Maw first; under CR 616.1f, Dauthi Voidwalker no longer applies, so Grizzly Bears is exiled with 0 void counters. When Deadly Dispute finishes resolving (CR 608.2n), Void Maw does not apply to a noncreature instant, so Dauthi Voidwalker exiles Deadly Dispute with 1 void counter.",
+      "rules": [
+        "608.2n",
+        "614.6",
+        "616.1",
+        "616.1f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "void_maw",
+            "card": "void_maw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "voidwalker",
+            "card": "dauthi_voidwalker",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dispute",
+            "card": "deadly_dispute",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "void_maw",
+              "voidwalker"
+            ],
+            "description": "Player A (controller of Grizzly Bears) chooses to apply Void Maw before Dauthi Voidwalker under CR 616.1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dispute",
+            "sacrifice": "bears",
+            "description": "Player A casts Deadly Dispute ({1}{B}), sacrificing Grizzly Bears as an additional cost; Void Maw replaces the death first so Grizzly Bears is exiled with 0 void counters."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-by-void-maw-without-void-counter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "void": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Deadly Dispute resolves (Player A draws 2 cards and creates a Treasure token), then moves from stack via CR 608.2n; only Dauthi Voidwalker applies to the instant spell, exiling Deadly Dispute with 1 void counter."
+          },
+          "checkpoint": {
+            "id": "dispute-exiled-with-void-counter-bears-still-zero-void",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dispute",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "dispute",
+                "counters": {
+                  "void": 1
+                }
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "void": 0
+                }
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "affected-controller-applies-void-maw-removing-voidwalker-opportunity",
+          "rules": [
+            "608.2n",
+            "616.1",
+            "616.1f"
+          ],
+          "description": "Grizzly Bears's controller applies Void Maw first so Dauthi Voidwalker never puts a void counter on Bears, whereas noncreature Deadly Dispute is still exiled with a void counter."
+        }
+      ]
+    },
+    {
+      "id": "adeline-divine-visitation-angel-enters-tapped-and-attacking-despite-vigilance",
+      "name": "Divine Visitation replacing Adeline's attacking Human token creates a 4/4 Angel that enters tapped and attacking despite Vigilance",
+      "summary": "Player A controls Adeline, Resplendent Cathar and Divine Visitation, then declares Adeline attacking Player B. Adeline's triggered ability would create a 1/1 white Human token that is tapped and attacking Player B. Divine Visitation replaces only the token's characteristics with a 4/4 white Angel with flying and vigilance (CR 614.6). Because Vigilance only prevents tapping as part of declaring attackers (CR 702.20a), the Angel token still enters TAPPED and ATTACKING Player B, dealing 4 combat damage alongside Adeline's 2 power (20 -> 14 life).",
+      "rules": [
+        "614.6",
+        "702.20a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "adeline",
+            "card": "adeline",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "visitation",
+            "card": "divine_visitation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "adeline",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with Adeline, Resplendent Cathar (Vigilance keeps Adeline untapped), putting Adeline's attack trigger on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Adeline's trigger resolves: Divine Visitation replaces the 1/1 Human with a 4/4 white Angel with flying and vigilance that still enters TAPPED and ATTACKING Player B (CR 614.6, 702.20a)."
+          },
+          "checkpoint": {
+            "id": "angel-entered-tapped-and-attacking-adeline-untapped-2-4",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Angel",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-tapped",
+                "object": "adeline",
+                "tapped": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "adeline",
+                "power": 2,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Both Adeline (2 power) and the tapped-and-attacking 4/4 Angel deal unblocked combat damage to Player B (20 -> 14 life)."
+          },
+          "checkpoint": {
+            "id": "adeline-and-tapped-angel-deal-6-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "object-tapped",
+                "object": "Angel",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "vigilance-does-not-override-enters-tapped-and-attacking-instruction",
+          "rules": [
+            "614.6",
+            "702.20a"
+          ],
+          "description": "Divine Visitation replaces only the token's characteristics, so Adeline's unmodified 'tapped and attacking' instruction still puts the 4/4 Vigilance Angel onto the battlefield tapped and attacking."
+        }
+      ]
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -15,40 +16,48 @@ import {
   useQueryStates,
 } from "nuqs";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Search } from "lucide-react";
+import { SlidersHorizontal } from "@spellwake/ui/icons";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
+import { SortSelector } from "../../components/SortSelector";
+import { StageEmpty } from "../../components/StageEmpty";
 import {
   ActionButton,
-  CardsIcon,
   Dialog,
   EmptyState,
-  FeedbackMessages,
   FilterChip,
-  SelectMenu,
+  NotificationDot,
   TextField,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import {
+  InspectorStage,
+  SplitStageSkeleton,
+  stageStyles,
+  tiltHoverHandlers,
+  useImageFoldReady,
+} from "../../components/stage";
 import {
   activeFilterCount,
+  buildCardFilterChips,
   CARD_COLORS,
-  COLOR_NAMES,
+  CARD_FINISHES,
   copiesLabel,
   matchCards,
   NEUTRAL_QUERY,
   ownedSets,
-  printingLabel,
   RARITIES,
-  RARITY_NAMES,
   SORTS,
-  type CardColor,
   type CardQuery,
   type CardsSource,
   type OwnedPrinting,
-  type Rarity,
   type SortKey,
 } from "../../collection/card-sources";
+import { useNewCollectionItems } from "../../collection/use-new-collection-items";
 import { useArrival } from "../../lib/arrival";
-import { useDeviceClass, useShellLayout } from "../../lib/display-scale";
+import { useShellLayout } from "../../lib/display-scale";
 import { motionLanguage as m } from "../../lib/motion";
-import { flyToDetail } from "./card-flight";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace, type ArtState } from "./CardFace";
 import { CardFilters } from "./CardFilters";
 import { FilterPanel } from "./FilterPanel";
@@ -57,14 +66,8 @@ import * as s from "./cards.css";
 
 const ART_FAILED = "Couldn’t load card artwork.";
 const GAP_COPY = {
-  "signed-out": {
-    title: "Sign in to see your cards",
-    description: "Your cards are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start collecting.",
-  },
+  "signed-out": { title: "Sign in to see your cards" },
+  unregistered: { title: "Finish creating your account" },
 } as const;
 
 /** Everything the gallery is narrowed and ordered by lives in the address, so returning restores it. */
@@ -82,6 +85,8 @@ const queryParsers = {
   rarity: parseAsArrayOf(parseAsStringLiteral(RARITIES)).withDefault([]),
   mvmin: parseAsInteger,
   mvmax: parseAsInteger,
+  finish: parseAsStringLiteral(CARD_FINISHES).withDefault("any"),
+  ub: parseAsBoolean.withDefault(true),
   card: parseAsString,
   printing: parseAsString,
 };
@@ -94,7 +99,6 @@ const queryParsers = {
 export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const isCompact = useShellLayout() === "compact";
-  const isPhone = useDeviceClass() === "phone";
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const [dismissed, setDismissed] = useState<string | null>(null);
@@ -120,18 +124,34 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
     rarities: facets?.rarity ? params.rarity : [],
     manaMin: facets?.manaValue ? params.mvmin : null,
     manaMax: facets?.manaValue ? params.mvmax : null,
+    finish: facets?.finish ? params.finish : "any",
+    includeUniversesBeyond: facets?.universesBeyond ? params.ub : true,
   };
   const sorts = SORTS.filter(
     ({ key }) => facets?.manaValue || !key.startsWith("mana"),
   );
   // The query is rebuilt from the address each render, so it is compared by value.
   const queryKey = JSON.stringify(query);
+  const deferredQueryKey = useDeferredValue(queryKey);
+  useScrollTopOnChange(scrollRegion, queryKey);
   const matches = useMemo(
     () =>
-      ready ? matchCards(ready.cards, JSON.parse(queryKey) as CardQuery) : [],
-    [ready, queryKey],
+      ready
+        ? matchCards(ready.cards, JSON.parse(deferredQueryKey) as CardQuery)
+        : [],
+    [ready, deferredQueryKey],
   );
   const sets = useMemo(() => ownedSets(ready?.cards ?? []), [ready]);
+  const cardInventoryEntries = useMemo(
+    () => (ready?.cards ?? []).map((card) => ({ id: card.id, count: card.copies })),
+    [ready?.cards],
+  );
+  const { newIds: newCardIds, dismissItem: dismissNewCard } =
+    useNewCollectionItems(
+      "cards",
+      cardInventoryEntries,
+      !!ready && !ready.isUnread && !ready.isAppending,
+    );
 
   // The chosen card stays chosen while it matches; otherwise the first result is.
   const chosen =
@@ -167,6 +187,12 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           : {}),
         ...("manaMin" in next ? { mvmin: next.manaMin ?? null } : {}),
         ...("manaMax" in next ? { mvmax: next.manaMax ?? null } : {}),
+        ...("finish" in next
+          ? { finish: next.finish === "any" ? null : (next.finish ?? null) }
+          : {}),
+        ...("includeUniversesBeyond" in next
+          ? { ub: next.includeUniversesBeyond === false ? false : null }
+          : {}),
       });
     },
     [setParams],
@@ -181,6 +207,8 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       rarities: [],
       manaMin: null,
       manaMax: null,
+      finish: "any",
+      includeUniversesBeyond: true,
     });
   const clearAll = (): void => {
     update({ ...NEUTRAL_QUERY, sort: query.sort });
@@ -202,64 +230,24 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
   );
 
   const count = activeFilterCount(query);
-  const chips: { key: string; label: string; remove: () => void }[] = [
-    ...(query.format
-      ? [
-          {
-            key: "format",
-            label: query.format,
-            remove: () => update({ format: null }),
-          },
-        ]
-      : []),
-    ...query.sets.map((key) => ({
-      key: `set-${key}`,
-      label: sets.find((set) => set.key === key)?.code ?? key,
-      remove: () =>
-        update({ sets: query.sets.filter((value) => value !== key) }),
-    })),
-    ...query.colors.map((color: CardColor) => ({
-      key: `color-${color}`,
-      label: COLOR_NAMES[color],
-      remove: () =>
-        update({ colors: query.colors.filter((value) => value !== color) }),
-    })),
-    ...(query.colorless
-      ? [
-          {
-            key: "colorless",
-            label: "Colorless",
-            remove: () => update({ colorless: false }),
-          },
-        ]
-      : []),
-    ...query.types.map((type) => ({
-      key: `type-${type}`,
-      label: type,
-      remove: () =>
-        update({ types: query.types.filter((value) => value !== type) }),
-    })),
-    ...query.rarities.map((rarity: Rarity) => ({
-      key: `rarity-${rarity}`,
-      label: RARITY_NAMES[rarity],
-      remove: () =>
-        update({
-          rarities: query.rarities.filter((value) => value !== rarity),
-        }),
-    })),
-    ...(query.manaMin !== null || query.manaMax !== null
-      ? [
-          {
-            key: "mana",
-            label: `MV ${query.manaMin ?? "0"}–${query.manaMax ?? "any"}`,
-            remove: () => update({ manaMin: null, manaMax: null }),
-          },
-        ]
-      : []),
-  ];
+  const chips = buildCardFilterChips(query, sets, update);
+
+  const isDataLoading =
+    matches.length === 0 &&
+    (source.status === "loading" ||
+      (ready?.isAppending && ready.cards.length === 0));
+  const foldUrls = useMemo(
+    () => matches.slice(0, 12).map((entry) => entry.printing.faceUrl),
+    [matches],
+  );
+  const foldReady = useImageFoldReady(foldUrls, !isDataLoading, {
+    limit: 12,
+    timeoutMs: 1200,
+  });
+  const showSkeleton = isDataLoading || (matches.length > 0 && !foldReady);
 
   // A dense grid takes a shorter beat between tiles than a list of rows.
-  const arrival = useArrival(matches.length > 0, {
+  const arrival = useArrival(matches.length > 0 && !showSkeleton, {
     stagger: m.stagger / 2,
     most: 14,
   });
@@ -278,6 +266,7 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
         ]
       : []),
   ];
+  useToastFeedback(messages);
 
   const filters =
     ready && facets ? (
@@ -289,67 +278,80 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
       />
     ) : null;
 
+  const showDesktopInspector = !isCompact && Boolean(chosen && printing);
+
   return (
-    <section className={s.page} aria-label="Cards">
-      <div className={s.main}>
-        <div className={s.toolbar}>
-          <div className={s.search} ref={searchRegion}>
-            <TextField
-              type="search"
-              label="Search cards"
-              placeholder="Search cards…"
-              value={query.search}
-              onValueChange={(value) => update({ search: value })}
-              hideLabel
-              treatment="compact-form"
-            />
-          </div>
-          <button
-            ref={filtersButton}
-            type="button"
-            className={s.filtersButton}
-            aria-expanded={isFilterOpen}
-            aria-haspopup="dialog"
-            disabled={!ready}
-            onClick={() => setIsFilterOpen((open) => !open)}
-          >
-            {count > 0 ? `Filters (${count})` : "Filters"}
-            <ChevronDown className={s.chevron} aria-hidden="true" />
-          </button>
-          <SelectMenu
-            label="Sort"
-            {...(isPhone ? {} : { valuePrefix: "Sort: " })}
+    <section className={stageStyles.page} aria-label="Cards">
+      <div className={s.toolbar}>
+        <div className={s.search} ref={searchRegion}>
+          <TextField
+            type="search"
+            label="Search cards"
+            placeholder="Search cards…"
+            value={query.search}
+            onValueChange={(value) => update({ search: value })}
+            hideLabel
+            treatment="compact-form"
+          />
+        </div>
+        <button
+          ref={filtersButton}
+          type="button"
+          className={s.filtersButton}
+          aria-expanded={isFilterOpen}
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={() => setIsFilterOpen((open) => !open)}
+        >
+          <SlidersHorizontal className={s.chevron} aria-hidden="true" />
+          <span>Filters</span>
+          {count > 0 && <span className={s.filtersCount}>{count}</span>}
+        </button>
+        <div className={s.toolbarSpacer} />
+        <div className={s.sortWrap}>
+          <SortSelector
             value={query.sort}
             options={sorts.map(({ key, label }) => ({ value: key, label }))}
             onValueChange={(value) => update({ sort: value as SortKey })}
             disabled={!ready}
           />
         </div>
-        {chips.length > 0 && (
-          <div className={s.chips} aria-label="Active filters" role="group">
-            <AnimatePresence initial={false}>
-              {chips.map((chip) => (
-                <FilterChip
-                  key={chip.key}
-                  label={chip.label}
-                  onRemove={chip.remove}
-                />
-              ))}
-            </AnimatePresence>
-            <button
-              type="button"
-              className={s.clearFilters}
-              onClick={resetFilters}
-            >
-              Clear filters
-            </button>
-          </div>
-        )}
+      </div>
+      {chips.length > 0 && (
+        <div className={s.chips} aria-label="Active filters" role="group">
+          <AnimatePresence initial={false}>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                label={chip.label}
+                onRemove={chip.remove}
+              />
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            className={s.clearFilters}
+            onClick={resetFilters}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
 
+      {showSkeleton ? (
+        <SplitStageSkeleton label="Loading cards" variant="cards" />
+      ) : (
+        <div
+          className={
+            showDesktopInspector
+              ? stageStyles.splitGrid
+              : stageStyles.splitGridSolo
+          }
+        >
         {matches.length > 0 ? (
           <div
             ref={scrollRegion}
-            className={s.scroll}
+            className={stageStyles.scroll}
             role="region"
             aria-label="Card gallery"
             tabIndex={-1}
@@ -365,94 +367,91 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
                     {...(isCompact
                       ? {}
                       : { "aria-pressed": card.id === chosen?.card.id })}
-                    aria-label={`${card.name}, ${copiesLabel(card.copies)}, ${printingLabel(shown)}`}
-                    onClick={(event) => {
-                      const choose = () => {
-                        void setParams({ card: card.id, printing: null });
-                        if (isCompact) setIsInspecting(true);
-                      };
-                      // Beside the gallery, the chosen card travels into its details.
-                      if (isCompact || card.id === chosen?.card.id) choose();
-                      else flyToDetail(event.currentTarget, choose);
+                    aria-label={`${card.name}, ${copiesLabel(card.copies)}${card.printings.length > 1 ? `, ${card.printings.length} printings` : ""}`}
+                    onPointerEnter={() => dismissNewCard(card.id)}
+                    onClick={() => {
+                      dismissNewCard(card.id);
+                      void setParams({ card: card.id, printing: null });
+                      if (isCompact) setIsInspecting(true);
                     }}
+                    {...tiltHoverHandlers({ maxX: 10, maxY: 12, scale: 1.035 })}
                   >
                     <span className={s.tileFace}>
-                      <CardFace url={shown.faceUrl} name={card.name} />
+                      {newCardIds.has(card.id) && (
+                        <NotificationDot
+                          placement="corner"
+                          size="lg"
+                          className={s.newCardDot}
+                        />
+                      )}
+                      <CardFace
+                        url={shown.faceUrl}
+                        name={card.name}
+                        finish={shown.finish}
+                        setCode={shown.setCode}
+                        collectorNumber={shown.number}
+                        layout={shown.layout}
+                        promoTypes={shown.promoTypes}
+                        serialNumber={shown.serialNumber}
+                        borderColor={shown.borderColor}
+                        squareCorners={shown.squareCorners}
+                        loading={index < 12 ? "eager" : "lazy"}
+                      />
                       <span className={s.count} aria-hidden="true">
-                        ×{card.copies}
+                        {card.isUnlimitedBasic ? "×∞" : `×${card.copies}`}
                       </span>
                     </span>
                     <span className={s.caption} aria-hidden="true">
                       <span className={s.name}>{card.name}</span>
-                      <span className={s.printing}>{printingLabel(shown)}</span>
                     </span>
                   </button>
                 </motion.li>
               ))}
             </ul>
             {ready?.isAppending && (
-              <p className={s.appending} role="status">
-                <span className={s.smallSpinner} aria-hidden="true" />
-                Loading more cards…
-              </p>
+              <EmblemLoader label="Loading more cards" size="sm" />
             )}
           </div>
         ) : (
-          <div className={s.center}>
-            {source.status === "loading" ||
-            (ready?.isAppending && ready.cards.length === 0) ? (
-              <p className={s.loading} role="status">
-                <span className={s.spinner} aria-hidden="true" />
-                Loading cards…
-              </p>
-            ) : source.status === "signed-out" ||
+          <StageEmpty>
+            {source.status === "signed-out" ||
               source.status === "unregistered" ? (
               <EmptyState {...GAP_COPY[source.status]} />
             ) : source.status === "unavailable" ||
               ready?.isUnread ? null : ready && ready.cards.length > 0 ? (
-              <div className={s.empty}>
-                <Search className={s.emptyIcon} aria-hidden="true" />
-                <EmptyState
-                  title="No matching cards"
-                  description="Try another search or filter."
-                  action={
-                    <ActionButton treatment="compact-form" onClick={clearAll}>
-                      Clear search and filters
-                    </ActionButton>
-                  }
-                />
-              </div>
+              <EmptyState
+                title="No matching cards"
+                action={
+                  <ActionButton treatment="compact-form" onClick={clearAll}>
+                    Clear search and filters
+                  </ActionButton>
+                }
+              />
             ) : (
-              <div className={s.empty}>
-                <CardsIcon className={s.emptyIcon} aria-hidden="true" />
-                <EmptyState
-                  title="No cards yet"
-                  description="Cards you own will appear here."
-                />
-              </div>
+              <EmptyState title="No cards yet" />
             )}
-          </div>
+          </StageEmpty>
+        )}
+
+        {showDesktopInspector && chosen && printing && (
+          <InspectorStage
+            label="Card details"
+            backdropArtUrl={toArtCropUrl(printing.faceUrl)}
+            selectionKey={chosen.card.id}
+            covered={isFilterOpen}
+          >
+            <CardInspector
+              card={chosen.card}
+              printing={printing}
+              onChoosePrinting={(next) =>
+                void setParams({ card: chosen.card.id, printing: next.id })
+              }
+              onArtState={onArtState}
+            />
+          </InspectorStage>
         )}
       </div>
-
-      <aside
-        className={s.inspector}
-        aria-label="Card details"
-        // The filter panel covers the inspector, which waits hidden underneath.
-        inert={(isFilterOpen && !isCompact) || undefined}
-        data-covered={(isFilterOpen && !isCompact) || undefined}
-      >
-        {chosen && printing && !isCompact && (
-          <CardInspector
-            card={chosen.card}
-            printing={printing}
-            onChoosePrinting={(next) =>
-              void setParams({ card: chosen.card.id, printing: next.id })
-            }
-            onArtState={onArtState}
-          />
-        )}
-      </aside>
+      )}
 
       {isFilterOpen && filters && !isCompact && (
         <FilterPanel
@@ -497,12 +496,6 @@ export function CardsPage({ source }: { source: CardsSource }): ReactElement {
           />
         </Dialog>
       )}
-
-      <FeedbackMessages
-        label="Cards messages"
-        presentation="toast"
-        items={messages}
-      />
     </section>
   );
 }

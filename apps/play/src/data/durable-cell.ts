@@ -95,6 +95,7 @@ export function createDurableCell<T extends object>(
     try {
       const value = schema.parse(input);
       set(stateAtom, { status: "saved", value });
+      notifyDurableStorage([key]);
       // The caller never receives the mutable object owned by the published atom.
       return schema.parse(value);
     } catch {

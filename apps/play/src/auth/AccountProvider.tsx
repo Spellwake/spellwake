@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -14,7 +15,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type { AccountSession } from "@spellwake/application-contracts";
+import { clearBakedCardCache } from "../custom-cards/baked-card-cache";
 import { clearCustomArtCache } from "../data/custom-art-cache";
+import { credentialFailure, recoveryDelay } from "./session-recovery";
 import {
   defaultApplicationServices,
   type ApplicationServices,
@@ -26,7 +29,7 @@ type AccountState =
   | { status: "loading" }
   | { status: "signed_out" }
   | { status: "rejected" }
-  | { status: "unavailable" }
+  | { status: "unavailable"; pending: boolean; reconnect: () => void }
   | { status: "ready"; session: AccountSession };
 type AccountContextValue = {
   state: AccountState;
@@ -34,7 +37,39 @@ type AccountContextValue = {
   refresh: () => Promise<void>;
   isCurrentSession: (expected: AccountSession) => boolean;
 };
-const AccountContext = createContext<AccountContextValue | null>(null);
+// Fast Refresh can replace consumers while the mounted router still has the
+// previous provider. Share only context identity across updates, never session data.
+const createAccountContext = () => createContext<AccountContextValue | null>(null);
+const AccountContext: ReturnType<typeof createAccountContext> =
+  import.meta.hot?.data.accountContext ?? createAccountContext();
+if (import.meta.hot) import.meta.hot.data.accountContext = AccountContext;
+
+/**
+ * Extract a non-authoritative `(sub, session_id)` key from a Supabase JWT
+ * solely to distinguish same-session access-token rotation (`TOKEN_REFRESHED`)
+ * from a sign-out or account/session switch. Never grants authority: `/v1/session`
+ * still revalidates every rotated token.
+ */
+function tokenSessionIdentity(bearer: string | null): string | null {
+  if (!bearer) return null;
+  const parts = bearer.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(padded)) as {
+      sub?: unknown;
+      session_id?: unknown;
+    };
+    if (typeof payload.sub !== "string" || !payload.sub) return null;
+    if (typeof payload.session_id !== "string" || !payload.session_id) {
+      return null;
+    }
+    return `${payload.sub}:${payload.session_id}`;
+  } catch {
+    return null;
+  }
+}
 
 function AccountSessionProvider({
   services,
@@ -46,6 +81,11 @@ function AccountSessionProvider({
   const queries = useQueryClient();
   const authorityGeneration = useRef(0);
   const credentialPending = useRef(false);
+  const bearerRef = useRef<string | null>(null);
+  const retryRead = useRef<(() => void) | null>(null);
+  const [readIssue, setReadIssue] = useState<{
+    status: "unavailable" | "rejected" | "retrying";
+  } | null>(null);
   const [credential, setCredential] = useState<{
     initialized: boolean;
     bearer: string | null;
@@ -54,10 +94,13 @@ function AccountSessionProvider({
   useEffect(() => {
     let alive = true;
     let observed = 0;
-    let installed: { bearer: string | null } | null = null;
+    let slowRead: number | undefined;
+    let installed: { bearer: string | null; identity: string | null } | null =
+      null;
     const apply = (bearer: string | null) => {
       if (!alive) return;
       credentialPending.current = false;
+      const identity = tokenSessionIdentity(bearer);
       if (installed?.bearer === bearer) {
         // The SDK repeats SIGNED_IN when another window recovers the same
         // credential. Recheck authority without unmounting unsaved drafts.
@@ -66,30 +109,68 @@ function AccountSessionProvider({
         });
         return;
       }
-      installed = { bearer };
+      if (
+        installed !== null &&
+        installed.identity !== null &&
+        identity !== null &&
+        installed.identity === identity
+      ) {
+        // Routine Supabase JWT rotation (TOKEN_REFRESHED) for the exact same
+        // user and auth session. Update the bearer and revalidate `/v1/session`
+        // in the background without wiping React Query caches or flashing the UI.
+        installed = { bearer, identity };
+        bearerRef.current = bearer;
+        setCredential((current) => ({ ...current, initialized: true, bearer }));
+        void queries.invalidateQueries({
+          queryKey: ["account-session", authorityGeneration.current],
+        });
+        return;
+      }
+      installed = { bearer, identity };
+      bearerRef.current = bearer;
       const generation = ++authorityGeneration.current;
       // Cancel before clearing so an old user's in-flight response cannot
       // repopulate an owner cache after a sign-out or session change.
       void queries.cancelQueries();
       queries.clear();
       clearCustomArtCache();
+      void clearBakedCardCache();
       setCredential({
         initialized: true,
         bearer,
         generation,
       });
     };
-    const readCredential = () => {
+    const readCredential = async () => {
       const attempt = ++observed;
-      void services.auth
-        .getSession()
-        .then((result) => {
-          if (alive && observed === attempt)
-            apply(result.data.session?.access_token ?? null);
-        })
-        .catch(() => {
-          if (alive && observed === attempt) apply(null);
-        });
+      window.clearTimeout(slowRead);
+      // The SDK can still be retrying its initial refresh before the first
+      // account request. Show recovery without queueing a competing refresh.
+      slowRead = window.setTimeout(() => {
+        if (alive && observed === attempt) setReadIssue({ status: "retrying" });
+      }, 10_000);
+      try {
+        const result = await services.auth.getSession();
+        if (!alive || observed !== attempt) return;
+        if (result.error) {
+          credentialPending.current = true;
+          setReadIssue({ status: credentialFailure(result.error) });
+          return;
+        }
+        setReadIssue(null);
+        apply(result.data.session?.access_token ?? null);
+      } catch (error) {
+        if (!alive || observed !== attempt) return;
+        credentialPending.current = true;
+        console.warn("account_auth code=credential_read_failed");
+        setReadIssue({ status: credentialFailure(error) });
+      } finally {
+        if (observed === attempt) window.clearTimeout(slowRead);
+      }
+    };
+    retryRead.current = () => {
+      setReadIssue({ status: "retrying" });
+      void readCredential();
     };
     const { data } = services.auth.onAuthStateChange((_event, session) => {
       // SDK event payloads can arrive after a replacement has persisted.
@@ -97,11 +178,11 @@ function AccountSessionProvider({
       // callback's promise to avoid awaiting a lock it may still hold.
       if (installed && installed.bearer !== (session?.access_token ?? null))
         credentialPending.current = true;
-      readCredential();
+      void readCredential();
     });
     const persistenceChanged = () => {
       credentialPending.current = true;
-      readCredential();
+      void readCredential();
     };
     const storageChanged = (event: StorageEvent) => {
       if (
@@ -118,9 +199,11 @@ function AccountSessionProvider({
       persistenceChanged,
     );
     window.addEventListener("storage", storageChanged);
-    readCredential();
+    void readCredential();
     return () => {
       alive = false;
+      window.clearTimeout(slowRead);
+      retryRead.current = null;
       authorityGeneration.current++;
       data.subscription.unsubscribe();
       credentialPending.current = true;
@@ -133,17 +216,33 @@ function AccountSessionProvider({
   }, [services, queries]);
   const canonical = useQuery({
     queryKey: ["account-session", credential.generation],
-    enabled: credential.initialized && credential.bearer !== null,
+    enabled: !readIssue && credential.initialized && credential.bearer !== null,
     queryFn: ({ signal }) =>
-      services.api.session(credential.bearer ?? "", signal),
+      services.api.session(
+        bearerRef.current ?? credential.bearer ?? "",
+        signal,
+      ),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+  const { refetch } = canonical;
+  const reconnect = useCallback(() => {
+    if (readIssue?.status === "unavailable") retryRead.current?.();
+    else if (!readIssue) void refetch({ cancelRefetch: false });
+  }, [readIssue, refetch]);
   let state: AccountState;
-  if (!credential.initialized) state = { status: "loading" };
+  if (readIssue?.status === "rejected") state = { status: "rejected" };
+  else if (readIssue)
+    state = {
+      status: "unavailable",
+      pending: readIssue.status === "retrying",
+      reconnect,
+    };
+  else if (!credential.initialized) state = { status: "loading" };
   else if (!credential.bearer) state = { status: "signed_out" };
-  else if (canonical.isPending) state = { status: "loading" };
+  else if (canonical.isPending && !canonical.isPaused)
+    state = { status: "loading" };
   else if (canonical.data?.status === "success")
     state = { status: "ready", session: canonical.data.data };
   else if (
@@ -151,7 +250,37 @@ function AccountSessionProvider({
     canonical.data.data["session"] === "unauthorized"
   )
     state = { status: "rejected" };
-  else state = { status: "unavailable" };
+  else
+    state = { status: "unavailable", pending: canonical.isFetching, reconnect };
+
+  // The API returns a typed error as data. React Query's exception retries
+  // alone cannot recover it. Retry only while access is unconfirmed.
+  const failures = useRef(0);
+  const unavailable = state.status === "unavailable";
+  const pending = state.status === "unavailable" && state.pending;
+  useEffect(() => {
+    if (!unavailable) {
+      failures.current = 0;
+      return;
+    }
+    if (pending) return;
+    const retry = () => {
+      failures.current++;
+      reconnect();
+    };
+    const timer = window.setTimeout(retry, recoveryDelay(failures.current));
+    window.addEventListener("online", retry);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("online", retry);
+    };
+  }, [
+    unavailable,
+    pending,
+    reconnect,
+    credential.generation,
+    canonical.dataUpdatedAt,
+  ]);
   const value: AccountContextValue = {
     state,
     services,
@@ -184,7 +313,13 @@ export function AccountProvider({
   const [queries] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { retry: false, gcTime: 0 } },
+        defaultOptions: {
+          queries: {
+            retry: false,
+            gcTime: 10 * 60_000,
+            refetchOnWindowFocus: false,
+          },
+        },
       }),
   );
   const services = useMemo(

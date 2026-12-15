@@ -11,7 +11,7 @@ import type {
 
 /**
  * Built-in universal showcase catalog spanning ALL 22 Magic: The Gathering
- * sealed product lines, ALL 11 physical 3D box/pack models, ALL 11 WebGL2
+ * sealed product lines, ALL 11 physical 3D box/pack models, ALL 18 WebGL2
  * foil shaders, and ALL 3 legality scopes (1993 Alpha through 2026).
  *
  * Every SKU can be opened immediately on the fly via `openSealedProduct()` with
@@ -777,7 +777,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2020,
     era: "Booster Fun Era",
     productLine: "theme_booster",
-    physicalModelKind: "booster_pack",
+    physicalModelKind: "theme_booster",
     legalityScope: "tournament_legal",
     packCount: 1,
     cardCount: 35,
@@ -1074,7 +1074,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2024,
     era: "Collector Era",
     productLine: "booster_box",
-    physicalModelKind: "booster_box",
+    physicalModelKind: "collector_display_box",
     legalityScope: "tournament_legal",
     packCount: 12,
     cardCount: 180,
@@ -1172,7 +1172,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     ],
   },
 
-  // 19. gift_bundle (collector_vault_box)
+  // 19. gift_bundle (bundle_box with collector_foil finish)
   {
     skuKey: "dsk_gift_bundle",
     setCode: "DSK",
@@ -1181,7 +1181,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2024,
     era: "Play Booster Era",
     productLine: "gift_bundle",
-    physicalModelKind: "collector_vault_box",
+    physicalModelKind: "bundle_box",
     legalityScope: "tournament_legal",
     packCount: 10,
     cardCount: 172,
@@ -1494,7 +1494,7 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     releaseYear: 2012,
     era: "Modern Era",
     productLine: "anthology_box",
-    physicalModelKind: "collector_vault_box",
+    physicalModelKind: "spellbook_vault",
     legalityScope: "tournament_legal",
     packCount: null,
     cardCount: 15,
@@ -1548,13 +1548,11 @@ export const UNIVERSAL_SEALED_CATALOG_LIST: readonly SealedProductDefinition[] =
     packEquivalentUnits: 5,
     accentColor: "#4fd1c5",
     artUrl: ART.fdn,
-    description: "Wide flat board-game-style box with lift-off lid, 4 ready-to-shuffle Jumpstart packs, oversized Plane/Reference card, Spindown D20, and Planar Die.",
+    description: "Wide flat board-game-style box with lift-off lid and 4 ready-to-shuffle Jumpstart packs (Planechase Planar Decks and Archenemy Scheme Decks are free host-selectable lobby modes for all players).",
     sheets: {},
     components: [
       { kind: "sub_product", skuKey: "fdn_jumpstart_booster", quantity: 4, label: "4x Jumpstart Half-Deck Packs" },
-      { kind: "accessory", accessoryKind: "oversized_card", label: "Oversized Plane / Reference Board Card" },
       { kind: "accessory", accessoryKind: "spindown_d20", label: "Spindown D20 Life Counter" },
-      { kind: "accessory", accessoryKind: "planar_die", label: "Planar / Chaos Six-Sided Die" },
     ],
   },
 

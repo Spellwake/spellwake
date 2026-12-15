@@ -33,8 +33,19 @@ pub(super) fn compile(
             ) => program.additional_battlefield_abilities.push(
                 spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                     id: StaticAbilityId(1),
-                    rule:
-                        spellwake_engine::characteristics::StaticModifierRule::DoublePlacedCounters,
+                    rule: spellwake_engine::characteristics::StaticModifierRule::ModifyCounters {
+                        selector: Box::new(
+                            spellwake_engine::characteristics::PermanentSelector {
+                                controller:
+                                    spellwake_engine::characteristics::ControllerSelector::SourceController,
+                                ..Default::default()
+                            },
+                        ),
+                        counter_kind: None,
+                        add: 0,
+                        multiply: 2,
+                        effect_only: true,
+                    },
                 },
             ),
             _ => return None,
@@ -79,7 +90,9 @@ pub(super) fn compile(
         program.continuous = Some(
             spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
                 id: StaticAbilityId(0),
-                rule: spellwake_engine::characteristics::StaticModifierRule::RetainMana(kind),
+                rule: spellwake_engine::characteristics::StaticModifierRule::retain_single_mana(
+                    kind,
+                ),
             },
         );
         super::army_grants::add_battlefield_ability(
@@ -127,7 +140,7 @@ pub(super) fn compile(
         base.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::SubtypeDiscountFromCommandOrBattlefield { subtype: vocabulary.resolve_label(subtype)?, amount: std::num::NonZeroU8::new(amount.parse().ok()?)? } });
         base.triggered.push(TriggeredAbility {id:TriggeredAbilityId(0),condition:spellwake_engine::program::TriggerSpec::attacks(spellwake_engine::program::ObjectFilter::any(), spellwake_engine::program::AttackTriggerMode::GroupSubtype(vocabulary.resolve_label(attacker_type)?)),grouping:TriggerGrouping::EachOccurrence,
             body:ExecutableBody::new(BodyTarget::None,vec![crate::keyword_creatures::toolbox_emit::draw_controller(spellwake_engine::program::ValueExpr::event(spellwake_engine::program::EventValueKind::DeclaredSubtypeAttackers)),
-                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(ResolvingPlayer::Controller, [CardType::Land,CardType::Artifact,CardType::Creature,CardType::Enchantment,CardType::Planeswalker].into(), 1, false)))])});
+                Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::put_hand_permanents_onto_battlefield(ResolvingPlayer::Controller, [CardType::Land,CardType::Artifact,CardType::Battle,CardType::Creature,CardType::Enchantment,CardType::Planeswalker].into(), 1, false)))])});
         return Some(base);
     }
     if let Some((minimum, keyword_list)) = text
@@ -557,11 +570,11 @@ pub(super) fn compile(
         let rule = if line == format!("As long as {short} is tapped, no more than one creature can attack you each combat.") {
             AttackRequirement::LimitAttacksAtTappedController
         } else if line == "Creatures can't attack planeswalkers you control unless their controller pays {1} for each creature they control that's attacking a planeswalker you control." {
-            AttackRequirement::PayPerAttacker { protect_player: false, symbol: AttackCostSymbol::OneGeneric }
+            AttackRequirement::PayPerAttacker { protect_player: false, protect_planeswalkers: true, symbol: AttackCostSymbol::OneGeneric }
         } else if let Some(symbol) = line.strip_prefix("Creatures can't attack you or planeswalkers you control unless their controller pays ")
             .and_then(|tail| tail.strip_suffix(" for each of those creatures.")) {
             let symbol = match symbol { "{1}" => AttackCostSymbol::OneGeneric, "{W/P}" => AttackCostSymbol::WhitePhyrexian, _ => return None };
-            AttackRequirement::PayPerAttacker { protect_player: true, symbol }
+            AttackRequirement::PayPerAttacker { protect_player: true, protect_planeswalkers: true, symbol }
         } else if line == "Creatures with flying can't attack you or planeswalkers you control." {
             AttackRequirement::FlyingCannotAttackController
         } else if line == "This creature attacks each combat if able." {

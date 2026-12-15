@@ -89,7 +89,13 @@ export function assertCondition(
 export async function launchBrowser(): Promise<Browser> {
   const linuxWebGlArgs =
     process.platform === "linux"
-      ? ["--enable-webgl", "--ignore-gpu-blocklist"]
+      ? [
+          "--enable-webgl",
+          "--ignore-gpu-blocklist",
+          // Hosted Linux workers have no hardware GPU. Request the software
+          // WebGL backend explicitly for these local, intercepted test pages.
+          ...(process.env["GITHUB_ACTIONS"] === "true" ? ["--use-angle=swiftshader"] : []),
+        ]
       : [];
   const explicitChannel = process.env["PLAYWRIGHT_CHANNEL"];
   if (explicitChannel) {
@@ -184,6 +190,7 @@ export async function withPlayE2eRuntime(
 
   const server: ViteDevServer = await createServer({
     root: appRoot,
+    mode: "subpath",
     cacheDir: join(tempDir, "vite-cache"),
     server: { port: 0, strictPort: false, host: "127.0.0.1" },
     logLevel: "error",

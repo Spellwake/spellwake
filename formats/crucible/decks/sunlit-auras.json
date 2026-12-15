@@ -1,0 +1,28 @@
+{
+  "sourceDeckRef": "crucible:s1:sunlit-auras",
+  "name": "Sunlit Auras",
+  "tier": "starter",
+  "archetypeTags": [
+    "midrange",
+    "auras",
+    "welcome"
+  ],
+  "cards": [
+    {"name": "Elite Vanguard", "quantity": 3, "section": "main"},
+    {"name": "Sylvan Ranger", "quantity": 3, "section": "main"},
+    {"name": "Silvercoat Lion", "quantity": 3, "section": "main"},
+    {"name": "Stormfront Pegasus", "quantity": 3, "section": "main"},
+    {"name": "Sacred Wolf", "quantity": 3, "section": "main"},
+    {"name": "Wild Griffin", "quantity": 2, "section": "main"},
+    {"name": "Giant Spider", "quantity": 2, "section": "main"},
+    {"name": "Serra Angel", "quantity": 2, "section": "main"},
+    {"name": "Yavimaya Wurm", "quantity": 2, "section": "main"},
+    {"name": "Pacifism", "quantity": 3, "section": "main"},
+    {"name": "Holy Strength", "quantity": 3, "section": "main"},
+    {"name": "Armored Ascension", "quantity": 2, "section": "main"},
+    {"name": "Giant Growth", "quantity": 3, "section": "main"},
+    {"name": "Plains", "quantity": 12, "section": "main"},
+    {"name": "Forest", "quantity": 12, "section": "main"},
+    {"name": "Terramorphic Expanse", "quantity": 2, "section": "main"}
+  ]
+}

@@ -11,14 +11,15 @@ use serde_json::value::RawValue;
 mod intent;
 mod locations;
 mod stored_view;
+pub(super) use intent::handles as action_handles;
 use locations::Location;
+pub(super) use stored_view::{
+    CachedVerifiedView, RetainedViewSource, load_historical_view, prepare_historical_view,
+    restore_historical_view, verify_retained_view,
+};
 pub use stored_view::{
     NativeViewError, NativeViewExpected, PreparedNativeView, RestoredNativeView, load_view,
     prepare_view, restore_view,
-};
-pub(super) use stored_view::{
-    RetainedViewSource, load_historical_view, prepare_historical_view, restore_historical_view,
-    verify_retained_view,
 };
 
 /// Private reconstruction record bound, independent of the public command bound.

@@ -23,7 +23,7 @@ export const castTargetKey = playerTargetKey;
 export interface CastModeOffer {
   /** The game's zero-based number for this mode, in printed order. */
   mode: number;
-  /** The mode's own words, which name its outlined paragraph. */
+  /** The mode's own words for its choice button. */
   label: string;
   /** What this mode may target, or null for a mode with no target. */
   targets: readonly CastTarget[] | null;
@@ -262,7 +262,10 @@ function toTargets(offer: CastOffer, draft: CastDraft): CastStep {
       ...draft,
       stage: "target",
       step: 0,
-      targets: steps.map(() => null),
+      targets: steps.map((step, index) => {
+        const previous = draft.targets[index];
+        return previous && offered(step.targets, previous) ? previous : null;
+      }),
     },
   };
 }
@@ -296,6 +299,19 @@ export function beginCast(
   return toTargets(offer, draft);
 }
 
+/** When editing a cast, a retained target follows its mode, never its slot. */
+function changeModes(offer: CastOffer, draft: CastDraft, modes: number[]): CastDraft {
+  if (!draft.targets.length) return { ...draft, modes };
+  const previous = castSteps(offer, draft.modes);
+  const targets = castSteps(offer, modes).map(({ of }) => {
+    if (of?.kind !== "mode") return null;
+    const index = previous.findIndex((step) =>
+      step.of?.kind === "mode" && step.of.mode === of.mode);
+    return draft.targets[index] ?? null;
+  });
+  return { ...draft, modes, targets };
+}
+
 /**
  * Press one of a modal spell's modes. A spell that asks for one goes straight
  * on to that mode's targets, or to payment when it has none. A spell that
@@ -313,22 +329,19 @@ export function chooseCastMode(
   if (!offer || !chosen || draft.stage !== "mode" || chosen.unavailableReason)
     return IGNORED;
   if (modeCount(offer) === 1)
-    return toTargets(offer, { ...draft, modes: [mode] });
+    return toTargets(offer, changeModes(offer, draft, [mode]));
   if (draft.modes.includes(mode))
     return {
       kind: "draft",
-      draft: { ...draft, modes: draft.modes.filter((entry) => entry !== mode) },
+      draft: changeModes(offer, draft, draft.modes.filter((entry) => entry !== mode)),
     };
   if (draft.modes.length >= modeCount(offer)) return IGNORED;
   const marked = new Set([...draft.modes, mode]);
   return {
     kind: "draft",
-    draft: {
-      ...draft,
-      modes: offer.modes!.flatMap((entry) =>
-        marked.has(entry.mode) ? [entry.mode] : [],
-      ),
-    },
+    draft: changeModes(offer, draft, offer.modes!.flatMap((entry) =>
+      marked.has(entry.mode) ? [entry.mode] : [],
+    )),
   };
 }
 
@@ -395,18 +408,22 @@ export function chooseCastTarget(
     : settle(offer, next);
 }
 
-/** Whether an earlier target can be gone back to. The first cannot: Cancel leaves. */
+/** The first target can return to the mode picker on a modal spell. */
 export const canGoBack = (draft: CastDraft | null): boolean =>
-  draft?.stage === "target" && draft.step > 0;
+  draft?.stage === "target" && (draft.step > 0 || draft.modes.length > 0);
 
 /**
  * Go back to the target before this one. Its old choice stays as it was
  * until another is chosen in its place, and nothing is paid (MT-03, MT-05).
  */
 export function backCast(draft: CastDraft): CastStep {
-  return canGoBack(draft)
-    ? { kind: "draft", draft: { ...draft, step: draft.step - 1 } }
-    : IGNORED;
+  if (!canGoBack(draft)) return IGNORED;
+  return {
+    kind: "draft",
+    draft: draft.step === 0
+      ? { ...draft, stage: "mode" }
+      : { ...draft, step: draft.step - 1 },
+  };
 }
 
 const inOfferedOrder = (
@@ -472,10 +489,9 @@ export function canAddShare(
 }
 
 /**
- * Press a target of a divided spell (DC-01 to DC-08). A new target takes
- * everything not yet given out, or one from a target that can spare it, so
- * the other amounts stay as they were wherever they can. Pressing a chosen
- * target removes it and returns all it had.
+ * Press a target of a divided spell (DC-01 to DC-08). Each newly selected target
+ * starts with the minimum share (1) so you can keep clicking additional targets
+ * or use + to allocate remaining damage. Pressing a chosen target removes it.
  */
 export function toggleShare(
   offers: readonly CastOffer[],
@@ -496,11 +512,16 @@ export function toggleShare(
     };
   if (!canAddShare(offers, draft, target)) return IGNORED;
   const left = division.total - sharedOut(draft);
-  if (left > 0)
+  if (left > 0) {
+    const initial = Math.min(left, division.minimum);
     return {
       kind: "draft",
-      draft: { ...draft, shares: [...draft.shares, { target, amount: left }] },
+      draft: {
+        ...draft,
+        shares: [...draft.shares, { target, amount: initial }],
+      },
     };
+  }
   const from = donor(division, draft.shares, target)!;
   return {
     kind: "draft",
@@ -516,7 +537,7 @@ export function toggleShare(
   };
 }
 
-/** Whether a chosen target can give one back. At the least it may hold, it is removed instead. */
+/** Whether a chosen target can give one back. At the minimum (1), decrementing removes the target cleanly. */
 export function canShareMinus(
   offers: readonly CastOffer[],
   draft: CastDraft | null,
@@ -524,7 +545,7 @@ export function canShareMinus(
 ): boolean {
   const division = divisionOf(offers, draft);
   const share = draft ? shareOf(draft, target) : undefined;
-  return Boolean(division && share && share.amount > division.minimum);
+  return Boolean(division && share && share.amount > 0);
 }
 
 /** Whether a chosen target can take one more. */
@@ -541,7 +562,7 @@ export function canSharePlus(
   );
 }
 
-/** Take one from, or give one to, a chosen target (DC-04). */
+/** Take one from, or give one to, a chosen target (DC-04). Dropping below minimum removes the target. */
 export function adjustShare(
   offers: readonly CastOffer[],
   draft: CastDraft,
@@ -554,6 +575,18 @@ export function adjustShare(
       ? canSharePlus(offers, draft, target)
       : canShareMinus(offers, draft, target);
   if (!division || !allowed) return IGNORED;
+  const current = shareOf(draft, target);
+  if (change === -1 && current && current.amount - 1 < division.minimum) {
+    return {
+      kind: "draft",
+      draft: {
+        ...draft,
+        shares: draft.shares.filter(
+          (share) => castTargetKey(share.target) !== castTargetKey(target),
+        ),
+      },
+    };
+  }
   // One more comes from what is left before it is taken from another target.
   const from =
     change === 1 && sharedOut(draft) >= division.total

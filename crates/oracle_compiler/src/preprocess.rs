@@ -58,6 +58,7 @@ const DASH_COST_KEYWORDS: &[&str] = &[
     "offspring",
     "escalate",
     "more than meets the eye",
+    "beam me up",
     "reinforce",
     "splice onto",
     "transmute",
@@ -92,6 +93,7 @@ const DASH_COST_KEYWORDS: &[&str] = &[
     "waterbend",
     "endure",
     "blight",
+    "beam me up",
 ];
 
 const SELF_NOUNS: &[&str] = &[
@@ -112,9 +114,12 @@ const SELF_NOUNS: &[&str] = &[
     "Room",
     "Class",
     "Case",
+    "Attraction",
+    "Contraption",
     "token",
     "card",
     "plane",
+    "boss",
     "phenomenon",
     "scheme",
     "conspiracy",
@@ -168,8 +173,11 @@ pub fn strip_reminder(text: &str) -> String {
     out
 }
 
-/// Returns byte ranges of `named <Token Name>` spans that must not have card names
-/// replaced with `~` (e.g. `Kobold creature token named Kobolds of Kher Keep.`).
+/// Returns sorted, non-overlapping byte ranges of `named <Token Name>` and
+/// `create[s] <Token Name>, a[n] legendary` spans (plus quoted occurrences of those
+/// created token names) that must not have card names replaced with `~`
+/// (e.g. `Kobold creature token named Kobolds of Kher Keep.`,
+/// `create Volo's Journal, a legendary ...`).
 fn named_token_spans(text: &str) -> Vec<(usize, usize)> {
     const STOP_KEYWORDS: &[&str] = &[
         " with ",
@@ -208,6 +216,86 @@ fn named_token_spans(text: &str) -> Vec<(usize, usize)> {
             spans.push((start, end));
         }
         i = end.max(start);
+    }
+
+    // Protect leading named legendary tokens: `create[s] <Name>, a[n] legendary ...`
+    // (e.g. `create Volo's Journal, a legendary colorless Book artifact token ...`,
+    // `create Stangg Twin, a legendary ...`, `create Tuktuk the Returned, a legendary ...`).
+    let mut created_names: Vec<&str> = Vec::new();
+    for verb in ["create ", "creates "] {
+        let mut vi = 0;
+        while let Some(rel) = lower[vi..].find(verb) {
+            let pos = vi + rel;
+            let preceded_by_word =
+                pos > 0 && (bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'_');
+            let start = pos + verb.len();
+            if !preceded_by_word
+                && text
+                    .as_bytes()
+                    .get(start)
+                    .is_some_and(u8::is_ascii_uppercase)
+            {
+                let rest = &lower[start..];
+                let limit = rest.find(['.', ';', '"', '\n', ':']).unwrap_or(rest.len());
+                let window = &rest[..limit];
+                let marker = window
+                    .find(", a legendary")
+                    .or_else(|| window.find(", an legendary"));
+                if let Some(m) = marker
+                    && m > 0
+                {
+                    let end = start + m;
+                    spans.push((start, end));
+                    let tok_name = &text[start..end];
+                    if tok_name.len() >= 2 && !created_names.contains(&tok_name) {
+                        created_names.push(tok_name);
+                    }
+                    vi = end;
+                    continue;
+                }
+            }
+            vi = start;
+        }
+    }
+
+    // Also protect exact occurrences of created legendary token names inside quoted abilities
+    // (e.g. Volo's Journal's `"Whenever you cast a creature spell, ... for Volo's Journal."`)
+    // so `compile_quoted_face` can normalize the token's own self-references to `~`.
+    if !created_names.is_empty() {
+        let mut q_start: Option<usize> = None;
+        for (idx, b) in text.bytes().enumerate() {
+            if b == b'"' {
+                if let Some(qs) = q_start.take() {
+                    let quoted = &text[qs + 1..idx];
+                    for tok_name in &created_names {
+                        let mut qi = 0;
+                        while let Some(rel) = quoted[qi..].find(tok_name) {
+                            let abs_s = qs + 1 + qi + rel;
+                            let abs_e = abs_s + tok_name.len();
+                            spans.push((abs_s, abs_e));
+                            qi += rel + tok_name.len();
+                        }
+                    }
+                } else {
+                    q_start = Some(idx);
+                }
+            }
+        }
+    }
+
+    if spans.len() > 1 {
+        spans.sort_unstable();
+        let mut merged: Vec<(usize, usize)> = Vec::with_capacity(spans.len());
+        for (s, e) in spans {
+            if let Some(last) = merged.last_mut()
+                && s <= last.1
+            {
+                last.1 = last.1.max(e);
+            } else {
+                merged.push((s, e));
+            }
+        }
+        return merged;
     }
     spans
 }
@@ -249,11 +337,100 @@ fn replace_outside_named(text: &str, pat: &str, repl: &str, word_boundary: bool)
     out
 }
 
+/// Preserve CR 201.5 / 201.5b granting-source card-name references inside quoted granted abilities.
+fn replace_effective_name_in_quoted_abilities(text: &str, effective_name: &str) -> String {
+    // CR 201.5 / 201.5b: Inside a quoted granted activated ability (`"cost: effect"`), the outer
+    // granting card's own name after `:` refers to the granting permanent (e.g. `Rakdos Riteknife`,
+    // `Archery Training`, `Hankyu`), whereas the recipient permanent uses `"this creature"` /
+    // `"this permanent"`. Rewrite the outer name to `"granting source"` BEFORE `normalize_self`
+    // conflates both into `~`.
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut rest = text;
+    while let Some(open) = rest.find('"') {
+        out.push_str(&rest[..=open]);
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('"') else {
+            out.push_str(after_open);
+            return out;
+        };
+        let inner = &after_open[..close];
+        if let Some(colon) = inner.find(':')
+            && inner[colon..].contains(effective_name)
+        {
+            out.push_str(&inner[..colon]);
+            let rewritten =
+                replace_outside_named(&inner[colon..], effective_name, "granting source", false);
+            out.push_str(&rewritten);
+        } else if (inner.starts_with("When ")
+            || inner.starts_with("Whenever ")
+            || inner.starts_with("At "))
+            && let Some(comma) = inner.find(',')
+            && inner[comma..].contains(effective_name)
+        {
+            out.push_str(&inner[..comma]);
+            let rewritten =
+                replace_outside_named(&inner[comma..], effective_name, "granting source", false);
+            out.push_str(&rewritten);
+        } else {
+            out.push_str(inner);
+        }
+        out.push('"');
+        rest = &after_open[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Strip Unicode combining-strikethrough sequences (`<char>\u{0336}`) used on playtest cards
+/// (e.g. `Double b̶r̶e̶a̶k̶e̶r̶ strike` -> `Double strike`) and collapse resulting double spaces.
+fn strip_unicode_strikethrough(text: &str) -> String {
+    if !text.contains('\u{0336}') {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        if i + 1 < chars.len() && chars[i + 1] == '\u{0336}' {
+            i += 2;
+            while i < chars.len() && chars[i] == '\u{0336}' {
+                i += 1;
+            }
+        } else if chars[i] == '\u{0336}' {
+            i += 1;
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    while out.contains("  ") {
+        out = out.replace("  ", " ");
+    }
+    out
+}
+
 /// Normalize literal card name, legendary short name, and `this <type>` self-references to `~`.
 #[must_use]
 pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
-    let mut s = if !face_name.is_empty() && text.contains(face_name) {
-        let replaced = replace_outside_named(text, face_name, "~", false);
+    let cleaned = strip_unicode_strikethrough(text);
+    let text = cleaned.as_str();
+    let ascii_face_name = face_name
+        .replace(['\u{2018}', '\u{2019}'], "'")
+        .replace(['\u{201C}', '\u{201D}'], "\"");
+    let effective_name = if !face_name.is_empty() && text.contains(face_name) {
+        face_name
+    } else if !ascii_face_name.is_empty() && text.contains(ascii_face_name.as_str()) {
+        ascii_face_name.as_str()
+    } else {
+        ""
+    };
+    let pre_quoted = if !effective_name.is_empty() && text.contains('"') {
+        replace_effective_name_in_quoted_abilities(text, effective_name)
+    } else {
+        text.to_string()
+    };
+    let mut s = if !effective_name.is_empty() {
+        let replaced = replace_outside_named(&pre_quoted, effective_name, "~", false);
         if matches!(
             face_name,
             "Regenerate"
@@ -272,6 +449,8 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
             replaced.replace("~ target ", &format!("{face_name} target "))
         } else if replaced.contains("Target ~ creature") {
             replaced.replace("Target ~ creature", &format!("Target {face_name} creature"))
+        } else if !face_name.contains(' ') && replaced.contains("~s ") {
+            replaced.replace("~s ", &format!("{face_name}s "))
         } else {
             replaced
         }
@@ -283,10 +462,91 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
         s = s.replace(['[', ']'], "");
     }
 
-    if let Some((short, _)) = face_name.split_once(',') {
+    if let Some((prefix, _)) = face_name.split_once(" (")
+        && face_name.ends_with(')')
+        && prefix.len() >= 3
+        && s.contains(prefix)
+    {
+        s = replace_outside_named(&s, prefix, "~", false);
+    }
+    if let Some(event_base) = face_name
+        .strip_prefix("Event: ")
+        .or_else(|| face_name.strip_prefix("Bounty: "))
+        && event_base.len() >= 2
+        && s.contains(event_base)
+    {
+        s = replace_outside_named(&s, event_base, "~", false);
+    }
+    if let Some(creature_base) = face_name.strip_suffix(" Creature")
+        && creature_base.len() >= 2
+        && s.contains(creature_base)
+    {
+        s = replace_outside_named(&s, creature_base, "~", true);
+    }
+    // Strip Scryfall markdown italics around conjunctions (e.g. `*or*`, `*and*` on Bounty cards).
+    if s.contains("*or*") {
+        s = s.replace("*or*", "or");
+    }
+    if s.contains("*and*") {
+        s = s.replace("*and*", "and");
+    }
+
+    // Legendary titled short name with middle name/nickname (e.g. `Dr. Leonard "Bones" McCoy`
+    // -> `Dr. McCoy`, `Captain James T. Kirk` -> `Captain Kirk`, `Ensign Harry Kim, Operations`
+    // -> `Ensign Kim`, `Lieutenant Hikaru Sulu` -> `Sulu`).
+    if type_line.contains("Legendary") {
+        let base_name = face_name
+            .split_once(',')
+            .map_or(face_name, |(l, _)| l.trim());
+        let words: Vec<&str> = base_name.split_whitespace().collect();
+        if words.len() >= 3
+            && matches!(
+                words[0],
+                "Dr."
+                    | "Captain"
+                    | "Commander"
+                    | "Lieutenant"
+                    | "Admiral"
+                    | "Professor"
+                    | "Chief"
+                    | "Ambassador"
+                    | "Ensign"
+                    | "Major"
+                    | "General"
+                    | "Chancellor"
+                    | "Emperor"
+                    | "Empress"
+                    | "Agent"
+                    | "Constable"
+                    | "Gul"
+                    | "Grand"
+            )
+            && (words[0] != "Grand" || words[1] == "Marshal")
+            && let Some(last) = words.last()
+        {
+            let titled = format!("{} {last}", words[0]);
+            if s.contains(&titled) {
+                s = replace_outside_named(&s, &titled, "~", true);
+            }
+            if last.len() >= 4 && !is_common_non_proper_prefix(last) && s.contains(*last) {
+                s = replace_outside_named(&s, last, "~", true);
+            }
+        }
+    }
+
+    if !type_line.contains("Emblem")
+        && let Some((short, _)) = face_name.split_once(',')
+    {
         let short = short.trim();
-        if short.len() >= 2 && s.contains(short) {
+        if short.len() >= 2 && !short.starts_with('"') && s.contains(short) {
             s = replace_outside_named(&s, short, "~", true);
+        } else if short.len() == 1
+            && type_line.contains("Legendary")
+            && short.bytes().all(|b| b.is_ascii_uppercase())
+            && !matches!(short, "A" | "I" | "X" | "Y" | "Z")
+            && s.contains(short)
+        {
+            s = replace_single_letter_self_name(&s, short);
         }
     } else if type_line.contains("Legendary") {
         // Pick the earliest matching title delimiter so names like "Hero-Name and the Relic"
@@ -470,6 +730,7 @@ fn is_common_non_proper_prefix(word: &str) -> bool {
             | "Mind"
             | "Moon"
             | "Mother"
+            | "Nephilim"
             | "Night"
             | "Overlord"
             | "Primal"
@@ -532,6 +793,41 @@ pub fn replace_word(haystack: &str, needle: &str, replacement: &str) -> String {
     out
 }
 
+/// Replace whole-word occurrences of a single-letter legendary short name (e.g. `Q` from
+/// `Q, Stacking the Deck`) with `~`, skipping symbol braces (`{Q}`), `named ...` spans,
+/// and determiner-preceded creature-type uses (`a Q`, `other Q`).
+fn replace_single_letter_self_name(text: &str, needle: &str) -> String {
+    let spans = named_token_spans(text);
+    let bytes = text.as_bytes();
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while let Some(rel) = text[cursor..].find(needle) {
+        let start = cursor + rel;
+        let end = start + needle.len();
+        let in_named = spans.iter().any(|&(s, e)| start >= s && end <= e);
+        let left_ok =
+            start == 0 || (!bytes[start - 1].is_ascii_alphanumeric() && bytes[start - 1] != b'{');
+        let right_ok =
+            end == bytes.len() || (!bytes[end].is_ascii_alphanumeric() && bytes[end] != b'}');
+        let prefix_lower = text[..start].to_ascii_lowercase();
+        let preceded_by_determiner = [
+            "a ", "an ", "each ", "target ", "another ", "other ", "all ", "non-",
+        ]
+        .iter()
+        .any(|d| prefix_lower.ends_with(d));
+        if !in_named && left_ok && right_ok && !preceded_by_determiner {
+            out.push_str(&text[cursor..start]);
+            out.push('~');
+            cursor = end;
+        } else {
+            out.push_str(&text[cursor..end]);
+            cursor = end;
+        }
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
 /// Strip a CR 207.2c ability word (`<Label> U+2014 <Body>`) while preserving CR 702 em-dash keywords.
 #[must_use]
 pub fn strip_ability_word(norm: &str) -> (Option<String>, &str) {
@@ -574,6 +870,9 @@ pub fn strip_ability_word(norm: &str) -> (Option<String>, &str) {
     // always strip the em-dash label as an ability word so the cost parser receives the actual cost.
     if tail.contains(':') {
         return (Some(head.to_string()), tail.trim());
+    }
+    if hlow.ends_with("cycling") && hlow.len() > "cycling".len() {
+        return (None, norm);
     }
     for dkw in DASH_COST_KEYWORDS {
         if hlow == *dkw || hlow.starts_with(&format!("{dkw} ")) {

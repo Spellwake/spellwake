@@ -4,6 +4,7 @@ node_modules/
 .env.*
 !.env.example
 work/
+/.quzzar-system-design/
 
 /target/
 /src-tauri/target/
@@ -43,3 +44,4 @@ __pycache__/
 /crates/content/tests/fixtures/creature-section.input.txt
 /tests/catalogue/teaching-cards.expected.json
 /tests/catalogue/teaching-cards.jsonl.gz
+/supabase/.temp/

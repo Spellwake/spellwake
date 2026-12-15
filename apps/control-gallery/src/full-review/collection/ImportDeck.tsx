@@ -185,9 +185,9 @@ function ImportForm({
               setNotice("");
             }}
             type="url"
-            hint="Moxfield or TappedOut."
+            hint="Moxfield or Archidekt."
             {...(invalidLink
-              ? { error: "Use a Moxfield or TappedOut link." }
+              ? { error: "Use a Moxfield or Archidekt link." }
               : {})}
           />
         ) : (

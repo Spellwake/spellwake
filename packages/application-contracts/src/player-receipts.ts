@@ -8,12 +8,26 @@ import {
   type PlayerCommand,
 } from "./player-actions.ts";
 import { makeCommandDispositionSchema } from "./command-protocol.ts";
+import { playerSnapshotSchema } from "./player-views.ts";
 
 export const playerCommandAckSchema = z.strictObject({
   requestId: identifierSchema,
   actorSeatId: identifierSchema,
   basis: playerBasisSchema,
 });
+/** Opt-in command response carrying an optional server-projected post-action snapshot. */
+export const playerCommandResponseSchema = z.strictObject({
+  requestId: identifierSchema,
+  actorSeatId: identifierSchema,
+  basis: playerBasisSchema,
+  snapshot: playerSnapshotSchema.optional(),
+});
+export type PlayerCommandResponse = z.infer<typeof playerCommandResponseSchema>;
+/** Atomic mana-and-cast batch request (0..=32 mana activations + 1 cast/activation). */
+export const playerCastBatchRequestSchema = z.strictObject({
+  commands: z.array(playerCommandSchema).min(1).max(33),
+});
+export type PlayerCastBatchRequest = z.infer<typeof playerCastBatchRequestSchema>;
 /** Only safe public reasons, never native error text or private identifiers. */
 export const playerRejectionSchema = z
   .partialRecord(

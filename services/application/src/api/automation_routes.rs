@@ -1,8 +1,5 @@
-//! Authenticated read endpoints for zero-upkeep synced manifests & Collection Play calendar.
-//!
-//! All reads verify the caller's bearer token first, validate query parameters before
-//! calling Postgres, and execute via `ActorClient::authenticated_rpc` so Supabase RLS
-//! applies directly under the user's identity.
+//! Public Crucible schedule and authenticated manifest and calendar reads.
+//! The public endpoint never calls the account-specific calendar RPC.
 use super::*;
 use chrono::DateTime;
 
@@ -36,6 +33,35 @@ fn relay_authenticated_rpc(result: Result<ApiResponse<Value>, ActorError>) -> Re
         Ok(ApiResponse::Error { .. }) => unavailable(),
         Err(error) => actor_error(error),
     }
+}
+
+/// `GET /v1/formats/crucible`: public unauthenticated Crucible format manifest
+/// (rate-limited to 1 request per minute per client IP by the API middleware).
+/// Merges any published (`publish_at <= now`) scheduled DB releases using a 30s cache.
+pub(super) async fn crucible_manifest(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let config = state.config.clone();
+    let Ok(data) = tokio::task::spawn_blocking(move || {
+        let backend = config.backend_config().ok().and_then(|cfg| {
+            BackendClient::new(cfg, "spellwake-crucible-manifest", Duration::from_secs(5)).ok()
+        });
+        if let Some(client) = &backend {
+            let _ = crate::crucible_format::refresh_published_overlays(client, false);
+        }
+        crate::crucible_format::public_manifest_json(backend.as_ref())
+    })
+    .await
+    else {
+        return unavailable();
+    };
+    let mut response = (StatusCode::OK, Json(ApiResponse::Success { data })).into_response();
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=60"),
+    );
+    response
 }
 
 /// `GET /v1/formats/canadian-highlander/points`: latest synced CanLander points manifest.

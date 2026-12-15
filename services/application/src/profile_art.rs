@@ -73,7 +73,36 @@ impl ChangeProfileArt {
             })
     }
 }
-/// Caller-owned retained crop and active-member badge, without provider identity.
+/// Highest or format-specific competitive rank snapshot used to resolve portrait seal badges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PortraitRankSnapshot {
+    pub tier: String,
+    #[serde(default)]
+    pub division: Option<u8>,
+    pub rating: String,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub format_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    pub season_id: Uuid,
+}
+
+impl PortraitRankSnapshot {
+    /// # Errors
+    /// Rejects empty tiers, invalid divisions outside 1..=4, or nil identifiers.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.tier.trim().is_empty()
+            || self.format_id.is_nil()
+            || self.season_id.is_nil()
+            || self.division.is_some_and(|d| !(1..=4).contains(&d))
+        {
+            return Err("invalid portrait rank snapshot");
+        }
+        Ok(())
+    }
+}
+
+/// Caller-owned retained crop, active supporter tier, badge selection, and highest rank.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OwnProfileArt {
@@ -82,13 +111,22 @@ pub struct OwnProfileArt {
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub card_art_profile: Option<CardArtProfile>,
     pub supporter: bool,
+    #[serde(default)]
+    pub supporter_tier: Option<String>,
+    #[serde(default)]
+    pub selected_badge: Option<String>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub highest_rank: Option<PortraitRankSnapshot>,
 }
 impl OwnProfileArt {
     /// # Errors
-    /// Rejects a response bound to a different or absent caller.
+    /// Rejects a response bound to a different or absent caller or invalid rank snapshot.
     pub fn validate(&self, owner: Uuid) -> Result<(), &'static str> {
         if owner.is_nil() || self.account_id != owner {
             return Err("invalid profile owner");
+        }
+        if let Some(rank) = &self.highest_rank {
+            rank.validate()?;
         }
         Ok(())
     }
@@ -104,17 +142,31 @@ pub struct PublicProfileArt {
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub card_art_profile: Option<CardArtProfile>,
     pub supporter: bool,
+    #[serde(default)]
+    pub supporter_tier: Option<String>,
+    #[serde(default)]
+    pub selected_badge: Option<String>,
+    #[serde(default, deserialize_with = "crate::provider_json::optional_object")]
+    pub highest_rank: Option<PortraitRankSnapshot>,
 }
 impl PublicProfileArt {
     /// # Errors
     /// Rejects foreign query context or an unmasked retired target.
     pub fn validate(&self, viewer: Uuid, target: Uuid) -> Result<(), &'static str> {
         self.person.validate()?;
+        if let Some(rank) = &self.highest_rank {
+            rank.validate()?;
+        }
         if viewer.is_nil()
             || target.is_nil()
             || self.viewer_account_id != viewer
             || self.person.id != target
-            || (self.person.is_deleted && (self.card_art_profile.is_some() || self.supporter))
+            || (self.person.is_deleted
+                && (self.card_art_profile.is_some()
+                    || self.supporter
+                    || self.supporter_tier.is_some()
+                    || self.selected_badge.is_some()
+                    || self.highest_rank.is_some()))
         {
             return Err("invalid public profile context");
         }

@@ -32,12 +32,10 @@ ALLOWED_DOWNLOAD_PREFIX = "https://data.scryfall.io/oracle-cards/"
 MAX_METADATA_BYTES = 1024 * 1024
 MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024
 DEFAULT_QUALIFICATIONS_PATH = ROOT / "scripts" / "card-game-qualifications.json"
+# The live catalog includes Star Trek creature types (CR 205.3m). The older
+# qualification fixture remains pinned for tests of that specific ruleset.
 DEFAULT_VOCAB_PATH = (
-    ROOT
-    / "work"
-    / "resolution-value-choices"
-    / "current-s1-packets-v1"
-    / "creature-vocabulary.input.v1.json"
+    ROOT / "tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json"
 )
 FACE_KEYS = (
     "name",
@@ -326,48 +324,30 @@ def run_parser_semantic_audit(
     ]
     env = os.environ.copy()
     env.setdefault("RUST_MIN_STACK", "67108864")
-    proc = subprocess.run(
-        cmd,
-        cwd=ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        raise RuntimeError(
-            f"spellwake-oracle-audit failed (exit {proc.returncode}): {proc.stderr.strip()}"
-        )
-    raw = json.loads(proc.stdout)
-    total = int(raw["total_cards"])
-    strict = int(raw["strictly_compiled_cards"])
-    pure = int(raw["fully_typed_pure_cards"])
-    zero_crit = int(raw["zero_critical_defect_cards"])
-    zero_struct = int(raw.get("zero_structural_defect_cards", zero_crit))
-    cards_struct = int(raw.get("cards_with_structural_defects", raw["cards_with_critical_defects"]))
-    cards_strict_fail = int(raw.get("cards_with_strict_failures", max(total - strict, 0)))
+    with tempfile.TemporaryDirectory() as directory:
+        report = Path(directory) / "audit.json"
+        subprocess.run(cmd + ["--output", str(report)], cwd=ROOT, env=env, check=True)
+        raw = json.loads(report.read_text(encoding="utf-8"))["summary"]
+    total = raw["total_cards"]
+    compiled = raw["strictly_compiled_cards"]
+    failed = raw["failed_cards"]
+    if any(type(n) is not int or n < 0 for n in (total, compiled, failed)) or compiled + failed != total:
+        raise ValueError("Invalid parser audit card counts")
     return {
         "totalCards": total,
-        "strictlyCompiledCards": strict,
-        "zeroCriticalDefectCards": zero_crit,
-        "zeroStructuralDefectCards": zero_struct,
-        "fullyTypedPureCards": pure,
-        "pureTypedAstPercent": round((pure / total * 100.0), 2) if total else 0.0,
-        "cardsWithCriticalDefects": int(raw["cards_with_critical_defects"]),
-        "cardsWithStructuralDefects": cards_struct,
-        "cardsWithStrictFailures": cards_strict_fail,
-        "cardsWithOpaqueStrings": int(raw["cards_with_opaque_strings"]),
-        "criticalDefectCounts": raw.get("critical_defect_counts", {}),
-        "criticalDefectSamples": raw.get("critical_defect_samples", {}),
-        "structuralDefectCounts": raw.get("structural_defect_counts", {}),
-        "structuralDefectSamples": raw.get("structural_defect_samples", {}),
-        "opaqueBucketCounts": raw.get("opaque_bucket_counts", {}),
+        "strictlyCompiledCards": compiled,
+        "cardsWithStrictFailures": failed,
+        "errorStageCounts": raw["error_stage_counts"],
     }
 
 
 def write_parser_audit_badges(badges_dir: Path, parser_audit: dict[str, Any]) -> dict[str, Any]:
-    """Write honest Stage 1 parser purity and invariant-audit SVG badges."""
+    """Write honest Stage 1 parser purity and invariant-audit SVG badges when measured."""
     total = int(parser_audit.get("totalCards", 0))
+    if "fullyTypedPureCards" not in parser_audit:
+        # The v2 corpus audit reports strict compilation counts via card-support-ast.svg
+        # and does not track legacy v1 purity/defect split metrics.
+        return {}
     pure = int(parser_audit.get("fullyTypedPureCards", 0))
     crit = int(parser_audit.get("cardsWithCriticalDefects", 0))
     strict = int(parser_audit.get("strictlyCompiledCards", total))
@@ -566,6 +546,14 @@ def run_catalog_refresh(
             "stage1AstFailed": ordinary["stage1AstFailed"],
             "stage2EngineBound": ordinary["stage2EngineBound"],
             "stage2EngineBlocked": ordinary["stage2EngineBlocked"],
+            "unsupportedCards": [
+                {
+                    "oracleId": oid,
+                    "name": written_state["cards"][oid]["name"],
+                    "reason": written_cache["cards"][oid].get("blockerReason") or "unbound",
+                }
+                for oid in sorted(required_oracle_ids - bound_oracle_ids)
+            ],
             "stage3GameQualification": stage3,
             "byOrdinaryFormat": ordinary["byFormat"],
             "topBlockers": ordinary["topBlockers"],
@@ -616,14 +604,6 @@ def run_catalog_refresh(
                 f"{s3_verified:,} verified",
                 "green" if s3_verified > 0 else "lightgrey",
             )
-        else:
-            badge_svg.write_badge(
-                badges_dir,
-                "card-support-qualified",
-                "Stage 3 Qualified",
-                f"{s3_declared:,} declared (unverified)",
-                "lightgrey",
-            )
         future_eligible = preview["eligibleByFormat"].get("future", 0)
         preview_only = preview["previewOnlyRecords"]
         badge_svg.write_badge(
@@ -638,7 +618,7 @@ def run_catalog_refresh(
         if parser_audit["totalCards"] == 0:
             raise RuntimeError("Stage 1 parser semantic audit evaluated 0 cards")
         structural_cards = int(
-            parser_audit.get("cardsWithStructuralDefects", parser_audit["cardsWithCriticalDefects"])
+            parser_audit.get("cardsWithStructuralDefects", 0)
         )
         if structural_cards > 0:
             raise RuntimeError(
@@ -650,6 +630,30 @@ def run_catalog_refresh(
     return summary
 
 
+def resolve_vocabulary(explicit: Path | None, live: bool, state_dir: Path) -> Path:
+    """Honor explicit replay inputs. Live audits use the service's rules resolver."""
+    if explicit is not None:
+        return explicit
+    if not live:
+        return DEFAULT_VOCAB_PATH
+    result = subprocess.run(
+        ["cargo", "run", "--locked", "--quiet", "--manifest-path",
+         str(ROOT / "services/application/Cargo.toml"), "--bin", "live_creature_vocabulary"],
+        cwd=ROOT, stdout=subprocess.PIPE, check=True,
+    )
+    current = json.loads(result.stdout)
+    previous = state_dir / "live-creature-vocabulary.json"
+    if previous.is_file():
+        old = json.loads(previous.read_bytes())
+        if (old["rules_revision"] > current["rules_revision"]
+                or (old["rules_revision"] == current["rules_revision"] and old["id"] != current["id"])
+                or not set(old["members"]).issubset(current["members"])):
+            raise ValueError("Creature vocabulary changed incompatibly since the last audit")
+    state_dir.mkdir(parents=True, exist_ok=True)
+    badge_svg.write_atomic_text(previous, result.stdout.decode("utf-8"))
+    return previous
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--metadata", type=Path, help="Local saved Scryfall bulk metadata JSON")
@@ -659,7 +663,7 @@ def main() -> int:
         action="store_true",
         help="Fetch live Scryfall oracle_cards bulk metadata and incrementally download only on change",
     )
-    parser.add_argument("--vocab", type=Path, default=DEFAULT_VOCAB_PATH)
+    parser.add_argument("--vocab", type=Path, help="Explicit retained vocabulary for reproducible runs")
     parser.add_argument("--state-dir", type=Path, required=True)
     parser.add_argument("--qualifications", type=Path, default=DEFAULT_QUALIFICATIONS_PATH)
     parser.add_argument("--game-log", type=Path, default=None)
@@ -676,7 +680,7 @@ def main() -> int:
         metadata_path=args.metadata,
         snapshot_path=args.snapshot,
         fetch_scryfall=args.fetch_scryfall,
-        vocab_path=args.vocab,
+        vocab_path=resolve_vocabulary(args.vocab, args.fetch_scryfall, args.state_dir),
         state_dir=args.state_dir,
         qualifications_path=args.qualifications,
         game_log_path=args.game_log,

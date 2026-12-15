@@ -4,8 +4,16 @@ import {
   matchSummarySchema,
   type MatchDetail,
 } from "@spellwake/application-contracts";
+import {
+  DEFAULT_UNBADGED_SEAL_ID,
+  resolvePortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import type { GameRow } from "../match/game-result";
-import type { HistoryMatch } from "./history-sources";
+import type {
+  HistoryMatch,
+  HistoryOpponent,
+  HistoryRating,
+} from "./history-sources";
 
 export type MatchSummary = z.infer<typeof matchSummarySchema>;
 type MatchSeat = z.infer<typeof matchSeatSchema>;
@@ -49,6 +57,44 @@ function gamesWon(
   return { you: won(true), them: won(false) };
 }
 
+function parseRatingChange(
+  raw: MatchDetail["ownRating"],
+): HistoryRating | null {
+  if (!raw) return null;
+  const before = Number(raw.before);
+  const delta = Number(raw.delta);
+  const after = Number(raw.after);
+  if (!Number.isFinite(before) || !Number.isFinite(delta) || !Number.isFinite(after)) {
+    return null;
+  }
+  return { before, delta, after };
+}
+
+function seatOpponent(seat: MatchSeat, competitive: boolean): HistoryOpponent {
+  if (seat.controllerKind !== "human" || !seat.person) {
+    return {
+      playerId: null,
+      username: "Spellwake Bot",
+      isDeleted: false,
+      sealId: DEFAULT_UNBADGED_SEAL_ID,
+    };
+  }
+  const sealId = resolvePortraitSealId({
+    context: competitive ? "competitive" : "casual",
+    selectedBadge: seat.selectedBadge ?? null,
+    activePatreonTier:
+      seat.supporterTier ?? (seat.supporter ? "initiate" : null),
+    highestRank: seat.highestRank ?? null,
+    formatRank: seat.formatRank ?? null,
+  });
+  return {
+    playerId: seat.person.isDeleted ? null : seat.person.id,
+    username: seat.person.username,
+    isDeleted: seat.person.isDeleted,
+    sealId,
+  };
+}
+
 /** One finished match as its row shows it. */
 export function historyMatch(
   detail: MatchDetail,
@@ -68,13 +114,46 @@ export function historyMatch(
     else if (tally.you !== tally.them)
       outcome = tally.you > tally.them ? "won" : "lost";
   }
+  const game1 = games[0] as
+    | (GameRow & {
+        startingSeatId?: string | null;
+        firstSeatId?: string | null;
+      })
+    | undefined;
+  const starterId = game1?.startingSeatId ?? game1?.firstSeatId ?? null;
+  const wentFirst =
+    typeof starterId === "string" && starterId.length > 0
+      ? starterId === ownSeatId
+      : null;
+
+  let durationSec: number | null = null;
+  if (result?.committedAt) {
+    const startMs = Date.parse(match.startedAt);
+    const endMs = Date.parse(result.committedAt);
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+      durationSec = Math.round((endMs - startMs) / 1000);
+    }
+  }
+
+  const opponentDetails = others.map((seat) =>
+    seatOpponent(seat, match.competitive),
+  );
+  const deckName = detail.ownDeckName?.trim() || null;
+  const rating = parseRatingChange(detail.ownRating);
+
   return {
     matchId: match.id,
     outcome,
-    opponents: others.map((seat) => seat.person?.username ?? "Spellwake Bot"),
+    opponents: opponentDetails.map((o) => o.username),
+    opponentDetails,
+    formatId: match.formatId,
     formatName,
     ranked: match.competitive,
     games: match.structure === "bo3" && others.length === 1 ? tally : null,
     startedAt: match.startedAt,
+    durationSec,
+    deckName,
+    rating,
+    ...(wentFirst !== null ? { wentFirst } : {}),
   };
 }

@@ -214,6 +214,7 @@ native!(StaticContinuousAbility, self, {
             rule,
             StaticUntapRule::EnchantedCreatureUntapsOnlyForMonarch
                 | StaticUntapRule::EnchantedCreatureSkipsUntap
+                | StaticUntapRule::EnchantedPermanentSkipsUntap
                 | StaticUntapRule::SourceSkipsUntap
         ),
         Self::Restriction { rule, .. } => matches!(
@@ -221,7 +222,7 @@ native!(StaticContinuousAbility, self, {
             StaticRestriction::PreventLoyaltyActivations
                 | StaticRestriction::PreventArtifactActivations
                 | StaticRestriction::PreventControlledTransform { .. }
-                | StaticRestriction::ProhibitLifeAndCreatureCosts
+                | StaticRestriction::ProhibitLifeAndCreatureCosts(_)
                 | StaticRestriction::ProhibitOpponentsCausingSacrifice
                 | StaticRestriction::EnchantedPlayerCastLimit
                 | StaticRestriction::ProhibitCastingChosenName(_)
@@ -235,13 +236,39 @@ native!(StaticContinuousAbility, self, {
                 | StaticModifierRule::EnterControlledCreaturesAsEnchantedCopy
                 | StaticModifierRule::EnterControlledCreaturesAsSourceCopy
                 | StaticModifierRule::AdditionalCreatureDeathTrigger
-                | StaticModifierRule::RetainMana(_)
+                | StaticModifierRule::RetainMana { .. }
                 | StaticModifierRule::AdditionalSelfPlusOneCounter
                 | StaticModifierRule::DoubleCreatedTokens
                 | StaticModifierRule::ExtraEntryLoyalty
-                | StaticModifierRule::TwiceLoyaltyPerTurn
+                | StaticModifierRule::TwiceLoyaltyPerTurn { .. }
         ),
-        Self::EventReplacement { .. } => false,
+        Self::EventReplacement { .. }
+        | Self::ManaReplacement { .. }
+        | Self::Companion { .. }
+        | Self::CommanderDeckRule { .. }
+        | Self::ZoneEntryProhibition { .. }
+        | Self::PlayerKeywordGrant { .. }
+        | Self::ControlChangeProhibition { .. }
+        | Self::IgnoreOpponentsPlayerHexproof { .. }
+        | Self::ManaSpendConversion { .. }
+        | Self::IgnorableStatic { .. }
+        | Self::AsBecomesAttachedChoice { .. }
+        | Self::AdditionalVotes { .. }
+        | Self::CombatTargetRule { .. }
+        | Self::MustTargetFilter { .. }
+        | Self::OpponentEffectProhibition { .. }
+        | Self::CountersRemainOnZoneChange { .. }
+        | Self::CostSacrificeRestriction { .. }
+        | Self::CastTargetRestriction { .. }
+        | Self::DeckMaxCopies { .. }
+        | Self::AlternativePowerCost { .. }
+        | Self::PayLifeAsManaAbility { .. }
+        | Self::DynamicCardCopy { .. }
+        | Self::AsYouCascade { .. }
+        | Self::GraveyardCountAsNamed { .. }
+        | Self::PregameRule { .. }
+        | Self::SupplementalRule { .. }
+        | Self::FlexibleCombatDamage { .. } => false,
     };
     if rejected {
         return Err(ApplicabilityError);
@@ -265,6 +292,7 @@ native!(StaticContinuousAbility, self, {
                     | StaticPart::BlockingRestriction(_)
                     | StaticPart::GrantRestriction(_)
                     | StaticPart::GrantStatic(_)
+                    | StaticPart::GrantZoneReplacement { .. }
             ) {
                 return Err(ApplicabilityError);
             }
@@ -280,18 +308,22 @@ native!(ExecutableBody, self, {
         use spellwake_engine::program::{
             AnyTargetKind, BodyTarget, ObjectFilter, SpellFilter, TargetZone,
         };
-        match self.target {
-            BodyTarget::None | BodyTarget::Player { .. } => false,
+        match &self.target {
+            BodyTarget::None | BodyTarget::Player { .. } | BodyTarget::MultiTarget(_) => false,
             BodyTarget::Object { zone, filter } => match zone {
                 TargetZone::Battlefield => {
-                    filter != ObjectFilter::any() && filter != ObjectFilter::creature()
+                    *filter != ObjectFilter::any() && *filter != ObjectFilter::creature()
                 }
-                TargetZone::OwnGraveyard => filter != ObjectFilter::any(),
+                TargetZone::OwnGraveyard => *filter != ObjectFilter::any(),
                 TargetZone::AnyGraveyard { .. } => true,
                 TargetZone::Exile {
                     owned_flashback_only,
-                } => !owned_flashback_only || filter != ObjectFilter::any(),
+                } => !*owned_flashback_only || *filter != ObjectFilter::any(),
                 TargetZone::RecentlyDiscardedOrFromLibrary => false,
+                TargetZone::BattlefieldOrAnyGraveyard
+                | TargetZone::Ante
+                | TargetZone::Stack
+                | TargetZone::Hand { .. } => true,
             },
             BodyTarget::AnyTarget(kind) => matches!(
                 kind,
@@ -304,7 +336,7 @@ native!(ExecutableBody, self, {
                 include_abilities,
             } => {
                 !include_abilities
-                    && (filter == SpellFilter::creature() || filter == SpellFilter::noncreature())
+                    && (*filter == SpellFilter::creature() || *filter == SpellFilter::noncreature())
             }
             BodyTarget::StackEntry(_) | BodyTarget::SpellOrPermanent { .. } => true,
         }
@@ -360,6 +392,7 @@ native!(ExecutableBody, self, {
             if matches!(
                 spec.destination,
                 spellwake_engine::toolbox::ZoneDest::SwapZones { .. }
+                    | spellwake_engine::toolbox::ZoneDest::ExileOnResolve { .. }
             ) || (matches!(spec.source, spellwake_engine::toolbox::ObjectQuery::Targets)
                 && matches!(
                     spec.selection,
@@ -409,7 +442,7 @@ native!(ExecutableBody, self, {
                         Ok(())
                     })
                 }
-                spellwake_engine::toolbox::ContinuousPayload::DoublePt { .. }
+                spellwake_engine::toolbox::ContinuousPayload::ScalePt { .. }
                 | spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
                 | spellwake_engine::toolbox::ContinuousPayload::DamageMultiplier { .. }
                 | spellwake_engine::toolbox::ContinuousPayload::ChosenColorProtection { .. } => {
@@ -724,8 +757,9 @@ native!(TriggeredAbility, self, {
         TriggerEvent::Targeted {
             subject,
             by_opponent: false,
-            spell_only: true,
-            instant_or_sorcery_only: false,
+            source_kind: spellwake_engine::program::TargetSourceKind::SpellOnly,
+            source_filter: None,
+            only_target: false,
         } if *subject == ObjectFilter::self_object()
             || *subject == ObjectFilter::any().attached_to_self() =>
         {
@@ -734,8 +768,9 @@ native!(TriggeredAbility, self, {
         TriggerEvent::Targeted {
             subject,
             by_opponent: true,
-            spell_only: false,
-            instant_or_sorcery_only: false,
+            source_kind: spellwake_engine::program::TargetSourceKind::Any,
+            source_filter: None,
+            only_target: false,
         } if *subject == ObjectFilter::self_object() => true,
         TriggerEvent::AnyOf(events)
             if events.iter().any(|e| {
@@ -813,7 +848,7 @@ native!(Program, self, {
     {
         return Err(ApplicabilityError);
     }
-    if self.cannot_be_countered || !self.variable_loyalty_costs.is_empty() {
+    if self.cannot_be_countered || !self.activation_tables.variable_loyalty_costs.is_empty() {
         return Err(ApplicabilityError);
     }
     if !self.artifact_subtypes.is_empty() {
@@ -834,7 +869,7 @@ native!(Program, self, {
         || self.printed_defense.is_some()
         || self.siege_back.is_some()
         || self.printed_loyalty.is_some()
-        || !self.loyalty_costs.is_empty()
+        || !self.activation_tables.loyalty_costs.is_empty()
         || !self.planeswalker_subtypes.is_empty()
     {
         return Err(ApplicabilityError);
@@ -846,7 +881,7 @@ native!(Program, self, {
     if !self.face_up_abilities.is_empty() {
         return Err(ApplicabilityError);
     }
-    if !self.activation_restrictions.is_empty() {
+    if !self.activation_tables.restrictions.is_empty() {
         return Err(ApplicabilityError);
     }
     if self.plot.is_some()
@@ -882,7 +917,7 @@ native!(PrintedText, self, {
     if !self.face_up_abilities.is_empty() {
         return Err(ApplicabilityError);
     }
-    if !self.activation_restrictions.is_empty() {
+    if !self.activation_tables.restrictions.is_empty() {
         return Err(ApplicabilityError);
     }
     if self.plot.is_some()
@@ -971,8 +1006,12 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::BlockingRestriction(_)
         | ResolvedPart::GrantRestriction(_)
         | ResolvedPart::GrantStatic(_)
+        | ResolvedPart::GrantZoneReplacement { .. }
         | ResolvedPart::RetainSourceAttachmentOnProtection(_)
-        | ResolvedPart::CompoundAbilities(_) => Err(ApplicabilityError),
+        | ResolvedPart::RetainAttachments { .. }
+        | ResolvedPart::CompoundAbilities(_)
+        | ResolvedPart::CombatDeclarationTax(_)
+        | ResolvedPart::WordTextChange(_) => Err(ApplicabilityError),
         ResolvedPart::Abilities(change) => change.check_current10(),
         ResolvedPart::Control(_)
         | ResolvedPart::Text(_)
@@ -981,11 +1020,16 @@ native!(ResolvedContinuousEffect, self, {
         | ResolvedPart::Color(_)
         | ResolvedPart::CannotBeTargetedByColors(_)
         | ResolvedPart::CannotBeTargetedBySpellsOfColors(_)
+        | ResolvedPart::CannotBeTargetedByPlayers(_)
         | ResolvedPart::SetPT(_)
+        | ResolvedPart::SetPTHalf { .. }
         | ResolvedPart::SetPower(_)
         | ResolvedPart::SetToughness(_)
         | ResolvedPart::ModifyPT(_)
+        | ResolvedPart::ModifyPTHalf { .. }
         | ResolvedPart::GrantLoyalty { .. }
+        | ResolvedPart::ExtraPowerUpActivation
+        | ResolvedPart::ModifyPTHalfUnits { .. }
         | ResolvedPart::SwitchPT => Ok(()),
     })
 });
@@ -1039,6 +1083,8 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::AttackGroup { .. }
             | TriggerRelated::CardDrawn { .. }
             | TriggerRelated::PlayerLost(_)
+            | TriggerRelated::Planar { .. }
+            | TriggerRelated::SchemeSetInMotion { .. }
             | TriggerRelated::SagaChapter { .. }
             | TriggerRelated::CounterSource(_)
             | TriggerRelated::Combatant(_)
@@ -1065,7 +1111,8 @@ native!(TriggerCauseSet, self, {
             | TriggerRelated::Step { .. }
             | TriggerRelated::DamageDealtToPermanent { .. }
             | TriggerRelated::CounterDelta { .. }
-            | TriggerRelated::ReflexiveTrigger { .. } => Ok(()),
+            | TriggerRelated::ReflexiveTrigger { .. }
+            | TriggerRelated::DieRollResult(_) => Ok(()),
         })
 });
 native!(WaitingInstance, self, {
@@ -1368,9 +1415,9 @@ native!(spellwake_engine::effects::DecisionReply, self, {
         | DecisionReply::RedeclareReversingMana(_)
         | DecisionReply::RedeclareKeepingMana
         | DecisionReply::RedeclareAttackers => Err(ApplicabilityError),
-        DecisionReply::TriggerPermanentTargets(_) | DecisionReply::CastRecovery(_) => {
-            Err(ApplicabilityError)
-        }
+        DecisionReply::TriggerPermanentTargets(_)
+        | DecisionReply::TriggerSlotTargets { .. }
+        | DecisionReply::CastRecovery(_) => Err(ApplicabilityError),
         DecisionReply::EntryChoice(_)
         | DecisionReply::TokenEntryChoice(_)
         | DecisionReply::TokenAuraChoice(_)
@@ -1434,6 +1481,8 @@ native!(spellwake_engine::effects::DecisionReply, self, {
 });
 native!(GameInput, self, {
     match &self.command {
+        #[cfg(debug_assertions)]
+        GameCommand::Developer(_) => Err(ApplicabilityError),
         GameCommand::ActivateManaWithRestrictedPayment { .. }
         | GameCommand::ActivateWithRestrictedMana { .. }
         | GameCommand::ActivateManaWithCostObjects { .. }
@@ -1441,6 +1490,7 @@ native!(GameInput, self, {
         | GameCommand::ActivateWithCostObjects { .. }
         | GameCommand::ActivateEmblem { .. }
         | GameCommand::ActivatePermanentTargets { .. }
+        | GameCommand::ActivateSlotTargets { .. }
         | GameCommand::ActivateGranted { .. }
         | GameCommand::ActivateModalAbility { .. }
         | GameCommand::ActivateLoyaltyX { .. } => Err(ApplicabilityError),
@@ -1453,14 +1503,20 @@ native!(GameInput, self, {
         | GameCommand::TurnFaceUp { .. }
         | GameCommand::Foretell { .. }
         | GameCommand::Suspend { .. }
+        | GameCommand::DiscardSpecialAction { .. }
         | GameCommand::Plot { .. }
         | GameCommand::CastWithResources { .. }
         | GameCommand::Concede
         | GameCommand::ActivateWithCreatures { .. }
         | GameCommand::ActivateUntargetedAbility { .. }
         | GameCommand::Cycle { .. }
+        | GameCommand::CycleWithX { .. }
         | GameCommand::Ninjutsu { .. }
-        | GameCommand::Transmute { .. } => Err(ApplicabilityError),
+        | GameCommand::Transmute { .. }
+        | GameCommand::Augment { .. }
+        | GameCommand::PayToIgnoreStatic { .. }
+        | GameCommand::RevealCompanion { .. }
+        | GameCommand::CompanionPutIntoHand { .. } => Err(ApplicabilityError),
         GameCommand::Reply { choice, .. } => choice.check_current10(),
         GameCommand::CastUntargeted { .. }
         | GameCommand::PlayLand { .. }
@@ -1673,6 +1729,7 @@ native!(RulesOccurrence, self, {
                 | ZoneReason::Foretell
                 | ZoneReason::Suspend
                 | ZoneReason::Plot
+                | ZoneReason::Champion { .. }
                 | ZoneReason::AlternativeHandExileCost
                 | ZoneReason::EscapeCost
                 | ZoneReason::DelveCost
@@ -1692,6 +1749,7 @@ native!(RulesOccurrence, self, {
                 | ZoneReason::ReturnFromLinkedExile
                 | ZoneReason::ReturnFromGraveyardToBattlefield
                 | ZoneReason::Manifest
+                | ZoneReason::Conjure
                 | ZoneReason::ExileToBattlefield
                 | ZoneReason::HandToBattlefield
                 | ZoneReason::LookTopToBattlefield
@@ -1708,7 +1766,8 @@ native!(RulesOccurrence, self, {
                 | ZoneReason::Destroyed
                 | ZoneReason::Surveil { .. }
                 | ZoneReason::Mill { .. }
-                | ZoneReason::Sacrifice { .. } => return Err(ApplicabilityError),
+                | ZoneReason::Sacrifice { .. }
+                | ZoneReason::Companion => return Err(ApplicabilityError),
                 ZoneReason::Opening(_)
                 | ZoneReason::LandPlay
                 | ZoneReason::CastAnnouncement
@@ -1876,11 +1935,35 @@ native!(RulesOccurrence, self, {
         | RulesOccurrence::StateConditionMet { .. }
         | RulesOccurrence::KeywordActionPerformed { .. }
         | RulesOccurrence::DoorUnlocked { .. }
+        | RulesOccurrence::PlanarEvent { .. }
+        | RulesOccurrence::SchemeSetInMotion { .. }
         | RulesOccurrence::DieRolled { .. }
         | RulesOccurrence::VotesCast { .. }
         | RulesOccurrence::BecameMonstrous { .. }
         | RulesOccurrence::PermanentFought { .. }
-        | RulesOccurrence::ChoiceMade { .. } => Ok(()),
+        | RulesOccurrence::UpkeepKeywordOutcome { .. }
+        | RulesOccurrence::ChoiceMade { .. }
+        | RulesOccurrence::KeywordCostResolved { .. }
+        | RulesOccurrence::TriggeredAbilityPlaced { .. }
+        | RulesOccurrence::CreatureEnlisted { .. }
+        | RulesOccurrence::CreatureTrained { .. }
+        | RulesOccurrence::RingBearerChosen { .. }
+        | RulesOccurrence::TargetsChosen { .. }
+        | RulesOccurrence::AttractionOpened { .. }
+        | RulesOccurrence::RolledToVisitAttractions { .. }
+        | RulesOccurrence::AttractionVisited { .. }
+        | RulesOccurrence::AttractionPrizeClaimed { .. }
+        | RulesOccurrence::StickerPut { .. }
+        | RulesOccurrence::PlanarDieRolled { .. }
+        | RulesOccurrence::ContraptionAssembled { .. }
+        | RulesOccurrence::ContraptionCranked { .. }
+        | RulesOccurrence::TookInitiative { .. }
+        | RulesOccurrence::ManualTabletopClaim { .. }
+        | RulesOccurrence::TaxPaid { .. }
+        | RulesOccurrence::SpellCausedCardAdvantage { .. }
+        | RulesOccurrence::CounterTrackMoved { .. }
+        | RulesOccurrence::ChecklistObjectiveCompleted { .. }
+        | RulesOccurrence::NotedWordGuessed { .. } => Ok(()),
     }
 });
 

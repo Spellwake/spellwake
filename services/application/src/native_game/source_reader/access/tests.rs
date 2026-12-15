@@ -23,6 +23,37 @@ pub(in crate::native_game::source_reader) fn fixture() -> Value {
         "disclosure":{"live":true,"completed":false,"operationalPrefix":false,"replayManifestId":null}
     }})
 }
+#[test]
+fn spectator_policy_binds_account_frontier_and_fresh_reveal_permission() {
+    use crate::native_game::projection::SpectatorHands;
+    let original = fixture()["data"].clone();
+    assert!(serde_json::from_value::<SpectatorAccess>(original.clone()).is_err());
+    let mut envelope = json!({"orientation":original,"spectatorAccountId":id(12),
+        "through":"0","revealHands":true});
+    assert!(serde_json::from_value::<Record>(envelope.clone()).is_err());
+    let parse = |value: &Value| serde_json::from_value::<SpectatorAccess>(value.clone()).unwrap();
+    let prior = parse(&envelope);
+    assert!(prior.valid(id(12), id(4), id(5)));
+    assert!(!prior.valid(id(3), id(4), id(5)));
+    assert!(prior.hands(false) == SpectatorHands::Hidden);
+    assert!(prior.hands(true) == SpectatorHands::Revealed);
+    assert!(prior.still_permits(&prior));
+    envelope["revealHands"] = json!(false);
+    let revoked = parse(&envelope);
+    assert!(revoked.hands(true) == SpectatorHands::Hidden);
+    assert!(!revoked.still_permits(&prior));
+    envelope["through"] = json!("1");
+    assert!(!parse(&envelope).valid(id(12), id(4), id(5)));
+    envelope["orientation"]["source"]["lastEventSequence"] = json!("2");
+    let delayed = parse(&envelope);
+    assert!(delayed.valid(id(12), id(4), id(5)));
+    assert!(!delayed.at_tip());
+    envelope["through"] = json!("0");
+    assert!(!parse(&envelope).still_permits(&delayed));
+    envelope["through"] = json!("2");
+    assert!(parse(&envelope).still_permits(&delayed));
+}
+
 fn repository(mock: &Mock) -> NativeSourceRepository {
     NativeSourceRepository::new(
         BackendClient::new(
@@ -40,6 +71,7 @@ fn read(repo: &NativeSourceRepository) -> Result<NativeHumanAccessOutcome, Nativ
 fn human_source_preserves_viewer_native_cut_and_distinct_disclosure_permissions() {
     let mut completed = fixture();
     completed["data"]["source"]["gameState"] = json!("completed");
+    completed["data"]["source"]["matchState"] = json!("completed");
     completed["data"]["disclosure"]["completed"] = json!(true);
     let mut prefix = fixture();
     prefix["data"]["source"]["gameState"] = json!("no_contest");
@@ -196,6 +228,7 @@ fn human_source_distinguishes_declared_denial_from_invalid_upstream() {
 fn late_delivery_comparison_includes_disclosure_even_with_equal_native_source() {
     let mut old = fixture();
     old["data"]["source"]["gameState"] = json!("completed");
+    old["data"]["source"]["matchState"] = json!("completed");
     let mut new = old.clone();
     new["data"]["disclosure"]["completed"] = json!(true);
     let old = serde_json::from_value::<Record>(old["data"].clone())

@@ -649,7 +649,7 @@ fn optional_damage_uses_real_damage_owner_and_decline_leaves_no_damage() {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     3.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             },
         )));
         let target = object(&state, 2);
@@ -687,6 +687,7 @@ fn optional_prevention_shield_creates_one_owned_effect_or_skips() {
                 one_shot: true,
                 as_emblem: None,
                 emblem_label: None,
+                record_chosen_player: None,
             },
         )));
         let result = take_or_decline(&state, choice);
@@ -783,6 +784,7 @@ fn optional_continuous_effect_uses_real_characteristic_owner_or_skips() {
                     one_shot: false,
                     as_emblem: None,
                     emblem_label: None,
+                    record_chosen_player: None,
                 },
             ))
         });
@@ -1174,6 +1176,7 @@ fn captured_after_source_change(control: bool, body: Vec<Instruction>) -> GameSt
                     one_shot: false,
                     as_emblem: None,
                     emblem_label: None,
+                    record_chosen_player: None,
                 },
             ))
         }
@@ -2441,6 +2444,7 @@ fn optional_damage_preserves_the_real_order_child_and_consumes_the_offer_once() 
             one_shot: true,
             as_emblem: None,
             emblem_label: None,
+            record_chosen_player: None,
         })),
         Instruction::ApplyContinuous(Box::new(
             crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
@@ -2455,7 +2459,7 @@ fn optional_damage_preserves_the_real_order_child_and_consumes_the_offer_once() 
             amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                 3.into(),
             )),
-            exile_if_dies: false,
+            exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
         })),
         gain(2),
     ];

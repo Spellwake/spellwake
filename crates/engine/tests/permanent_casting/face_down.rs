@@ -21,6 +21,7 @@ fn turn_up(game: &GameState) -> GameCommand {
         permanent: object(game, 100),
         ability: 0,
         payment: Some(payment(&[(ManaType::Black, 1)])),
+        selected_objects: Vec::new(),
     }
 }
 fn reveals(candidate: &NativeCandidate) -> Vec<&GameObject> {

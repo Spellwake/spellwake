@@ -221,6 +221,8 @@ impl ActorConfig {
 pub struct ActorClient {
     http: HttpTransport,
     issuer: String,
+    commander_pins: Option<(Uuid, Uuid)>,
+    constructed_pins: Option<(Uuid, Uuid)>,
 }
 impl ActorClient {
     pub fn new(config: ActorConfig) -> Result<Self, ActorError> {
@@ -233,6 +235,8 @@ impl ActorClient {
             )
             .map_err(|_| ActorError::Configuration)?,
             issuer: config.issuer,
+            commander_pins: None,
+            constructed_pins: None,
         })
     }
     pub fn resolve(&self, original_bearer: &str) -> Result<RequestActor, ActorError> {
@@ -1405,6 +1409,46 @@ impl ActorClient {
         Ok(result)
     }
 
+    /// Execute one original-bearer authenticated PostgREST table query in the `app` schema
+    /// while preserving strict claim/issuer validation and RLS enforcement.
+    pub(crate) fn authenticated_table_get(
+        &self,
+        bearer: &str,
+        relative_path_and_query: &str,
+    ) -> Result<Value, ActorError> {
+        parse_claims(bearer, &self.issuer)?;
+        let mut header = HeaderValue::from_str(&format!("Bearer {bearer}"))
+            .map_err(|_| ActorError::Unauthorized)?;
+        header.set_sensitive(true);
+        let response = self
+            .http
+            .table_get(relative_path_and_query)
+            .map_err(ActorError::caused)?
+            .header("Authorization", header)
+            .header("Accept-Profile", "app")
+            .send()
+            .map_err(|source| ActorError::caused(source.without_url()))?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            return Err(ActorError::Unauthorized);
+        }
+        if !response.status().is_success() {
+            return Err(ActorError::Unavailable);
+        }
+        read_json_body::<Value>(response).map_err(ActorError::caused)
+    }
+
+    /// Pass the game service's release to lobby preflight. These hints never
+    /// authorize admission; reservation still verifies the trusted manifest.
+    pub(crate) fn with_lobby_pins(
+        mut self,
+        manifest: Option<&crate::native_game::CommanderRelease>,
+        constructed: Option<&crate::native_game::AdmissionManifest>,
+    ) -> Self {
+        self.constructed_pins = constructed.map(|m| (m.release_id(), m.legality_revision_id()));
+        self.commander_pins = manifest.map(|m| (m.release_id, m.legality_revision_id));
+        self
+    }
+
     fn caller_rpc(
         &self,
         bearer: &str,
@@ -1414,11 +1458,22 @@ impl ActorClient {
         let mut header = HeaderValue::from_str(&format!("Bearer {bearer}"))
             .map_err(|_| ActorError::Unauthorized)?;
         header.set_sensitive(true);
-        let response = self
+        let mut request = self
             .http
             .rpc(name)
             .map_err(ActorError::caused)?
-            .header("Authorization", header)
+            .header("Authorization", header);
+        if let Some((release, legality)) = self.commander_pins {
+            request = request
+                .header("x-commander-release", release.to_string())
+                .header("x-commander-legality", legality.to_string());
+        }
+        if let Some((release, legality)) = self.constructed_pins {
+            request = request
+                .header("x-constructed-release", release.to_string())
+                .header("x-constructed-legality", legality.to_string());
+        }
+        let response = request
             .json(payload)
             .send()
             .map_err(|source| ActorError::caused(source.without_url()))?;
@@ -1489,7 +1544,7 @@ fn parse_claims(bearer: &str, issuer: &str) -> Result<Claims, ActorError> {
     if parts.next().is_some()
         || signature.is_empty()
         || header.alg.is_empty()
-        || header.alg == "none"
+        || header.alg.eq_ignore_ascii_case("none")
     {
         return Err(invalid());
     }

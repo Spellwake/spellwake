@@ -64,6 +64,7 @@ pub(super) fn eat_additional_turn_step(
 
 pub(super) fn parse_additional_combat(ts: &mut TokenStream<'_>) -> PResult<Effect> {
     let _ = ts.eat_any_phrase(&[
+        &["after", "the", "first", "combat", "phase", "this", "turn"],
         &["after", "this", "phase"],
         &["after", "this", "main", "phase"],
         &["after", "this", "combat", "phase"],
@@ -181,19 +182,33 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
         }
         ts.restore(tcp);
     }
-    if ts.eat_phrase(&["pay", "a", "mana", "cost"])
-        && ts.eat_phrase(&["to", "turn"])
-        && let Ok(flt) = try_parse(ts, parse_object_filter)
-        && !flt.is_empty()
-        && ts.eat_phrase(&["face", "up"])
-    {
-        return Some(ManaSpendPurpose::TurnFaceUp(Some(Box::new(flt))));
+    if ts.eat_phrase(&["pay", "a", "mana", "cost"]) && ts.eat_phrase(&["to", "turn"]) {
+        if ts.eat_phrase(&["a", "manifested", "creature", "face", "up"]) {
+            return Some(ManaSpendPurpose::TurnManifestedFaceUp);
+        }
+        if let Ok(flt) = try_parse(ts, parse_object_filter)
+            && !flt.is_empty()
+            && ts.eat_phrase(&["face", "up"])
+        {
+            return Some(ManaSpendPurpose::TurnFaceUp(Some(Box::new(flt))));
+        }
     }
     ts.restore(cp);
+    if ts.eat_phrase(&["activate", "this", "ability"]) {
+        return Some(ManaSpendPurpose::ActivateThisAbilityWithColor);
+    }
+    if ts.eat_phrase(&["pay", "generic", "mana", "costs"]) {
+        return Some(ManaSpendPurpose::GenericManaCosts);
+    }
+    if ts.eat_phrase(&["cast", "your", "second", "spell", "in", "a", "turn"]) {
+        return Some(ManaSpendPurpose::CastNthSpellInTurn(2));
+    }
+    if ts.eat_phrase(&["pay", "un-costs"]) {
+        return Some(ManaSpendPurpose::PayUnCosts);
+    }
     const ACTIVATE_PURPOSES: &[&[&str]] = &[
         &["pay", "cumulative", "upkeep", "costs"],
         &["pay", "a", "disturb", "cost"],
-        &["pay", "generic", "mana", "costs"],
         &["activate", "power-up", "abilities"],
         &["activate", "equip", "abilities"],
         &["activate", "an", "equip", "ability"],
@@ -215,9 +230,7 @@ pub(super) fn try_parse_extra_mana_spend_purpose(
     }
     ts.restore(cp);
     if ts.eat_phrase(&["cast", "the", "last", "card", "exiled", "with"]) && ts.eat_tilde() {
-        return Some(ManaSpendPurpose::CastFromZone(
-            crate::v2::ir::ZoneKind::Exile,
-        ));
+        return Some(ManaSpendPurpose::CastLastExiledWithSelf);
     }
     ts.restore(cp);
     // `cast a Time Lord or Alien spell` / `activate an ability of a Time Lord or Alien`
@@ -269,7 +282,16 @@ pub(super) fn parse_temporary_static_clause(ts: &mut TokenStream<'_>) -> PResult
         "targets",
         "of",
     ]) {
-        let src = parse_object_filter(ts)?;
+        let src = if ts.eat_phrase(&["spells", "or", "activated", "abilities"]) {
+            ObjectFilter {
+                any_spell: true,
+                is_ability: true,
+                predicates: vec![crate::v2::ir::FilterPredicate::ActivatedAbilityOnly],
+                ..Default::default()
+            }
+        } else {
+            parse_object_filter(ts)?
+        };
         return Ok(apply_continuous(
             StaticAbility::RuleRestriction {
                 subject: Some(SubjectRef::Compound(vec![
@@ -340,7 +362,9 @@ pub(super) fn parse_activation_restrictions(
         return Err(ts.err("expected `Activate only` or `Cast ... only`"));
     }
     let mut out = Vec::new();
+    let mut pending_or = false;
     loop {
+        let start_len = out.len();
         if ts.eat_phrase(&["as", "a", "sorcery"]) {
             out.push(ActivationRestriction::AsSorcery);
         } else if ts.eat_phrase(&["as", "an", "instant"]) {
@@ -559,10 +583,7 @@ pub(super) fn parse_activation_restrictions(
             out.push(ActivationRestriction::DuringEndOfCombat);
             push_optional_turn_owner_restriction(ts, &mut out);
         } else if ts.eat_phrase(&["during", "combat", "before", "blockers", "are", "declared"]) {
-            out.push(ActivationRestriction::DuringCombat);
-            out.push(ActivationRestriction::DuringCombatStep(
-                CombatStepKind::DeclareAttackers,
-            ));
+            out.push(ActivationRestriction::DuringCombatBeforeBlockers);
         } else if ts.eat_phrase(&["during", "combat", "after", "blockers", "are", "declared"]) {
             out.push(ActivationRestriction::DuringCombat);
             out.push(ActivationRestriction::DuringCombatStep(
@@ -580,9 +601,10 @@ pub(super) fn parse_activation_restrictions(
                     ),
                 ),
             )));
+        } else if ts.eat_phrase(&["before", "combat"]) {
+            out.push(ActivationRestriction::BeforeCombat);
         } else if ts.eat_any_phrase(&[
             &["before", "the", "end", "of", "combat", "step"],
-            &["before", "combat"],
             &["before", "attackers", "are", "declared"],
         ]) {
             out.push(ActivationRestriction::BeforeAttackers);
@@ -623,27 +645,55 @@ pub(super) fn parse_activation_restrictions(
                 };
                 let cond_slice = &ts.tokens[ts.pos..end_idx];
                 let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
-                let mut cond = parse_condition(&mut cond_ts)?;
+                let mut cond = try_parse(&mut cond_ts, parse_condition)
+                    .or_else(|_| super::exotic_patterns::parse_exotic_condition(&mut cond_ts))?;
                 while cond_ts.eat_phrase(&["or", "if"]) {
-                    let c2 = parse_condition(&mut cond_ts)?;
+                    let c2 = try_parse(&mut cond_ts, parse_condition).or_else(|_| {
+                        super::exotic_patterns::parse_exotic_condition(&mut cond_ts)
+                    })?;
                     cond = crate::v2::ir::ConditionExpr::Or(Box::new(cond), Box::new(c2));
                 }
                 cond_ts.expect_eof()?;
                 ts.commit_substream_eof(end_idx, &cond_ts);
                 out.push(ActivationRestriction::OnlyIf(Box::new(cond)));
             } else {
-                let mut cond = parse_condition(ts)?;
+                let mut cond = try_parse(ts, parse_condition)
+                    .or_else(|_| super::exotic_patterns::parse_exotic_condition(ts))?;
                 while ts.eat_phrase(&["or", "if"]) {
-                    let c2 = parse_condition(ts)?;
+                    let c2 = try_parse(ts, parse_condition)
+                        .or_else(|_| super::exotic_patterns::parse_exotic_condition(ts))?;
                     cond = crate::v2::ir::ConditionExpr::Or(Box::new(cond), Box::new(c2));
                 }
                 out.push(ActivationRestriction::OnlyIf(Box::new(cond)));
             }
+        } else if ts.eat_phrase(&["from", "sunrise", "to", "sunset"]) {
+            out.push(ActivationRestriction::TimeOfDay {
+                from_sunrise_to_sunset: true,
+            });
+        } else if ts.eat_phrase(&["from", "sunset", "to", "sunrise"]) {
+            out.push(ActivationRestriction::TimeOfDay {
+                from_sunrise_to_sunset: false,
+            });
         } else {
             return Err(ts.err("expected timing restriction after `Activate only`"));
         }
+        if pending_or {
+            pending_or = false;
+            if start_len > 0 && out.len() > start_len {
+                let next = out.remove(start_len);
+                let prev = out.remove(start_len - 1);
+                out.insert(
+                    start_len - 1,
+                    ActivationRestriction::Or(Box::new(prev), Box::new(next)),
+                );
+            }
+        }
         let sep_cp = ts.checkpoint();
         let had_comma = ts.eat_comma();
+        if ts.eat_phrase(&["or", "only"]) || ts.eat_word("or") {
+            pending_or = true;
+            continue;
+        }
         if ts.eat_phrase(&["and", "only"])
             || ts.eat_word("and")
             || (had_comma && ts.eat_word("only"))
@@ -968,6 +1018,40 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
         ts.restore(cp);
     }
 
+    // `<player> may activate this ability while <subj> is in any zone` (`Shellephant`)
+    {
+        let cp = ts.checkpoint();
+        if let Ok(PlayerRef::You) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && ts.eat_phrase(&["may", "activate", "this", "ability", "while"])
+            && matches!(
+                try_parse(ts, crate::v2::filter::parse_subject_ref),
+                Ok(SubjectRef::SelfObject)
+            )
+            && ts.eat_phrase(&["is", "in", "any", "zone"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::Restriction(vec![
+                ActivationRestriction::AnyZone,
+            ])]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Activate anywhere, anytime` (`_____`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["activate", "anywhere"])
+            && ts.eat_comma()
+            && ts.eat_word("anytime")
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::Restriction(vec![
+                ActivationRestriction::AnywhereAnytime,
+            ])]);
+        }
+        ts.restore(cp);
+    }
+
     // 9. `You can't activate this ability during combat` -> 7-way Or of all non-combat turn steps
     {
         let cp = ts.checkpoint();
@@ -1228,6 +1312,261 @@ pub(super) fn parse_extra_restriction_or_cost_sentence(
             return Ok(vec![Effect::BiddingAction(
                 crate::v2::ir::BiddingActionKind::EndIfHighBidStands,
             )]);
+        }
+        ts.restore(cp);
+    }
+
+    // --- Stage 4C restriction & note sentences ---
+    // `Activate no more times each turn than <val>` (`Withering Wisps`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["activate", "no", "more", "times", "each", "turn", "than"])
+            && let Ok(max) = try_parse(ts, crate::v2::value::parse_value_expr)
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::ActivateLimitByValue { max }]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Spend only mana of the chosen color to <purpose>` (`Throne of Eldraine`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&[
+            "spend", "only", "mana", "of", "the", "chosen", "color", "to",
+        ]) && let Some(purpose) = try_parse_extra_mana_spend_purpose(ts)
+            && ts.is_eof()
+        {
+            return Ok(vec![mutate_player(
+                PlayerRef::You,
+                PlayerMutation::ManaRule(crate::v2::ir::ManaRuleKind::SpendPurpose(purpose)),
+                Duration::Permanent,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `The new creature type can't be <subtype>` (`Artificial Evolution`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "new", "creature", "type", "can't", "be"])
+            && let Some(w) = ts.next_word()
+            && let Some(sub) = ts.vocab.lookup_subtype(&w.to_ascii_lowercase())
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::NewSubtypeCantBe(sub.to_string()),
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `The new targets can't be you or a permanent you control` (`Chef's Kiss`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["the", "new", "targets", "can't", "be"])
+            && let Ok(p) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && p == PlayerRef::You
+            && ts.eat_word("or")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && flt.any_permanent
+            && flt.controller == Some(crate::ast::ControllerRelation::You)
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::NewTargetsCantBeYouOrControlled,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Changing targets this way doesn't trigger abilities of permanents named <Name>`
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["changing", "targets", "this", "way", "doesn't", "trigger"])
+            && ts.eat_phrase(&["abilities", "of"])
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && flt.any_permanent
+        {
+            let name_opt = flt
+                .predicates
+                .iter()
+                .find_map(|p| match p {
+                    crate::v2::ir::FilterPredicate::Named(n) => Some(n.clone()),
+                    crate::v2::ir::FilterPredicate::NamedSelf => Some("~".to_string()),
+                    _ => None,
+                })
+                .or_else(|| {
+                    if ts.eat_word("named") {
+                        if ts.eat_tilde() {
+                            Some("~".to_string())
+                        } else {
+                            super::exotic_patterns::parse_proper_name_string(ts)
+                        }
+                    } else {
+                        None
+                    }
+                });
+            if let Some(name) = name_opt
+                && ts.is_eof()
+            {
+                return Ok(vec![Effect::RestrictionNote(
+                    crate::v2::ir::EffectRestrictionNote::ChangingTargetsDoesntTriggerNamed(name),
+                )]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // `Only creatures can be enchanted this way` (`Retether`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["only", "creatures", "can", "be", "enchanted", "this", "way"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::OnlyCreaturesCanBeEnchanted,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Only creatures in the chosen piles can block this turn` (`Stand or Fall`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_word("only")
+            && let Ok(flt) = try_parse(ts, parse_object_filter)
+            && ((flt.any_types.0 & CardTypeMask::CREATURE.0) != 0)
+            && ts.eat_phrase(&["in", "the", "chosen", "piles", "can", "block"])
+            && super::subject_combat::parse_trailing_duration(ts) == Some(Duration::UntilEndOfTurn)
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::OnlyChosenPilesCanBlockThisTurn,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `This ability still resolves if its target becomes illegal` (`Gilded Drake`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["this", "ability", "still", "resolves", "if"])
+            && ts.eat_phrase(&["its", "target", "becomes", "illegal"])
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::ResolvesIfTargetBecomesIllegal,
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `This effect can't reduce their speed below <N>` (`Spikeshell Harrier`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["this", "effect", "can't", "reduce"])
+            && ts.eat_any_word(&["their", "your", "that"])
+            && ts.eat_phrase(&["speed", "below"])
+            && let Some(n) = ts.next_number(false).and_then(|v| u8::try_from(v).ok())
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::CantReduceSpeedBelow(n),
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `Damage that would be dealt to <subj> this turn can't be prevented or dealt instead to <redir>` (`Whippoorwill`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["damage", "that", "would", "be", "dealt", "to"])
+            && let Ok(subj) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+            && super::subject_combat::parse_trailing_duration(ts) == Some(Duration::UntilEndOfTurn)
+            && ts.eat_phrase(&["can't", "be", "prevented", "or", "dealt", "instead", "to"])
+            && let Ok(redir) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+            && !matches!(redir, SubjectRef::SelfObject)
+            && ts.is_eof()
+        {
+            return Ok(vec![Effect::RestrictionNote(
+                crate::v2::ir::EffectRestrictionNote::DamageCantBePreventedOrRedirected(subj),
+            )]);
+        }
+        ts.restore(cp);
+    }
+
+    // `While doing so, <player> can activate mana abilities only if they're from <lands1> and only if mana <p2> produce is spent to activate other mana abilities of <lands2> [<p3> controls] and/or to play <card>` (`Word of Command`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["while", "doing", "so"])
+            && ts.eat_comma()
+            && let Ok(p1) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && p1 == PlayerRef::ThatPlayer
+            && ts.eat_phrase(&[
+                "can",
+                "activate",
+                "mana",
+                "abilities",
+                "only",
+                "if",
+                "they're",
+                "from",
+            ])
+            && let Ok(lands1) = try_parse(ts, parse_object_filter)
+            && ((lands1.any_types.0 & CardTypeMask::LAND.0) != 0)
+            && ts.eat_phrase(&["and", "only", "if", "mana"])
+            && let Ok(p2) = try_parse(ts, crate::v2::filter::parse_player_ref)
+            && p2 == PlayerRef::ThatPlayer
+            && ts.eat_phrase(&[
+                "produce",
+                "is",
+                "spent",
+                "to",
+                "activate",
+                "other",
+                "mana",
+                "abilities",
+                "of",
+            ])
+            && let Ok(lands2) = try_parse(ts, parse_object_filter)
+            && ((lands2.any_types.0 & CardTypeMask::LAND.0) != 0)
+        {
+            let ctrl_cp = ts.checkpoint();
+            if let Ok(p3) = try_parse(ts, crate::v2::filter::parse_player_ref)
+                && p3 == PlayerRef::ThatPlayer
+                && ts.eat_any_word(&["controls", "control"])
+            {
+                // optional trailing controller relative
+            } else {
+                ts.restore(ctrl_cp);
+            }
+            if ts.eat_phrase(&["and/or", "to", "play"])
+                && let Ok(card) = try_parse(ts, crate::v2::filter::parse_subject_ref)
+                && !matches!(card, SubjectRef::Player(_))
+                && ts.is_eof()
+            {
+                return Ok(vec![Effect::RestrictionNote(
+                    crate::v2::ir::EffectRestrictionNote::LandManaAbilitiesOnlyForChosenCard,
+                )]);
+            }
+        }
+        ts.restore(cp);
+    }
+
+    // `prevent the next <val> damage this way [instead]` (`Pollen Remedy`)
+    {
+        let cp = ts.checkpoint();
+        if ts.eat_phrase(&["prevent", "the", "next"])
+            && let Ok(amount) = try_parse(ts, crate::v2::value::parse_value_expr)
+            && ts.eat_phrase(&["damage", "this", "way"])
+        {
+            let _ = ts.eat_word("instead");
+            if ts.is_eof() {
+                return Ok(vec![Effect::RestrictionNote(
+                    crate::v2::ir::EffectRestrictionNote::PreventDamageInsteadThisWay { amount },
+                )]);
+            }
         }
         ts.restore(cp);
     }

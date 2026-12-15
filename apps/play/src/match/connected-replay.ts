@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { rawMatchSeats, useViewerSeats, viewerName } from "./use-seat-presentation";
+import { useQuery } from "@tanstack/react-query";
 import {
   matchDetailSchema,
+  type PlayerSnapshot,
   type PlayerVisibleEvent,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { useInventoryGap } from "../collection/connected-inventory";
 import { ownerBearer } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
-import { scryfallImage } from "../data/scryfall-images";
 import { seatRows } from "../league/history-read";
 import { opponentsLine } from "../league/history-sources";
+import { visiblePrint } from "./match-prints";
+import { useMatchPrints } from "./use-match-prints";
 import { gameRows } from "./match-series";
 import {
   historyQuery,
@@ -30,7 +33,7 @@ const items = (data: Record<string, unknown>): unknown[] =>
  * A finished match of the account's, replayed. The match names its games
  * and seats; a game's history lists its events, read from the start; and
  * each step's table is read as it is reached, from the player's own seat or,
- * where the game allows it, with every hand shown.
+ * for a completed match, with hands and libraries shown by default.
  */
 export function useConnectedReplay(
   matchId: string,
@@ -68,6 +71,7 @@ export function useConnectedReplay(
         throw new Error("Match unavailable.");
       return {
         detail: matchDetailSchema.parse(detail.data),
+        rawSeats: rawMatchSeats(items(seats.data)),
         seats: seatRows(items(seats.data)),
         // Only a finished game with a table can be replayed.
         games: gameRows(items(games.data)).filter(
@@ -78,7 +82,9 @@ export function useConnectedReplay(
       };
     },
   });
-  const game = match.data?.games[gameIndex] ?? null;
+  const presentation = useViewerSeats(matchId, match.data?.rawSeats, match.data?.detail.match.competitive === true);
+  const index = Math.max(0, Math.min(gameIndex, (match.data?.games.length ?? 1) - 1));
+  const game = match.data?.games[index] ?? null;
   const ownSeat = match.data?.detail.ownSeatId ?? null;
 
   const history = useQuery({
@@ -110,28 +116,42 @@ export function useConnectedReplay(
   const line = useMemo(() => timeline(history.data ?? []), [history.data]);
 
   const [step, setStep] = useState(0);
-  const [everyHand, setEveryHand] = useState(false);
+  const completed = match.data?.detail.match.state === "completed" &&
+    game?.state === "completed";
+  const [everyHand, setEveryHand] = useState(true);
   const [everyHandOffered, setEveryHandOffered] = useState(true);
-  // A new game starts from its first step.
-  useEffect(() => setStep(0), [game?.id]);
+  // Reset before rendering a cached game, including when navigating via browser history.
+  const [currentGame, setCurrentGame] = useState(game?.id);
+  if (game?.id !== currentGame) {
+    setCurrentGame(game?.id);
+    setStep(0);
+    setEveryHand(true);
+    setEveryHandOffered(true);
+  }
+  const canReveal = completed && everyHandOffered;
+  const full = canReveal && everyHand;
   const sequence = line.steps[step] ?? null;
 
-  const frame = useQuery({
+  const frame = useQuery<PlayerSnapshot | null>({
     queryKey: [
       "replay-frame",
       owner?.accountId,
       game?.id,
       sequence,
-      everyHand && everyHandOffered,
+      full,
     ],
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
     staleTime: Infinity,
     // The table stays on screen while the next step is read.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey;
+      // Keep the last frame within one game. Never carry a revealed hand into a hidden view.
+      return key && key[1] === owner?.accountId && key[2] === game?.id &&
+        (key[4] === false || full) && sequence !== null ? previous : undefined;
+    },
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId || !ownSeat || !sequence)
         return null;
-      const full = everyHand && everyHandOffered;
       const request = replayRequest({
         gameId: game.id,
         contextId: game.contextId,
@@ -153,47 +173,14 @@ export function useConnectedReplay(
     },
   });
 
-  const printingIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const object of frame.data?.visibleObjects ?? [])
-      if (object.identity.kind === "known" && object.identity.printingId)
-        ids.add(object.identity.printingId);
-    return [...ids].sort();
-  }, [frame.data]);
-  const art = useQueries({
-    queries: Array.from(
-      { length: Math.ceil(printingIds.length / 50) },
-      (_, page) => printingIds.slice(page * 50, page * 50 + 50),
-    ).map((chunk) => ({
-      queryKey: ["match-card-art", owner?.accountId, chunk.join(",")],
-      enabled: read && chunk.length > 0,
-      staleTime: Infinity,
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
-        if (!owner || !services) return [];
-        const res = await services.api.cardMetadata(
-          await ownerBearer(services, owner),
-          { printingIds: chunk },
-          signal,
-        );
-        if (res.status !== "success") return [];
-        return res.data.printings.flatMap((p) => {
-          const url =
-            scryfallImage(p.externalPrintingRef, "normal") ?? p.imageUrl;
-          return url ? ([[p.printingId, url]] as const) : [];
-        });
-      },
-    })),
-    combine: (results) => new Map(results.flatMap((r) => r.data ?? [])),
-  });
+  const prints = useMatchPrints(frame.data?.visibleObjects);
 
   const seatNames = useMemo(
     () =>
       new Map(
         (match.data?.seats ?? []).map((seat) => [
           seat.id,
-          seat.id === ownSeat
-            ? "You"
-            : (seat.person?.username ?? "Spellwake Bot"),
+          seat.id === ownSeat ? "You" : viewerName(seat),
         ]),
       ),
     [match.data, ownSeat],
@@ -202,7 +189,7 @@ export function useConnectedReplay(
   if (gap) return { status: gap };
   if (match.isPending) return { status: "loading" };
   if (!match.data) return { status: "unavailable" };
-  if (match.data.games.length === 0) return { status: "missing" };
+  if (!ownSeat || match.data.games.length === 0) return { status: "missing" };
   const format =
     (formats.data?.pages ?? [])
       .flatMap((page) => page.items)
@@ -210,31 +197,36 @@ export function useConnectedReplay(
     null;
   const others = match.data.seats
     .filter((seat) => seat.id !== ownSeat)
-    .map((seat) => seat.person?.username ?? "Spellwake Bot");
+    .map(viewerName)
+    .filter((name) => name.length > 0);
   const last = Math.max(0, line.steps.length - 1);
+  const opponentsLabel = opponentsLine(others);
   return {
     status: "ready",
-    title: [`vs ${opponentsLine(others)}`, ...(format ? [format] : [])].join(
-      " · ",
-    ),
+    title: [
+      ...(opponentsLabel ? [`vs ${opponentsLabel}`] : []),
+      ...(format ? [format] : []),
+    ].join(" · "),
     games: match.data.games.map((entry, index) => ({
       id: entry.id,
       label: `Game ${index + 1}`,
     })),
-    gameIndex: Math.min(gameIndex, match.data.games.length - 1),
+    ...presentation,
+    formatName: format ?? "",
+    turnStarts: line.turnStarts,
+    framePending: frame.isPlaceholderData || frame.isPending,
+    gameIndex: index,
     chooseGame,
     seatNames,
-    faceOf: (object) =>
-      object.identity.kind === "known" && object.identity.printingId
-        ? art.get(object.identity.printingId)
-        : undefined,
+    prints,
+    faceOf: (object) => visiblePrint(prints, object)?.url ?? undefined,
     snapshot: frame.data ?? null,
     step,
     steps: history.isPending ? 0 : line.steps.length,
     go: (to) => setStep(Math.max(0, Math.min(last, to))),
     nextTurn: () => setStep((at) => nextTurn(line, at)),
     previousTurn: () => setStep((at) => previousTurn(line, at)),
-    everyHand: everyHandOffered ? everyHand : null,
+    everyHand: canReveal ? full : null,
     setEveryHand,
     notice:
       history.isError || frame.isError

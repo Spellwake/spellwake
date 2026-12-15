@@ -24,6 +24,8 @@ pub enum TokenKind<'a> {
     BasePt(i32, i32),
     /// Unsigned integer literal (`0`, `1`, `42`).
     Number(i32),
+    /// Unhinged fractional half-integer literal in half-units (`½` = `1`, `2½` = `5`, `19½` = `39`).
+    HalfNumber(i32),
     /// Double-quoted embedded text (inner slice without surrounding quotes).
     Quoted(&'a str),
     /// Self-reference tilde `~`.
@@ -42,6 +44,10 @@ pub enum TokenKind<'a> {
     Slash,
     Bang,
     Pipe,
+    /// Percent sign `%` (e.g., `20% cooler`, `100% cool`).
+    Percent,
+    /// Fill-in-the-blank underline (`__________`, two or more underscores).
+    BlankLine,
 }
 
 /// Tokenize normalized MTG Oracle text into a vector of span-tracked [`Token`]s.
@@ -215,6 +221,26 @@ pub fn tokenize(input: &str) -> Result<Vec<Token<'_>>, ParseError> {
                 i += 1;
                 continue;
             }
+            '%' => {
+                tokens.push(Token {
+                    kind: TokenKind::Percent,
+                    span: Span { start, end: i + 1 },
+                });
+                i += 1;
+                continue;
+            }
+            '_' if bytes.get(i + 1) == Some(&b'_') => {
+                let mut end = i + 2;
+                while end < bytes.len() && bytes[end] == b'_' {
+                    end += 1;
+                }
+                tokens.push(Token {
+                    kind: TokenKind::BlankLine,
+                    span: Span { start, end },
+                });
+                i = end;
+                continue;
+            }
             '\u{221E}' => {
                 let end = i + ch.len_utf8();
                 tokens.push(Token {
@@ -332,8 +358,42 @@ pub fn tokenize(input: &str) -> Result<Vec<Token<'_>>, ParseError> {
                     text: input[start..end].to_string(),
                 })?
             };
+            if input[end..].starts_with('½') {
+                let end_half = end + '½'.len_utf8();
+                let halves = n
+                    .checked_mul(2)
+                    .and_then(|v| v.checked_add(1))
+                    .ok_or_else(|| ParseError {
+                        span: Span {
+                            start,
+                            end: end_half,
+                        },
+                        stage: ParseStage::Lexer,
+                        message: "half-integer literal overflow".to_string(),
+                        text: input[start..end_half].to_string(),
+                    })?;
+                tokens.push(Token {
+                    kind: TokenKind::HalfNumber(halves),
+                    span: Span {
+                        start,
+                        end: end_half,
+                    },
+                });
+                i = end_half;
+                continue;
+            }
             tokens.push(Token {
                 kind: TokenKind::Number(n),
+                span: Span { start, end },
+            });
+            i = end;
+            continue;
+        }
+
+        if ch == '½' {
+            let end = i + ch.len_utf8();
+            tokens.push(Token {
+                kind: TokenKind::HalfNumber(1),
                 span: Span { start, end },
             });
             i = end;
@@ -350,8 +410,27 @@ pub fn tokenize(input: &str) -> Result<Vec<Token<'_>>, ParseError> {
         }
 
         // 6. Word (including apostrophes like `owner's`, `can't`, `you've`, `owners'`,
-        //    internal hyphens like `face-down`, `non-human`, and `and/or`).
+        //    internal hyphens like `face-down`, `non-human`, `and/or`, and dotted acronyms like `S.N.E.A.K.`).
         if ch.is_alphabetic() || ch == '\'' || ch == '\u{2019}' {
+            // Dotted acronym (`S.N.E.A.K.`, `A.B.C.`): 2+ `<UPPER>.` pairs kept as one Word token.
+            if ch.is_ascii_uppercase()
+                && bytes.get(i + 1) == Some(&b'.')
+                && bytes.get(i + 2).is_some_and(u8::is_ascii_uppercase)
+                && bytes.get(i + 3) == Some(&b'.')
+            {
+                let mut end = i;
+                while bytes.get(end).is_some_and(u8::is_ascii_uppercase)
+                    && bytes.get(end + 1) == Some(&b'.')
+                {
+                    end += 2;
+                }
+                tokens.push(Token {
+                    kind: TokenKind::Word(&input[start..end]),
+                    span: Span { start, end },
+                });
+                i = end;
+                continue;
+            }
             let mut end = i;
             while end < bytes.len() {
                 let c = input[end..].chars().next().expect("utf8");
@@ -430,19 +509,37 @@ fn scan_single_pt_delta(input: &str, start: usize) -> Option<(PtDelta, usize)> {
     };
     let pos = start + ch.len_utf8();
     let rest = &input[pos..];
-    if let Some(first) = rest.chars().next()
-        && first.eq_ignore_ascii_case(&'x')
-    {
-        let delta = if negative {
-            PtDelta::MinusX
-        } else {
-            PtDelta::PlusX
-        };
-        return Some((delta, pos + 1));
+    if let Some(first) = rest.chars().next() {
+        if first.eq_ignore_ascii_case(&'x') {
+            let delta = if negative {
+                PtDelta::MinusX
+            } else {
+                PtDelta::PlusX
+            };
+            return Some((delta, pos + 1));
+        }
+        if first.eq_ignore_ascii_case(&'y') {
+            let delta = if negative {
+                PtDelta::MinusY
+            } else {
+                PtDelta::PlusY
+            };
+            return Some((delta, pos + 1));
+        }
     }
     let mut end = pos;
     while end < input.len() && input.as_bytes()[end].is_ascii_digit() {
         end += 1;
+    }
+    if input[end..].starts_with('½') {
+        let mag: i16 = if end == pos {
+            0
+        } else {
+            input[pos..end].parse().ok()?
+        };
+        let halves = mag.checked_mul(2)?.checked_add(1)?;
+        let val = if negative { -halves } else { halves };
+        return Some((PtDelta::HalfUnits(val), end + '½'.len_utf8()));
     }
     if end == pos {
         return None;
@@ -456,6 +553,9 @@ fn scan_single_pt_delta(input: &str, start: usize) -> Option<(PtDelta, usize)> {
 #[must_use]
 pub fn parse_mana_symbol(inner: &str) -> Option<ManaSymbol> {
     let up = inner.trim().to_ascii_uppercase();
+    if matches!(up.as_str(), "½" | "1/2") {
+        return Some(ManaSymbol::HalfGeneric);
+    }
     if let Some((a, b)) = up.split_once('/') {
         if b == "P" {
             return Some(ManaSymbol::Phyrexian(Box::new(parse_mana_symbol(a)?)));
@@ -479,7 +579,13 @@ pub fn parse_mana_symbol(inner: &str) -> Option<ManaSymbol> {
         "E" => Some(ManaSymbol::Energy),
         "TK" => Some(ManaSymbol::Ticket),
         "P" => Some(ManaSymbol::Pawprint),
+        "CHAOS" => Some(ManaSymbol::Chaos),
+        "A" => Some(ManaSymbol::Acorn),
         "H" => Some(ManaSymbol::AnyPhyrexian),
+        "HR" => Some(ManaSymbol::HalfRed),
+        "∞" => Some(ManaSymbol::Infinity),
+        "D" => Some(ManaSymbol::LandDrop),
+        "Z" => Some(ManaSymbol::MulticolorSource),
         other => other.parse::<u16>().ok().map(ManaSymbol::Generic),
     }
 }

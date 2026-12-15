@@ -1,67 +1,82 @@
 import { globalStyle, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "../controls.css";
 
+const serif = '"Lora", Georgia, serif';
+
 export const panel = style({
   boxSizing: "border-box",
   width: "100%",
-  maxWidth: 705,
-  padding: "clamp(18px,5%,31px) clamp(14px,5%,33px) clamp(18px,5%,29px)",
-  border: "2px solid #c9bcaa",
-  borderRadius: 21,
-  background: "linear-gradient(124deg,#15181a,#121517 65%,#161819)",
-  color: "#f5eadb",
+  maxWidth: 520,
+  padding: "24px 26px",
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: 16,
+  background: t.glass.panel,
+  backdropFilter: t.glass.blurPanel,
+  WebkitBackdropFilter: t.glass.blurPanel,
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 244, 214, 0.16), 0 18px 46px rgba(0, 0, 0, 0.46)",
+  color: t.color.ink,
   fontFamily: t.font.face,
-  textShadow: "0 1px 2px #000a",
 });
-export const copy = style({ paddingInline: "min(2%,12px)" });
+
+export const copy = style({ paddingInline: 0 });
+
 export const title = style({
   display: "block",
   width: "fit-content",
   margin: 0,
-  font: "inherit",
-  fontSize: 48,
-  lineHeight: "1.16",
+  fontFamily: serif,
+  fontWeight: 500,
+  fontSize: 28,
+  lineHeight: 1.2,
+  color: t.color.ink,
   overflowWrap: "anywhere",
 });
+
 globalStyle(`${panel}[data-reason=unavailable] ${title}`, {
-  fontSize: 35,
-  color: "#d1c7bb",
+  fontSize: 24,
+  color: t.color.muted,
 });
-globalStyle(`${panel}[data-reason=unavailable]`, {
-  paddingTop: "clamp(18px,5%,28px)",
-});
+
 export const detail = style({
-  margin: "5px 0 0",
-  fontSize: 32,
-  lineHeight: "1.145",
+  margin: "8px 0 0",
+  fontSize: 18,
+  lineHeight: 1.45,
+  color: t.color.muted,
   overflowWrap: "anywhere",
 });
+
 export const footer = style({
-  marginTop: 25,
-  borderTop: "1px solid #8c8173",
-  padding: "27px min(2%,12px) 0",
+  marginTop: 20,
+  borderTop: "1px solid rgba(255, 244, 214, 0.12)",
+  paddingTop: 18,
 });
+
 export const back = style({
   selectors: {
     "&&": {
       minWidth: 0,
-      width: "min(205px,100%)",
-      height: 58,
-      borderRadius: 12,
-      border: "2px solid #d2c1a8",
+      width: "auto",
+      height: 40,
+      borderRadius: 10,
+      border: `1px solid ${t.color.goldEdge}`,
       fontFamily: t.font.face,
-      fontSize: 29,
-      background: "linear-gradient(165deg,#262625,#181a1b 65%,#141617)",
-      color: "#f3eadc",
-      gap: 14,
-      paddingInline: "6px 30px",
-      boxShadow: "inset 0 0 0 1px #ffffff0d,0 1px 2px #0008",
+      fontSize: 14,
+      fontWeight: 500,
+      background: t.glass.control,
+      color: t.color.ink,
+      gap: 8,
+      paddingInline: "14px 18px",
+      boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.12)",
+    },
+    "&&:enabled:hover": {
+      borderColor: t.color.gold,
+      background: t.glass.elevated,
     },
   },
 });
 
-globalStyle(`${back} span svg`, { width: 34, height: 34 });
-// Back never drops below a fingertip on touch screens.
+globalStyle(`${back} span svg`, { width: 18, height: 18 });
 globalStyle(`${back}${back}`, {
   "@media": { "(pointer: coarse)": { minHeight: "44PX" } },
 });

@@ -16,6 +16,45 @@ impl EffectWindow {
             .copied()
             .unwrap_or(0)
     }
+    /// Active maximum speed cap (CR 702.179, default 4, overridable via `MaxSpeedCap`).
+    pub fn max_speed_cap(&self) -> u8 {
+        let mut cap = 4u8;
+        for rule in &self.temporary_rules {
+            if let crate::program::TemporaryRuleKind::MaxSpeedCap(n) = rule.rule
+                && n > 0
+            {
+                cap = n;
+            }
+        }
+        for obj in self.window.cards().iter() {
+            if !matches!(
+                obj.zone(),
+                crate::object_identity::ObjectZone::Battlefield
+                    | crate::object_identity::ObjectZone::Command
+            ) {
+                continue;
+            }
+            if let Some(prog) = obj.base_program(&self.programs) {
+                for ab in prog
+                    .continuous
+                    .iter()
+                    .chain(prog.additional_battlefield_abilities.iter())
+                {
+                    if let crate::characteristics::StaticContinuousAbility::SupplementalRule {
+                        rule,
+                        ..
+                    } = ab
+                        && let crate::characteristics::SupplementalVariantRule::MaxSpeedCap(n) =
+                            rule.as_ref()
+                        && *n > 0
+                    {
+                        cap = *n;
+                    }
+                }
+            }
+        }
+        cap
+    }
     /// Owner of a pending source-free speed trigger in the APNAP order-choice domain.
     pub fn waiting_speed_trigger(&self, instance: TriggerInstanceId) -> Option<SeatId> {
         self.triggers.speed_waiting().get(&instance).copied()
@@ -31,7 +70,8 @@ impl EffectWindow {
         }
         let player = entry.controller();
         let initial = self.speed(player);
-        if !(1..4).contains(&initial) {
+        let max_speed = self.max_speed_cap();
+        if initial == 0 || initial >= max_speed {
             return Ok(());
         }
         let before = self.rules_snapshot(None)?;

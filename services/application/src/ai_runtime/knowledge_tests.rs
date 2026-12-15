@@ -1761,6 +1761,62 @@ fn hand_reveal_tracks_remaining_cards_and_invalidates_discarded_and_played_cards
 }
 
 #[test]
+fn opening_policy_uses_only_current_seat_offers_and_stops_at_four_cards() {
+    let mut cards = Vec::new();
+    for (seat, start) in [(SEAT_A, 1), (SEAT_B, 21)] {
+        for i in start..start + 12 {
+            cards.push(seed_card(
+                i,
+                seat,
+                ObjectDestination::LibraryBottom,
+                plain_land(&format!("Forest {i}")),
+            ));
+        }
+    }
+    let mut h = Harness::opening(cards);
+    let mut bottoms = Vec::new();
+    for _ in 0..16 {
+        let Some(pending) = h.state.pending_decision() else {
+            break;
+        };
+        let (actor, idle) = if pending.chooser() == SEAT_A {
+            (uuid_a(), uuid_b())
+        } else {
+            (uuid_b(), uuid_a())
+        };
+        let (inactive, _, _) = h.project_and_knowledge(idle);
+        assert!(super::opening::opening_command(&inactive).is_none());
+        let mut scope = h.scope(actor);
+        let snapshot = scope
+            .project(
+                &NativeProjectionMetadata {
+                    through_event_sequence: h.seq.into(),
+                    deadline_at: None,
+                    disclosure: NativeDisclosure::LiveParticipant,
+                },
+                &h.display,
+            )
+            .unwrap();
+        let cmd = super::opening::opening_command(&snapshot).expect("ordinary opening offer");
+        if let PlayerAction::Choose {
+            response: PlayerChoice::Objects { objects },
+            ..
+        } = &cmd.action
+        {
+            bottoms.push(objects.len());
+        }
+        let prepared = scope.propose(&cmd).expect("valid native response");
+        let candidate = prepared.into_parts().3;
+        drop(scope);
+        h.apply_candidate(candidate);
+    }
+    assert_eq!(bottoms, [1, 1, 2, 2, 3, 3]);
+    assert!(h.state.pending_decision().is_none());
+    let (playing, _, _) = h.project_and_knowledge(uuid_a());
+    assert!(super::opening::opening_command(&playing).is_none());
+}
+
+#[test]
 fn london_mulligan_bottom_is_private_to_owner_and_invalidated_on_shuffle() {
     let mut cards = Vec::new();
     let shuffle = free_instant(
@@ -1931,7 +1987,10 @@ fn morph_and_foretell_hidden_information_never_leaks_and_invalidates_prior_hand_
         ),
         "Secret Foretell Drake",
     );
-    foretell.exile_action = Some(ExileAction::Foretell(ManaCost::generic(1.into())));
+    foretell.exile_action = Some(ExileAction::Foretell {
+        price: ManaCost::generic(1.into()),
+        x_symbols: 0,
+    });
     let peek = free_instant(
         "Peek Hand",
         BodyTarget::SINGLE_OPPONENT,
@@ -1995,6 +2054,7 @@ fn morph_and_foretell_hidden_information_never_leaks_and_invalidates_prior_hand_
         source: scope.issue(NativeReference::Object(m_bf)).unwrap(),
         ability: 0,
         payment: spend_colorless(0),
+        selected_objects: Vec::new(),
     });
     let (_, view_b_turnup, state_b_turnup) = h.project_and_knowledge(uuid_b());
     assert!(!state_b_turnup.to_string().contains("Secret Foretell Drake"));

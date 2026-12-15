@@ -31,14 +31,23 @@ import {
   unreadyDispositionSchema,
   unreadyErrorsSchema,
   addAiDispositionSchema,
+  cardArtProfileSchema,
+  type LimitedDraftState,
   type RoomCommand,
 } from "@spellwake/application-contracts";
 import { DEFAULT_APPEARANCE } from "@spellwake/deck-box";
+import {
+  resolvePortraitSealId,
+  type PortraitSealId,
+} from "@spellwake/rank-emblem/spec";
 import { isTauri } from "@tauri-apps/api/core";
 import { z } from "zod";
+import type { Portrait } from "../account/account-sources";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useDeckLibrary, useOwnProfile } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
+import { isConstructedFormat } from "../data/formats";
+import { scryfallImage } from "../data/scryfall-images";
 import { inviteAddress } from "../data/room-invite";
 import type { IntentDisposition } from "../data/intent-journal";
 import {
@@ -49,11 +58,13 @@ import {
 } from "../decks/deck-sources";
 import { useInventoryGap } from "../collection/connected-inventory";
 import { inviteCandidates, inviteRefusal } from "./invite-players";
+import { readyDisposition, readySeat } from "./ready-room";
 import {
   MATCH_LABEL,
   RANDOM_DECK,
   type Departure,
   type LobbyDeck,
+  type LobbyLimitedDraft,
   type LobbyRules,
   type LobbySeat,
   type LobbySource,
@@ -93,6 +104,10 @@ const profileName = (key: string): string =>
 function refusal(errors: Errors): string {
   if ("aiQuota" in errors)
     return "You’ve used all your Advanced Bot games for today.";
+  if ("basicAiQuota" in errors)
+    return "Basic Bots are cooling down. Try again tomorrow.";
+  if ("match" in errors)
+    return "Finish your active match before starting another.";
   if ("revision" in errors) return "The lobby changed. Try again.";
   if ("deck" in errors || "decks" in errors)
     return "Choose a deck for this format.";
@@ -216,12 +231,7 @@ export function useConnectedLobby(
   const isHost = !!room && room.hostId === owner?.accountId;
   const enriched = useQuery({
     queryKey: ["room-enriched", owner?.accountId, roomId, room?.revision],
-    enabled:
-      !!owner &&
-      !!services &&
-      !!roomId &&
-      admission === "admitted" &&
-      mode === "open",
+    enabled: !!owner && !!services && !!roomId && admission === "admitted",
     refetchInterval: POLL_MS,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ signal }) => {
@@ -232,6 +242,42 @@ export function useConnectedLobby(
         signal,
       );
       return result.status === "success" ? result.data : null;
+    },
+  });
+  const enrichedSlotById = useMemo(
+    () =>
+      new Map(
+        (enriched.data?.slots ?? []).map((slot) => [slot.slotId, slot] as const),
+      ),
+    [enriched.data?.slots],
+  );
+  const slotArtIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const s of enriched.data?.slots ?? []) {
+      const parsed = cardArtProfileSchema.safeParse(s.cardArtProfile);
+      if (parsed.success) ids.add(parsed.data.printingId);
+    }
+    return [...ids].sort();
+  }, [enriched.data?.slots]);
+  const slotArtMeta = useQuery({
+    queryKey: ["lobby-seat-art", owner?.accountId, slotArtIds.join(",")],
+    enabled: !!owner && !!services && slotArtIds.length > 0,
+    staleTime: 10 * 60_000,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return new Map<string, string>();
+      const res = await services.api.cardMetadata(
+        await bearer(),
+        { printingIds: slotArtIds },
+        signal,
+      );
+      const map = new Map<string, string>();
+      if (res.status === "success") {
+        for (const p of res.data.printings) {
+          const url = scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
+          if (url) map.set(p.printingId, url);
+        }
+      }
+      return map;
     },
   });
   const lentDecks = useMemo(
@@ -287,6 +333,78 @@ export function useConnectedLobby(
       const result = await services.api.aiQuota(await bearer(), signal);
       if (result.status !== "success") return null;
       return result.data;
+    },
+  });
+  const formatKeyLower = (enriched.data?.room.formatKey ?? "").toLowerCase();
+  const isDraftCapableRoom =
+    formatKeyLower.includes("draft") ||
+    formatKeyLower.includes("cube") ||
+    formatKeyLower.includes("limited");
+  const limitedDraftQuery = useQuery<LimitedDraftState | null>({
+    queryKey: ["room-limited-draft", owner?.accountId, roomId],
+    enabled:
+      !!owner &&
+      !!services &&
+      !!roomId &&
+      admission === "admitted" &&
+      isDraftCapableRoom,
+    refetchInterval: (query) => (query.state.data ? POLL_MS : 10_000),
+    retry: 0,
+    queryFn: async ({ signal }): Promise<LimitedDraftState | null> => {
+      if (!owner || !services || !roomId) return null;
+      const result = await services.api.limitedDraft(
+        await bearer(),
+        roomId,
+        signal,
+      );
+      return result.status === "success" ? result.data : null;
+    },
+  });
+  const draftPrintingIds = useMemo(
+    () =>
+      [
+        ...new Set(
+          (limitedDraftQuery.data?.pack ?? []).map((item) => item.printingId),
+        ),
+      ].sort(),
+    [limitedDraftQuery.data?.pack],
+  );
+  const draftCardMeta = useQuery({
+    queryKey: ["room-draft-cards", owner?.accountId, draftPrintingIds],
+    enabled: !!owner && !!services && draftPrintingIds.length > 0,
+    staleTime: Infinity,
+    retry: 1,
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return new Map<string, { name: string; faceUrl: string | null }>();
+      const token = await bearer();
+      const cat = await services.api.catalogue(
+        token,
+        { definitionIds: [], printingIds: draftPrintingIds },
+        signal,
+      );
+      const out = new Map<string, { name: string; faceUrl: string | null }>();
+      if (cat.status !== "success") return out;
+      const defIds = [
+        ...new Set(cat.data.printings.map((p) => p.definitionId)),
+      ];
+      const namesByDef = new Map<string, string>();
+      if (defIds.length > 0) {
+        const defs = await services.api.catalogue(
+          token,
+          { definitionIds: defIds, printingIds: [] },
+          signal,
+        );
+        if (defs.status === "success") {
+          for (const card of defs.data.cards) namesByDef.set(card.id, card.name);
+        }
+      }
+      for (const p of cat.data.printings) {
+        out.set(p.id, {
+          name: namesByDef.get(p.definitionId) ?? "",
+          faceUrl: scryfallImage(p.externalPrintingRef, "normal"),
+        });
+      }
+      return out;
     },
   });
   const others = (detail.data?.slots.items ?? []).flatMap((slot) =>
@@ -541,13 +659,21 @@ export function useConnectedLobby(
     void chooseDeck(deckId);
   }, [room, deckId, detail.data, owner?.accountId, chooseDeck]);
 
+  const refetchRoom = detail.refetch;
+  const refreshRoom = useCallback(async () => {
+    if (!owner || !isCurrentSession(owner)) return null;
+    const latest = await refetchRoom();
+    return latest.isSuccess && isCurrentSession(owner) ? latest.data : null;
+  }, [owner, isCurrentSession, refetchRoom]);
+
   /** Ready, Not ready, force start or add an AI seat: one journaled action on this room. */
   const control = useCallback(
     (
       action: "ready" | "unready" | "force-start" | "ai",
       recoverOnly = false,
+      revision = room?.revision,
     ) => {
-      if (!room || !roomId)
+      if (!room || !roomId || !revision)
         return Promise.resolve({ state: "unknown" } as const);
       const kind: RoomActionKind =
         action === "force-start"
@@ -571,15 +697,19 @@ export function useConnectedLobby(
           ? null
           : () => ({
               requestId: crypto.randomUUID(),
-              expectedRevision: room.revision,
+              expectedRevision: revision,
             }),
         send: (token, command) =>
           api().roomControl(token, roomId, action, command),
-        lookup: (token, command) =>
-          api().roomControlDisposition(token, roomId, action, command),
+        lookup: (token, command) => {
+          const lookup = () => api().roomControlDisposition(token, roomId, action, command);
+          return action === "ready"
+            ? readyDisposition(command.expectedRevision, lookup, refreshRoom)
+            : lookup();
+        },
       });
     },
-    [room, roomId, act, api],
+    [room, roomId, act, api, refreshRoom],
   );
 
   // The room says how things stand; a started game opens the match.
@@ -630,8 +760,9 @@ export function useConnectedLobby(
   if (detail.data === null || detail.isError) return { status: "unavailable" };
   if (!detail.data || !room) return { status: "loading" };
   if (room.state === "closed") return { status: "closed" };
+  const shownRoom = detail.data;
 
-  const roomFormat = formatNames.get(room.formatId) ?? "This format";
+  const roomFormat = formatNames.get(room.formatId) ?? "";
   const profile = profiles.data?.find((p) => p.id === room.profileId) ?? null;
   const seatCount = Number(room.targetSeatCount ?? slots.length);
   const aiTierBySlot = new Map(
@@ -660,10 +791,35 @@ export function useConnectedLobby(
               }
             : "random",
         needsNewDeck: false,
-        difficulty: aiTierBySlot.get(slot.id) ?? "normal",
+        difficulty: aiTierBySlot.get(slot.id) ?? null,
       };
     }
     const isYou = slot.accountId === owner?.accountId;
+    const enrichedSlot = enrichedSlotById.get(slot.id);
+    const parsedArt = cardArtProfileSchema.safeParse(enrichedSlot?.cardArtProfile);
+    const artUrl = parsedArt.success
+      ? (slotArtMeta.data?.get(parsedArt.data.printingId) ?? null)
+      : null;
+    const seatPortrait: Portrait | null =
+      parsedArt.success && artUrl
+        ? {
+            artUrl,
+            crop: {
+              x: parsedArt.data.cropX,
+              y: parsedArt.data.cropY,
+              scale: parsedArt.data.scale,
+            },
+          }
+        : null;
+    const seatSealId: PortraitSealId = resolvePortraitSealId({
+      context: room.competitive ? "competitive" : "casual",
+      selectedBadge: enrichedSlot?.selectedBadge ?? null,
+      activePatreonTier:
+        enrichedSlot?.supporterTier ??
+        (enrichedSlot?.supporter ? "initiate" : null),
+      highestRank: enrichedSlot?.highestRank ?? null,
+      formatRank: enrichedSlot?.formatRank ?? null,
+    });
     const own = isYou
       ? ownDecks.find((deck) => deck.currentRevisionId === slot.deckRevisionId)
       : undefined;
@@ -674,8 +830,9 @@ export function useConnectedLobby(
     return {
       id: slot.id,
       kind: isYou ? "you" : "person",
-      name: isYou ? "You" : (names.get(slot.accountId ?? "") ?? "Player"),
-      portrait: null,
+      name: isYou ? "You" : (names.get(slot.accountId ?? "") ?? ""),
+      portrait: seatPortrait,
+      sealId: seatSealId,
       isHost: slot.accountId === room.hostId,
       isReady: slot.ready,
       deck: isYou
@@ -714,16 +871,74 @@ export function useConnectedLobby(
       difficulty: null,
     });
   const yourSeat = seats.find((seat) => seat.kind === "you");
+  const enrichedRoom = enriched.data?.room ?? null;
   const rules: LobbyRules = {
     format: roomFormat,
-    tableRules: profile ? profileName(profile.key) : "Table rules",
+    tableRules: profile ? profileName(profile.key) : "",
     players: seatCount,
     match: MATCH_LABEL[room.structure],
-    planechase: null,
-    influence: null,
+    planechase: enrichedRoom ? enrichedRoom.planechaseEnabled : null,
+    influence: enrichedRoom
+      ? enrichedRoom.rangeOfInfluence === null
+        ? "All"
+        : String(enrichedRoom.rangeOfInfluence)
+      : null,
     allowCustomCards: room.allowCustomCards ?? false,
     shareHostDecks: room.shareHostDecks ?? false,
   };
+  const limitedDraft: LobbyLimitedDraft | null = limitedDraftQuery.data
+    ? {
+        draftId: limitedDraftQuery.data.draftId,
+        step: limitedDraftQuery.data.step,
+        complete: limitedDraftQuery.data.complete,
+        picked: limitedDraftQuery.data.picked,
+        pack: limitedDraftQuery.data.pack.map((item) => {
+          const meta = draftCardMeta.data?.get(item.printingId);
+          return {
+            itemId: item.itemId,
+            printingId: item.printingId,
+            name: meta?.name ?? "",
+            faceUrl: meta?.faceUrl ?? null,
+          };
+        }),
+        poolCount: limitedDraftQuery.data.pool.length,
+        pickCard: async (itemId) => {
+          const current = limitedDraftQuery.data;
+          if (!current) return failed(COULDNT);
+          const res = await api()
+            .pickLimitedDraftCard(await bearer(), roomId, {
+              draftId: current.draftId,
+              step: current.step,
+              itemId,
+              requestId: crypto.randomUUID(),
+            })
+            .catch(() => null);
+          if (res?.status !== "success") {
+            return failed(
+              res?.status === "fail" ? refusal(res.data) : COULDNT,
+            );
+          }
+          await queries.invalidateQueries({
+            queryKey: ["room-limited-draft", owner?.accountId, roomId],
+          });
+          return succeeded(undefined);
+        },
+        sealPool: async () => {
+          const res = await api()
+            .sealLimitedDraftPool(await bearer(), roomId)
+            .catch(() => null);
+          if (res?.status !== "success") {
+            return failed(
+              res?.status === "fail" ? refusal(res.data) : COULDNT,
+            );
+          }
+          await queries.invalidateQueries({
+            queryKey: ["room-limited-draft", owner?.accountId, roomId],
+          });
+          return succeeded(undefined);
+        },
+      }
+    : null;
   const phase: Phase =
     room.state === "started"
       ? "started"
@@ -821,8 +1036,9 @@ export function useConnectedLobby(
     },
     reloadDecks: () => void library.refetch(),
     chooseDeck,
-    setReady: async (ready) =>
-      settle(await control(ready ? "ready" : "unready")),
+    setReady: async (ready) => settle(ready
+      ? await readySeat(shownRoom, refreshRoom, revision => control("ready", false, revision))
+      : await control("unready")),
     start: isHost ? () => startGame(false) : null,
     checkStart: () => void startGame(true),
     setController: isHost
@@ -904,6 +1120,7 @@ export function useConnectedLobby(
           displayUnlimited: aiQuotaQuery.data.displayUnlimited,
           dailyLimit: aiQuotaQuery.data.dailyLimit,
           remainingToday: aiQuotaQuery.data.remainingToday,
+          basicCooldown: aiQuotaQuery.data.basicCooldown,
           requiredAdvanced: seats.filter(
             (seat) => seat.kind === "ai" && seat.difficulty === "advanced",
           ).length,
@@ -949,7 +1166,12 @@ export function useConnectedLobby(
     rulesChoices:
       isHost && configuration.data && profiles.data
         ? {
-            formats: [roomFormat],
+            formats:
+              !room.competitive && formatNames.size > 0
+                ? [...formatNames.values()]
+                    .filter((name) => isConstructedFormat(name))
+                    .sort((a, b) => a.localeCompare(b))
+                : [roomFormat],
             tableRules: profiles.data
               .filter(
                 (p) =>
@@ -960,8 +1182,8 @@ export function useConnectedLobby(
               .map((p) => profileName(p.key)),
             players: [seatCount],
             matches: ["Single game", "Best of three"],
-            planechase: false,
-            influences: [],
+            planechase: !room.competitive,
+            influences: !room.competitive ? ["1", "2", "3", "4", "5"] : [],
             allowCustomCards: mode === "open" && !room.competitive,
             shareHostDecks: mode === "open" && !room.competitive,
             canEnableSupporterOptions: ownProfile.data?.supporter ?? false,
@@ -977,22 +1199,55 @@ export function useConnectedLobby(
             if (!chosen || !config) return failed(COULDNT);
 
             let currentRevision = room.revision;
-            const customChanged =
-              Boolean(next.allowCustomCards) !==
-                Boolean(room.allowCustomCards) ||
-              Boolean(next.shareHostDecks) !== Boolean(room.shareHostDecks);
-            if (customChanged && mode === "open" && !room.competitive) {
+            const nextFormatEntry = [...formatNames.entries()].find(
+              ([, label]) => label === next.format,
+            );
+            const nextFormatId = nextFormatEntry?.[0] ?? room.formatId;
+            const parsedInfluence =
+              next.influence !== null && next.influence !== "All"
+                ? Number.parseInt(next.influence, 10)
+                : null;
+            const validInfluence =
+              parsedInfluence !== null &&
+              Number.isInteger(parsedInfluence) &&
+              parsedInfluence >= 1 &&
+              parsedInfluence <= 5
+                ? parsedInfluence
+                : undefined;
+            const optionsChanged =
+              !room.competitive &&
+              (nextFormatId !== room.formatId ||
+                (next.planechase !== null &&
+                  next.planechase !==
+                    (enrichedRoom?.planechaseEnabled ?? false)) ||
+                (validInfluence !== undefined &&
+                  validInfluence !== (enrichedRoom?.rangeOfInfluence ?? null)) ||
+                Boolean(next.allowCustomCards) !==
+                  Boolean(room.allowCustomCards) ||
+                Boolean(next.shareHostDecks) !== Boolean(room.shareHostDecks));
+            if (optionsChanged) {
               const optRes = await api()
                 .updateRoomOptions(await bearer(), roomId, {
-                  allowCustomCards: Boolean(next.allowCustomCards),
-                  shareHostDecks: Boolean(next.shareHostDecks),
+                  ...(nextFormatId !== room.formatId
+                    ? { formatId: nextFormatId }
+                    : {}),
+                  ...(next.planechase !== null
+                    ? { planechaseEnabled: next.planechase }
+                    : {}),
+                  ...(validInfluence !== undefined
+                    ? { rangeOfInfluence: validInfluence }
+                    : {}),
+                  ...(mode === "open"
+                    ? {
+                        allowCustomCards: Boolean(next.allowCustomCards),
+                        shareHostDecks: Boolean(next.shareHostDecks),
+                      }
+                    : {}),
                 })
                 .catch(() => null);
               if (!optRes || optRes.status !== "success") {
                 return failed(
-                  optRes?.status === "fail"
-                    ? (Object.values(optRes.data)[0] ?? COULDNT)
-                    : COULDNT,
+                  optRes?.status === "fail" ? refusal(optRes.data) : COULDNT,
                 );
               }
               currentRevision = optRes.data.room.revision;
@@ -1004,7 +1259,7 @@ export function useConnectedLobby(
             const structuralChanged =
               chosen.id !== room.profileId ||
               next.match !== MATCH_LABEL[room.structure];
-            if (!structuralChanged && customChanged) {
+            if (!structuralChanged && optionsChanged) {
               return succeeded(undefined);
             }
 
@@ -1032,6 +1287,7 @@ export function useConnectedLobby(
         : null,
     findPlayers: isHost ? findPlayers : null,
     invite: isHost ? invite : null,
+    limitedDraft,
     // A copied address must open in a browser, which an installed app's own address cannot.
     inviteLink:
       isHost && !isTauri()

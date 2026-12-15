@@ -1,5 +1,5 @@
 import { ChevronDown, CircleUserRound, MessageSquare } from "lucide-react";
-import coin from "../../../../assets/ui-study/coin.svg?inline";
+import coin from "../../../play/public/coin.webp?inline";
 import "./review-header.css";
 
 const destinations = {

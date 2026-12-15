@@ -1,0 +1,901 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/wave7-deaths-shadow-menace-lure-unlife-infect-protection",
+  "title": "Wave 7 Combat & SBA: Deaths Shadow Simultaneous Damage, Menace+Lure, Goad vs Propaganda, Stomp vs Swans, Phyrexian Unlife Overkill, Infect vs Indestructible, Deathtouch vs Planeswalker",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "508.1d",
+        "summary": "Players are never required to pay optional attack costs to satisfy a requirement."
+      },
+      {
+        "rule": "509.1b",
+        "summary": "Blocking restrictions cannot be violated even to satisfy blocking requirements."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All combat damage in a combat damage step is dealt simultaneously."
+      },
+      {
+        "rule": "615.12",
+        "summary": "Effects saying damage cant be prevented override Swans prevention."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owners graveyard as an SBA even if indestructible."
+      },
+      {
+        "rule": "704.5h",
+        "summary": "Deathtouch lethal damage SBA applies only to creatures, not noncreature planeswalkers."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for deaths-shadow-survives-simultaneous-combat-damage, menace-plus-lure-one-blocker-illegal, goad-vs-propaganda-zero-attackers-legal, stomp-damage-cant-be-prevented-beats-swans, phyrexian-unlife-single-hit-overkill-zero-poison, infect-kills-indestructible-darksteel-colossus, deathtouch-nonfatal-against-planeswalker."
+  },
+  "required_capabilities": [
+    "combat.goad-tax",
+    "combat.infect",
+    "combat.menace-lure",
+    "combat.simultaneous-damage",
+    "sba.planeswalker-loyalty"
+  ],
+  "cards": {
+    "shadow": {
+      "name": "Death's Shadow",
+      "oracle_id": "e08722b3-0f79-4c82-b298-603e04a37857",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Avatar",
+      "oracle_text": "This creature gets -X/-X, where X is your life total.",
+      "power": "13",
+      "toughness": "13"
+    },
+    "bear": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "wurm": {
+      "name": "Craw Wurm",
+      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Wurm",
+      "oracle_text": "",
+      "power": "6",
+      "toughness": "4"
+    },
+    "brute": {
+      "name": "Boggart Brute",
+      "oracle_id": "880793a2-84b0-4ae1-9bb8-6e942e3dc723",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "Menace (This creature can't be blocked except by two or more creatures.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "lure": {
+      "name": "Lure",
+      "oracle_id": "7a7425ba-4478-4bc4-855f-abf947ea4fa2",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nAll creatures able to block enchanted creature do so."
+    },
+    "propaganda": {
+      "name": "Propaganda",
+      "oracle_id": "ea9709b6-4c37-4d5a-b04d-cd4c42e4f9dd",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "decorum": {
+      "name": "Disrupt Decorum",
+      "oracle_id": "9b084cd4-cc21-4f3a-9ac5-1e1160a31aa6",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Goad all creatures you don't control. (Until your next turn, those creatures attack each combat if able and attack a player other than you if able.)"
+    },
+    "stomp": {
+      "name": "Bonecrusher Giant // Stomp",
+      "oracle_id": "d6d72f5f-8f5d-4180-b514-f22ff5482902",
+      "mana_cost": "{2}{R} // {1}{R}",
+      "type_line": "Creature — Giant // Instant — Adventure",
+      "oracle_text": "Whenever this creature becomes the target of a spell, this creature deals 2 damage to that spell's controller.\n//\nDamage can't be prevented this turn. Stomp deals 2 damage to any target.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "swans": {
+      "name": "Swans of Bryn Argoll",
+      "oracle_id": "b187aeeb-5cf5-4b73-a3ef-f39188d2ba33",
+      "mana_cost": "{2}{W/U}{W/U}",
+      "type_line": "Creature — Bird Spirit",
+      "oracle_text": "Flying\nIf a source would deal damage to this creature, prevent that damage. The source's controller draws cards equal to the damage prevented this way.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "unlife": {
+      "name": "Phyrexian Unlife",
+      "oracle_id": "6598d988-d60e-4441-88b6-8d0995c4675a",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "You don't lose the game for having 0 or less life.\nAs long as you have 0 or less life, all damage is dealt to you as though its source had infect. (Damage is dealt to you in the form of poison counters.)"
+    },
+    "blightsteel": {
+      "name": "Blightsteel Colossus",
+      "oracle_id": "e80772e2-8623-4094-81a2-70828b2b151c",
+      "mana_cost": "{12}",
+      "type_line": "Artifact Creature — Phyrexian Golem",
+      "oracle_text": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "darksteel": {
+      "name": "Darksteel Colossus",
+      "oracle_id": "1b09d0cf-403c-4a15-aeee-602a1bdaf0c1",
+      "mana_cost": "{11}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "jace": {
+      "name": "Jace Beleren",
+      "oracle_id": "cc2b6e58-2d6f-495e-95f3-9496105c4cba",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Each player draws a card.\n−1: Target player draws a card.\n−10: Target player mills twenty cards."
+    },
+    "rats": {
+      "name": "Typhoid Rats",
+      "oracle_id": "d6ee6cc1-902d-4f56-afa5-6fa4813bfbbc",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Rat",
+      "oracle_text": "Deathtouch (Any amount of damage this deals to a creature is enough to destroy it.)",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "deaths-shadow-survives-simultaneous-combat-damage",
+      "name": "Deaths Shadow (3/3 at 10 life) blocks a 6/4 while P1 takes 6 unblocked, surviving as 9/9 with 6 damage",
+      "summary": "Combat damage is dealt simultaneously (CR 510.2): P1 drops from 10 to 4 life so Deaths Shadow becomes 9/9 with 6 damage marked before SBAs run.",
+      "rules": [
+        "510.2",
+        "613.4c",
+        "704.3",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 10
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p2",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "shadow",
+            "card": "shadow",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wurm1",
+            "card": "wurm",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wurm2",
+            "card": "wurm",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p2",
+            "targets": [
+              "wurm1->p1",
+              "wurm2->p1"
+            ],
+            "description": "P2 attacks P1 with both Craw Wurms (6/4)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p1",
+            "source": "shadow",
+            "target": "wurm1",
+            "description": "P1 blocks wurm1 with Deaths Shadow (currently 3/3) and lets wurm2 through."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p2",
+            "description": "Combat damage resolves simultaneously."
+          },
+          "checkpoint": {
+            "id": "shadow-survives-9-9-with-6-dmg",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 4
+              },
+              {
+                "kind": "object-zone",
+                "object": "shadow",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "shadow",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "shadow",
+                "damage": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deaths-shadow-survives-simultaneous-combat-damage",
+          "rules": [
+            "510.2",
+            "613.4c",
+            "704.3",
+            "704.5g"
+          ],
+          "description": "Combat damage is dealt simultaneously (CR 510.2): P1 drops from 10 to 4 life so Deaths Shadow becomes 9/9 with 6 damage marked before SBAs run."
+        }
+      ]
+    },
+    {
+      "id": "menace-plus-lure-one-blocker-illegal",
+      "name": "Menace + Lure with only 1 defending creature: 0 blockers is legal",
+      "summary": "Blocking requirements (Lure) never override blocking restrictions (Menace, CR 509.1b-c).",
+      "rules": [
+        "509.1b",
+        "509.1c",
+        "702.110b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "brute",
+            "card": "brute",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lure",
+            "card": "lure",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "brute"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "targets": [
+              "brute->p2"
+            ],
+            "description": "P1 attacks P2 with Lure-enchanted Boggart Brute (Menace)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p2",
+            "description": "P2 legally declares 0 blockers because 1 blocker violates Menace."
+          },
+          "checkpoint": {
+            "id": "brute-unblocked",
+            "assertions": [
+              {
+                "kind": "combat-blocked-status",
+                "object": "brute",
+                "blocked": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "menace-plus-lure-one-blocker-illegal",
+          "rules": [
+            "509.1b",
+            "509.1c",
+            "702.110b"
+          ],
+          "description": "Blocking requirements (Lure) never override blocking restrictions (Menace, CR 509.1b-c)."
+        }
+      ]
+    },
+    {
+      "id": "goad-vs-propaganda-zero-attackers-legal",
+      "name": "Goaded creature does not have to pay Propaganda tax to attack",
+      "summary": "Under CR 508.1d, a player is never forced to pay an optional attack tax even with floating mana.",
+      "rules": [
+        "508.1d",
+        "701.38b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "decorum",
+            "card": "decorum",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "prop",
+            "card": "propaganda",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p2_land_1",
+            "card": "island",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p2_land_2",
+            "card": "island",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "decorum",
+            "description": "P1 casts Disrupt Decorum to goad P2s Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Disrupt Decorum resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "p2",
+            "phase": "DECLARE_ATTACKERS",
+            "description": "Advance to P2s Declare Attackers step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p2",
+            "targets": [],
+            "description": "P2 declines to pay Propaganda and declares 0 attackers."
+          },
+          "checkpoint": {
+            "id": "p2-declines-propaganda-attack",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bear",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "goad-vs-propaganda-zero-attackers-legal",
+          "rules": [
+            "508.1d",
+            "701.38b"
+          ],
+          "description": "Under CR 508.1d, a player is never forced to pay an optional attack tax even with floating mana."
+        }
+      ]
+    },
+    {
+      "id": "stomp-damage-cant-be-prevented-beats-swans",
+      "name": "Stomp prevents Swans of Bryn Argoll damage prevention (2 damage marked, 0 cards drawn)",
+      "summary": "CR 615.12: Damage cant be prevented stops Swans prevention effect so damage is dealt normally and no cards are drawn.",
+      "rules": [
+        "615.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "swans",
+            "card": "swans",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "giant",
+            "card": "stomp",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "giant",
+            "target": "swans",
+            "description": "P1 casts the adventure Stomp targeting Swans of Bryn Argoll."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Stomp resolves."
+          },
+          "checkpoint": {
+            "id": "swans-takes-2-p1-draws-0",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "swans",
+                "damage": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stomp-damage-cant-be-prevented-beats-swans",
+          "rules": [
+            "615.12"
+          ],
+          "description": "CR 615.12: Damage cant be prevented stops Swans prevention effect so damage is dealt normally and no cards are drawn."
+        }
+      ]
+    },
+    {
+      "id": "phyrexian-unlife-single-hit-overkill-zero-poison",
+      "name": "Phyrexian Unlife at 5 life taking 11 damage in one hit drops to -6 life with 0 poison",
+      "summary": "Damage dealt while life is positive is dealt as life loss even if it drops life below 0 (0 poison counters).",
+      "rules": [
+        "120.3",
+        "704.5a",
+        "704.5c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 5
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p2",
+        "turn_number": 6,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "unlife",
+            "card": "unlife",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "colossus",
+            "card": "darksteel",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p2",
+            "targets": [
+              "colossus->p1"
+            ],
+            "description": "P2 attacks P1 with 11/11 Darksteel Colossus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p1",
+            "description": "P1 declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p2",
+            "description": "Darksteel Colossus deals 11 combat damage."
+          },
+          "checkpoint": {
+            "id": "p1-at-neg6-zero-poison-alive",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": -6
+              },
+              {
+                "kind": "object-counters",
+                "object": "p1",
+                "counter": "poison",
+                "count": 0
+              },
+              {
+                "kind": "player-alive",
+                "player": "p1",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phyrexian-unlife-single-hit-overkill-zero-poison",
+          "rules": [
+            "120.3",
+            "704.5a",
+            "704.5c"
+          ],
+          "description": "Damage dealt while life is positive is dealt as life loss even if it drops life below 0 (0 poison counters)."
+        }
+      ]
+    },
+    {
+      "id": "infect-kills-indestructible-darksteel-colossus",
+      "name": "Blightsteel Colossus Infect kills Indestructible Darksteel Colossus via eleven -1/-1 counters",
+      "summary": "Infect deals damage to creatures as -1/-1 counters; 0 toughness kills Darksteel Colossus via CR 704.5f despite Indestructible.",
+      "rules": [
+        "120.3d",
+        "702.90b",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 8,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "blight",
+            "card": "blightsteel",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dark",
+            "card": "darksteel",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "targets": [
+              "blight->p2"
+            ],
+            "description": "P1 attacks with Blightsteel Colossus."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p2",
+            "source": "dark",
+            "target": "blight",
+            "description": "P2 blocks with Darksteel Colossus."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p1",
+            "description": "Combat damage is dealt."
+          },
+          "checkpoint": {
+            "id": "darksteel-shuffled-out-of-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dark",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blight",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "infect-kills-indestructible-darksteel-colossus",
+          "rules": [
+            "120.3d",
+            "702.90b",
+            "704.5f"
+          ],
+          "description": "Infect deals damage to creatures as -1/-1 counters; 0 toughness kills Darksteel Colossus via CR 704.5f despite Indestructible."
+        }
+      ]
+    },
+    {
+      "id": "deathtouch-nonfatal-against-planeswalker",
+      "name": "1/1 Deathtouch creature attacking 3-loyalty Jace removes only 1 loyalty (Jace survives)",
+      "summary": "CR 704.5h Deathtouch lethal damage SBA applies only to creatures; noncreature planeswalkers lose loyalty equal to damage dealt.",
+      "rules": [
+        "120.3c",
+        "306.8",
+        "704.5h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "rats",
+            "card": "rats",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jace",
+            "card": "jace",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 3
+            }
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "p1",
+            "targets": [
+              "rats->jace"
+            ],
+            "description": "P1 attacks Jace Beleren with 1/1 Deathtouch Typhoid Rats."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "p2",
+            "description": "P2 declares no blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "p1",
+            "description": "Typhoid Rats deals 1 damage to Jace."
+          },
+          "checkpoint": {
+            "id": "jace-survives-at-2-loyalty",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "jace",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counter": "loyalty",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deathtouch-nonfatal-against-planeswalker",
+          "rules": [
+            "120.3c",
+            "306.8",
+            "704.5h"
+          ],
+          "description": "CR 704.5h Deathtouch lethal damage SBA applies only to creatures; noncreature planeswalkers lose loyalty equal to damage dealt."
+        }
+      ]
+    }
+  ]
+}

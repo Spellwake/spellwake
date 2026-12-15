@@ -1,11 +1,24 @@
 import type {
+  DeveloperCard,
   PlayerCommand,
+  PlayerChoicePage,
+  PlayerChoiceQuery,
+  TableOpening,
+  AppearanceSelection,
   PlayerSnapshot,
 } from "@spellwake/application-contracts";
+import type { PortraitSealId } from "@spellwake/rank-emblem/spec";
+import type { Portrait } from "../account/account-sources";
 import type { SourceGap } from "../decks/deck-sources";
 import type { CastOffer } from "./cast-draft";
+import type { MatchPrints } from "./match-prints";
 import type { PrintedModes } from "./printed-modes";
 import type { SideboardCard } from "./sideboard";
+
+export type SeatBadgeDisplay = {
+  portrait: Portrait | null;
+  sealId: PortraitSealId;
+};
 
 export type MatchActionCommand = PlayerCommand["action"];
 
@@ -73,6 +86,13 @@ export type MatchSeries = {
 export type Sideboard = {
   /** The deck as the next game would use it; null while it is read. */
   cards: readonly SideboardCard[] | null;
+  /** The owner's exact printings, including cards not on the battlefield. */
+  prints?: MatchPrints;
+  fixedSize?: boolean;
+  edit?: () => void;
+  retryRead?: () => void;
+  /** Retry only the qualified reply for this prepared match list. */
+  retryStart?: () => void;
   /** The fewest cards the main deck may hold: as many as it began the match with. */
   minimumMain: number;
   /** Saves the list and starts the next game with it. */
@@ -84,13 +104,36 @@ export type Sideboard = {
 
 export type MatchSource =
   | { status: SourceGap | "idle" }
+  | { status: "canceled"; onLeave: () => void }
+  | {
+      status: "opening";
+      structure?: string | undefined;
+      formatName?: string | undefined;
+      matchId: string;
+      opening: TableOpening;
+      viewerSeatId?: string | undefined;
+      seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
+      refresh: () => void;
+      onLeave: () => void;
+    }
   | {
       status: "ready";
       matchId: string | null;
       gameId: string;
+      /** Display format name (e.g. "Commander", "Modern") when resolved. */
+      formatName?: string;
+      /** True for single-game matches (BO1 / Commander), false for multi-game series (BO3/BO5). */
+      isSingleGame?: boolean;
       snapshot: PlayerSnapshot;
+      opening?: TableOpening;
+      seatPets?: ReadonlyMap<string, string>;
+      seatAppearances?: ReadonlyMap<string, AppearanceSelection>;
       seatNames: ReadonlyMap<string, string>;
-      artByPrintingId: ReadonlyMap<string, string>;
+      /** Human opponents seated at this match (excluding self and AI bots), for private reporting. */
+      humanOpponents?: ReadonlyArray<{ accountId: string; username: string }>;
+      /** Human seat portraits and resolved portrait seals (format-specific rank in competitive matches). */
+      seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
+      prints: MatchPrints;
       /** Rendered 300-DPI card face blob URLs for revealed Open Play custom cards, keyed by revision ID. */
       customFaceByRevisionId?: ReadonlyMap<string, string>;
       /** Card pictures by card name, for a table whose cards have no printing. */
@@ -103,6 +146,8 @@ export type MatchSource =
        */
       castOffers?: readonly CastOffer[];
       connectionState: MatchConnectionState;
+      /** Most recent confirmed stream activity, including idle keepalives. */
+      lastServerSyncAtMs?: number;
       /** Set once the game is over. Absent or null while it is being played. */
       result?: GameResult | null;
       /** Set with `result` where the game was one of a match of several. */
@@ -110,7 +155,9 @@ export type MatchSource =
       commandPending: boolean;
       commandError: string | null;
       dismissCommandError: () => void;
-      sendAction: (action: MatchActionCommand) => Promise<void>;
+      sendAction: (action: MatchActionCommand, onAccepted?: () => void) => Promise<void>;
+      searchChoices?: (request: PlayerChoiceQuery, text: string, signal: AbortSignal) => Promise<PlayerChoicePage | null>;
+      developerCards?: (query: string, random: boolean, signal?: AbortSignal) => Promise<DeveloperCard[] | null>;
       chooseOpening: ((playFirst: boolean) => Promise<void>) | null;
       chat: {
         messages: readonly MatchChatEntry[];

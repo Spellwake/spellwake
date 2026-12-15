@@ -4,7 +4,7 @@ import {
   ListingItemSummary,
   type ListingItem,
 } from "@spellwake/ui";
-import coin from "../../../assets/ui-study/coin.svg?inline";
+import coin from "../../play/public/coin.webp?inline";
 import { ReferenceArtwork, type ArtworkCrop } from "./ReferenceArtwork";
 import { references, type View } from "./references";
 import type { ControlUse } from "./UsageMap";

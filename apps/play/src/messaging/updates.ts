@@ -6,7 +6,12 @@ import { z } from "zod";
 
 /** What an update is about, where the app knows; anything else is shown as sent. */
 export type UpdateKind =
-  "trade-offer" | "trade-accepted" | "sold" | "game-invite" | "other";
+  | "trade-offer"
+  | "trade-accepted"
+  | "sold"
+  | "game-invite"
+  | "crucible-update"
+  | "other";
 
 /** One update as the Updates thread shows it. */
 export type Update = {
@@ -18,6 +23,8 @@ export type Update = {
   sourceRef: string;
   /** Who sent a game invitation; null for every other update. */
   fromId: string | null;
+  /** Table invitations use the event confirmation, never the legacy room join. */
+  eventId?: string;
   /** Unread when it was read from the server; stays so for the visit that marks it. */
   isNew: boolean;
 };
@@ -26,6 +33,7 @@ const KIND: Record<string, UpdateKind> = {
   trade_offer: "trade-offer",
   trade_accepted: "trade-accepted",
   market_sold: "sold",
+  crucible_update: "crucible-update",
 };
 
 /** A game invitation's line before, or without, its sender's name. */
@@ -33,6 +41,10 @@ export const GAME_INVITE = "You’re invited to a game";
 /** A game invitation names its lobby and its host instead of a line to show. */
 const gameInviteSchema = z.object({
   roomId: identifierSchema,
+  invitedBy: identifierSchema,
+});
+const tableInviteSchema = z.object({
+  eventId: identifierSchema,
   invitedBy: identifierSchema,
 });
 function gameInvite(body: string): z.infer<typeof gameInviteSchema> | null {
@@ -53,7 +65,21 @@ export function updates(items: readonly unknown[]): Update[] {
     const parsed = notificationSchema.safeParse(item);
     if (!parsed.success) return [];
     const { id, sourceKind, sourceRef, body, readAt } = parsed.data;
+    // Direct messages have their own threads & unread counters; never leak into Updates.
+    if (sourceKind === "dm_message") return [];
     const isNew = readAt === null;
+    if (sourceKind === "event_invite") {
+      try {
+        const table = tableInviteSchema.parse(JSON.parse(body));
+        if (table.eventId !== sourceRef) return [];
+        return [{
+          id, kind: "game-invite", text: GAME_INVITE, sourceRef,
+          fromId: table.invitedBy, eventId: table.eventId, isNew,
+        }];
+      } catch {
+        return [];
+      }
+    }
     if (sourceKind === "room_invite") {
       // One that names no lobby is still shown, and leads nowhere.
       const invite = gameInvite(body);
@@ -109,13 +135,18 @@ export type UpdateTarget =
   | { to: "trade"; tradeId: string }
   | { to: "listings" }
   | { to: "game"; roomId: string }
+  | { to: "table"; eventId: string }
+  | { to: "crucible" }
   | null;
 export function targetOf(update: Update): UpdateTarget {
+  if (update.kind === "game-invite" && update.eventId)
+    return { to: "table", eventId: update.eventId };
   if (update.kind === "game-invite")
     return { to: "game", roomId: update.sourceRef };
   if (update.kind === "trade-offer" || update.kind === "trade-accepted")
     return { to: "trade", tradeId: update.sourceRef };
   if (update.kind === "sold") return { to: "listings" };
+  if (update.kind === "crucible-update") return { to: "crucible" };
   return null;
 }
 

@@ -14,7 +14,7 @@ tests/
     matchmaking/suite.json         # Active: intents, formats, lobbies, rooms, invitations
     predictions/suite.json         # Active: price ingestion, orders, publication, resolution
     market/suite.json              # Active: listings, trades, pack shop, inventory
-    cosmetics/suite.json           # Active (partial): card-backs, sleeves, dice, playmats; pets unqualified
+    cosmetics/suite.json           # Active: card backs, sleeves, dice, playmats and pets
     account-auth/suite.json        # Active: sign-in-and-sessions, onboarding-and-profile, account-deletion
     decks-collection/suite.json    # Active: deck-shelf-and-builder, deck-import, card-collection, pack-opening
     custom-cards/suite.json        # Active: compiler-and-ast, studio-and-vault, export-and-import, patron-play-gate
@@ -23,7 +23,7 @@ tests/
     rendering/suite.json           # Active: 3d-tabletop (WebGL2 benchmark), ui-responsive (12x3), component-gallery
     oracle-parser/suite.json       # Automated daily Scryfall polling + real-card semantic suite
     rules-engine/
-      suite.json                   # Hold full suite until engine completes; regression checks + benchmarks
+      suite.json                   # Active: unit/layer tests, Stage 3 E2E suites, soak fuzz, and interaction benchmarks
       benchmarks/
         schema.json                # JSON Schema for declarative MTG rules interaction benchmarks
         casting-and-costs/
@@ -135,7 +135,7 @@ tests/
 Honesty invariants enforced across all suites and badges:
 
 1. A command that runs zero tests never reports green; it degrades to `unknown`.
-2. Unqualified domains or subdomains (such as `cosmetics` -> `pets`) never render green; domains with an unqualified subdomain degrade to `local-partial` (yellow) while surfacing the exact gap in `unqualifiedSubdomains`.
+2. Unqualified domains or subdomains never render green; domains with an unqualified subdomain degrade to `local-partial` (yellow) while surfacing the exact gap in `unqualifiedSubdomains`.
 3. Preemptive rules benchmarks with `execution_status: "pending-engine"` are validated strictly against `schema.json`, counted honestly as pending, and never marked `passing` without an execution receipt.
 
 ## Common Commands
@@ -176,8 +176,45 @@ Run the suite/registry/benchmark validator unit tests:
 python3 -m unittest discover -s tests/catalogue -p 'test_*.py'
 ```
 
+## AI Deck Pool Ingestion, Reconciliation & Lending Edge-Case Suites
+
+Dynamic AI deck ingestion (`EDHREC`, `MTGJSON v5`, `MTGTop8`, `MTGGoldfish`, and `Archidekt`), deterministic Commander bracket floors, legality pruning/reconciliation, multi-format pool querying (`select_ai_pool_deck`), and host-to-AI deck lending are covered across both Rust unit tests and transactional Postgres 17 SQL suites (registered in `tests/domains/ai/suite.json`):
+
+```sh
+# Rust parser, bracket floor, and pool selector unit tests
+cargo test --locked --manifest-path services/application/Cargo.toml --lib automation_sync::ai_pool
+cargo test --locked --manifest-path services/application/Cargo.toml --lib ai_system_pool
+cargo test --locked --manifest-path services/application/Cargo.toml --lib commander_brackets
+
+# Postgres 17 transactional SQL edge-case suites (rolled back automatically)
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f services/application/supabase/tests/ai_deck_pool_edge_cases.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f services/application/supabase/tests/event_bot_lending.sql
+```
+
+Coverage includes:
+- Malformed JSONB cast safety (`import_ai_pool_deck_v2`, `select_ai_pool_deck`) and SQL privilege / `SECURITY DEFINER` `search_path` checks.
+- Card-name normalization (diacritics, smart quotes, single-slash split cards, exact-name vs. DFC front-face priority, trailing backslash safety).
+- Commander, Partner, Background, Planeswalker, DFC front-face, Pauper Commander rarity, Oathbreaker Planeswalker-only color identity, Tiny Leaders Reborn MV<=3 (fail-closed on `NULL`), Canadian Highlander 10-point manifest enforcement and points-revision pruning, Vintage restricted 1-of, and Oracle copy-limit exceptions.
+- Deterministic Commander bracket floor clamping (Game Changers, MLD, extra turns, tutors, 2-card combos), pinned Commander legality reconciliation (`reconcile_ai_system_pool_legality`), `stage2_playable` deactivation, colorless `colorIdentity: []` filtering, UB toggles, Collection Welcome tier guards, and multi-bot host deck lending precedence without commander collisions.
+
 ## Adding a New Rules Engine Interaction Benchmark
 
 1. Pick or create a `kebab-case` category folder under `tests/domains/rules-engine/benchmarks/` (for example, `layers-and-sagas/`, `stack-and-priority/`, `replacement-effects/`, `copy-effects/`, `combat-and-sba/`).
 2. Add `<interaction-slug>.benchmark.json` matching `tests/domains/rules-engine/benchmarks/schema.json` with verified Scryfall `oracle_id`s, pinned MTG Comprehensive Rules citations, and alphabetically sorted `required_capabilities`.
 3. Run `python3 scripts/rules_benchmarks.py --list` to verify schema compliance, CR citations, card references, and invariants.
+
+### Running reported-card regressions
+
+Run the complete reported-card category from the repository root:
+
+```sh
+python scripts/rules_benchmarks.py --category reported-cards --run-card-cases --list --output reported-card-results.json
+```
+
+Each result identifies the card, the precise interaction, its public source, and the native test. A failure identifies whether compilation stopped the case or a scenario assertion failed, and includes the native diagnostic. Exit code 1 means a scenario failed or the run could not be validated. An incomplete native run leaves the cases blocked. Without `--run-card-cases`, the registry command lists the native cases as ready. Domain health executes them on pushes, pull requests and the daily schedule, and includes the results in its archived JSON.
+
+To add another regression, pin the card's Oracle faces in `domains/rules-engine/benchmarks/reported-cards/oracle-faces.json`, add a named Rust test to the adjacent `gameplay.rs`, and register the test, Oracle ID, source and expected behavior in `cases.json`. Give independent interactions separate test names, even when they share an Oracle ID. Run the category and inspect the affected case. The runner checks that the manifest and executed tests match exactly.
+
+The original 63-card cohort uses Scryfall's November 30, 2026 Oracle snapshot (`oracle-cards-20261130100159.jsonl.gz`, SHA-256 `2304af3f79eda712a48eb89dbbbc8785585aafa524ffe4cb3a86b520829a7165`). The pinned subset and CI creature vocabulary support offline replay once Rust dependencies are available. The manifest preserves public report summaries where available. Several reports grouped cards under a symptom without supplying a game state. For those entries the scenario describes our representative regression. Results apply to the printed faces and two-seat engine state exercised by each test. Deck construction, multiplayer clients, and whole-card support require separate evidence.
+
+The follow-up Oracle scenarios in `oracle_scenarios.rs` cover land-entry thresholds, mana production, landfall, life changes, token creation and counter replacements. Their manifest entries link to the card text used to derive the expected outcome. Tests with the same card may exercise different controllers, different mana sources or different starting zones. A single engine defect can fail several scenarios.

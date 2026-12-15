@@ -1,6 +1,11 @@
 import { appearanceSchema } from "./appearance.ts";
 export * from "./qualified-intents.ts";
 export * from "./custom-cards.ts";
+export * from "./cubes.ts";
+export * from "./events.ts";
+export * from "./unlimited-basic-lands.ts";
+export * from "./magic-colors.ts";
+export * from "./onboarding.ts";
 import { customDeckEntriesSchema, deckFaceCardSchema } from "./custom-cards.ts";
 export { appearanceSchema, type AppearanceSelection } from "./appearance.ts";
 import { makeCommandDispositionSchema } from "./command-protocol.ts";
@@ -383,6 +388,7 @@ export const accountSummarySchema = z.strictObject({
   appearanceRevision: amountSchema,
   defaults: appearanceSchema,
   wallet: walletSchema,
+  tradeRestricted: z.boolean().optional(),
 });
 export type AccountSummary = z.infer<typeof accountSummarySchema>;
 export const deckFormatSchema = z.strictObject({
@@ -433,6 +439,34 @@ export const importDeckAckSchema = z
   .refine((value) => value.resourceId !== value.revisionId);
 export type ImportDeck = z.infer<typeof importDeckSchema>;
 export type ImportDeckAck = z.infer<typeof importDeckAckSchema>;
+export const resolveDeckLinkRequestSchema = z.strictObject({
+  url: z.string().trim().min(1).max(2048),
+});
+export const resolveDeckLinkResponseSchema = z.strictObject({
+  provider: z.enum(["moxfield", "archidekt"]),
+  name: z.string().max(120).nullable(),
+  text: z.string().min(1).max(1_000_000),
+});
+export type ResolveDeckLinkRequest = z.infer<
+  typeof resolveDeckLinkRequestSchema
+>;
+export type ResolveDeckLinkResponse = z.infer<
+  typeof resolveDeckLinkResponseSchema
+>;
+export const resolveCubeLinkRequestSchema = z.strictObject({
+  url: z.string().trim().min(1).max(2048),
+});
+export const resolveCubeLinkResponseSchema = z.strictObject({
+  provider: z.enum(["cubecobra"]),
+  name: z.string().max(128).nullable(),
+  text: z.string().min(1).max(2_000_000),
+});
+export type ResolveCubeLinkRequest = z.infer<
+  typeof resolveCubeLinkRequestSchema
+>;
+export type ResolveCubeLinkResponse = z.infer<
+  typeof resolveCubeLinkResponseSchema
+>;
 export const saveDeckSchema = z
   .strictObject({
     requestId: identifierSchema,
@@ -465,6 +499,7 @@ export const deckSettingsSchema = z.strictObject({
 export const deckSettingsChangeSchema = deckSettingsSchema
   .extend({
     faceCardId: identifierSchema.optional(),
+    facePrintingId: identifierSchema.optional(),
     faceCustomCardRevisionId: identifierSchema.optional(),
   })
   .refine(
@@ -474,6 +509,11 @@ export const deckSettingsChangeSchema = deckSettingsSchema
         value.faceCustomCardRevisionId !== undefined
       ),
     "faceCardId and faceCustomCardRevisionId are mutually exclusive.",
+  )
+  .refine(
+    (value) =>
+      !(value.facePrintingId !== undefined && value.faceCardId === undefined),
+    "facePrintingId requires faceCardId.",
   );
 export const changeDeckSettingsSchema = z
   .strictObject({
@@ -556,6 +596,10 @@ export const deckSummarySchema = z.strictObject({
    */
   faceCard: deckFaceCardSchema.nullable().optional(),
   hasCustomCards: z.boolean().optional().default(false),
+  colorIdentity: z
+    .array(z.enum(["W", "U", "B", "R", "G"]))
+    .max(5)
+    .optional(),
 });
 export type DeckSummary = z.infer<typeof deckSummarySchema>;
 export const deckDetailSchema = z
@@ -750,6 +794,7 @@ export * from "./ante.ts";
 export * from "./supply-ballot.ts";
 
 export * from "./player.ts";
+export * from "./ai-worker.ts";
 export * from "./ui-surface.ts";
+export * from "./feature-systems.ts";
 export { parseStrictJson, type RawJsonResult } from "./raw-json.ts";
-export * from "./ui-surface.ts";

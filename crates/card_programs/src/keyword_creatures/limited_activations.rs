@@ -83,6 +83,9 @@ pub(crate) fn compile(
             ],
         ),
     });
-    program.activation_restrictions.insert(id, restriction);
+    program
+        .activation_tables
+        .restrictions
+        .insert(id, restriction);
     Some(program)
 }

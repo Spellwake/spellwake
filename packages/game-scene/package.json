@@ -1,23 +1,31 @@
-{
-  "name": "@spellwake/game-scene",
-  "version": "0.1.0",
-  "private": true,
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts",
-    "./graphics": "./src/graphics.ts",
-    "./room-manifest": "./src/room-manifest.ts",
-    "./vfx": "./src/vfx.ts",
-    "./harness": "./src/harness.ts"
-  },
-  "dependencies": {
-    "@spellwake/application-contracts": "workspace:*",
-    "spellwake-renderer-benchmark": "workspace:*",
-    "three": "0.186.0",
-    "zod": "4.6.7"
-  },
-  "devDependencies": {
-    "@types/bun": "latest",
-    "@types/three": "^0.187.0"
-  }
+﻿{
+    "name":  "@spellwake/game-scene",
+    "version":  "0.1.0",
+    "private":  true,
+    "type":  "module",
+    "exports":  {
+                    ".":  "./src/index.ts",
+                    "./card-back-prints":  "./src/card-back-prints.ts",
+                    "./patreon-prints":  "./src/patreon-prints.ts",
+                    "./premium-prints":  "./src/premium-prints.ts",
+                    "./midnight-prints":  "./src/midnight-prints.ts",
+                    "./graphics":  "./src/graphics.ts",
+                    "./room-manifest":  "./src/room-manifest.ts",
+                    "./table-dimensions":  "./src/table-dimensions.ts",
+                    "./vfx":  "./src/vfx.ts",
+                    "./dice":  "./src/cosmetic-dice-3d.ts",
+                    "./harness":  "./src/harness.ts"
+                },
+    "dependencies":  {
+                         "@spellwake/application-contracts":  "workspace:*",
+                         "@spellwake/booster-pack":  "workspace:*",
+                         "spellwake-renderer-benchmark":  "workspace:*",
+                         "three":  "0.186.0",
+                         "zod":  "4.6.7",
+                         "@spellwake/stage-3d":  "workspace:*"
+                     },
+    "devDependencies":  {
+                            "@types/bun":  "latest",
+                            "@types/three":  "^0.187.0"
+                        }
 }

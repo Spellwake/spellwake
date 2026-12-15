@@ -254,6 +254,7 @@ fn mandatory_llanowar_control_change_is_a_separate_synthetic_mechanism() {
                             one_shot: false,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))
                 }],

@@ -299,7 +299,7 @@ function PublicBody({
           </Btn>
         )}
       </div>
-      <p>Season Oct–Dec 2026</p>
+      <p>Season 26-Q4</p>
       <Table
         heads={summaries}
         rows={
@@ -368,7 +368,7 @@ export function League({
                   )}
                 </div>
               )}
-              <p>Season Oct–Dec 2026</p>
+              <p>Season 26-Q4</p>
               <Table
                 heads={summaries}
                 rows={
@@ -461,7 +461,7 @@ export function League({
   const board = (
     <>
       <h1>{season ? "League" : "Standings"}</h1>
-      <p>Season Oct–Dec 2026 · Ends Jan 1 UTC</p>
+      <p>Season 26-Q4 · Ends Jan 1 UTC</p>
       {season ? (
         <Season id={id} />
       ) : (

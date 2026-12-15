@@ -152,24 +152,31 @@ impl EconomyCommand {
                         "restricted outgoing value exceeds the allowed limit"
                     )
             ),
-            Self::ListingCreate(_) => matches!(
-                (field, reason),
-                ("listing", "invalid whole-lot listing")
-                    | ("assets", "not enough available assets")
-            ),
+            Self::ListingCreate(_) => {
+                matches!(
+                    (field, reason),
+                    (
+                        "listing",
+                        "invalid whole-lot listing"
+                            | "invalid whole-lot listing (minimum 1 coin per unit)"
+                    ) | ("assets", "not enough available assets")
+                ) || (field == "restriction" && !reason.is_empty())
+            }
             Self::ListingCancel(_) => (field, reason) == ("listing", "listing unavailable"),
-            Self::ListingBuy(_) => matches!(
-                (field, reason),
-                (
-                    "listing",
-                    "listing unavailable" | "listing terms or state changed"
-                ) | ("account", "market accounts unavailable")
-                    | ("assets", "market assets no longer available")
-                    | (
-                        "value",
-                        "restricted outgoing value exceeds the allowed limit"
-                    )
-            ),
+            Self::ListingBuy(_) => {
+                matches!(
+                    (field, reason),
+                    (
+                        "listing",
+                        "listing unavailable" | "listing terms or state changed"
+                    ) | ("account", "market accounts unavailable")
+                        | ("assets", "market assets no longer available")
+                        | (
+                            "value",
+                            "restricted outgoing value exceeds the allowed limit"
+                        )
+                ) || (field == "restriction" && !reason.is_empty())
+            }
             Self::PackBuy(_) => matches!(
                 (field, reason),
                 (

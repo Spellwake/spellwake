@@ -1,3 +1,5 @@
+import type { MatchEntropyReveal } from "@spellwake/application-contracts";
+
 /**
  * Client-side cryptographic verifier for Spellwake's commit-reveal shuffler
  * (`fisher-yates-u64-tail-v1`). Recomputes SHA-256("spellwake-entropy-v1:" || gameId || masterSeed)
@@ -218,6 +220,21 @@ export async function replayOpeningD20Rolls(
   const chooserSeatId = contenders[0];
   if (!chooserSeatId) return null;
   return { rollRounds, chooserSeatId };
+}
+
+export async function verifyGameReveal(gameId: string, reveal: MatchEntropyReveal) {
+  if (reveal.gameId !== gameId) return null;
+  // The reveal contains no shuffle or draw records. Only report seed and d20 checks.
+  const report = await verifyShuffleProof({
+    gameId,
+    algorithm: reveal.algorithm,
+    seedCommitment: reveal.seedCommitment,
+    masterSeed: reveal.masterSeed,
+    openingRoll: reveal.openingRoll ?? null,
+    finalEntropyPosition: 0,
+    draws: [],
+  });
+  return { commitment: reveal.seedCommitment, report };
 }
 
 export async function verifyShuffleProof(

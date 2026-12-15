@@ -1,0 +1,1718 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3c-mutate-copy-haste-shrine-and-cleanup",
+  "title": "Magus Lucea Kane + Arena of Glory X-copy without haste, Mutated Old-Growth Troll returning all components as Auras, nonlegendary Mutate cloning, Go-Shintai Shrine subtype vs Changeling, Mirage Mirror + Jin-Gitaxias cleanup discard, and Maze's End Spy Kit vs Psychic Paper",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.12",
+        "summary": "Mana-derived riders such as Arena of Glory's haste bonus apply only to the creature spell that actually spent that mana, not to copies of that spell."
+      },
+      {
+        "rule": "201.2a",
+        "summary": "Two or more objects have the same name if they have at least one name in common, even if one or more of them have additional names (such as from Spy Kit)."
+      },
+      {
+        "rule": "201.2b",
+        "summary": "Two or more objects have different names only if each has at least one name and no two objects in the group have any names in common."
+      },
+      {
+        "rule": "205.1a",
+        "summary": "When an effect sets an object's card type to Enchantment (such as Old-Growth Troll returning as an Aura enchantment), it replaces prior card types including Creature."
+      },
+      {
+        "rule": "205.3h",
+        "summary": "Shrine is an enchantment subtype, not a creature type."
+      },
+      {
+        "rule": "205.3m",
+        "summary": "Creature types exclude enchantment subtypes such as Shrine, so Changeling does not make a creature a Shrine."
+      },
+      {
+        "rule": "301.5c",
+        "summary": "An Equipment that is also a creature cannot equip a creature unless it has reconfigure."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "An Aura put onto the battlefield without being cast attaches to a legal object chosen by its controller without targeting."
+      },
+      {
+        "rule": "400.7a",
+        "summary": "Effects from mana spent to cast a permanent spell persist onto the permanent it becomes, but do not transfer to spell copies."
+      },
+      {
+        "rule": "402.2",
+        "summary": "Maximum hand size is modified continuously by static abilities such as Jin-Gitaxias, Core Augur's minus-seven reduction."
+      },
+      {
+        "rule": "514.1",
+        "summary": "During the cleanup step, the active player discards down to their maximum hand size before 'until end of turn' effects expire."
+      },
+      {
+        "rule": "514.2",
+        "summary": "After cleanup discard, damage is removed and 'until end of turn' effects such as Mirage Mirror's copy effect end simultaneously."
+      },
+      {
+        "rule": "603.12",
+        "summary": "Reflexive triggered abilities ('When you do...') trigger and choose targets only if the optional cost is paid during resolution of the parent trigger."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "A resolving copy of a permanent spell becomes a token on the battlefield retaining copied decisions such as X."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Text-changing and name-setting effects such as Psychic Paper apply in Layer 3, replacing the equipped creature's name."
+      },
+      {
+        "rule": "701.3b",
+        "summary": "If an effect attempts to attach a creature to another object, the attachment does not happen."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling gives an object every creature type, which does not include enchantment subtypes like Shrine."
+      },
+      {
+        "rule": "702.140e",
+        "summary": "A mutating creature spell merges with its target non-Human creature on top or underneath, forming a single merged permanent."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "The legend rule SBA applies only to legendary permanents with the same name; nonlegendary clones of a nonlegendary-topped mutate pile do not trigger it."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a permanent acquires its Layer 1 copiable values (including merged permanent characteristics), excluding non-copiable continuous effects."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Spark Double's nonlegendary exception modifies the copiable values of the copy so it coexists with the legendary original."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell on the stack copies choices made while casting it (including X), but not mana-derived bonus abilities granted to the original."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "A copy of a permanent spell is put onto the stack and resolves as a token permanent."
+      },
+      {
+        "rule": "730.2a",
+        "summary": "A merged permanent has the characteristics of its topmost component plus the abilities of all components underneath it."
+      },
+      {
+        "rule": "730.3",
+        "summary": "When a merged permanent leaves the battlefield, each card that was part of it moves to the destination zone."
+      },
+      {
+        "rule": "730.3c",
+        "summary": "If an effect tracks the object a merged permanent became in a new zone (such as Old-Growth Troll's dies trigger), it finds and acts on all component cards."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (GcuFI6JFwI4-01, 7Ti4UP_Gseg-01, 5iMn3VY_gIU-01, 4QynKzHrNUo-01, eriJHGl7ICY-01, Rqwle7fkpyk-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering spell-copy X retention without mana-derived haste (Magus Lucea Kane + Arena of Glory), merged permanent return-as-Aura splitting (Old-Growth Troll + Mutate), nonlegendary-topped Mutate cloning avoiding the Legend Rule, Shrine enchantment subtype exclusion from Changeling vs Spark Double copies, Mirage Mirror copying Jin-Gitaxias, Core Augur during cleanup (CR 514.1 before 514.2), and Maze's End name-comparison rules with Spy Kit (CR 201.2a/b) vs Psychic Paper and animated Equipment attachment prohibition (CR 301.5c)."
+  },
+  "required_capabilities": [
+    "cleanup.mirage-mirror-jin-gitaxias-discards-before-514-2",
+    "copy.clone-copies-nonlegendary-mutate-pile-707-2",
+    "copy.spell-copy-retains-x-not-mana-haste-707-10",
+    "mutate.merged-dies-returns-all-components-as-auras-730-3c",
+    "names.spy-kit-shared-name-vs-psychic-paper-and-animated-equip-301-5c",
+    "subtypes.shrine-enchantment-subtype-excludes-changeling-205-3h"
+  ],
+  "cards": {
+    "magus_lucea_kane": {
+      "name": "Magus Lucea Kane",
+      "oracle_id": "ae9f5c80-bc96-4ab3-bb5b-e8bd470e9eab",
+      "mana_cost": "{1}{G}{U}{R}",
+      "type_line": "Legendary Creature — Human Tyranid Wizard",
+      "oracle_text": "Spiritual Leader — At the beginning of combat on your turn, put a +1/+1 counter on target creature.\nPsychic Stimulus — {T}: Add {C}{C}. When you next cast a spell with {X} in its mana cost or activate an ability with {X} in its activation cost this turn, copy that spell or ability. You may choose new targets for the copy. (A copy of a permanent spell becomes a token.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "arena_of_glory": {
+      "name": "Arena of Glory",
+      "oracle_id": "63dfe794-5f56-41ec-9883-5523b41cc3e0",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped unless you control a Mountain.\n{T}: Add {R}.\n{R}, {T}, Exert this land: Add {R}{R}. If any of that mana is spent on a creature spell, it gains haste until end of turn. (An exerted permanent won't untap during your next untap step.)"
+    },
+    "endless_one": {
+      "name": "Endless One",
+      "oracle_id": "7a51780a-fa28-4ee0-94c7-4330800ca9cb",
+      "mana_cost": "{X}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "old_growth_troll": {
+      "name": "Old-Growth Troll",
+      "oracle_id": "11e3f1d3-9d78-4c00-b965-e14407fd5210",
+      "mana_cost": "{G}{G}{G}",
+      "type_line": "Creature — Troll Warrior",
+      "oracle_text": "Trample\nWhen Old-Growth Troll dies, if it was a creature, return it to the battlefield. It's an Aura enchantment with enchant Forest you control and \"Enchanted Forest has '{T}: Add {G}{G}' and '{1}, {T}, Sacrifice this land: Create a tapped 4/4 green Troll Warrior creature token with trample.'\"",
+      "power": "4",
+      "toughness": "4"
+    },
+    "parcelbeast": {
+      "name": "Parcelbeast",
+      "oracle_id": "de83b309-ac31-4a57-95e6-ccd3659e6c1f",
+      "mana_cost": "{2}{G}{U}",
+      "type_line": "Creature — Elemental Beast",
+      "oracle_text": "Mutate {G}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\n{1}, {T}: Look at the top card of your library. If it's a land card, you may put it onto the battlefield. If you don't put the card onto the battlefield, put it into your hand.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "toski": {
+      "name": "Toski, Bearer of Secrets",
+      "oracle_id": "a8e707ec-ce77-4bc5-8c76-5ea3e81e8c7f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Legendary Creature — Squirrel",
+      "oracle_text": "This spell can't be countered.\nIndestructible\nToski attacks each combat if able.\nWhenever a creature you control deals combat damage to a player, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "go_shintai": {
+      "name": "Go-Shintai of Lost Wisdom",
+      "oracle_id": "f6a2092a-093e-4cd6-9eb0-d8ed32da896c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Legendary Enchantment Creature — Shrine",
+      "oracle_text": "Flying\nAt the beginning of your end step, you may pay {1}. When you do, target player mills X cards, where X is the number of Shrines you control. (To mill a card, a player puts the top card of their library into their graveyard.)",
+      "power": "0",
+      "toughness": "4"
+    },
+    "universal_automaton": {
+      "name": "Universal Automaton",
+      "oracle_id": "d50b1d2e-1825-432a-ab73-068fdc356f50",
+      "mana_cost": "{1}",
+      "type_line": "Artifact Creature — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "spark_double": {
+      "name": "Spark Double",
+      "oracle_id": "8dcb35e5-ae44-455f-86e3-4a77d496ff34",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "You may have this creature enter as a copy of a creature or planeswalker you control, except it enters with an additional +1/+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mirage_mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "jin_gitaxias": {
+      "name": "Jin-Gitaxias, Core Augur",
+      "oracle_id": "eb23aed0-c450-4e57-96f2-2866dceca004",
+      "mana_cost": "{8}{U}{U}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Flash\nAt the beginning of your end step, draw seven cards.\nEach opponent's maximum hand size is reduced by seven.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "mazes_end": {
+      "name": "Maze's End",
+      "oracle_id": "49479778-c4c0-43ba-a7b7-45f00d067462",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {C}.\n{3}, {T}, Return this land to its owner's hand: Search your library for a Gate card, put it onto the battlefield, then shuffle. If you control ten or more Gates with different names, you win the game."
+    },
+    "spy_kit": {
+      "name": "Spy Kit",
+      "oracle_id": "4d94f5bd-42c6-4d15-a693-8be189ec3746",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +1/+1 and has all names of nonlegendary creature cards in addition to its name.\nEquip {2}"
+    },
+    "psychic_paper": {
+      "name": "Psychic Paper",
+      "oracle_id": "110b601c-bf38-4985-8de6-fcb477f543a8",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "As this Equipment becomes attached to a creature, choose a creature card name and a creature type.\nEquipped creature has ward {1}, it can't be blocked, and its name and creature type are the last chosen name and creature type.\nEquip {2}"
+    },
+    "kamahl": {
+      "name": "Kamahl, Fist of Krosa",
+      "oracle_id": "8b21146d-3e92-46e7-b5d9-8240fba5088e",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Human Druid",
+      "oracle_text": "{G}: Target land becomes a 1/1 creature until end of turn. It's still a land.\n{2}{G}{G}{G}: Creatures you control get +3/+3 and gain trample until end of turn.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "ensoul_artifact": {
+      "name": "Ensoul Artifact",
+      "oracle_id": "02628058-c9d8-4265-afd1-3fb697ec89f7",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant artifact\nEnchanted artifact is a creature with base power and toughness 5/5 in addition to its other types."
+    },
+    "azorius_guildgate": {
+      "name": "Azorius Guildgate",
+      "oracle_id": "ad1712d8-809f-410c-8b91-ffe6fb8a69a1",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {W} or {U}."
+    },
+    "boros_guildgate": {
+      "name": "Boros Guildgate",
+      "oracle_id": "73c423b7-cab8-4e69-8070-9edbf96a6c2c",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {R} or {W}."
+    },
+    "dimir_guildgate": {
+      "name": "Dimir Guildgate",
+      "oracle_id": "52d14717-0cbc-4d7e-b546-54ea91580338",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {B}."
+    },
+    "golgari_guildgate": {
+      "name": "Golgari Guildgate",
+      "oracle_id": "fa2da325-6859-45bb-b185-35526b01bcc1",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B} or {G}."
+    },
+    "gruul_guildgate": {
+      "name": "Gruul Guildgate",
+      "oracle_id": "d38476e9-2e47-4c0c-8129-483c0bd09ec0",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {R} or {G}."
+    },
+    "izzet_guildgate": {
+      "name": "Izzet Guildgate",
+      "oracle_id": "bf75a3d1-f184-4b48-a913-21caee1db084",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {R}."
+    },
+    "orzhov_guildgate": {
+      "name": "Orzhov Guildgate",
+      "oracle_id": "57b37df5-fee4-4720-931f-f0cb0a8b338c",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {W} or {B}."
+    },
+    "rakdos_guildgate": {
+      "name": "Rakdos Guildgate",
+      "oracle_id": "361f534b-39d1-4421-b5a8-d3813c62f86d",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B} or {R}."
+    },
+    "selesnya_guildgate": {
+      "name": "Selesnya Guildgate",
+      "oracle_id": "75b235d3-595a-4859-be45-9559d8445db5",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {G} or {W}."
+    }
+  },
+  "cases": [
+    {
+      "id": "magus-lucea-kane-arena-of-glory-copies-x-not-haste",
+      "name": "Magus Lucea Kane copying an X creature paid with Arena of Glory copies X=4 but not the mana-derived haste",
+      "summary": "Player A taps Magus Lucea Kane for {C}{C} (arming her X-spell copy delayed trigger) and exerts Arena of Glory for {R}{R} (granting haste if spent on a creature spell), then casts Endless One for X=4. Under CR 707.10 and 707.10f, the spell copy retains X=4 and enters as a 4/4 Endless One token, but under CR 106.12 and 400.7a Arena of Glory's mana-derived haste applies only to the original spell/permanent and is not copied to the token.",
+      "rules": [
+        "106.12",
+        "400.7a",
+        "608.3f",
+        "707.10",
+        "707.10f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lucea",
+            "card": "magus_lucea_kane",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "arena",
+            "card": "arena_of_glory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "endless_one",
+            "card": "endless_one",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "lucea",
+            "ability": "psychic_stimulus",
+            "description": "Player A taps Magus Lucea Kane to add {C}{C} and set up the delayed trigger to copy the next X spell cast this turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "arena",
+            "ability": "exert_haste_mana",
+            "description": "Player A pays {R}, taps, and exerts Arena of Glory to add {R}{R} that grants haste to any creature spell it is spent on."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "endless_one",
+            "x_value": 4,
+            "description": "Player A casts Endless One with X=4 spending {C}{C}{R}{R}, triggering Magus Lucea Kane's delayed copy trigger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Magus Lucea Kane's trigger copies Endless One with X=4; the token copy and original both enter as 4/4s with four +1/+1 counters, with only the original gaining haste."
+          },
+          "checkpoint": {
+            "id": "original-has-haste-copy-retains-x-without-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "endless_one",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "endless_one",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-counters",
+                "object": "endless_one",
+                "counters": {
+                  "+1/+1": 4
+                }
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "endless_one",
+                "abilities": [
+                  "Haste"
+                ]
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Endless One",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Endless One",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers to verify the original Endless One can attack immediately with haste."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "endless_one"
+            ],
+            "description": "Player A attacks with the original Endless One (haste granted by Arena of Glory's mana), while the summoning-sick Endless One token cannot attack."
+          },
+          "checkpoint": {
+            "id": "hasty-original-attacks-successfully",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "endless_one",
+                "tapped": true
+              },
+              {
+                "kind": "combat-blocked-status",
+                "attacker": "endless_one",
+                "blocked": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "x-value-copies-but-mana-haste-rider-does-not",
+          "rules": [
+            "106.12",
+            "400.7a",
+            "707.10",
+            "707.10f"
+          ],
+          "description": "A copy of an X creature spell copies the chosen X value onto the resulting token, but mana-derived haste bonuses apply only to the spell that spent the mana."
+        }
+      ]
+    },
+    {
+      "id": "mutated-old-growth-troll-returns-all-components-as-auras",
+      "name": "Destroying a mutated Old-Growth Troll returns both merged component cards separately as Aura enchantments attached to a Forest",
+      "summary": "Player A mutates Parcelbeast on top of Old-Growth Troll and Player B destroys the merged creature with Murder. Under CR 730.3 and 730.3c, both cards go to the graveyard and Old-Growth Troll's dies trigger finds and returns every card from the merged permanent to the battlefield as separate Aura enchantments attached to Player A's Forest without targeting (CR 303.4f, 205.1a).",
+      "rules": [
+        "205.1a",
+        "303.4f",
+        "702.140e",
+        "730.2a",
+        "730.3",
+        "730.3c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "troll",
+            "card": "old_growth_troll",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_a",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "parcelbeast",
+            "card": "parcelbeast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "parcelbeast",
+            "target": "troll",
+            "alternative_cost": "mutate",
+            "choice": "over",
+            "description": "Player A casts Parcelbeast for its Mutate {G}{U} cost, merging on top of Old-Growth Troll."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Parcelbeast merges on top of Old-Growth Troll, forming a single 2/4 creature with Old-Growth Troll's Trample and dies trigger."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "parcelbeast",
+            "description": "Player B casts Murder targeting the merged Parcelbeast/Old-Growth Troll creature."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder destroys the merged creature; both Parcelbeast and Old-Growth Troll move to Player A's graveyard (CR 730.3), triggering Old-Growth Troll's dies ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "forest_a",
+            "description": "Old-Growth Troll's dies trigger finds both component cards in the graveyard (CR 730.3c) and returns both Old-Growth Troll and Parcelbeast to the battlefield as Aura enchantments attached to forest_a."
+          },
+          "checkpoint": {
+            "id": "both-mutate-components-return-as-forest-auras",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "troll",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "troll",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "troll",
+                "subtypes": [
+                  "Aura"
+                ]
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "troll",
+                "target": "forest_a"
+              },
+              {
+                "kind": "object-zone",
+                "object": "parcelbeast",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "parcelbeast",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "parcelbeast",
+                "subtypes": [
+                  "Aura"
+                ]
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "parcelbeast",
+                "target": "forest_a"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "merged-return-as-aura-applies-to-every-component-card",
+          "rules": [
+            "205.1a",
+            "303.4f",
+            "730.3",
+            "730.3c"
+          ],
+          "description": "When a dies trigger tracks and returns a merged permanent with modified characteristics, it finds and returns all component cards with those Aura enchantment characteristics."
+        }
+      ]
+    },
+    {
+      "id": "nonlegendary-mutate-over-legendary-cloned-avoids-legend-rule",
+      "name": "Cloning a merged permanent with nonlegendary Parcelbeast on top of legendary Toski creates a nonlegendary copy retaining Toski's abilities",
+      "summary": "Player A mutates nonlegendary Parcelbeast on top of legendary Toski, Bearer of Secrets. Under CR 730.2a, the merged permanent takes Parcelbeast's nonlegendary supertype, name, subtypes, and 2/4 stats while gaining Toski's abilities (including Indestructible). Copying it with Clone (CR 707.2) yields a second nonlegendary 2/4 Parcelbeast with Indestructible, so neither is sent to the graveyard by the Legend Rule SBA (CR 704.5j).",
+      "rules": [
+        "702.140e",
+        "704.5j",
+        "707.2",
+        "730.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "toski",
+            "card": "toski",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "parcelbeast",
+            "card": "parcelbeast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "parcelbeast",
+            "target": "toski",
+            "alternative_cost": "mutate",
+            "choice": "over",
+            "description": "Player A mutates nonlegendary Parcelbeast ({G}{U}) ON TOP of legendary Toski, Bearer of Secrets."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Merged permanent is now a nonlegendary 2/4 Parcelbeast (Elemental Beast) with Toski's Indestructible and combat-damage draw abilities."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "description": "Player A casts Clone ({3}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "parcelbeast",
+            "description": "Clone enters copying the merged Parcelbeast/Toski permanent's copiable values (CR 707.2); both remain on the battlefield because neither is legendary."
+          },
+          "checkpoint": {
+            "id": "both-nonlegendary-merged-copies-coexist",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "parcelbeast",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "parcelbeast",
+                "types": [
+                  "Creature"
+                ],
+                "supertypes": []
+              },
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Parcelbeast"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone",
+                "types": [
+                  "Creature"
+                ],
+                "supertypes": []
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone",
+                "subtypes": [
+                  "Elemental",
+                  "Beast"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "clone",
+                "power": 2,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "clone",
+                "abilities": [
+                  "Indestructible"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "nonlegendary-top-mutate-copy-inherits-merged-abilities-without-legendary",
+          "rules": [
+            "704.5j",
+            "707.2",
+            "730.2a"
+          ],
+          "description": "A copy of a merged permanent copies the topmost card's nonlegendary supertype and stats together with all merged abilities, bypassing the Legend Rule."
+        }
+      ]
+    },
+    {
+      "id": "go-shintai-shrine-subtype-excludes-changeling-spark-double-counts",
+      "name": "Shrine is an enchantment subtype excluded from Changeling, while a nonlegendary Spark Double copy of Go-Shintai of Lost Wisdom increases end-step self-mill to 2 per trigger",
+      "summary": "Player A controls Go-Shintai of Lost Wisdom and Changeling Universal Automaton, then copies Go-Shintai with Spark Double (nonlegendary Enchantment Creature — Shrine, CR 707.9b). Because Shrine is an enchantment subtype (CR 205.3h) and not a creature type (CR 205.3m, 702.73a), Universal Automaton is not a Shrine. At end step, paying {1} for each Go-Shintai trigger fires two reflexive triggers (CR 603.12) that legally target Player A and mill X=2 cards each (4 total, not 6).",
+      "rules": [
+        "205.3h",
+        "205.3m",
+        "603.12",
+        "702.73a",
+        "707.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "go_shintai",
+            "card": "go_shintai",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "automaton",
+            "card": "universal_automaton",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "spark_double",
+            "card": "spark_double",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_a3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_a4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_a5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "spark_double",
+            "description": "Player A casts Spark Double ({3}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "go_shintai",
+            "description": "Spark Double enters as a nonlegendary 1/5 copy of Go-Shintai of Lost Wisdom (Enchantment Creature — Shrine with one +1/+1 counter)."
+          },
+          "checkpoint": {
+            "id": "spark-double-is-nonlegendary-shrine",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "go_shintai",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "spark_double",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "spark_double",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ],
+                "supertypes": []
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "spark_double",
+                "subtypes": [
+                  "Shrine"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "spark_double",
+                "power": 1,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's end step; both Go-Shintai of Lost Wisdom instances trigger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_1",
+            "description": "Player A taps Island 1 for {U}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_2",
+            "description": "Player A taps Island 2 for {U}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "pay",
+            "target": "A",
+            "description": "First Go-Shintai trigger pays {1}; reflexive trigger targets Player A and mills 2 cards (only 2 Shrines, excluding Changeling Universal Automaton)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "pay",
+            "target": "A",
+            "description": "Second Go-Shintai trigger pays {1}; reflexive trigger targets Player A and mills 2 more cards (4 milled total, leaving lib_a5 in library)."
+          },
+          "checkpoint": {
+            "id": "self-mill-counts-two-shrines-not-changeling",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_a1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a4",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_a5",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shrine-count-excludes-changeling-and-includes-nonlegendary-shrine-copy",
+          "rules": [
+            "205.3h",
+            "205.3m",
+            "603.12",
+            "702.73a",
+            "707.9b"
+          ],
+          "description": "Shrine is an enchantment subtype rather than a creature type, so Changeling creatures are excluded from Shrine counts while nonlegendary Shrine copies are counted and may target their controller."
+        }
+      ]
+    },
+    {
+      "id": "mirage-mirror-jin-gitaxias-enforces-cleanup-discard-before-expiring",
+      "name": "Mirage Mirror copying Jin-Gitaxias, Core Augur during opponent's end step forces discard to zero in CR 514.1 before reverting in CR 514.2",
+      "summary": "During Player B's end step, Player A activates Mirage Mirror to copy Player B's Jin-Gitaxias, Core Augur until end of turn. Entering Player B's cleanup step, CR 514.1 checks maximum hand size first (7 minus 7 equals 0 under CR 402.2), forcing Player B to discard all three cards in hand; only afterward in CR 514.2 does Mirage Mirror's 'until end of turn' copy effect expire.",
+      "rules": [
+        "402.2",
+        "514.1",
+        "514.2",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "mirage_mirror",
+            "card": "mirage_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jin",
+            "card": "jin_gitaxias",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hand_b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_b2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_b3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_b1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mirage_mirror",
+            "target": "jin",
+            "description": "During Player B's end step, Player A pays {2} to make Mirage Mirror a copy of Jin-Gitaxias, Core Augur until end of turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirage Mirror becomes Jin-Gitaxias, Core Augur under Player A's control, reducing Player B's maximum hand size by 7 to 0."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance through Player B's cleanup step into Player A's Turn 7 upkeep: CR 514.1 discards Player B's entire hand before CR 514.2 reverts Mirage Mirror."
+          },
+          "checkpoint": {
+            "id": "opponent-discarded-to-zero-and-mirror-reverted",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hand_b1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand_b2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand_b3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mirage_mirror",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "mirage_mirror",
+                "name": "Mirage Mirror"
+              },
+              {
+                "kind": "object-types",
+                "object": "mirage_mirror",
+                "types": [
+                  "Artifact"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cleanup-hand-size-discard-precedes-eot-copy-expiration",
+          "rules": [
+            "402.2",
+            "514.1",
+            "514.2",
+            "707.2"
+          ],
+          "description": "Until-end-of-turn copy effects such as Mirage Mirror still enforce maximum hand size restrictions during CR 514.1 before expiring in CR 514.2."
+        }
+      ]
+    },
+    {
+      "id": "mazes-end-spy-kit-shared-name-vs-psychic-paper-and-animated-equipment",
+      "name": "Spy Kit's added names still share the original Gate name (failing Maze's End), animated Psychic Paper cannot attach (CR 301.5c), while unanimated Psychic Paper replaces the name to win",
+      "summary": "Player A controls eight unique Guildgates plus two Azorius Guildgates (10 Gates total, 9 unique names) and animates the duplicate with Kamahl, Fist of Krosa. Equipping Spy Kit adds nonlegendary creature names in addition to 'Azorius Guildgate', so under CR 201.2a and 201.2b the two Azorius Guildgates still share a name and Maze's End does not win. Animating a Psychic Paper with Ensoul Artifact prevents it from attaching via Equip (CR 301.5c, 701.3b). Equipping an unanimated Psychic Paper replaces the duplicate Gate's name entirely (CR 613.1c), giving 10 Gates with different names so the second Maze's End wins the game.",
+      "rules": [
+        "201.2a",
+        "201.2b",
+        "301.5c",
+        "613.1c",
+        "701.3b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "C": 15
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 10,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "azorius_1",
+            "card": "azorius_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "azorius_2",
+            "card": "azorius_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "boros_gate",
+            "card": "boros_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dimir_gate",
+            "card": "dimir_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "golgari_gate",
+            "card": "golgari_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gruul_gate",
+            "card": "gruul_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "izzet_gate",
+            "card": "izzet_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "orzhov_gate",
+            "card": "orzhov_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rakdos_gate",
+            "card": "rakdos_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "selesnya_gate",
+            "card": "selesnya_guildgate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mazes_end_1",
+            "card": "mazes_end",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "mazes_end_2",
+            "card": "mazes_end",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "kamahl",
+            "card": "kamahl",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spy_kit",
+            "card": "spy_kit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "psychic_paper_1",
+            "card": "psychic_paper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "psychic_paper_2",
+            "card": "psychic_paper",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ensoul",
+            "card": "ensoul_artifact",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "kamahl",
+            "ability": "animate_land",
+            "target": "azorius_2",
+            "description": "Player A pays {G} for Kamahl, Fist of Krosa to animate the duplicate Azorius Guildgate into a 1/1 Land Creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "azorius_2 becomes a 1/1 Land Creature — Gate."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "spy_kit",
+            "ability": "equip",
+            "target": "azorius_2",
+            "description": "Player A pays {2} to equip Spy Kit onto animated azorius_2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spy Kit attaches to azorius_2, adding all nonlegendary creature names IN ADDITION TO 'Azorius Guildgate'."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mazes_end_1",
+            "ability": "search_gate",
+            "description": "Player A activates Maze's End #1 ({3}, {T}, return to hand) with no Gates in library to test the 10-distinct-Gates win condition."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Maze's End #1 resolves: under CR 201.2a and 201.2b, azorius_1 and azorius_2 still share the name 'Azorius Guildgate', so Player A has only 9 differently-named Gates and does not win."
+          },
+          "checkpoint": {
+            "id": "spy-kit-shared-name-does-not-win",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mazes_end_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ensoul",
+            "target": "psychic_paper_2",
+            "description": "Player A casts Ensoul Artifact ({1}{U}) targeting Psychic Paper #2 to make it a 5/5 Artifact Creature — Equipment."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ensoul Artifact resolves, animating psychic_paper_2 into a 5/5 creature."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "psychic_paper_2",
+            "ability": "equip",
+            "target": "azorius_2",
+            "description": "Player A activates animated psychic_paper_2's Equip {2} ability targeting azorius_2."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Under CR 301.5c and 701.3b, an Equipment that is also a creature cannot attach to a creature, so psychic_paper_2 remains unattached."
+          },
+          "checkpoint": {
+            "id": "animated-equipment-cannot-attach-301-5c",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "psychic_paper_2",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "psychic_paper_2",
+                "attached_to": null
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "spy_kit",
+            "ability": "equip",
+            "target": "kamahl",
+            "description": "Player A pays {2} to move Spy Kit onto Kamahl, Fist of Krosa."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spy Kit attaches to kamahl."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "psychic_paper_1",
+            "ability": "equip",
+            "target": "azorius_2",
+            "description": "Player A pays {2} to equip unanimated Psychic Paper #1 onto azorius_2."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "Grizzly Bears",
+            "chosen_type": "Bear",
+            "description": "Psychic Paper #1 attaches to azorius_2, replacing its name entirely with 'Grizzly Bears' (CR 613.1c) so it shares no name with azorius_1."
+          },
+          "checkpoint": {
+            "id": "psychic-paper-replaces-gate-name",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "psychic_paper_1",
+                "target": "azorius_2"
+              },
+              {
+                "kind": "object-name",
+                "object": "azorius_2",
+                "name": "Grizzly Bears"
+              }
+            ]
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mazes_end_2",
+            "ability": "search_gate",
+            "description": "Player A activates Maze's End #2 ({3}, {T}, return to hand) now controlling 10 Gates with 10 distinct names."
+          }
+        },
+        {
+          "step": 16,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Maze's End #2 resolves and sees 10 Gates with different names under CR 201.2b; Player A wins the game."
+          },
+          "checkpoint": {
+            "id": "ten-distinct-gate-names-wins-game",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "A-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shared-name-fails-different-names-check-and-creature-equipment-cannot-attach",
+          "rules": [
+            "201.2a",
+            "201.2b",
+            "301.5c",
+            "613.1c",
+            "701.3b"
+          ],
+          "description": "Objects sharing any name in common do not have different names (Spy Kit fails Maze's End), animated Equipment cannot attach (CR 301.5c), and full name replacement (Psychic Paper) creates a genuinely distinct Gate name."
+        }
+      ]
+    }
+  ]
+}

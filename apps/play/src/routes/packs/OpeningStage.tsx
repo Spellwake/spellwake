@@ -6,7 +6,7 @@ import {
 } from "@spellwake/booster-pack";
 import { motionLanguage as m } from "../../lib/motion";
 import { packPrint } from "./pack-palette";
-import { useSetSymbol } from "./pack-assets";
+import { useSetShowcaseArt, useSetSymbol } from "./pack-assets";
 import * as s from "./packs.css";
 
 /** A viewport rectangle, relative to the stage's canvas. */
@@ -24,6 +24,7 @@ function toCanvas(rect: Rect, canvas: HTMLElement): Rect {
 export function OpeningStage({
   setName,
   setCode,
+  artUrl,
   product,
   cardBackUrl,
   from,
@@ -35,6 +36,7 @@ export function OpeningStage({
 }: {
   setName: string;
   setCode: string | null;
+  artUrl?: string | null;
   product: string;
   cardBackUrl: string;
   /** The wrapper the pack was opened from, in viewport pixels. */
@@ -54,16 +56,32 @@ export function OpeningStage({
   const latest = useRef({ onLanded, onUnavailable, slots });
   latest.current = { onLanded, onUnavailable, slots };
 
-  // One stage per opening: the props it starts from are read once, after
-  // the set's symbol is known, so the wrapper is printed only once.
+  // Skip must also work while the GPU maps, print and shader are loading.
+  useEffect(() => {
+    finishRef.current = () => {
+      if (stage.current) stage.current.finish();
+      else if (latest.current.slots) latest.current.onLanded();
+    };
+    return () => { finishRef.current = null; };
+  }, [finishRef]);
+
+  // One stage per opening: wait briefly for set symbol + showcase art so the
+  // 3D foil wrapper prints with full-bleed Scryfall key artwork.
   const symbol = useSetSymbol(setCode, setName);
+  const resolvedCode = symbol.code ?? setCode;
+  const showcase = useSetShowcaseArt(resolvedCode, !artUrl);
+  const resolvedArtUrl = artUrl ?? showcase.artUrl;
   const start = useRef({ setName, product, from, cardBackUrl });
   useEffect(() => {
     const element = host.current;
     const area = areaRef.current;
-    if (!element || !symbol.isSettled) return;
+    if (!element || !symbol.isSettled || (!artUrl && !showcase.isSettled)) return;
     const controller = new AbortController();
-    const { setName: name, product: title, from: origin } = start.current;
+    const {
+      setName: name,
+      product: title,
+      from: origin,
+    } = start.current;
     let observer: ResizeObserver | undefined;
     const frame = (mounted: PackStage): void => {
       if (!area) return;
@@ -78,7 +96,7 @@ export function OpeningStage({
       );
     };
     mountPackStage(element, {
-      print: packPrint(name, title, symbol.url),
+      print: packPrint(name, title, symbol.url, resolvedArtUrl, resolvedCode),
       curves: {
         arrive: m.ease.arrive,
         depart: m.ease.depart,
@@ -99,7 +117,6 @@ export function OpeningStage({
           return;
         }
         stage.current = mounted;
-        finishRef.current = mounted.finish;
         frame(mounted);
         if (area) {
           observer = new ResizeObserver(() => frame(mounted));
@@ -117,9 +134,8 @@ export function OpeningStage({
       observer?.disconnect();
       stage.current?.dispose();
       stage.current = null;
-      finishRef.current = null;
     };
-  }, [areaRef, finishRef, symbol.isSettled, symbol.url]);
+  }, [areaRef, resolvedCode, symbol.isSettled, symbol.url, artUrl, showcase.isSettled, resolvedArtUrl]);
 
   // Deal once both the stage and the slots exist, whichever comes last.
   useEffect(() => {
@@ -129,14 +145,13 @@ export function OpeningStage({
       const mounted = stage.current;
       const element = host.current;
       if (!mounted || !element || cancelled) return;
-      ready.current = null;
       const local = slots.map((slot) => toCanvas(slot, element));
       void mounted.open(local).then(() => {
-        if (!cancelled) latest.current.onLanded();
+        if (!cancelled && stage.current === mounted) latest.current.onLanded();
       });
     };
+    ready.current = deal;
     if (stage.current) deal();
-    else ready.current = deal;
     return () => {
       cancelled = true;
       ready.current = null;

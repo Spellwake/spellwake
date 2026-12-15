@@ -57,6 +57,9 @@ fn zone(z: ObjectZone) -> &'static str {
         ObjectZone::Stack => "Stack",
         ObjectZone::Exile => "Exile",
         ObjectZone::Command => "Command",
+        ObjectZone::OutsideTheGame(_) => "OutsideTheGame",
+        ObjectZone::Ante => "Ante",
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "AbsolutelyRemoved",
     }
 }
 fn color(name: &str) -> ManaType {
@@ -106,7 +109,7 @@ fn pyrite_program() -> Program {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(2),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -343,7 +346,7 @@ impl Fixture {
                                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                         spellwake_engine::program::ValueExpr::literal(3),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                                 },
                             ))],
                         ),

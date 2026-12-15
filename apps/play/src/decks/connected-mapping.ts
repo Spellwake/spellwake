@@ -1,4 +1,5 @@
 import type {
+  AppearanceSelection,
   CatalogueLabels,
   CustomDeckEntry,
   DeckDetail,
@@ -6,6 +7,7 @@ import type {
   DeckSummary,
   SaveDeck,
 } from "@spellwake/application-contracts";
+import { sameAppearance } from "../cosmetics/connected-cosmetics";
 import { mergeDeckEntries } from "../data/deck-resolution";
 import { DECK_TEXT_SECTIONS } from "../data/deck-text";
 import type { DeckLine, DeckSection } from "../data/deck-draft";
@@ -171,6 +173,22 @@ export function sameEntries(a: readonly Entry[], b: readonly Entry[]): boolean {
       .sort()
       .join("\n");
   return key(a) === key(b);
+}
+
+/**
+ * Preserves the server's observed appearance shape when nothing changed, and
+ * omits a redundant `petId: null` when the deck has no companion slot yet.
+ */
+export function appearanceForSettings(
+  chosen: AppearanceSelection | null,
+  held: AppearanceSelection,
+): AppearanceSelection {
+  if (!chosen || sameAppearance(chosen, held)) return held;
+  if (chosen.petId === null && held.petId === undefined) {
+    const { petId: _omitted, ...fourSlot } = chosen;
+    return fourSlot;
+  }
+  return chosen;
 }
 
 /** The settings a change is compared against: everything the server holds beside the cards. */

@@ -103,6 +103,38 @@ impl NativeDisplaySource for TestDisplay<'_> {
     }
 }
 
+#[test]
+fn opening_scan_skips_idle_private_views() {
+    use super::driver::{DriverStep, first_acting_view};
+    let corpus: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/application-contracts/fixtures/player-wire.json"
+    )))
+    .unwrap();
+    let case = corpus["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "view-visible-private-decision")
+        .unwrap();
+    let mut acting: PlayerSnapshot = serde_json::from_str(case["wire"].as_str().unwrap()).unwrap();
+    acting.turn = None;
+    let mut idle = acting.clone();
+    idle.decisions.clear();
+    assert!(first_acting_view([Ok(&idle), Ok(&acting)].into_iter(), |s| *s).is_ok());
+    assert!(matches!(
+        first_acting_view([Ok(&idle)].into_iter(), |s| *s),
+        Err(DriverStep::WaitingForOther)
+    ));
+    assert!(matches!(
+        first_acting_view(
+            [Err(DriverStep::Progressed), Ok(&acting)].into_iter(),
+            |s| *s
+        ),
+        Err(DriverStep::Progressed)
+    ));
+}
+
 fn seat_uuid(index: usize) -> Uuid {
     Uuid::from_u128(101 + index as u128)
 }
@@ -182,6 +214,7 @@ fn open_test_game() -> (NativeProgramSource, GameState, GameContext) {
                 },
             ],
             entropy: make_entropy(2026112299),
+            playing_for_ante: false,
         },
     )
     .expect("prepare initial game");
@@ -322,7 +355,6 @@ fn native_rust_ai_pipeline_compacts_decides_schedules_and_advances_real_game() {
         };
         let snap = scope.project(&meta, &display).unwrap();
         assert!(!snap.decisions.is_empty());
-
         let (prompt, codec) = compact_prompt(&snap, &[], &[], None).unwrap();
         assert!(
             !prompt.contains("n1."),

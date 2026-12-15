@@ -1,5 +1,6 @@
 //! Actual frame-to-description mapping. Private native values never become wire IDs.
 use super::*;
+mod trigger_text;
 use spellwake_engine::{
     checks::CheckDecision,
     combat::CombatDecision,
@@ -34,7 +35,9 @@ impl Projection<'_, '_> {
             | spellwake_engine::effects::ExileCastAbility::Siege
             | spellwake_engine::effects::ExileCastAbility::FoundSpell
             | spellwake_engine::effects::ExileCastAbility::MatchingHand
-            | spellwake_engine::effects::ExileCastAbility::Impulse => {
+            | spellwake_engine::effects::ExileCastAbility::Impulse
+            | spellwake_engine::effects::ExileCastAbility::ImmediateCast
+            | spellwake_engine::effects::ExileCastAbility::WhileSearchingLibrary => {
                 let price = offer
                     .normal_price
                     .as_ref()
@@ -54,6 +57,7 @@ impl Projection<'_, '_> {
                                     .iter()
                                     .map(|mode| {
                                         Ok(PlayerImpulseMode {
+                                            label: None,
                                             multiple: mode.multiple.map(|(min, max)| [min, max]),
                                             index: mode.index,
                                             target_required: mode.targets.is_some(),
@@ -94,20 +98,26 @@ impl Projection<'_, '_> {
                     spell: self.visible_object(offer.spell)?,
                     target_required: offer.targets.is_some(),
                     targets,
-                    hybrid_symbols: offer
-                        .hybrid_symbols
-                        .iter()
-                        .map(|symbol| crate::player_wire::PlayerHybridSymbol {
-                            first: mana(symbol.first),
-                            alternate_color: match symbol.alternative {
-                                spellwake_engine::mana::HybridAlternative::Mana(color) => {
-                                    Some(mana(color))
-                                }
-                                spellwake_engine::mana::HybridAlternative::TwoLife
-                                | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
-                            },
-                        })
-                        .collect(),
+                    hybrid_symbols:
+                        offer
+                            .hybrid_symbols
+                            .iter()
+                            .map(|symbol| crate::player_wire::PlayerHybridSymbol {
+                                first: mana(symbol.first),
+                                alternate_color: match symbol.alternative {
+                                    spellwake_engine::mana::HybridAlternative::Mana(color)
+                                    | spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(
+                                        color,
+                                    ) => Some(mana(color)),
+                                    spellwake_engine::mana::HybridAlternative::TwoLife
+                                    | spellwake_engine::mana::HybridAlternative::TwoGeneric => None,
+                                },
+                                phyrexian: matches!(
+                                    symbol.alternative,
+                                    spellwake_engine::mana::HybridAlternative::ManaOrTwoLife(_)
+                                ),
+                            })
+                            .collect(),
                     allows_x: offer.allows_x,
                     allows_alternative: offer.allows_alternative,
                     alternative_targetless: offer.alternative_targetless,
@@ -147,6 +157,41 @@ impl Projection<'_, '_> {
                                         .collect::<Result<Vec<_>, _>>()
                                 })
                                 .collect::<Result<Vec<_>, _>>()
+                        })
+                        .transpose()?,
+                    target_slots: offer
+                        .target_slots
+                        .as_ref()
+                        .map(|slots| {
+                            slots
+                                    .iter()
+                                    .map(
+                                        |slot| -> Result<
+                                            PlayerTargetSlotDomain,
+                                            NativeProjectionError,
+                                        > {
+                                            Ok(PlayerTargetSlotDomain {
+                                                slot_index: slot.slot_index,
+                                                minimum: u16::try_from(slot.minimum).map_err(
+                                                    |_| NativeProjectionError::MissingNativeValue,
+                                                )?,
+                                                maximum: u16::try_from(slot.maximum).map_err(
+                                                    |_| NativeProjectionError::MissingNativeValue,
+                                                )?,
+                                                targets: slot
+                                                    .targets
+                                                    .iter()
+                                                    .map(|t| self.target(*t))
+                                                    .collect::<Result<Vec<_>, _>>()?,
+                                                per_player_seat_id: slot
+                                                    .per_player_seat
+                                                    .map(|seat| self.app_seat(seat))
+                                                    .transpose()?,
+                                                division_total: slot.division_total,
+                                            })
+                                        },
+                                    )
+                                    .collect::<Result<Vec<_>, _>>()
                         })
                         .transpose()?,
                     generic: quantity(&price.generic)?,
@@ -204,6 +249,7 @@ impl Projection<'_, '_> {
         rule: spellwake_engine::land::EntryTap,
         candidates: &[ObjectId],
         names: &[spellwake_contracts::names::EnglishCardName],
+        program_labels: &[String],
     ) -> Result<(DecisionKind, PlayerDomain), NativeProjectionError> {
         Ok(match rule {
             spellwake_engine::land::EntryTap::ReadAhead { final_chapter } => (
@@ -268,11 +314,13 @@ impl Projection<'_, '_> {
                         targets,
                         minimum: count(2)?,
                         maximum: count(2)?,
+                        target_slots: None,
                     },
                 )
             }
             spellwake_engine::land::EntryTap::ChooseCardName
-            | spellwake_engine::land::EntryTap::ChooseNonlandCardName => {
+            | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+            | spellwake_engine::land::EntryTap::ChooseCreatureCardName => {
                 let options = names
                     .iter()
                     .enumerate()
@@ -372,6 +420,65 @@ impl Projection<'_, '_> {
                     },
                 )
             }
+            spellwake_engine::land::EntryTap::ChooseProgramOptions { .. } => {
+                let options = program_labels
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, label)| {
+                        let idx_u8 = u8::try_from(idx)
+                            .map_err(|_| NativeProjectionError::MissingNativeValue)?;
+                        self.option(NativeReference::OptionIndex(idx_u8), label.clone())
+                    })
+                    .collect::<Result<_, _>>()?;
+                (
+                    DecisionKind::Modes,
+                    PlayerDomain::Options {
+                        options,
+                        query: None,
+                    },
+                )
+            }
+            spellwake_engine::land::EntryTap::ChoosePermanent { optional, .. } => {
+                let min = if optional || candidates.is_empty() {
+                    0
+                } else {
+                    1
+                };
+                (
+                    DecisionKind::EntryReveal,
+                    self.objects_range(candidates, min, candidates.len().min(1))?,
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. } => {
+                let min = if candidates.is_empty() { 0 } else { 1 };
+                (
+                    DecisionKind::EntryReveal,
+                    self.objects_range(candidates, min, candidates.len().min(1))?,
+                )
+            }
+            spellwake_engine::land::EntryTap::ChooseText(kind) => {
+                use crate::player_wire::{PlayerPromptCategory, PlayerPromptDomain};
+                let label = match kind {
+                    spellwake_engine::land::EntryTextChoiceKind::Word => "Choose a word",
+                    spellwake_engine::land::EntryTextChoiceKind::Artist => "Choose an artist",
+                    spellwake_engine::land::EntryTextChoiceKind::Watermark => "Choose a watermark",
+                    spellwake_engine::land::EntryTextChoiceKind::KeywordOrAbilityWord => {
+                        "Choose a keyword or ability word"
+                    }
+                    spellwake_engine::land::EntryTextChoiceKind::PrintedCounterKind => {
+                        "Choose a counter kind"
+                    }
+                };
+                (
+                    DecisionKind::PromptChoice,
+                    PlayerDomain::PromptChoice {
+                        category: PlayerPromptCategory::Generic,
+                        prompt: PlayerPromptDomain::Text {
+                            prompt: label.to_owned(),
+                        },
+                    },
+                )
+            }
             spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
             | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. } => (
                 DecisionKind::EntryReveal,
@@ -432,6 +539,7 @@ impl Projection<'_, '_> {
             objects,
             minimum: count(minimum)?,
             maximum: count(maximum)?,
+            untap_constraints: None,
         })
     }
     fn object_order(&mut self, ids: &[ObjectId]) -> Result<PlayerDomain, NativeProjectionError> {
@@ -531,18 +639,29 @@ impl Projection<'_, '_> {
                 let mut options = Vec::new();
                 let applications = match frame.request() {
                     ZoneReplacementRequest::Devour { choices, .. }
-                    | ZoneReplacementRequest::DevourGraveyardOrder { choices } => {
-                        let selecting =
+                    | ZoneReplacementRequest::DevourGraveyardOrder { choices }
+                    | ZoneReplacementRequest::Amplify { choices, .. } => {
+                        let is_devour =
                             matches!(frame.request(), ZoneReplacementRequest::Devour { .. });
+                        let is_amplify =
+                            matches!(frame.request(), ZoneReplacementRequest::Amplify { .. });
+                        let selecting = is_devour || is_amplify;
                         if selecting {
+                            let done_label = if is_amplify {
+                                "Finish revealing cards for amplify"
+                            } else {
+                                "Finish choosing creatures to sacrifice"
+                            };
                             options.push(self.option(
                                 NativeReference::ZoneReplacement(0),
-                                "Finish choosing creatures to sacrifice".to_owned(),
+                                done_label.to_owned(),
                             )?);
                         }
                         for (index, &id) in choices.iter().enumerate() {
                             let label = self.target_label(TargetRef::Object(id))?;
-                            let label = if selecting {
+                            let label = if is_amplify {
+                                format!("Reveal {label}")
+                            } else if is_devour {
                                 format!("Sacrifice {label}")
                             } else {
                                 format!("Place {label} next in graveyard order")
@@ -861,10 +980,76 @@ impl Projection<'_, '_> {
                 DecisionKind::TransformOrder,
                 self.object_order(f.objects())?,
             ),
-            RuleFrame::UntapKeepTapped(f) => (
-                DecisionKind::SelectResolution,
-                self.objects_range(f.objects(), 0, f.objects().len())?,
-            ),
+            RuleFrame::UntapKeepTapped(f) => {
+                let objects = f
+                    .objects()
+                    .iter()
+                    .map(|id| self.visible_object(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let optional_objects = f
+                    .optional_objects()
+                    .iter()
+                    .map(|id| self.visible_object(*id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let untap_caps = f
+                    .untap_caps()
+                    .iter()
+                    .map(|(cands, max_u)| {
+                        let candidates = cands
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(crate::player_wire::PlayerUntapCap {
+                            candidates,
+                            max_untap: count(*max_u)?,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+                let untap_type_choices = f
+                    .untap_type_choices()
+                    .iter()
+                    .map(|(gov, groups)| {
+                        let governed = gov
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        let type_groups = groups
+                            .iter()
+                            .map(|g| {
+                                g.iter()
+                                    .map(|id| self.visible_object(*id))
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(crate::player_wire::PlayerUntapTypeChoice {
+                            governed,
+                            type_groups,
+                        })
+                    })
+                    .collect::<Result<Vec<_>, NativeProjectionError>>()?;
+                let default_keep_tapped = f
+                    .sample_valid_keep_tapped()
+                    .into_iter()
+                    .map(|id| self.visible_object(id))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let min_keep = f.minimum_keep_tapped();
+                (
+                    DecisionKind::SelectResolution,
+                    PlayerDomain::Objects {
+                        prior_choices: vec![],
+                        prior_votes: vec![],
+                        objects,
+                        minimum: count(min_keep)?,
+                        maximum: count(f.objects().len())?,
+                        untap_constraints: Some(crate::player_wire::PlayerUntapConstraints {
+                            optional_objects,
+                            untap_caps,
+                            untap_type_choices,
+                            default_keep_tapped,
+                        }),
+                    },
+                )
+            }
             RuleFrame::LinkedReturnOrder(f) if source.execution().is_looked_graveyard_order(f) => {
                 let mut objects = Vec::new();
                 let mut labels = Vec::new();
@@ -1270,7 +1455,8 @@ impl Projection<'_, '_> {
                             },
                         )
                     }
-                    DrawReplacementDomain::Collector(seats) => {
+                    DrawReplacementDomain::Collector(seats)
+                    | DrawReplacementDomain::OpponentLibrary(seats) => {
                         let targets = seats
                             .iter()
                             .map(|&seat| self.target(TargetRef::Player(seat)))
@@ -1278,6 +1464,26 @@ impl Projection<'_, '_> {
                         (
                             DecisionKind::OpponentChoice,
                             PlayerDomain::Targets { targets },
+                        )
+                    }
+                    DrawReplacementDomain::RevealOpponentPayLife { card, life_cost } => {
+                        let name = self.revealed_library_card_name(*card)?;
+                        let options = vec![
+                            self.option(
+                                NativeReference::MiracleReveal(true),
+                                format!("Pay {life_cost} life to put {name} into graveyard"),
+                            )?,
+                            self.option(
+                                NativeReference::MiracleReveal(false),
+                                "Let player draw".to_owned(),
+                            )?,
+                        ];
+                        (
+                            DecisionKind::OptionalEffect,
+                            PlayerDomain::Options {
+                                options,
+                                query: None,
+                            },
                         )
                     }
                     DrawReplacementDomain::Bottom(objects) => {
@@ -1298,6 +1504,33 @@ impl Projection<'_, '_> {
                                     .map(|option| option.handle.clone())
                                     .collect(),
                                 labels,
+                            },
+                        )
+                    }
+                    DrawReplacementDomain::OrderSources(sources) => {
+                        let targets = sources
+                            .iter()
+                            .map(|&id| self.target(TargetRef::Object(id)))
+                            .collect::<Result<_, _>>()?;
+                        (
+                            DecisionKind::ReplacementChooser,
+                            PlayerDomain::Targets { targets },
+                        )
+                    }
+                    DrawReplacementDomain::Dredge(objects) => {
+                        let mut options = vec![self.option(
+                            NativeReference::DrawLandKind(None),
+                            "Draw normally".to_owned(),
+                        )?];
+                        for &id in objects {
+                            let label = format!("Dredge {}", self.revealed_library_card_name(id)?);
+                            options.push(self.option(NativeReference::Object(id), label)?);
+                        }
+                        (
+                            DecisionKind::OptionalEffect,
+                            PlayerDomain::Options {
+                                options,
+                                query: None,
                             },
                         )
                     }
@@ -1429,6 +1662,7 @@ impl Projection<'_, '_> {
                         minimum: count(usize::from(!frame.may_decline()))?,
                         maximum: count(1)?,
                         targets,
+                        target_slots: None,
                     },
                 )
             }
@@ -1444,6 +1678,7 @@ impl Projection<'_, '_> {
                         minimum: count(0)?,
                         maximum: count(targets.len().min(1))?,
                         targets,
+                        target_slots: None,
                     },
                 )
             }
@@ -1458,6 +1693,16 @@ impl Projection<'_, '_> {
                 )
             }
             RuleFrame::TriggerTarget(frame) if frame.modal().is_some() => {
+                let labels = self.trigger_text(frame.instance())?;
+                let visible_source = source
+                    .execution()
+                    .waiting_triggers()
+                    .find(|item| item.id == frame.instance())
+                    .filter(|item| item.source.object.face_down().is_none())
+                    .map(|item| item.source.object.id())
+                    .filter(|id| self.visible.contains(id))
+                    .map(|id| self.visible_object(id))
+                    .transpose()?;
                 let modal = frame
                     .modal()
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
@@ -1466,6 +1711,7 @@ impl Projection<'_, '_> {
                     .iter()
                     .map(|mode| {
                         Ok(crate::player_wire::PlayerImpulseMode {
+                            label: labels.get(usize::from(mode.index)).cloned(),
                             index: mode.index,
                             target_required: mode.target_required,
                             multiple: mode.multiple.map(|(minimum, maximum)| [minimum, maximum]),
@@ -1480,6 +1726,7 @@ impl Projection<'_, '_> {
                 (
                     DecisionKind::Modes,
                     PlayerDomain::TriggerModes {
+                        source: visible_source,
                         minimum: modal.minimum,
                         maximum: modal.maximum,
                         distinct_targets: modal.distinct_targets,
@@ -1525,6 +1772,7 @@ impl Projection<'_, '_> {
                         minimum: count(min)?,
                         maximum: count(limit)?,
                         secondary_targets,
+                        target_slots: None,
                     },
                 )
             }
@@ -1543,6 +1791,52 @@ impl Projection<'_, '_> {
                 (
                     DecisionKind::TriggerTarget,
                     self.objects_range(&ids, min, max.min(ids.len()))?,
+                )
+            }
+            RuleFrame::TriggerTarget(frame) if frame.target_slots().is_some() => {
+                let slots = frame
+                    .target_slots()
+                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let projected_slots = slots
+                    .iter()
+                    .map(
+                        |slot| -> Result<PlayerTargetSlotDomain, NativeProjectionError> {
+                            Ok(PlayerTargetSlotDomain {
+                                slot_index: slot.slot_index,
+                                minimum: u16::try_from(slot.minimum)
+                                    .map_err(|_| NativeProjectionError::MissingNativeValue)?,
+                                maximum: u16::try_from(slot.maximum)
+                                    .map_err(|_| NativeProjectionError::MissingNativeValue)?,
+                                targets: slot
+                                    .targets
+                                    .iter()
+                                    .map(|t| self.target(*t))
+                                    .collect::<Result<Vec<_>, _>>()?,
+                                per_player_seat_id: slot
+                                    .per_player_seat
+                                    .map(|seat| self.app_seat(seat))
+                                    .transpose()?,
+                                division_total: slot.division_total,
+                            })
+                        },
+                    )
+                    .collect::<Result<Vec<_>, _>>()?;
+                let targets = frame
+                    .domain()
+                    .iter()
+                    .map(|target| self.target(*target))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let min_total: usize = slots.iter().map(|s| s.minimum).sum();
+                let max_total: usize = slots.iter().map(|s| s.maximum).sum();
+                (
+                    DecisionKind::TriggerTarget,
+                    PlayerDomain::TargetList {
+                        targets,
+                        minimum: quantity(&RulesInteger::from_usize(min_total))?,
+                        maximum: quantity(&RulesInteger::from_usize(max_total))?,
+                        secondary_targets: Vec::new(),
+                        target_slots: Some(projected_slots),
+                    },
                 )
             }
             RuleFrame::TriggerTarget(frame) => {
@@ -1629,10 +1923,13 @@ impl Projection<'_, '_> {
                     .map(|id| {
                         Ok(AttackerDomain {
                             banding: frame.banding_attackers().contains(id),
-                            band_qualities: frame.band_qualities(*id).map(band_quality).collect(),
+                            band_qualities: frame
+                                .band_qualities(*id)
+                                .filter_map(band_quality)
+                                .collect(),
                             bands_with_other: frame
                                 .bands_with_other(*id)
-                                .map(band_quality)
+                                .filter_map(band_quality)
                                 .collect(),
                             attacker: self.visible_object(*id)?,
                             defenders: defenders
@@ -1683,6 +1980,36 @@ impl Projection<'_, '_> {
                             .keys()
                             .map(|id| self.visible_object(*id))
                             .collect::<Result<_, _>>()?,
+                    },
+                )
+            }
+            RuleFrame::Combat(CombatDecision::Blockers(frame)) if frame.payment().is_some() => {
+                let cost = frame
+                    .payment()
+                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let choices: Vec<_> = self.scope.source.attack_mana_choices().cloned().collect();
+                let activations = choices
+                    .into_iter()
+                    .map(|choice| {
+                        let source = self
+                            .visible
+                            .contains(&choice.source)
+                            .then(|| self.visible_object(choice.source))
+                            .transpose()?;
+                        Ok(crate::player_wire::PlayerAttackMana {
+                            id: choice.id.0,
+                            source,
+                            reversible: choice.reversible,
+                            depends_on: choice.dependencies.iter().map(|id| id.0).collect(),
+                        })
+                    })
+                    .collect::<Result<_, NativeProjectionError>>()?;
+                (
+                    DecisionKind::DeclareBlockers,
+                    PlayerDomain::AttackCost {
+                        generic: quantity(&cost.generic)?,
+                        white_phyrexian: quantity(&cost.white_phyrexian)?,
+                        activations,
                     },
                 )
             }
@@ -1763,7 +2090,11 @@ impl Projection<'_, '_> {
                     PlayerDomain::CombatDamage { sources },
                 )
             }
-            RuleFrame::Opening(OpeningDecision::Declare { can_mulligan, .. }) => {
+            RuleFrame::Opening(OpeningDecision::Declare {
+                player,
+                can_mulligan,
+                ..
+            }) => {
                 let mut options = vec![self.option(
                     NativeReference::Mulligan(MulliganChoice::Keep),
                     "Keep".into(),
@@ -1773,6 +2104,12 @@ impl Projection<'_, '_> {
                         NativeReference::Mulligan(MulliganChoice::Mulligan),
                         "Mulligan".into(),
                     )?);
+                    if self.scope.has_mulligan_exile_hand_draw(*player) {
+                        options.push(self.option(
+                            NativeReference::Mulligan(MulliganChoice::ExileHandAndDraw),
+                            "Exile hand and draw".into(),
+                        )?);
+                    }
                 }
                 (
                     DecisionKind::Mulligan,
@@ -1790,6 +2127,10 @@ impl Projection<'_, '_> {
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { eligible, .. }) => (
                 DecisionKind::SelectResolution,
                 self.objects_range(eligible, 0, eligible.len())?,
+            ),
+            RuleFrame::Opening(OpeningDecision::PregameExile { count, hand, .. }) => (
+                DecisionKind::SelectResolution,
+                self.objects_domain(hand, *count)?,
             ),
             RuleFrame::CopyTargets(frame) => {
                 let number = frame.target_ordinal() + 1;
@@ -2029,15 +2370,24 @@ impl Projection<'_, '_> {
                     },
                 )
             }
-            RuleFrame::EntryChoice(frame) => self.entry_choice_domain(
-                frame.rule(),
-                frame.eligible_reveals(),
-                frame.card_names(),
-            )?,
+            RuleFrame::EntryChoice(frame) => {
+                let program_labels = source
+                    .execution()
+                    .copiable_program(frame.object())
+                    .or_else(|| source.execution().base_program(frame.object()))
+                    .map_or(&[][..], |p| p.entry_choice_labels.as_slice());
+                self.entry_choice_domain(
+                    frame.rule(),
+                    frame.eligible_reveals(),
+                    frame.card_names(),
+                    program_labels,
+                )?
+            }
             RuleFrame::TokenEntryChoice(frame) => self.entry_choice_domain(
                 frame.rule(),
                 frame.eligible_reveals(),
                 frame.card_names(),
+                frame.preview().definition.entry_choice_labels.as_slice(),
             )?,
             RuleFrame::CastRecovery(frame) => {
                 let cost = frame.mana_cost();
@@ -2083,6 +2433,7 @@ impl Projection<'_, '_> {
                         .collect::<Result<_, _>>()?,
                     minimum: count(0)?,
                     maximum: count(frame.domain().len())?,
+                    target_slots: None,
                 },
             ),
             RuleFrame::ResolutionManaColor(frame) if frame.split().is_some() => {
@@ -2121,7 +2472,10 @@ impl Projection<'_, '_> {
                 use crate::player_wire::{PlayerPromptCategory, PlayerPromptDomain};
                 use spellwake_engine::toolbox::{ChoiceCategory, ResolvedPromptDomain};
                 let category = match frame.category {
-                    ChoiceCategory::Generic => PlayerPromptCategory::Generic,
+                    ChoiceCategory::Generic
+                    | ChoiceCategory::SourceChosenPermanent
+                    | ChoiceCategory::LifeRedistribution
+                    | ChoiceCategory::Guess => PlayerPromptCategory::Generic,
                     ChoiceCategory::Modal => PlayerPromptCategory::Modal,
                     ChoiceCategory::VillainousChoice => PlayerPromptCategory::VillainousChoice,
                     ChoiceCategory::Dilemma => PlayerPromptCategory::Dilemma,
@@ -2130,6 +2484,11 @@ impl Projection<'_, '_> {
                     ChoiceCategory::Search => PlayerPromptCategory::Search,
                     ChoiceCategory::Tribute => PlayerPromptCategory::Tribute,
                     ChoiceCategory::Clash => PlayerPromptCategory::Clash,
+                    ChoiceCategory::TabletopHonorSystem => {
+                        PlayerPromptCategory::TabletopHonorSystem
+                    }
+                    ChoiceCategory::Subgame => PlayerPromptCategory::Subgame,
+                    ChoiceCategory::PhysicalFlip => PlayerPromptCategory::PhysicalFlip,
                     ChoiceCategory::Custom(_) => PlayerPromptCategory::Custom,
                 };
                 let prompt = match &frame.domain {
@@ -2301,6 +2660,40 @@ impl Projection<'_, '_> {
                             min_per_pile: *min_per_pile,
                         }
                     }
+                    ResolvedPromptDomain::Distribute { candidates, total } => {
+                        let handles = candidates
+                            .iter()
+                            .map(|id| self.visible_object(*id))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        PlayerPromptDomain::Distribute {
+                            candidates: handles,
+                            total: *total,
+                        }
+                    }
+                    ResolvedPromptDomain::Text { prompt } => PlayerPromptDomain::Text {
+                        prompt: prompt.clone(),
+                    },
+                    ResolvedPromptDomain::Artist => PlayerPromptDomain::Artist,
+                    ResolvedPromptDomain::ArtistExcluding(excluded) => {
+                        PlayerPromptDomain::ArtistExcluding {
+                            excluded: excluded.clone(),
+                        }
+                    }
+                    ResolvedPromptDomain::Targets {
+                        candidates,
+                        min,
+                        max,
+                    } => {
+                        let projected = candidates
+                            .iter()
+                            .map(|t| self.target(*t))
+                            .collect::<Result<Vec<_>, _>>()?;
+                        PlayerPromptDomain::Targets {
+                            candidates: projected,
+                            minimum: count(*min)?,
+                            maximum: count(*max)?,
+                        }
+                    }
                 };
                 (
                     DecisionKind::PromptChoice,
@@ -2383,6 +2776,18 @@ impl Projection<'_, '_> {
                     }
                     spellwake_engine::effects::DrawReplacementDomain::Bottom(_) => {
                         "Order the revealed cards from top to bottom on the bottom of your library."
+                    }
+                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
+                        "Choose an opponent whose library you will exile the top card from."
+                    }
+                    spellwake_engine::effects::DrawReplacementDomain::RevealOpponentPayLife {
+                        ..
+                    } => "Pay life to put the revealed card into its owner's graveyard instead of letting it be drawn.",
+                    spellwake_engine::effects::DrawReplacementDomain::OrderSources(_) => {
+                        "Choose which draw replacement effect applies first."
+                    }
+                    spellwake_engine::effects::DrawReplacementDomain::Dredge(_) => {
+                        "You may dredge a card from your graveyard instead of drawing a card."
                     }
                 }
                 .into(),
@@ -2521,17 +2926,33 @@ impl Projection<'_, '_> {
             }
             RuleFrame::TokenAuraChoice(frame) => Some(self.display.token_preview(frame.preview())?),
             RuleFrame::LinkedAuraChoice(frame) => {
-                self.visible_object(frame.object())?;
+                let hidden_search = match self.visible_object(frame.object()) {
+                    Ok(_) => false,
+                    Err(NativeProjectionError::HiddenReference)
+                        if source
+                            .execution()
+                            .pending_search_entry_subjects()
+                            .is_some_and(|(chooser, subjects)| {
+                                chooser == self.scope.binding.actor
+                                    && subjects.contains(&frame.object())
+                            }) =>
+                    {
+                        true
+                    }
+                    Err(error) => return Err(error),
+                };
                 let object = source
                     .execution()
                     .window()
                     .cards()
                     .get(frame.object())
                     .ok_or(NativeProjectionError::MissingNativeValue)?;
-                let program = source
-                    .execution()
-                    .copiable_program(frame.object())
-                    .ok_or(NativeProjectionError::MissingNativeValue)?;
+                let program = if hidden_search {
+                    source.execution().base_program(frame.object())
+                } else {
+                    source.execution().copiable_program(frame.object())
+                }
+                .ok_or(NativeProjectionError::MissingNativeValue)?;
                 Some(self.display.object(object, program)?.characteristics.name)
             }
             RuleFrame::UntapKeepTapped(_) => {
@@ -2539,6 +2960,9 @@ impl Projection<'_, '_> {
             }
             RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }) => {
                 Some("Choose opening-hand cards to begin the game on the battlefield.".into())
+            }
+            RuleFrame::Opening(OpeningDecision::PregameExile { .. }) => {
+                Some("Choose card(s) from your hand to exile.".into())
             }
             _ => None,
         };
@@ -2557,14 +2981,15 @@ impl Projection<'_, '_> {
 
 fn band_quality(
     quality: spellwake_engine::combat::BandQuality,
-) -> crate::player_wire::PlayerBandQuality {
+) -> Option<crate::player_wire::PlayerBandQuality> {
     use crate::player_wire::PlayerBandQuality;
     match quality {
         spellwake_engine::combat::BandQuality::LegendaryCreatures => {
-            PlayerBandQuality::LegendaryCreatures
+            Some(PlayerBandQuality::LegendaryCreatures)
         }
         spellwake_engine::combat::BandQuality::CreaturesNamedWolvesOfTheHunt => {
-            PlayerBandQuality::CreaturesNamedWolvesOfTheHunt
+            Some(PlayerBandQuality::CreaturesNamedWolvesOfTheHunt)
         }
+        spellwake_engine::combat::BandQuality::CreatureSubtype(_) => None,
     }
 }

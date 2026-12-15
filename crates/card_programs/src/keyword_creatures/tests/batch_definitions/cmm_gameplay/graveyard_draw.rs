@@ -504,6 +504,7 @@ fn cmm_zones_reality_shift_manifests_the_controllers_top_and_only_a_creature_can
             permanent: card.id(),
             ability: 0,
             payment: None,
+            selected_objects: Vec::new(),
         };
         if is_creature {
             let up = command(&actor, B, turn);

@@ -80,4 +80,39 @@ impl EffectWindow {
         }
         Ok(())
     }
+
+    /// CR 701.44a: Build a 0/0 black <subtype> Army creature token program when the
+    /// amassing player does not currently control an Army creature.
+    pub(super) fn build_amass_army_token_program(
+        &self,
+        army: CreatureTypeId,
+        subtype: CreatureTypeId,
+    ) -> Result<Program, EffectError> {
+        let mut program = Program::creature(
+            None,
+            0.into(),
+            0.into(),
+            [subtype, army].into_iter().collect(),
+        );
+        program.effect_defined_colors =
+            Some(BTreeSet::from([crate::characteristics::Color::Black]));
+        let ordered = if subtype == army {
+            vec![crate::token::TokenSubtype::Creature(army)]
+        } else {
+            vec![
+                crate::token::TokenSubtype::Creature(subtype),
+                crate::token::TokenSubtype::Creature(army),
+            ]
+        };
+        let def = crate::token::TokenDefinition::new(
+            program,
+            crate::token::TokenName::Default {
+                ordered_subtypes: ordered,
+            },
+            &self.creature_vocabulary,
+        )
+        .map_err(|_| EffectError::InconsistentProgram)?;
+        def.materialize(&self.creature_vocabulary)
+            .map_err(|_| EffectError::InconsistentProgram)
+    }
 }

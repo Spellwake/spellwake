@@ -9,21 +9,65 @@ use crate::{
     occurrence::{EventCause, RulesOccurrence},
 };
 impl EffectWindow {
-    fn crew_or_saddle_power_bonus(
+    fn power_ability_contribution(
         &self,
         kind: PowerAbility,
+        source: ObjectId,
         contributor: ObjectId,
         current: &EvaluatedCharacteristics,
-    ) -> RulesInteger {
-        if kind == PowerAbility::Station {
-            return 0.into();
-        }
-        let applies_to_kind = |crews: bool, saddles: bool| match kind {
-            PowerAbility::Crew => crews,
-            PowerAbility::Saddle => saddles,
-            PowerAbility::Station => false,
+    ) -> (bool, RulesInteger, RulesInteger) {
+        let matches_kind = |abilities: u8| -> bool {
+            match kind {
+                PowerAbility::Crew => (abilities & 1) != 0,
+                PowerAbility::Saddle => (abilities & 2) != 0,
+                PowerAbility::Station => {
+                    (abilities & 4) != 0
+                        || ((abilities & 8) != 0
+                            && current.get(source).is_some_and(|s| {
+                                s.current_artifact_subtypes
+                                    .contains(&crate::program::ArtifactSubtype::Spacecraft)
+                            }))
+                }
+            }
         };
+        let mut use_toughness = false;
         let mut total_bonus = RulesInteger::from(0);
+        let mut total_multiplier = RulesInteger::from(1);
+        let mut apply_rule = |src: ObjectId, ctrl: SeatId, rule: &StaticContinuousAbility| {
+            if let StaticContinuousAbility::Modifier {
+                rule:
+                    StaticModifierRule::CrewAndSaddlePowerBonus {
+                        selector,
+                        abilities,
+                        contribution,
+                    },
+                ..
+            } = rule
+                && matches_kind(*abilities)
+                && selector_matches_permanent(
+                    self.window.cards(),
+                    current,
+                    src,
+                    ctrl,
+                    selector,
+                    contributor,
+                    &self.name_rules,
+                )
+            {
+                match contribution {
+                    crate::characteristics::PowerAbilityContribution::Bonus(bonus) => {
+                        total_bonus = total_bonus.plus(&RulesInteger::from(i64::from(*bonus)));
+                    }
+                    crate::characteristics::PowerAbilityContribution::UseToughness => {
+                        use_toughness = true;
+                    }
+                    crate::characteristics::PowerAbilityContribution::Multiply(factor) => {
+                        total_multiplier =
+                            total_multiplier.times(&RulesInteger::from(i64::from(*factor)));
+                    }
+                }
+            }
+        };
         for perm in current.objects.values() {
             if perm.zone != ObjectZone::Battlefield {
                 continue;
@@ -32,86 +76,73 @@ impl EffectWindow {
                 continue;
             };
             for rule in perm.active_battlefield_rules() {
-                if let StaticContinuousAbility::Modifier {
-                    rule:
-                        StaticModifierRule::CrewAndSaddlePowerBonus {
-                            selector,
-                            crews,
-                            saddles,
-                            bonus,
-                        },
-                    ..
-                } = rule
-                    && applies_to_kind(*crews, *saddles)
-                    && selector_matches_permanent(
-                        self.window.cards(),
-                        current,
-                        perm.object,
-                        perm_ctrl,
-                        selector,
-                        contributor,
-                        &self.name_rules,
-                    )
-                {
-                    total_bonus = total_bonus.plus(&RulesInteger::from(i64::from(*bonus)));
-                }
+                apply_rule(perm.object, perm_ctrl, rule);
             }
         }
         for active in &self.temporary_rules {
-            if let Some(ab) = self.active_temporary_static(active, current)
-                && let StaticContinuousAbility::Modifier {
-                    rule:
-                        StaticModifierRule::CrewAndSaddlePowerBonus {
-                            selector,
-                            crews,
-                            saddles,
-                            bonus,
-                        },
-                    ..
-                } = ab
-                && applies_to_kind(*crews, *saddles)
-                && selector_matches_permanent(
-                    self.window.cards(),
-                    current,
+            if let Some(ab) = self.active_temporary_static(active, current) {
+                apply_rule(
                     active.source_object.unwrap_or(ObjectId::SENTINEL),
                     active.controller,
-                    selector,
-                    contributor,
-                    &self.name_rules,
-                )
-            {
-                total_bonus = total_bonus.plus(&RulesInteger::from(i64::from(*bonus)));
+                    ab,
+                );
             }
         }
         for (owner, rule) in &current.emblem_rules {
-            if let StaticContinuousAbility::Modifier {
-                rule:
-                    StaticModifierRule::CrewAndSaddlePowerBonus {
-                        selector,
-                        crews,
-                        saddles,
-                        bonus,
-                    },
-                ..
-            } = rule
-                && applies_to_kind(*crews, *saddles)
-                && selector_matches_permanent(
-                    self.window.cards(),
-                    current,
-                    ObjectId::SENTINEL,
-                    *owner,
-                    selector,
-                    contributor,
-                    &self.name_rules,
-                )
-            {
-                total_bonus = total_bonus.plus(&RulesInteger::from(i64::from(*bonus)));
-            }
+            apply_rule(ObjectId::SENTINEL, *owner, rule);
         }
-        total_bonus
+        (use_toughness, total_bonus, total_multiplier)
     }
 
-    pub(super) fn validate_power_contributors(
+    /// Check whether `contributors` (a single permanent) can pay an active
+    /// `StaticContinuousAbility::AlternativePowerCost` on `source` instead of normal crew/saddle.
+    pub(super) fn matching_alternative_power_cost(
+        &self,
+        kind: PowerAbility,
+        source: ObjectId,
+        actor: SeatId,
+        contributors: &[ObjectId],
+        current: &EvaluatedCharacteristics,
+    ) -> Option<(crate::effects::CounterKind, u8)> {
+        let [target] = contributors else {
+            return None;
+        };
+        let target_view = current.get(*target)?;
+        if target_view.zone != ObjectZone::Battlefield {
+            return None;
+        }
+        let source_view = current.get(source)?;
+        let source_ctrl = source_view.controller?;
+        if source_ctrl != actor {
+            return None;
+        }
+        for rule in source_view.active_battlefield_rules() {
+            if let StaticContinuousAbility::AlternativePowerCost {
+                kind: rule_kind,
+                remove_counter,
+                amount,
+                from_filter,
+                ..
+            } = rule
+                && *rule_kind == kind
+                && self.matches_object_filter(
+                    **from_filter,
+                    target_view,
+                    actor,
+                    Some(source),
+                    &BTreeSet::new(),
+                    current,
+                )
+                && self.counters_of_kind(*target, *remove_counter)
+                    >= RulesInteger::from(i64::from(*amount))
+            {
+                return Some((*remove_counter, *amount));
+            }
+        }
+        None
+    }
+
+    pub(super) fn validate_normal_power_contributors(
         &self,
         cost: SourceCost,
         source: ObjectId,
@@ -150,14 +181,19 @@ impl EffectWindow {
             {
                 return Err(EffectError::InvalidPowerContributors);
             }
-            let base_power = &view
+            let stats = &view
                 .power_toughness
                 .as_ref()
                 .ok_or(EffectError::InconsistentProgram)?
-                .derived
-                .power;
-            let bonus = self.crew_or_saddle_power_bonus(kind, member, current);
-            power = power.plus(&base_power.plus(&bonus));
+                .derived;
+            let (use_toughness, bonus, multiplier) =
+                self.power_ability_contribution(kind, source, member, current);
+            let base_stat = if use_toughness {
+                &stats.toughness
+            } else {
+                &stats.power
+            };
+            power = power.plus(&base_stat.times(&multiplier).plus(&bonus));
         }
         let required = RulesInteger::try_from(minimum.to_string())
             .map_err(|_| EffectError::InconsistentProgram)?;
@@ -165,6 +201,34 @@ impl EffectWindow {
             return Err(EffectError::InvalidPowerContributors);
         }
         Ok(())
+    }
+
+    pub(super) fn validate_power_contributors(
+        &self,
+        cost: SourceCost,
+        source: ObjectId,
+        actor: SeatId,
+        contributors: &[ObjectId],
+        current: &EvaluatedCharacteristics,
+        turn: Option<&TurnScheduler>,
+    ) -> Result<(), EffectError> {
+        let (kind, _) = cost.power_cost().ok_or(EffectError::NotAbilitySource)?;
+        if self
+            .validate_normal_power_contributors(cost, source, actor, contributors, current, turn)
+            .is_ok()
+        {
+            return Ok(());
+        }
+        if matches!(kind, PowerAbility::Saddle) {
+            validate_main_phase(&self.window, turn, actor)?;
+        }
+        if self
+            .matching_alternative_power_cost(kind, source, actor, contributors, current)
+            .is_some()
+        {
+            return Ok(());
+        }
+        Err(EffectError::InvalidPowerContributors)
     }
 
     pub(super) fn resolve_power_ability(
@@ -193,9 +257,24 @@ impl EffectWindow {
                 let [contributor] = entry.power_contributors() else {
                     return Err(EffectError::InconsistentProgram);
                 };
-                let power = self
-                    .growth_stats(*contributor, &self.evaluated_characteristics()?)
-                    .map_or_else(|| 0.into(), |pair| pair.power.max(0.into()));
+                let evaluated = self.evaluated_characteristics()?;
+                let (use_toughness, bonus, multiplier) = self.power_ability_contribution(
+                    PowerAbility::Station,
+                    source,
+                    *contributor,
+                    &evaluated,
+                );
+                let power = self.growth_stats(*contributor, &evaluated).map_or_else(
+                    || 0.into(),
+                    |pair| {
+                        let base = if use_toughness {
+                            pair.toughness
+                        } else {
+                            pair.power
+                        };
+                        base.times(&multiplier).plus(&bonus).max(0.into())
+                    },
+                );
                 let added = power.times(&super::permanent_counters::effect_counter_multiplier(
                     &before.view().evaluated,
                     source,

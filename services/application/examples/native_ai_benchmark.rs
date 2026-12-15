@@ -113,6 +113,7 @@ fn opening(
             first_player_seat_id: seat(0),
             participants,
             entropy: entropy(config.seed),
+            playing_for_ante: false,
         },
     )?)
 }

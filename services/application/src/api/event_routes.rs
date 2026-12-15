@@ -1,0 +1,1988 @@
+//! Authenticated HTTP routes for Spellwake's Unified Event & Lobby System:
+//! create/list/detail/join/leave/cancel/bots/start/drop + `/v1/me/active-session`.
+
+use super::*;
+
+const MAX_EVENT_BODY_BYTES: usize = 64 * 1024;
+
+fn relay_event_rpc(
+    result: Result<ApiResponse<Value>, ActorError>,
+    not_found_keys: &[&str],
+    success_status: StatusCode,
+) -> Response {
+    match result {
+        Ok(ApiResponse::Success { data }) => {
+            (success_status, Json(ApiResponse::Success { data })).into_response()
+        }
+        Ok(ApiResponse::Fail { data }) => {
+            if data.len() == 1 && data.get("session").is_some_and(|v| v == "unauthorized") {
+                return fail(StatusCode::UNAUTHORIZED, "session", "unauthorized");
+            }
+            if data.len() == 1
+                && not_found_keys.iter().any(|key| {
+                    data.get(*key)
+                        .is_some_and(|v| v.contains("unavailable") || v.contains("not found"))
+                })
+            {
+                return (
+                    StatusCode::NOT_FOUND,
+                    Json(ApiResponse::<Value>::Fail { data }),
+                )
+                    .into_response();
+            }
+            (
+                StatusCode::CONFLICT,
+                Json(ApiResponse::<Value>::Fail { data }),
+            )
+                .into_response()
+        }
+        Ok(ApiResponse::Error { .. }) => unavailable(),
+        Err(error) => actor_error(error),
+    }
+}
+
+#[allow(
+    clippy::result_large_err,
+    reason = "Return the existing Axum rejection directly so route handlers preserve its response."
+)]
+async fn parse_event_body<T: serde::de::DeserializeOwned>(
+    request: Request,
+    max_bytes: usize,
+) -> Result<(String, T), Response> {
+    if request.uri().query().is_some() {
+        return Err(fail(StatusCode::BAD_REQUEST, "query", "unsupported"));
+    }
+    let token = bearer(request.headers()).map_err(actor_error)?;
+    if !is_json_content_type(request.headers()) {
+        return Err(fail(StatusCode::BAD_REQUEST, "body", "json_required"));
+    }
+    let bytes = to_bytes(request.into_body(), max_bytes)
+        .await
+        .map_err(|_| fail(StatusCode::BAD_REQUEST, "body", "invalid_or_too_large"))?;
+    let parsed: T =
+        parse_object(&bytes).map_err(|_| fail(StatusCode::BAD_REQUEST, "body", "invalid"))?;
+    Ok((token, parsed))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct ListEventsQuery {
+    play_mode: Option<String>,
+    state: Option<String>,
+    limit: Option<usize>,
+}
+
+/// `GET /v1/events`: list visible public/joinable lobbies and scheduled events (RLS-scoped).
+pub(super) async fn list(
+    State(state): State<ApiState>,
+    query: Result<Query<ListEventsQuery>, axum::extract::rejection::QueryRejection>,
+    request: Request,
+) -> Response {
+    let Query(query) = match query {
+        Ok(q) => q,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "query", "invalid"),
+    };
+    if let Some(ref mode) = query.play_mode
+        && !matches!(mode.as_str(), "open" | "collection")
+    {
+        return fail(StatusCode::BAD_REQUEST, "playMode", "invalid");
+    }
+    if let Some(ref st) = query.state
+        && !matches!(
+            st.as_str(),
+            "scheduled" | "lobby" | "drafting" | "deckbuilding" | "running" | "completed"
+        )
+    {
+        return fail(StatusCode::BAD_REQUEST, "state", "invalid");
+    }
+    let limit = query.limit.unwrap_or(50).clamp(1, 100);
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "read_tables_directory",
+                        &json!({
+                            "p_play_mode": query.play_mode,
+                            "p_state": query.state,
+                            "p_limit": limit,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+/// `POST /v1/events`: create a new unified player-hosted event lobby via `app.create_event_lobby`.
+pub(super) async fn create(State(state): State<ApiState>, request: Request) -> Response {
+    let (token, params): (String, Value) =
+        match parse_event_body(request, MAX_EVENT_BODY_BYTES).await {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+    if !params.is_object() {
+        return fail(StatusCode::BAD_REQUEST, "body", "invalid");
+    }
+    let title = params
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+    if title.is_empty() {
+        return fail(StatusCode::UNPROCESSABLE_ENTITY, "title", "required");
+    }
+    let conspiracy_enabled = params
+        .get("conspiracyEnabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let pack_mix = params
+        .get("packMix")
+        .filter(|v| v.is_array())
+        .cloned()
+        .unwrap_or_else(|| json!([]));
+    let pack_mix_label = params
+        .get("packMixLabel")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned);
+    let has_variant_options = conspiracy_enabled
+        || pack_mix_label.is_some()
+        || pack_mix.as_array().is_some_and(|a| !a.is_empty());
+
+    state
+        .blocking(move |config| {
+            let verdict = crate::username_moderation::moderate_table_title(
+                &title,
+                config.backend_config().ok(),
+            );
+            if matches!(
+                verdict,
+                crate::username_moderation::UsernameModerationVerdict::Rejected(_)
+            ) {
+                return fail(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "title",
+                    "Choose an appropriate table name.",
+                );
+            }
+            let created = config.actor().and_then(|c| {
+                let res = c.authenticated_rpc(
+                    &token,
+                    "create_event_lobby",
+                    &json!({ "p_params": params }),
+                )?;
+                if has_variant_options
+                    && let ApiResponse::Success { ref data } = res
+                    && let Some(event_id) = data.get("eventId").and_then(Value::as_str)
+                    && let Err(err) = c.authenticated_rpc(
+                        &token,
+                        "set_event_variant_options",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_conspiracy_enabled": conspiracy_enabled,
+                            "p_pack_mix": pack_mix,
+                            "p_pack_mix_label": pack_mix_label,
+                        }),
+                    )
+                {
+                    tracing::warn!(
+                        event_id = %event_id,
+                        error = ?err,
+                        "set_event_variant_options failed after event creation"
+                    );
+                }
+                Ok(res)
+            });
+            relay_event_rpc(created, &["event"], StatusCode::CREATED)
+        })
+        .await
+}
+
+/// `GET /v1/events/{event}`: read one event with its RLS-scoped participants and prize slots.
+pub(super) async fn detail(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let client = match config.actor() {
+                Ok(c) => c.with_lobby_pins(config.commander_admission.as_deref(), config.admission.as_deref()),
+                Err(e) => return actor_error(e),
+            };
+            let actor = match client.resolve(&token) {
+                Ok(a) => a,
+                Err(e) => return actor_error(e),
+            };
+            // This authorized RPC also settles a scheduled lobby at its deadline.
+            // Active Commander release/legality pins are attached to `client` so
+            // scheduled Commander backfill always stays aligned with the running release.
+            let handle_resp = match client.authenticated_rpc(
+                &token,
+                "read_event_participant_handles",
+                &json!({ "p_event_id": event_id }),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let events = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event?id=eq.{event_id}&select=id,origin,host_account_id,host_is_spectator,play_mode,visibility,title,flight_label,card_source,tournament_structure,table_profile_revision_id,table_profile:table_profile_revision_id(key),format_id,commander_bracket,cube_revision_id,cube_revision:cube_revision_id(card_count,cube:cube_id(name,is_commander_cube,default_pack_count,default_pack_size,default_picks_per_pass,min_deck_size,starting_life)),limited_ownership,pack_funding_mode,required_sealed_product_id,required_product:required_sealed_product_id(set_code,title,product_line,physical_model_kind,pack_equivalent_units,set:set_id(name)),required_product_qty,pack_mix,pack_mix_label,conspiracy_enabled,target_seats,min_seats,total_rounds,current_round,allow_ai_bots,allow_custom_cards,share_host_decks,planechase_enabled,range_of_influence,is_two_headed_giant,is_ranked,entry_product_unit_coins,prize_fee_per_player_coins,host_extra_fee_coins,system_entry_coins,system_burn_coins,system_house_bonus_coins,system_house_bonus_max_players,spectator_delay_seconds,organizer_zero_delay,state,starts_at,lobby_expires_at,countdown_ends_at,trophy_title,created_at,started_at,completed_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let Some(mut event_row) = events.as_array().and_then(|arr| arr.first()).cloned() else {
+                return fail(StatusCode::NOT_FOUND, "event", "unavailable");
+            };
+            if let Some(ev_obj) = event_row.as_object_mut() {
+                if let Some(key) = ev_obj
+                    .get("table_profile")
+                    .and_then(|v| v.get("key"))
+                    .cloned()
+                {
+                    ev_obj.insert("table_profile_key".to_owned(), key);
+                }
+                if let Some(req_prod) = ev_obj.get("required_product").cloned() {
+                    if let Some(code) = req_prod.get("set_code").cloned() {
+                        ev_obj.insert("set_code".to_owned(), code);
+                    }
+                    if let Some(name) = req_prod
+                        .get("set")
+                        .and_then(|s| s.get("name"))
+                        .cloned()
+                    {
+                        ev_obj.insert("set_name".to_owned(), name);
+                    }
+                    if let Some(title) = req_prod.get("title").cloned() {
+                        ev_obj.insert("required_product_title".to_owned(), title);
+                    }
+                    if let Some(line) = req_prod.get("product_line").cloned() {
+                        ev_obj.insert("required_product_line".to_owned(), line);
+                    }
+                    if let Some(kind) = req_prod.get("physical_model_kind").cloned() {
+                        ev_obj.insert("required_product_model_kind".to_owned(), kind);
+                    }
+                    if let Some(eq) = req_prod.get("pack_equivalent_units").cloned() {
+                        ev_obj.insert("required_product_pack_equivalent".to_owned(), eq);
+                    }
+                }
+                if let Some(cube_rev) = ev_obj.get("cube_revision").cloned() {
+                    if let Some(cc) = cube_rev.get("card_count").cloned() {
+                        ev_obj.insert("cube_card_count".to_owned(), cc);
+                    }
+                    if let Some(cube) = cube_rev.get("cube") {
+                        if let Some(cname) = cube.get("name").cloned() {
+                            ev_obj.insert("cube_name".to_owned(), cname);
+                        }
+                        if let Some(is_cmdr) = cube.get("is_commander_cube").cloned() {
+                            ev_obj.insert("is_commander_cube".to_owned(), is_cmdr);
+                        }
+                        if let Some(pack_count) = cube.get("default_pack_count").cloned() {
+                            ev_obj.insert("cube_pack_count".to_owned(), pack_count);
+                        }
+                        if let Some(pack_size) = cube.get("default_pack_size").cloned() {
+                            ev_obj.insert("cube_pack_size".to_owned(), pack_size);
+                        }
+                        if let Some(picks) = cube.get("default_picks_per_pass").cloned() {
+                            ev_obj.insert("cube_picks_per_pass".to_owned(), picks);
+                        }
+                        if let Some(min_deck) = cube.get("min_deck_size").cloned() {
+                            ev_obj.insert("cube_min_deck_size".to_owned(), min_deck);
+                        }
+                        if let Some(life) = cube.get("starting_life").cloned() {
+                            ev_obj.insert("cube_starting_life".to_owned(), life);
+                        }
+                    }
+                }
+            }
+            let ev_state = event_row
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or("lobby")
+                .to_owned();
+            let participant_filter = if ev_state == "lobby" {
+                "&dropped=eq.false"
+            } else {
+                ""
+            };
+            let mut participants = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_participant?event_id=eq.{event_id}{participant_filter}&order=seat_index.asc&select=id,event_id,seat_index,pod_index,team_ref,account_id,controller_kind,sponsor_account_id,ai_tier,deck_revision_id,is_ready,owned_packs_used,match_points,matches_played,game_wins,game_losses,consecutive_no_shows,auto_pick_mode,dropped,active_commitment,final_rank,joined_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            // Enrich host & participant display handles while preserving blind-pod privacy.
+            if let ApiResponse::Success { data: handle_data } = handle_resp {
+                if let (Some(row), Some(deck)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("limitedDeck").filter(|v| v.is_object()),
+                ) {
+                    row.insert("limitedDeck".to_owned(), deck.clone());
+                }
+                if let (Some(row), Some(view)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("phantom").filter(|v| v.is_object()),
+                ) {
+                    row.insert("phantom".to_owned(), view.clone());
+                }
+                if let (Some(ev_obj), Some(host_name)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("hostUsername").cloned(),
+                ) {
+                    ev_obj.insert("host_username".to_owned(), host_name);
+                    for field in ["occupiedSeats", "ownPodSeats"] {
+                        if let Some(indices) = handle_data.get(field).filter(|v| v.is_array()) {
+                            ev_obj.insert(field.to_owned(), indices.clone());
+                        }
+                    }
+                }
+                // Blind lobbies expose one readiness flag and the host's own bots.
+                if let (Some(ev), Some(ready)) = (
+                    event_row.as_object_mut(),
+                    handle_data.get("allReady").and_then(Value::as_bool),
+                ) {
+                    ev.insert("allReady".to_owned(), Value::Bool(ready));
+                }
+                if let (Some(rows), Some(bots)) = (
+                    participants.as_array_mut(),
+                    handle_data.get("sponsoredBots").and_then(Value::as_array),
+                ) {
+                    rows.extend_from_slice(bots);
+                }
+                if let (Some(rows), Some(part_map)) = (
+                    participants.as_array_mut(),
+                    handle_data.get("participants").and_then(Value::as_object),
+                ) {
+                    for row in rows {
+                        if let Some(obj) = row.as_object_mut()
+                            && let Some(pid) = obj.get("id").and_then(Value::as_str)
+                            && let Some(info) = part_map.get(pid).and_then(Value::as_object)
+                        {
+                            if let Some(uname) = info.get("username").cloned() {
+                                obj.insert("username".to_owned(), uname);
+                            }
+                            if let Some(is_self) = info.get("is_self").cloned() {
+                                obj.insert("is_self".to_owned(), is_self);
+                            }
+                        }
+                    }
+                }
+            }
+            // Redact other participants' deck_revision_id UUIDs; expose a boolean deck_submitted flag instead.
+            let caller_id = actor.account().map(|id| id.to_string());
+            let mut self_deck_revision_id: Option<String> = None;
+            if let Some(rows) = participants.as_array_mut() {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut() {
+                        let is_self = caller_id.as_deref().is_some()
+                            && obj.get("account_id").and_then(Value::as_str)
+                                == caller_id.as_deref();
+                        let has_deck = obj
+                            .get("deck_revision_id")
+                            .is_some_and(|v| !v.is_null());
+                        obj.insert("deck_submitted".to_owned(), Value::Bool(has_deck));
+                        obj.insert("deckSubmitted".to_owned(), Value::Bool(has_deck));
+                        if is_self {
+                            if let Some(rev) =
+                                obj.get("deck_revision_id").and_then(Value::as_str)
+                            {
+                                self_deck_revision_id = Some(rev.to_owned());
+                            }
+                        } else {
+                            obj.insert("deck_revision_id".to_owned(), Value::Null);
+                        }
+                    }
+                }
+            }
+            let prize_slots = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_prize_slot?event_id=eq.{event_id}&order=target_rank.asc&select=id,event_id,target_rank,source_kind,asset_definition_id,sealed_product_id,quantity,awarded_participant_id,disposition,created_at,resolved_at,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),asset_definition:asset_definition_id(id,kind,sealed_product:sealed_product_id(id,set_code,title,product_line,physical_model_kind,set:set_id(name)),printing:printing_id(id,finish,promo_types,frame_effects,border_color,full_art,square_corners,external_printing_ref,set:set_id(code,name),definition:definition_id(name)))"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            // Read lent decks via SECURITY DEFINER RPC so human borrowers see lent deck names
+            // without weakening app.deck row-level security.
+            let lent_decks = match client.authenticated_rpc(
+                &token,
+                "read_event_lent_decks_for_event",
+                &json!({ "p_event_id": event_id }),
+            ) {
+                Ok(ApiResponse::Success { data }) if data.get("items").is_some_and(|v| v.is_array()) => {
+                    data.get("items").cloned().unwrap_or_else(|| json!([]))
+                }
+                _ => match client.authenticated_table_get(
+                    &token,
+                    &format!(
+                        "/rest/v1/event_lent_deck?event_id=eq.{event_id}&select=id,participant_id,deck_id,deck_revision_id,deck:deck_id(name)"
+                    ),
+                ) {
+                    Ok(v) => v,
+                    Err(e) => return actor_error(e),
+                },
+            };
+            let mut messages = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_chat_message?event_id=eq.{event_id}&order=created_at.desc,id.desc&limit=100&select=id,sender_account_id,kind,body,created_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            // Page from the newest end, then deliver the window in reading order.
+            if let Some(rows) = messages.as_array_mut() {
+                rows.reverse();
+            }
+            let match_rows = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/match?event_id=eq.{event_id}&order=started_at.desc.nullslast,id.desc&limit=200&select=id,state,event_pairing_id,current_game_id,reserved_game_id"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(e) => return actor_error(e),
+            };
+            let mut match_by_id: HashMap<String, (String, Option<String>)> = HashMap::new();
+            if let Some(arr) = match_rows.as_array() {
+                for row in arr {
+                    if let Some(mid) = row.get("id").and_then(Value::as_str) {
+                        let st = row
+                            .get("state")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_owned();
+                        let game_id = row
+                            .get("current_game_id")
+                            .and_then(Value::as_str)
+                            .or_else(|| row.get("reserved_game_id").and_then(Value::as_str))
+                            .map(str::to_owned);
+                        match_by_id.insert(mid.to_owned(), (st, game_id));
+                    }
+                }
+            }
+            let mut pairings = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_pairing?event_id=eq.{event_id}&order=round_number.asc,table_number.asc&select=id,event_id,round_number,table_number,participant_a_id,participant_b_id,team_a_ref,team_b_ref,is_bye,match_id,state,winner_participant_id,a_game_wins,b_game_wins,is_draw,created_at,completed_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(_) => json!([]),
+            };
+            let mut pod_seats = match client.authenticated_table_get(
+                &token,
+                &format!(
+                    "/rest/v1/event_pod_seat?event_id=eq.{event_id}&order=round_number.asc,pod_number.asc,seat_position.asc&select=id,event_id,round_number,pod_number,seat_position,participant_id,match_id,points_awarded,is_final_pod,state,winner_participant_id,is_draw,created_at,completed_at"
+                ),
+            ) {
+                Ok(v) => v,
+                Err(_) => json!([]),
+            };
+            if let Some(rows) = pairings.as_array_mut() {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut()
+                        && let Some(mid) = obj.get("match_id").and_then(Value::as_str)
+                        && let Some((st, gid)) = match_by_id.get(mid)
+                    {
+                        obj.insert("match_state".to_owned(), Value::String(st.clone()));
+                        obj.insert(
+                            "game_id".to_owned(),
+                            gid.as_ref().map_or(Value::Null, |g| Value::String(g.clone())),
+                        );
+                    }
+                }
+            }
+            if let Some(rows) = pod_seats.as_array_mut() {
+                for row in rows {
+                    if let Some(obj) = row.as_object_mut()
+                        && let Some(mid) = obj.get("match_id").and_then(Value::as_str)
+                        && let Some((st, gid)) = match_by_id.get(mid)
+                    {
+                        obj.insert("match_state".to_owned(), Value::String(st.clone()));
+                        obj.insert(
+                            "game_id".to_owned(),
+                            gid.as_ref().map_or(Value::Null, |g| Value::String(g.clone())),
+                        );
+                    }
+                }
+            }
+            enrich_tournament_standings(&mut participants, &pairings, &pod_seats, &ev_state);
+            let my_deck = if let Some(cards) = event_row
+                .get_mut("limitedDeck")
+                .and_then(Value::as_object_mut)
+                .and_then(|deck| deck.remove("cards"))
+                .filter(Value::is_array)
+            {
+                cards
+            } else if matches!(ev_state.as_str(), "running" | "completed")
+                && let Some(ref rev_id) = self_deck_revision_id
+            {
+                client
+                    .authenticated_table_get(
+                        &token,
+                        &format!(
+                            "/rest/v1/deck_entry?revision_id=eq.{rev_id}&section=in.(commander,main,sideboard)&order=section.asc,id.asc&select=id,section,quantity,definition:definition_id(name,mana_cost,mana_value,colors,type_line),printing:printing_id(external_printing_ref,rarity)"
+                        ),
+                    )
+                    .ok()
+                    .filter(|v| v.is_array())
+                    .unwrap_or_else(|| json!([]))
+            } else {
+                json!([])
+            };
+            let active_match_id = match_rows
+                .as_array()
+                .and_then(|arr| arr.first())
+                .and_then(|row| {
+                    let st = row.get("state").and_then(Value::as_str).unwrap_or("");
+                    if matches!(st, "completed" | "canceled" | "abandoned" | "voided")
+                        || (st == "ready" && event_row.get("tournament_structure").and_then(Value::as_str) == Some("single_match"))
+                    {
+                        None
+                    } else {
+                        row.get("id").and_then(Value::as_str).map(str::to_owned)
+                    }
+                });
+            if let Some(ev_obj) = event_row.as_object_mut() {
+                ev_obj.insert(
+                    "active_match_id".to_owned(),
+                    active_match_id.map_or(Value::Null, Value::String),
+                );
+            }
+            success(json!({
+                "event": event_row,
+                "participants": participants,
+                "prizeSlots": prize_slots,
+                "lentDecks": lent_decks,
+                "messages": messages,
+                "pairings": pairings,
+                "podSeats": pod_seats,
+                "myDeck": my_deck,
+            }))
+        })
+        .await
+}
+
+fn enrich_tournament_standings(
+    participants: &mut Value,
+    pairings: &Value,
+    pod_seats: &Value,
+    ev_state: &str,
+) {
+    let Some(rows) = participants.as_array_mut() else {
+        return;
+    };
+    if !matches!(ev_state, "running" | "completed") || rows.is_empty() {
+        return;
+    }
+    let mut wins: HashMap<String, i64> = HashMap::new();
+    let mut losses: HashMap<String, i64> = HashMap::new();
+    let mut draws: HashMap<String, i64> = HashMap::new();
+    let mut opponents: HashMap<String, Vec<String>> = HashMap::new();
+
+    if let Some(pair_arr) = pairings.as_array() {
+        for p in pair_arr {
+            if p.get("state").and_then(Value::as_str) != Some("completed") {
+                continue;
+            }
+            let pa = p.get("participant_a_id").and_then(Value::as_str);
+            let pb = p.get("participant_b_id").and_then(Value::as_str);
+            let is_bye = p.get("is_bye").and_then(Value::as_bool).unwrap_or(false);
+            let is_draw = p.get("is_draw").and_then(Value::as_bool).unwrap_or(false);
+            let winner = p.get("winner_participant_id").and_then(Value::as_str);
+            if is_bye {
+                if let Some(a) = pa {
+                    *wins.entry(a.to_owned()).or_insert(0) += 1;
+                }
+                continue;
+            }
+            if let (Some(a), Some(b)) = (pa, pb) {
+                opponents
+                    .entry(a.to_owned())
+                    .or_default()
+                    .push(b.to_owned());
+                opponents
+                    .entry(b.to_owned())
+                    .or_default()
+                    .push(a.to_owned());
+                if is_draw {
+                    *draws.entry(a.to_owned()).or_insert(0) += 1;
+                    *draws.entry(b.to_owned()).or_insert(0) += 1;
+                } else if winner == Some(a) {
+                    *wins.entry(a.to_owned()).or_insert(0) += 1;
+                    *losses.entry(b.to_owned()).or_insert(0) += 1;
+                } else if winner == Some(b) {
+                    *wins.entry(b.to_owned()).or_insert(0) += 1;
+                    *losses.entry(a.to_owned()).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+
+    if let Some(pod_arr) = pod_seats.as_array() {
+        for s in pod_arr {
+            if s.get("state").and_then(Value::as_str) != Some("completed") {
+                continue;
+            }
+            let Some(pid) = s.get("participant_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let is_draw = s.get("is_draw").and_then(Value::as_bool).unwrap_or(false);
+            let winner = s.get("winner_participant_id").and_then(Value::as_str);
+            if is_draw {
+                *draws.entry(pid.to_owned()).or_insert(0) += 1;
+            } else if winner == Some(pid) {
+                *wins.entry(pid.to_owned()).or_insert(0) += 1;
+            } else {
+                *losses.entry(pid.to_owned()).or_insert(0) += 1;
+            }
+        }
+    }
+
+    // Compute per-player MWP (floored at 0.3333 per MTR) for OMW%.
+    let mut mwp_by_id: HashMap<String, f64> = HashMap::new();
+    for row in rows.iter() {
+        if let Some(pid) = row.get("id").and_then(Value::as_str) {
+            let mp = row.get("match_points").and_then(Value::as_i64).unwrap_or(0);
+            let played = row
+                .get("matches_played")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            let mwp = if played > 0 {
+                (mp as f64 / (played as f64 * 3.0)).max(1.0 / 3.0)
+            } else {
+                1.0 / 3.0
+            };
+            mwp_by_id.insert(pid.to_owned(), mwp);
+        }
+    }
+
+    struct StandingOrderKey {
+        idx: usize,
+        final_rank: Option<i64>,
+        dropped: bool,
+        match_points: i64,
+        omw_tenths: i64,
+        game_wins: i64,
+        game_losses: i64,
+        seat_index: i64,
+    }
+
+    let mut order_keys: Vec<StandingOrderKey> = Vec::with_capacity(rows.len());
+    for (idx, row) in rows.iter_mut().enumerate() {
+        let Some(obj) = row.as_object_mut() else {
+            continue;
+        };
+        let pid = obj
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let w = *wins.get(&pid).unwrap_or(&0);
+        let l = *losses.get(&pid).unwrap_or(&0);
+        let d = *draws.get(&pid).unwrap_or(&0);
+        let mp = obj.get("match_points").and_then(Value::as_i64).unwrap_or(0);
+        let gw = obj.get("game_wins").and_then(Value::as_i64).unwrap_or(0);
+        let gl = obj.get("game_losses").and_then(Value::as_i64).unwrap_or(0);
+        let seat = obj.get("seat_index").and_then(Value::as_i64).unwrap_or(0);
+        let dropped = obj.get("dropped").and_then(Value::as_bool).unwrap_or(false);
+        let final_rank = obj.get("final_rank").and_then(Value::as_i64);
+        let omw_pct: Option<f64> = opponents.get(&pid).filter(|v| !v.is_empty()).map(|opps| {
+            let sum: f64 = opps
+                .iter()
+                .map(|oid| mwp_by_id.get(oid).copied().unwrap_or(1.0 / 3.0))
+                .sum();
+            ((sum / opps.len() as f64) * 1000.0).round() / 10.0
+        });
+        obj.insert("wins".to_owned(), json!(w));
+        obj.insert("losses".to_owned(), json!(l));
+        obj.insert("draws".to_owned(), json!(d));
+        if let Some(omw) = omw_pct {
+            obj.insert("omw_pct".to_owned(), json!(omw));
+        }
+        let omw_tenths = (omw_pct.unwrap_or(33.3) * 10.0).round() as i64;
+        order_keys.push(StandingOrderKey {
+            idx,
+            final_rank,
+            dropped,
+            match_points: mp,
+            omw_tenths,
+            game_wins: gw,
+            game_losses: gl,
+            seat_index: seat,
+        });
+    }
+
+    order_keys.sort_by(|a, b| match (a.final_rank, b.final_rank) {
+        (Some(ra), Some(rb)) => ra.cmp(&rb),
+        (Some(_), None) => std::cmp::Ordering::Less,
+        (None, Some(_)) => std::cmp::Ordering::Greater,
+        (None, None) => a
+            .dropped
+            .cmp(&b.dropped)
+            .then_with(|| b.match_points.cmp(&a.match_points))
+            .then_with(|| b.omw_tenths.cmp(&a.omw_tenths))
+            .then_with(|| b.game_wins.cmp(&a.game_wins))
+            .then_with(|| a.game_losses.cmp(&b.game_losses))
+            .then_with(|| a.seat_index.cmp(&b.seat_index)),
+    });
+
+    for (pos, key) in order_keys.iter().enumerate() {
+        if let Some(obj) = rows.get_mut(key.idx).and_then(Value::as_object_mut) {
+            let computed_rank = key.final_rank.unwrap_or((pos + 1) as i64);
+            obj.insert("rank".to_owned(), json!(computed_rank));
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct JoinEventBody {
+    #[serde(default)]
+    team_ref: Option<String>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    deck_revision_id: Option<Uuid>,
+    #[serde(default)]
+    owned_packs_to_use: i16,
+    #[serde(default)]
+    owned_pack_mix: Option<Value>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pool_id: Option<Uuid>,
+    #[serde(default)]
+    invite_code: Option<String>,
+}
+
+/// `POST /v1/events/{event}/join`: join an open/friends/invite event lobby via `app.join_event_lobby`.
+pub(super) async fn join(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, JoinEventBody) = match parse_event_body(request, 8 * 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "join_event_lobby",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_team_ref": input.team_ref,
+                            "p_deck_revision_id": input.deck_revision_id,
+                            "p_owned_packs_to_use": input.owned_packs_to_use.max(0),
+                            "p_pool_id": input.pool_id,
+                            "p_invite_code": input.invite_code,
+                            "p_owned_pack_mix": input.owned_pack_mix,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+/// `POST /v1/events/{event}/leave`: leave a lobby pre-start and release holds.
+pub(super) async fn leave(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "leave_event_lobby",
+                        &json!({ "p_event_id": event_id }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+/// `POST /v1/events/{event}/cancel`: host cancels a lobby pre-start and releases all holds.
+pub(super) async fn cancel(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "cancel_event_lobby",
+                        &json!({ "p_event_id": event_id }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AddBotBody {
+    #[serde(default)]
+    seat_index: Option<u8>,
+    #[serde(default)]
+    ai_tier: crate::ai_runtime::AiTier,
+    #[serde(default)]
+    team_ref: Option<String>,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    pool_id: Option<Uuid>,
+}
+
+/// `POST /v1/events/{event}/bots`: host adds an AI bot seat (paying refundable hold for packs/prize share).
+pub(super) async fn add_bot(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, AddBotBody) = match parse_event_body(request, 4096).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.seat_index.is_some_and(|index| index >= 128) {
+        return fail(StatusCode::BAD_REQUEST, "seatIndex", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "add_event_ai_bot_seat",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_ai_tier": input.ai_tier,
+                            "p_seat_index": input.seat_index,
+                            "p_team_ref": input.team_ref,
+                            "p_pool_id": input.pool_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::CREATED,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetBotTierBody {
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    participant_id: Uuid,
+    ai_tier: crate::ai_runtime::AiTier,
+}
+
+/// Changes a sponsored event bot in place, preserving its seat, loans and entry hold.
+/// Invalid identifiers or tiers return 400. The authenticated RPC checks host and lobby state.
+pub(super) async fn set_bot_tier(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetBotTierBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "set_event_ai_bot_tier",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                            "p_ai_tier": input.ai_tier,
+                        }),
+                    )
+                }),
+                &["event", "participant"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+/// `POST /v1/events/{event}/start`: host starts a filled lobby atomically.
+/// For constructed single matches, the server selects a pinned profile,
+/// provisions a backing room, admits the seated decks, links `app.match.event_id`,
+/// and opens Game 1 immediately.
+pub(super) async fn start(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            let start_lock = event_start_lock(event_id);
+            let _serial = start_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let started = std::time::Instant::now();
+            let start_result = config.actor().and_then(|c| {
+                c.with_lobby_pins(
+                    config.commander_admission.as_deref(),
+                    config.admission.as_deref(),
+                )
+                .authenticated_rpc(
+                    &token,
+                    "start_event",
+                    &json!({ "p_event_id": event_id }),
+                )
+            });
+            let start_rpc_ms = started.elapsed().as_millis() as u64;
+            tracing::info!(%event_id, start_rpc_ms, "lobby start_event RPC timing");
+            let mut data = match start_result {
+                Ok(ApiResponse::Success { data }) => data,
+                other => return relay_event_rpc(other, &["event"], StatusCode::OK),
+            };
+
+            if !matches!(
+                data.get("state").and_then(Value::as_str),
+                Some("running" | "preparing")
+            ) || data.get("singleMatch").and_then(Value::as_bool) != Some(true)
+            {
+                return success(data);
+            }
+            let Some(format_key) = data
+                .get("formatKey")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            else {
+                tracing::warn!(%event_id, "start_event response missing formatKey");
+                return unavailable();
+            };
+            let Ok(backend) = config.backend("spellwake-event-start") else {
+                return unavailable();
+            };
+
+            let Some(runtime) = &config.native_views else {
+                return unavailable();
+            };
+            let Some(manifest) = SingleAdmission::select(config, format_key, &data) else {
+                tracing::warn!(%event_id, %format_key, "no eligible single-match profile");
+                return fail(
+                    StatusCode::CONFLICT,
+                    "event",
+                    "This table configuration is not available on this server.",
+                );
+            };
+            let admission = std::time::Instant::now();
+            let launch =
+                admit_and_open_single_match(&backend, config, runtime, &manifest, event_id);
+            tracing::info!(
+                %event_id,
+                admission_ms = admission.elapsed().as_millis() as u64,
+                total_ms = started.elapsed().as_millis() as u64,
+                outcome = ?launch,
+                %format_key, "single match launch timing"
+            );
+            match launch {
+                Ok(Launch::Preparing) => {
+                    data["preparing"] = json!(true);
+                    (StatusCode::ACCEPTED, Json(ApiResponse::Success { data })).into_response()
+                }
+                Ok(Launch::Opened {
+                    match_id,
+                    game_id,
+                    context_id,
+                }) => {
+                    data["state"] = json!("running");
+                    data["matchId"] = json!(match_id);
+                    data["gameId"] = json!(game_id);
+                    if let Some(ctx) = context_id {
+                        data["contextId"] = json!(ctx);
+                    }
+                    success(data)
+                }
+                Err(error) => {
+                    tracing::warn!(%event_id, ?error, "single match launch failed");
+                    fail(StatusCode::CONFLICT, "event", error.message())
+                }
+            }
+        })
+        .await
+}
+
+fn event_start_lock(event_id: Uuid) -> Arc<std::sync::Mutex<()>> {
+    static LOCKS: std::sync::OnceLock<std::sync::Mutex<HashMap<Uuid, Arc<std::sync::Mutex<()>>>>> =
+        std::sync::OnceLock::new();
+    let table = LOCKS.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let mut guard = table
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if guard.len() > 256 {
+        guard.retain(|_, lock| Arc::strong_count(lock) > 1);
+    }
+    Arc::clone(
+        guard
+            .entry(event_id)
+            .or_insert_with(|| Arc::new(std::sync::Mutex::new(()))),
+    )
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Launch {
+    Preparing,
+    Opened {
+        match_id: Uuid,
+        game_id: Uuid,
+        context_id: Option<Uuid>,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum LaunchError {
+    Unavailable,
+    Deck,
+    NoBotDeck,
+    Quota,
+    BasicQuota,
+    ActiveMatch,
+    Opening,
+}
+
+impl LaunchError {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::Deck => "A selected deck couldn't be admitted to this table.",
+            Self::NoBotDeck => "No eligible bot deck is available for this table.",
+            Self::Quota => "Daily Advanced Bot limit reached.",
+            Self::BasicQuota => "Basic Bots are cooling down. Try again tomorrow.",
+            Self::ActiveMatch => "Finish your active match before starting another.",
+            Self::Opening => "The match is reserved but the game couldn't open. Retry start.",
+            Self::Unavailable => "The table couldn't start. Retry start.",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    tag = "phase"
+)]
+enum EventRoom {
+    Preparing,
+    Ready {
+        room_id: Uuid,
+        revision: crate::amount::Amount,
+    },
+    Reserved {
+        match_id: Uuid,
+        game_id: Uuid,
+    },
+    Active {
+        match_id: Uuid,
+        game_id: Uuid,
+    },
+}
+
+enum SingleAdmission<'a> {
+    Commander(&'a crate::native_game::CommanderRelease),
+    Constructed {
+        manifest: &'a crate::native_game::AdmissionManifest,
+        owner: &'a crate::native_game::NativeHostOwner,
+        profile_id: Uuid,
+    },
+}
+
+impl<'a> SingleAdmission<'a> {
+    fn select(config: &'a ApiConfig, format_key: &str, event: &Value) -> Option<Self> {
+        if format_key == "commander" {
+            return config.commander_admission.as_deref().map(Self::Commander);
+        }
+        let manifest = config.admission.as_deref()?;
+        let mode =
+            crate::decks::PlayMode::try_from(event.get("playMode")?.as_str()?.to_owned()).ok()?;
+        // Before the seat-count migration, a true flag only qualifies a mixed roster.
+        let has_ai = event.get("hasAi")?.as_bool()?;
+        let ai_count = match event.get("aiSeatCount") {
+            Some(count) => u8::try_from(count.as_u64()?).ok()?,
+            None => u8::from(has_ai),
+        };
+        if has_ai != (ai_count > 0) {
+            return None;
+        }
+        let profile_id = manifest.single_match_profile(format_key, mode, ai_count)?;
+        Some(Self::Constructed {
+            manifest,
+            owner: config.native_host_owner.as_ref()?,
+            profile_id,
+        })
+    }
+
+    fn pins(&self) -> (Uuid, Uuid, Uuid) {
+        match self {
+            Self::Commander(m) => (m.profile_id, m.legality_revision_id, m.release_id),
+            Self::Constructed {
+                manifest,
+                profile_id,
+                ..
+            } => (
+                *profile_id,
+                manifest.legality_revision_id(),
+                manifest.release_id(),
+            ),
+        }
+    }
+}
+
+fn provision_event_room_with_ai_wake(
+    backend: &BackendClient,
+    config: &ApiConfig,
+    event_id: Uuid,
+    payload: &Value,
+) -> Result<EventRoom, LaunchError> {
+    let mut woke = false;
+    for attempt in 0..10 {
+        let provision: ApiResponse<EventRoom> = backend
+            .rpc("provision_event_backing_room", payload)
+            .map_err(|err| {
+                tracing::warn!(%event_id, ?err, "provision_event_backing_room failed");
+                LaunchError::Unavailable
+            })?;
+        let room = match provision {
+            ApiResponse::Success { data } => data,
+            ApiResponse::Fail { data } if data.contains_key("botDeck") => {
+                return Err(LaunchError::NoBotDeck);
+            }
+            _ => return Err(LaunchError::Unavailable),
+        };
+        if !matches!(room, EventRoom::Preparing) {
+            return Ok(room);
+        }
+        if !woke {
+            woke = config.wake_ai_runtime();
+        }
+        if !woke || attempt == 9 {
+            return Ok(EventRoom::Preparing);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Ok(EventRoom::Preparing)
+}
+
+fn admit_and_open_single_match(
+    backend: &BackendClient,
+    config: &ApiConfig,
+    runtime: &crate::native_game::NativeGameRuntime,
+    manifest: &SingleAdmission<'_>,
+    event_id: Uuid,
+) -> Result<Launch, LaunchError> {
+    let t_provision = std::time::Instant::now();
+    let (profile, legality, release) = manifest.pins();
+    let payload = json!({
+        "p_event_id": event_id, "p_profile_id": profile,
+        "p_legality": legality, "p_release": release,
+    });
+    let room = provision_event_room_with_ai_wake(backend, config, event_id, &payload)?;
+    let provision_ms = t_provision.elapsed().as_millis() as u64;
+    let t_reserve = std::time::Instant::now();
+    let (match_id, game_id) = match room {
+        EventRoom::Preparing => return Ok(Launch::Preparing),
+        EventRoom::Active { match_id, game_id } => {
+            let repo = crate::native_game::NativeSourceRepository::new(backend.clone());
+            let context_id = repo
+                .read(game_id)
+                .ok()
+                .flatten()
+                .map(|src| src.context_ids().0);
+            return Ok(Launch::Opened {
+                match_id,
+                game_id,
+                context_id,
+            });
+        }
+        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
+        EventRoom::Ready { room_id, revision } => {
+            match reserve_event_match(backend, runtime, manifest, room_id, &revision) {
+                Ok(pair) => pair,
+                Err(LaunchError::Unavailable) => {
+                    // One fresh re-read recovers cleanly from transient room revision drift.
+                    match provision_event_room_with_ai_wake(backend, config, event_id, &payload)? {
+                        EventRoom::Reserved { match_id, game_id } => (match_id, game_id),
+                        EventRoom::Ready {
+                            room_id: next_room,
+                            revision: next_rev,
+                        } => reserve_event_match(backend, runtime, manifest, next_room, &next_rev)?,
+                        EventRoom::Active { match_id, game_id } => {
+                            let repo =
+                                crate::native_game::NativeSourceRepository::new(backend.clone());
+                            let context_id = repo
+                                .read(game_id)
+                                .ok()
+                                .flatten()
+                                .map(|src| src.context_ids().0);
+                            return Ok(Launch::Opened {
+                                match_id,
+                                game_id,
+                                context_id,
+                            });
+                        }
+                        EventRoom::Preparing => return Ok(Launch::Preparing),
+                    }
+                }
+                Err(err) => return Err(err),
+            }
+        }
+    };
+    let reserve_ms = t_reserve.elapsed().as_millis() as u64;
+    let t_finalize = std::time::Instant::now();
+    let finalized: ApiResponse<Value> = backend
+        .rpc(
+            "finalize_event_single_match",
+            &json!({"p_event_id": event_id, "p_match_id": match_id, "p_game_id": game_id}),
+        )
+        .map_err(|_| LaunchError::Unavailable)?;
+    if !matches!(finalized, ApiResponse::Success { .. }) {
+        return Err(LaunchError::Unavailable);
+    }
+    let finalize_ms = t_finalize.elapsed().as_millis() as u64;
+    let t_open = std::time::Instant::now();
+    let opened = match manifest {
+        SingleAdmission::Commander(commander) => {
+            crate::native_game::open_commander_game_with_runtime(
+                backend.clone(),
+                runtime,
+                commander,
+                game_id,
+            )
+        }
+        SingleAdmission::Constructed {
+            manifest, owner, ..
+        } => crate::native_game::open_qualified_game_with_runtime(
+            backend.clone(),
+            runtime,
+            manifest,
+            owner,
+            game_id,
+        ),
+    };
+    match opened {
+        Ok(
+            crate::native_game::OpenGameOutcome::Opened { context_id }
+            | crate::native_game::OpenGameOutcome::AlreadyActive { context_id },
+        ) => {
+            tracing::info!(
+                %event_id,
+                %match_id,
+                %game_id,
+                provision_ms,
+                reserve_ms,
+                finalize_ms,
+                open_ms = t_open.elapsed().as_millis() as u64,
+                "single match opened"
+            );
+            Ok(Launch::Opened {
+                match_id,
+                game_id,
+                context_id: Some(context_id),
+            })
+        }
+        Ok(crate::native_game::OpenGameOutcome::PendingStarter) => {
+            tracing::info!(
+                %event_id,
+                %match_id,
+                %game_id,
+                provision_ms,
+                reserve_ms,
+                finalize_ms,
+                open_ms = t_open.elapsed().as_millis() as u64,
+                "single match awaiting starter choice"
+            );
+            Ok(Launch::Preparing)
+        }
+        Err(err) => {
+            tracing::warn!(%event_id, %match_id, %game_id, ?err, "single match opening failed");
+            Err(LaunchError::Opening)
+        }
+    }
+}
+
+fn reserve_event_match(
+    backend: &BackendClient,
+    runtime: &crate::native_game::NativeGameRuntime,
+    manifest: &SingleAdmission<'_>,
+    room_id: Uuid,
+    revision: &crate::amount::Amount,
+) -> Result<(Uuid, Uuid), LaunchError> {
+    let repo =
+        crate::native_game::preparation_source::NativePreparationRepository::new(backend.clone());
+    let (_, legality, release) = manifest.pins();
+    let observation = repo
+        .room(room_id, revision, release, legality)
+        .map_err(|err| {
+            tracing::warn!(%room_id, ?err, "read_native_room_source failed");
+            LaunchError::Unavailable
+        })?
+        .ok_or(LaunchError::Unavailable)?;
+    let (qualification, inputs) = match manifest {
+        SingleAdmission::Commander(commander) => {
+            runtime.prepare_commander_event_start(commander, &observation)
+        }
+        SingleAdmission::Constructed { manifest, .. } => manifest
+            .prepare_event_start(&repo, runtime.admission_programs(), &observation)
+            .map_err(|err| {
+                tracing::warn!(%room_id, ?err, "constructed room qualification failed");
+                LaunchError::Unavailable
+            })?,
+    }
+    .ok_or(LaunchError::Deck)?;
+    #[derive(Debug, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Reservation {
+        resource_id: Uuid,
+        game_id: Uuid,
+    }
+    let started: ApiResponse<Reservation> = backend
+        .rpc(
+            "start_room_match",
+            &json!({
+                "p_room": room_id, "p_expected": revision.to_string(),
+                "p_release": release, "p_legality": legality,
+                "p_qualification": qualification, "p_inputs": inputs, "p_request": Uuid::new_v4(),
+            }),
+        )
+        .map_err(|err| {
+            tracing::warn!(%room_id, ?err, "start_room_match failed");
+            LaunchError::Unavailable
+        })?;
+    match started {
+        ApiResponse::Success { data } => Ok((data.resource_id, data.game_id)),
+        ApiResponse::Fail { data } if data.contains_key("aiQuota") => Err(LaunchError::Quota),
+        ApiResponse::Fail { data } if data.contains_key("basicAiQuota") => {
+            Err(LaunchError::BasicQuota)
+        }
+        ApiResponse::Fail { data } if data.contains_key("match") => Err(LaunchError::ActiveMatch),
+        ApiResponse::Fail { data }
+            if data.contains_key("deck") || data.contains_key("collection") =>
+        {
+            Err(LaunchError::Deck)
+        }
+        other => {
+            tracing::warn!(%room_id, ?other, "room reservation rejected");
+            Err(LaunchError::Unavailable)
+        }
+    }
+}
+
+/// `POST /v1/events/{event}/drop`: drop from a running event (forfeits remaining rounds, frees commitment).
+pub(super) async fn drop_participant(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "drop_from_event",
+                        &json!({ "p_event_id": event_id }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+/// `GET /v1/me/active-session`: session persistence recovery (active match + active sync event).
+pub(super) async fn active_session(State(state): State<ApiState>, request: Request) -> Response {
+    if request.uri().query().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
+    }
+    let token = match bearer(request.headers()) {
+        Ok(v) => v,
+        Err(e) => return actor_error(e),
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(&token, "read_my_active_session", &json!({}))
+                }),
+                &[],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct UpdateVisibilityBody {
+    visibility: String,
+}
+
+/// `POST /v1/events/{event}/visibility`: host updates table visibility live in lobby.
+pub(super) async fn update_visibility(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, UpdateVisibilityBody) = match parse_event_body(request, 1024).await
+    {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if !matches!(
+        input.visibility.as_str(),
+        "open" | "friends_only" | "invite_only"
+    ) {
+        return fail(StatusCode::BAD_REQUEST, "visibility", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "update_event_visibility",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_visibility": input.visibility,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TournamentDeck {
+    round: u16,
+    #[serde(deserialize_with = "crate::identifiers::uuid")]
+    revision_id: Uuid,
+    #[serde(deserialize_with = "crate::identifiers::uuid_list")]
+    main: Vec<Uuid>,
+    basics: std::collections::BTreeMap<String, u8>,
+    side_basics: std::collections::BTreeMap<String, u8>,
+}
+
+/// Save the caller's registered pool for the next tournament round.
+pub(super) async fn submit_tournament_deck(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, TournamentDeck) = match parse_event_body(request, 16384).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.round == 0 || input.main.len() > 256 {
+        return fail(StatusCode::BAD_REQUEST, "deck", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "submit_tournament_deck",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_round": input.round,
+                            "p_expected": input.revision_id,
+                            "p_main": input.main,
+                            "p_basics": input.basics,
+                            "p_side_basics": input.side_basics,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PhantomAction {
+    #[serde(deserialize_with = "crate::identifiers::uuid_list")]
+    item_ids: Vec<Uuid>,
+    basics: Option<std::collections::BTreeMap<String, u8>>,
+}
+
+pub(super) async fn submit_phantom(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, PhantomAction) = match parse_event_body(request, 16384).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    if input.item_ids.len() > 256 || (input.basics.is_none() && input.item_ids.len() != 1) {
+        return fail(StatusCode::BAD_REQUEST, "itemIds", "invalid");
+    }
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "submit_phantom_action",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_item_ids": input.item_ids,
+                            "p_basics": input.basics,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SelectDeckBody {
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    deck_revision_id: Option<Uuid>,
+}
+
+/// `POST /v1/events/{event}/deck`: seated player selects their own or a host-lent deck.
+pub(super) async fn select_deck(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SelectDeckBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "select_event_deck",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_deck_revision_id": input.deck_revision_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetReadyBody {
+    ready: bool,
+}
+
+/// `POST /v1/events/{event}/ready`: seated player toggles Ready state (starts the countdown when enough players are seated and all are ready).
+pub(super) async fn set_ready(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetReadyBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "set_event_ready",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_ready": input.ready,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct CountdownBody {
+    #[serde(default)]
+    cancel: bool,
+}
+
+/// `POST /v1/events/{event}/countdown`: any seated player can stop the countdown by withdrawing readiness.
+pub(super) async fn countdown(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, CountdownBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "trigger_event_countdown",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_cancel": input.cancel,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct KickBody {
+    participant_id: Uuid,
+}
+
+/// `POST /v1/events/{event}/kick`: host removes a seated player or AI bot and releases holds.
+pub(super) async fn kick(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, KickBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "kick_event_participant",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SwitchTeamBody {
+    team_ref: String,
+    #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
+    participant_id: Option<Uuid>,
+}
+
+/// `POST /v1/events/{event}/team`: switch a participant's team in lobby.
+pub(super) async fn switch_team(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SwitchTeamBody) = match parse_event_body(request, 1024).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "switch_event_team",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_team_ref": input.team_ref,
+                            "p_participant_id": input.participant_id,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SetLentDecksBody {
+    participant_id: Uuid,
+    deck_ids: Vec<Uuid>,
+}
+
+/// `POST /v1/events/{event}/lent-decks`: offer Open Play decks to a guest or bot.
+pub(super) async fn set_lent_decks(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SetLentDecksBody) =
+        match parse_event_body(request, 256 * 1024).await {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.with_lobby_pins(
+                        config.commander_admission.as_deref(),
+                        config.admission.as_deref(),
+                    )
+                    .authenticated_rpc(
+                        &token,
+                        "set_event_lent_decks",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_participant_id": input.participant_id,
+                            "p_deck_ids": input.deck_ids,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::OK,
+            )
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct SendMessageBody {
+    body: String,
+}
+
+/// `POST /v1/events/{event}/messages`: send a persisted table chat message.
+pub(super) async fn send_message(
+    State(state): State<ApiState>,
+    path: IdentifierPath,
+    request: Request,
+) -> Response {
+    let event_id = match identifier(path) {
+        Ok(id) => id,
+        Err(_) => return fail(StatusCode::BAD_REQUEST, "event", "invalid"),
+    };
+    let (token, input): (String, SendMessageBody) = match parse_event_body(request, 4096).await {
+        Ok(v) => v,
+        Err(resp) => return resp,
+    };
+    state
+        .blocking(move |config| {
+            relay_event_rpc(
+                config.actor().and_then(|c| {
+                    c.authenticated_rpc(
+                        &token,
+                        "send_event_chat_message",
+                        &json!({
+                            "p_event_id": event_id,
+                            "p_body": input.body,
+                        }),
+                    )
+                }),
+                &["event"],
+                StatusCode::CREATED,
+            )
+        })
+        .await
+}

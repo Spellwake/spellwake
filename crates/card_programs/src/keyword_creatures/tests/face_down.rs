@@ -135,8 +135,9 @@ fn named_morph_megamorph_disguise_and_land_preserve_identity_and_resolve_real_tr
                         spellwake_engine::program::TriggerEvent::Targeted {
                             subject: spellwake_engine::program::ObjectFilter::self_object(),
                             by_opponent: true,
-                            spell_only: false,
-                            instant_or_sorcery_only: false
+                            source_kind: spellwake_engine::program::TargetSourceKind::Any,
+                            source_filter: None,
+                            only_target: false,
                         }
                     )),
                 id == 3
@@ -179,6 +180,7 @@ fn named_morph_megamorph_disguise_and_land_preserve_identity_and_resolve_real_tr
                 permanent,
                 ability: 0,
                 payment: pay(&price),
+                selected_objects: Vec::new(),
             },
         );
         assert_eq!(obj(&game, id), permanent);

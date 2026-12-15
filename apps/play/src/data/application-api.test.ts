@@ -22,6 +22,30 @@ import { openNativeCheckout } from "../lib/checkout";
 
 const id = "7b0ab1bc-8bf0-4159-b951-4d15ca766c1d";
 const other = "8b0ab1bc-8bf0-4159-b951-4d15ca766c1d";
+test("idle match keepalives survive packet boundaries without creating game frames", async () => {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder();
+      for (const packet of [": keep", "alive\n", "\n: comment\n\n: keepalive\n\n"]) {
+        controller.enqueue(encoder.encode(packet));
+      }
+      controller.close();
+    },
+  });
+  const api = ApplicationApi.create("https://api.example", async () => new Response(body))!;
+  let heartbeats = 0;
+  let frames = 0;
+  const result = await api.gameStream(
+    "session", id, other, null,
+    () => { frames++; },
+    undefined,
+    () => { heartbeats++; },
+  );
+  expect(result.status).toBe("success");
+  expect(heartbeats).toBe(2);
+  expect(frames).toBe(0);
+});
+
 test("social protocol preserves Unicode scalar bounds and denies caller identity", () => {
   const input = {
     kind: "send_dm",
@@ -625,4 +649,220 @@ test("profile defaults use their own actorless route and exact bound disposition
       appearance: values,
     }).success,
   ).toBe(false);
+});
+
+test("gameView, gameReconnect, and gameReceipts match native Rust route wire shapes", async () => {
+  const gameId = id;
+  const contextId = other;
+  const seatId = "9b0ab1bc-8bf0-4159-b951-4d15ca766c1d";
+  const requestId = "ab0ab1bc-8bf0-4159-b951-4d15ca766c1d";
+  const basis = { gameId, contextId, epoch: "0", revision: "1" };
+  const snapshot = {
+    basis,
+    viewerSeatId: seatId,
+    players: [
+      {
+        seatId,
+        life: "20",
+        poison: "0",
+        counters: [],
+        manaPool: [],
+        handCount: "7",
+        libraryCount: "53",
+        eliminated: false,
+      },
+    ],
+    turn: null,
+    visibleObjects: [],
+    zones: [],
+    stack: [],
+    decisions: [],
+    throughEventSequence: "1",
+  };
+  const cursor = {
+    basis,
+    viewerSeatId: seatId,
+    throughEventSequence: "1",
+    token: "cursor-1",
+  };
+  const command = {
+    requestId,
+    basis,
+    action: { kind: "pass" as const },
+  };
+  const receipt = {
+    actorSeatId: seatId,
+    original: command,
+    disposition: {
+      state: "accepted" as const,
+      response: {
+        status: "success" as const,
+        data: {
+          requestId,
+          actorSeatId: seatId,
+          basis: { ...basis, revision: "2" },
+        },
+      },
+    },
+  };
+
+  const calls: Array<{ url: string; body: unknown }> = [];
+  const api = ApplicationApi.create(
+    "https://api.example",
+    async (url, init) => {
+      const target = String(url);
+      const body = JSON.parse(String(init?.body));
+      calls.push({ url: target, body });
+      if (target.endsWith("/view")) {
+        return Response.json({ status: "success", data: { snapshot } });
+      }
+      if (target.endsWith("/reconnect")) {
+        return Response.json({
+          status: "success",
+          data: { snapshot, cursor, receipts: [receipt] },
+        });
+      }
+      if (target.endsWith("/receipts")) {
+        return Response.json({
+          status: "success",
+          data: { receipts: [receipt] },
+        });
+      }
+      throw new Error(`Unexpected URL: ${target}`);
+    },
+  )!;
+
+  // 1. gameView unwraps { snapshot } from /v1/games/{game}/view
+  const viewRes = await api.gameView("owner", gameId, contextId);
+  expect(viewRes.status).toBe("success");
+  if (viewRes.status === "success") {
+    expect(viewRes.data).toEqual(snapshot);
+  }
+  expect(calls[0]).toEqual({
+    url: `https://api.example/v1/games/${gameId}/view`,
+    body: { gameId, contextId },
+  });
+
+  // 2. gameReconnect sends exact PlayerReconnectRequest { receipts: { gameId, contextId, outstanding }, cursor }
+  const reconnectReq = {
+    receipts: { gameId, contextId, outstanding: [command] },
+    cursor,
+  };
+  const reconnectRes = await api.gameReconnect("owner", reconnectReq);
+  expect(reconnectRes.status).toBe("success");
+  if (reconnectRes.status === "success") {
+    expect(reconnectRes.data).toEqual({
+      snapshot,
+      cursor,
+      receipts: [receipt],
+    });
+  }
+  expect(calls[1]).toEqual({
+    url: `https://api.example/v1/games/${gameId}/reconnect`,
+    body: reconnectReq,
+  });
+
+  // 3. gameReceipts sends PlayerReceiptQuery and parses { receipts: PlayerReceipt[] }
+  const receiptQuery = { gameId, contextId, outstanding: [command] };
+  const receiptsRes = await api.gameReceipts("owner", receiptQuery);
+  expect(receiptsRes.status).toBe("success");
+  if (receiptsRes.status === "success") {
+    expect(receiptsRes.data).toEqual({ receipts: [receipt] });
+  }
+  expect(calls[2]).toEqual({
+    url: `https://api.example/v1/games/${gameId}/receipts`,
+    body: receiptQuery,
+  });
+
+  // 4. Rejects unwrapped snapshot payload on /view
+  const badViewApi = ApplicationApi.create("https://api.example", async () =>
+    Response.json({ status: "success", data: snapshot }),
+  )!;
+  expect((await badViewApi.gameView("owner", gameId, contextId)).status).toBe(
+    "error",
+  );
+});
+
+test("gameCommand and gameCastBatch request inline views and fall back cleanly on older servers", async () => {
+  const gameId = "10000000-0000-4000-8000-000000000010";
+  const contextId = "20000000-0000-4000-8000-000000000020";
+  const seatId = "30000000-0000-4000-8000-000000000030";
+  const requestId = "40000000-0000-4000-8000-000000000040";
+  const basis = { gameId, contextId, epoch: "1", revision: "5" };
+  const nextBasis = { gameId, contextId, epoch: "1", revision: "6" };
+  const snapshot = {
+    basis: nextBasis,
+    viewerSeatId: seatId,
+    throughEventSequence: "6",
+    turn: null,
+    players: [
+      {
+        seatId,
+        life: "40",
+        poison: "0",
+        counters: [],
+        manaPool: [],
+        handCount: "7",
+        libraryCount: "92",
+        eliminated: false,
+      },
+    ],
+    zones: [],
+    visibleObjects: [],
+    stack: [],
+    decisions: [],
+  };
+  const command = {
+    requestId,
+    basis,
+    action: { kind: "pass" as const },
+  };
+
+  const seenAccepts: Array<string | null> = [];
+  let mode: "ack-only" | "ack-with-snapshot" | "old-404" = "ack-only";
+  const api = ApplicationApi.create("https://api.example", async (url, init) => {
+    seenAccepts.push(new Headers(init?.headers).get("Accept"));
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/cast-batch") && mode === "old-404") {
+      return new Response("", { status: 404 });
+    }
+    return Response.json(
+      {
+        status: "success",
+        data:
+          mode === "ack-with-snapshot"
+            ? { requestId, actorSeatId: seatId, basis: nextBasis, snapshot }
+            : { requestId, actorSeatId: seatId, basis: nextBasis },
+      },
+      { status: 202 },
+    );
+  })!;
+
+  // 1. Plain ACK from an older server still validates cleanly.
+  const ackOnly = await api.gameCommand("owner", gameId, command);
+  expect(ackOnly.status).toBe("success");
+  if (ackOnly.status === "success") {
+    expect(ackOnly.data.snapshot).toBeUndefined();
+    expect(ackOnly.data.basis).toEqual(nextBasis);
+  }
+  expect(seenAccepts[0]).toContain("application/vnd.spellwake.command-view+json");
+
+  // 2. Inline post-command snapshot parses cleanly on both /commands and /cast-batch.
+  mode = "ack-with-snapshot";
+  const withView = await api.gameCommand("owner", gameId, command);
+  expect(withView.status).toBe("success");
+  if (withView.status === "success") {
+    expect(withView.data.snapshot).toEqual(snapshot);
+  }
+
+  const batchOk = await api.gameCastBatch("owner", gameId, [command]);
+  expect(batchOk.status).toBe("success");
+  if (batchOk.status === "success") {
+    expect(batchOk.data.snapshot).toEqual(snapshot);
+  }
+
+  // 3. Empty 404 on /cast-batch reports "unsupported" for seamless sequential fallback.
+  mode = "old-404";
+  const batchOld = await api.gameCastBatch("owner", gameId, [command]);
+  expect(batchOld).toEqual({ status: "unsupported" });
 });

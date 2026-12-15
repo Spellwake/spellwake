@@ -5,6 +5,9 @@ DO $$ BEGIN
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
  IF NOT EXISTS(SELECT 1 FROM pg_roles WHERE rolname='supabase_auth_admin') THEN CREATE ROLE supabase_auth_admin NOLOGIN; END IF;
 END $$;
+CREATE SCHEMA IF NOT EXISTS extensions;
+GRANT USAGE ON SCHEMA extensions TO anon, authenticated, service_role;
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (
  id uuid PRIMARY KEY,
@@ -86,5 +89,27 @@ BEGIN
    'sessionHash',app.auth_uuid_hash(p_session),'bindingId',binding_id::text)),'pending','') RETURNING id INTO grant_id;
  PERFORM app.accept_auth_receipt(grant_id,jsonb_build_object('version',1,'method','email_code','initialClass','otp',
   'bindingId',binding_id::text,'proofHash',repeat('a',64)));
+END $$;
+-- Native lifecycle fixtures stand in for all clients at the initial table.
+CREATE FUNCTION test_fixture.load_table(p_match uuid) RETURNS void
+LANGUAGE plpgsql SET search_path='' AS $$
+DECLARE
+  seat record;
+  saved_claims text := current_setting('request.jwt.claims', true);
+BEGIN
+  FOR seat IN
+    SELECT a.auth_subject, w.game_id FROM app.match m
+    JOIN app.opening_wait w ON w.game_id=m.reserved_game_id
+    JOIN app.match_seat s ON s.match_id=m.id AND s.controller_kind='human'
+    JOIN app.account a ON a.id=s.account_id
+    WHERE m.id=p_match AND m.state='ready' AND m.availability='available'
+      AND w.released_at IS NULL AND w.canceled_at IS NULL
+  LOOP
+    PERFORM set_config('request.jwt.claims',test_fixture.claims_for_subject(seat.auth_subject)::text,true);
+    IF app.opening_load_status(seat.game_id,100) IS NULL THEN
+      RAISE EXCEPTION 'fixture could not load seat';
+    END IF;
+  END LOOP;
+  PERFORM set_config('request.jwt.claims',coalesce(saved_claims,''),true);
 END $$;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA test_fixture FROM PUBLIC,anon,authenticated,service_role;

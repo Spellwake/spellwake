@@ -14,7 +14,7 @@ fn compiled_value() -> Value {
 #[test]
 fn final_native_bound_input_and_closed_case_vocabulary_are_exact() {
     assert_eq!(
-        digest(include_bytes!("../optional-inputs-v1.json")),
+        crate::ordinary_game::embedded_json_digest(include_bytes!("../optional-inputs-v1.json")),
         INPUTS_SHA256
     );
     let input = inputs().unwrap();

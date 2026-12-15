@@ -167,10 +167,11 @@ fn casting_payment_view(
         value["disturb"] = json!(true);
     }
     if let Some(half) = payment.split_half {
-        value["split_half"] = json!(match half {
-            spellwake_engine::program::SplitHalf::Left => "Left",
-            spellwake_engine::program::SplitHalf::Right => "Right",
-        });
+        value["split_half"] = match half {
+            spellwake_engine::program::SplitHalf::Left => json!("Left"),
+            spellwake_engine::program::SplitHalf::Right => json!("Right"),
+            spellwake_engine::program::SplitHalf::Extra(idx) => json!(format!("Extra({idx})")),
+        };
     }
     if payment.fused {
         value["fused"] = json!(true);
@@ -243,6 +244,12 @@ pub fn reply(value: &DecisionReply) -> Value {
         DecisionReply::CastRecovery(choice) => {
             json!({"tag":"CastRecovery","choice":format!("{choice:?}")})
         }
+        DecisionReply::TriggerSlotTargets {
+            slot_targets,
+            target_division,
+        } => {
+            json!({"tag":"TriggerSlotTargets","slot_targets":slot_targets.iter().map(|slot| slot.iter().copied().map(target).collect::<Vec<_>>()).collect::<Vec<_>>(),"target_division":target_division})
+        }
         DecisionReply::OptionIndex(index) => {
             json!({"tag":"OptionIndex","index":index})
         }
@@ -255,6 +262,9 @@ pub fn reply(value: &DecisionReply) -> Value {
             }
             spellwake_engine::effects::ZoneReplacementReply::DevourGraveyardOrder(id) => {
                 json!({"tag":"DevourGraveyardOrder","object":opaque(id)})
+            }
+            spellwake_engine::effects::ZoneReplacementReply::Amplify(id) => {
+                json!({"tag":"Amplify","object":id.map(opaque)})
             }
             spellwake_engine::effects::ZoneReplacementReply::EntryCopyFromPermanent(aura) => {
                 json!({"tag":"EntryCopyFromPermanent","aura":opaque(aura)})
@@ -498,6 +508,9 @@ pub fn reply(value: &DecisionReply) -> Value {
             spellwake_engine::land::EntryChoice::OptionIndex(index) => {
                 json!({"tag":"EntryOptionIndex","index":index})
             }
+            spellwake_engine::land::EntryChoice::Text(text) => {
+                json!({"tag":"EntryText","value":text})
+            }
         },
         DecisionReply::TokenAuraChoice(host) => {
             json!({"tag":"TokenAuraChoice","target":target(*host)})
@@ -515,6 +528,8 @@ pub fn reply(value: &DecisionReply) -> Value {
 }
 pub fn input(value: &GameInput) -> Value {
     let command = match &value.command {
+        #[cfg(debug_assertions)]
+        GameCommand::Developer(_) => json!({"tag":"Developer"}),
         GameCommand::Concede => json!({"tag":"Concede"}),
         GameCommand::Pass => json!({"tag":"Pass"}),
         GameCommand::PlayLand { land } => json!({"tag":"PlayLand","land":opaque(land)}),
@@ -597,6 +612,9 @@ pub fn input(value: &GameInput) -> Value {
         GameCommand::Suspend { source, payment } => {
             json!({"tag":"Suspend","source":opaque(source),"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::DiscardSpecialAction { source } => {
+            json!({"tag":"DiscardSpecialAction","source":opaque(source)})
+        }
         GameCommand::CastFaceDown {
             spell,
             kind,
@@ -608,8 +626,9 @@ pub fn input(value: &GameInput) -> Value {
             permanent,
             ability,
             payment,
+            selected_objects,
         } => {
-            json!({"tag":"TurnFaceUp","permanent":opaque(permanent),"ability":ability,"payment":payment.as_ref().map(spend)})
+            json!({"tag":"TurnFaceUp","permanent":opaque(permanent),"ability":ability,"payment":payment.as_ref().map(spend),"selected_objects":selected_objects.iter().map(opaque).collect::<Vec<_>>()})
         }
         GameCommand::Plot { source, payment } => {
             json!({"tag":"Plot","source":opaque(source),"payment":payment.as_ref().map(spend)})
@@ -661,6 +680,13 @@ pub fn input(value: &GameInput) -> Value {
         } => {
             json!({"tag":"Transmute","source":opaque(source),"ability":ability.0,"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::Augment {
+            source,
+            host,
+            payment,
+        } => {
+            json!({"tag":"Augment","source":opaque(source),"host":opaque(host),"payment":payment.as_ref().map(spend)})
+        }
         GameCommand::Cycle {
             source,
             ability,
@@ -682,6 +708,14 @@ pub fn input(value: &GameInput) -> Value {
             payment,
         } => {
             json!({"tag":"ActivatePermanentTargets","source":opaque(source),"ability":ability.0,"targets":targets.iter().copied().map(target).collect::<Vec<_>>(),"payment":payment.as_ref().map(spend)})
+        }
+        GameCommand::ActivateSlotTargets {
+            source,
+            ability,
+            slot_targets,
+            payment,
+        } => {
+            json!({"tag":"ActivateSlotTargets","source":opaque(source),"ability":ability.0,"slot_targets":slot_targets.iter().map(|slot| slot.iter().copied().map(target).collect::<Vec<_>>()).collect::<Vec<_>>(),"payment":payment.as_ref().map(spend)})
         }
         GameCommand::ActivateWithCostObjects {
             source,
@@ -710,6 +744,14 @@ pub fn input(value: &GameInput) -> Value {
         } => {
             json!({"tag":"ActivateLoyaltyX","source":opaque(source),"ability":ability.0,"target":target(*value),"chosen_x":chosen_x,"payment":payment.as_ref().map(spend)})
         }
+        GameCommand::CycleWithX {
+            source,
+            ability,
+            chosen_x,
+            payment,
+        } => {
+            json!({"tag":"CycleWithX","source":opaque(source),"ability":ability.0,"chosen_x":chosen_x,"payment":payment.as_ref().map(spend)})
+        }
         GameCommand::ActivateAbility {
             source,
             ability,
@@ -731,6 +773,19 @@ pub fn input(value: &GameInput) -> Value {
             payment,
         } => {
             json!({"tag":"CastPaid","spell":opaque(spell),"target":target(*value),"payment":spend(payment)})
+        }
+        GameCommand::PayToIgnoreStatic {
+            source,
+            ability,
+            payment,
+        } => {
+            json!({"tag":"PayToIgnoreStatic","source":opaque(source),"ability":ability.0,"payment":payment.as_ref().map(spend)})
+        }
+        GameCommand::RevealCompanion { card } => {
+            json!({"tag":"RevealCompanion","card":opaque(card)})
+        }
+        GameCommand::CompanionPutIntoHand { card, payment } => {
+            json!({"tag":"CompanionPutIntoHand","card":opaque(card),"payment":payment.as_ref().map(spend)})
         }
         GameCommand::Reply { decision, choice } => {
             json!({"tag":"Reply","decision":decision.0.to_string(),"choice":reply(choice)})
@@ -1103,6 +1158,9 @@ pub fn work_completed(value: WorkCompleted) -> Value {
         WorkCompleted::CombatDamage {
             additional_step_required,
         } => json!({"tag":"CombatDamage","additional_step_required":additional_step_required}),
+        WorkCompleted::CombatDamageLastStrikeRequired => {
+            json!({"tag":"CombatDamageLastStrikeRequired"})
+        }
         WorkCompleted::Cleanup { priority_required } => {
             json!({"tag":"Cleanup","priority_required":priority_required})
         }
@@ -1126,6 +1184,7 @@ pub fn seed_destination(value: spellwake_engine::object_identity::ObjectDestinat
             json!({"tag":"LibraryFromTop","offset":offset})
         }
         ObjectDestination::Hand => json!({"tag":"Hand"}),
+        ObjectDestination::HandOf(holder) => json!({"tag":"HandOf","holder":holder.0}),
         ObjectDestination::Graveyard => json!({"tag":"Graveyard"}),
         ObjectDestination::Battlefield { controller } => {
             json!({"tag":"Battlefield","controller":controller.0})
@@ -1133,6 +1192,11 @@ pub fn seed_destination(value: spellwake_engine::object_identity::ObjectDestinat
         ObjectDestination::Stack { controller } => json!({"tag":"Stack","controller":controller.0}),
         ObjectDestination::Exile => json!({"tag":"Exile"}),
         ObjectDestination::Command => json!({"tag":"Command"}),
+        ObjectDestination::Ante => json!({"tag":"Ante"}),
+        ObjectDestination::OutsideTheGame => json!({"tag":"OutsideTheGame"}),
+        ObjectDestination::AbsolutelyRemovedFromTheFreakingGameForever => {
+            json!({"tag":"AbsolutelyRemovedFromTheFreakingGameForever"})
+        }
     }
 }
 pub fn game_seed_input(value: &spellwake_engine::setup::GameSeed) -> Value {
@@ -1947,7 +2011,9 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::ReflexiveDiscardDamage { amount } => {
             json!({"tag":"ReflexiveDiscardDamage","amount":amount})
         }
-        TriggerRelated::DamageReceived { attempt, amount } => {
+        TriggerRelated::DamageReceived {
+            attempt, amount, ..
+        } => {
             json!({"tag":"DamageReceived","attempt":opaque(attempt),"amount":amount})
         }
         TriggerRelated::CombatDamageToPlayer {
@@ -1972,8 +2038,16 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::TargetingEntry(entry) => {
             json!({"tag":"TargetingEntry","entry":opaque(entry)})
         }
-        TriggerRelated::CardDrawn { player } => json!({"tag":"CardDrawn","player":player.0}),
+        TriggerRelated::CardDrawn { player, card } => {
+            json!({"tag":"CardDrawn","player":player.0,"card":opaque(card)})
+        }
         TriggerRelated::PlayerLost(player) => json!({"tag":"PlayerLost","player":player.0}),
+        TriggerRelated::Planar { event, plane } => {
+            json!({"tag":"Planar","event":format!("{event:?}"),"plane":opaque(plane)})
+        }
+        TriggerRelated::SchemeSetInMotion { scheme } => {
+            json!({"tag":"SchemeSetInMotion","scheme":opaque(scheme)})
+        }
         TriggerRelated::LeftGame(object) => json!({"tag":"LeftGame","object":opaque(object)}),
         TriggerRelated::FinalSagaChapter { saga, mana_value } => {
             json!({"tag":"FinalSagaChapter","saga":opaque(saga),"mana_value":mana_value})
@@ -1987,7 +2061,7 @@ fn related(value: &TriggerRelated) -> Value {
         TriggerRelated::CounterSource(object) => {
             json!({"tag":"CounterSource","object":opaque(object)})
         }
-        TriggerRelated::CounterDelta { object, delta } => {
+        TriggerRelated::CounterDelta { object, delta, .. } => {
             json!({"tag":"CounterDelta","object":opaque(object),"delta":delta})
         }
         TriggerRelated::AttackGroup {
@@ -2042,6 +2116,7 @@ fn related(value: &TriggerRelated) -> Value {
             json!({"tag":"Step","position":damage_trace::turn_position_view(*position),"active":active.0})
         }
         TriggerRelated::ReflexiveTrigger { .. } => json!({"tag":"ReflexiveTrigger"}),
+        TriggerRelated::DieRollResult(result) => json!({"tag":"DieRollResult","result":result}),
     }
 }
 fn occurrence_id(value: spellwake_engine::occurrence::OccurrenceId) -> Value {
@@ -2108,6 +2183,8 @@ fn cast_resource(resource: spellwake_engine::mana::CastResource) -> Value {
         CastResource::Improvise(artifact) => json!({"tag":"Improvise","artifact":opaque(artifact)}),
         CastResource::Retrace(card) => json!({"tag":"Retrace","card":opaque(card)}),
         CastResource::Emerge(card) => json!({"tag":"Emerge","card":opaque(card)}),
+        CastResource::Offering(card) => json!({"tag":"Offering","card":opaque(card)}),
+        CastResource::Casualty(card) => json!({"tag":"Casualty","card":opaque(card)}),
         CastResource::Sneak(card) => json!({"tag":"Sneak","card":opaque(card)}),
         CastResource::TapCreatureForSpell(card) => {
             json!({"tag":"TapCreatureForSpell","card":opaque(card)})
@@ -2145,6 +2222,9 @@ fn cast_resource(resource: spellwake_engine::mana::CastResource) -> Value {
         CastResource::Delve(card) => json!({"tag":"Delve","card":opaque(card)}),
         CastResource::FlashbackSacrifice(object) => {
             json!({"tag":"FlashbackSacrifice","object":opaque(object)})
+        }
+        CastResource::RemoveCounterForReduction { permanent, count } => {
+            json!({"tag":"RemoveCounterForReduction","permanent":opaque(permanent),"count":count})
         }
     }
 }
@@ -2220,7 +2300,7 @@ pub(crate) fn continuous_effect(value: &ResolvedContinuousEffect) -> Value {
         "creator":opaque(value.creator),
         "affected":value.affected.iter().map(opaque).collect::<Vec<_>>(),
         "parts":program::resolved_parts(&value.parts),
-        "duration":program::duration(value.duration),
+        "duration":program::duration(value.duration.clone()),
     })
 }
 fn effect_instance(value: EffectInstanceKey) -> Value {
@@ -2246,6 +2326,12 @@ fn effect_instance(value: EffectInstanceKey) -> Value {
         }
         EffectInstanceKey::TemporaryStatic(id) => {
             json!({"tag":"TemporaryStatic","id":id})
+        }
+        EffectInstanceKey::AbilitySticker { object, ordinal } => {
+            json!({"tag":"AbilitySticker","object":opaque(object),"ordinal":ordinal})
+        }
+        EffectInstanceKey::PtSticker { object, ordinal } => {
+            json!({"tag":"PtSticker","object":opaque(object),"ordinal":ordinal})
         }
     }
 }
@@ -2496,6 +2582,7 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
             json!({"tag":"ZoneReplacement","schema":"zone-replacement-native-frame-v2","revision":value.revision().to_string(),"cause":cause(value.cause()),"stage":value.stage().to_string(),"chooser":value.chooser().0,"request":match value.request(){
                 spellwake_engine::effects::ZoneReplacementRequest::Devour { entrant, choices } => json!({"tag":"Devour","entrant":opaque(entrant),"choices":choices.iter().map(opaque).collect::<Vec<_>>()}),
                 spellwake_engine::effects::ZoneReplacementRequest::DevourGraveyardOrder{choices}=>json!({"tag":"DevourGraveyardOrder","choices":choices.iter().map(opaque).collect::<Vec<_>>()}),
+                spellwake_engine::effects::ZoneReplacementRequest::Amplify { entrant, choices } => json!({"tag":"Amplify","entrant":opaque(entrant),"choices":choices.iter().map(opaque).collect::<Vec<_>>()}),
                 spellwake_engine::effects::ZoneReplacementRequest::EntryCopy {object,donors,battlefield_donors} => {
                     let mut value = json!({"tag":"EntryCopy","object":opaque(object),"donors":donors.iter().map(opaque).collect::<Vec<_>>() });
                     if !battlefield_donors.is_empty() {
@@ -2559,6 +2646,10 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
                     }
                     spellwake_engine::effects::ExileCastAbility::RevealedLibrary => {
                         "revealed_library"
+                    }
+                    spellwake_engine::effects::ExileCastAbility::ImmediateCast => "immediate_cast",
+                    spellwake_engine::effects::ExileCastAbility::WhileSearchingLibrary => {
+                        "while_searching_library"
                     }
                     spellwake_engine::effects::ExileCastAbility::Impulse
                     | spellwake_engine::effects::ExileCastAbility::MatchingHand => "impulse_cast",
@@ -2669,6 +2760,13 @@ fn frame_with_cards(value: &RuleFrame, cards: &GameObjects) -> Result<Value, Str
             }
             OpeningDecision::PregameBattlefield { player, eligible } => {
                 json!({"tag":"PregameBattlefield","chooser":player.0,"eligible":eligible.iter().map(opaque).collect::<Vec<_>>()})
+            }
+            OpeningDecision::PregameExile {
+                player,
+                count,
+                hand,
+            } => {
+                json!({"tag":"PregameExile","chooser":player.0,"count":count,"hand":hand.iter().map(opaque).collect::<Vec<_>>()})
             }
         },
         RuleFrame::CounterReplacement(frame) => json!({
@@ -3233,6 +3331,9 @@ fn zone_event(value: spellwake_engine::effects::ZoneEventKey) -> Value {
         spellwake_engine::effects::ZoneEventKey::DrawReveal { before } => {
             json!({"tag":"DrawReveal","before":opaque(before)})
         }
+        spellwake_engine::effects::ZoneEventKey::DiscardSpecialAction { before } => {
+            json!({"tag":"DiscardSpecialAction","before":opaque(before)})
+        }
         spellwake_engine::effects::ZoneEventKey::DamageFollowup { batch, before } => {
             json!({"tag":"DamageFollowup","batch":opaque(batch),"before":opaque(before)})
         }
@@ -3297,6 +3398,16 @@ fn zone_instance(value: spellwake_engine::effects::ZoneEffectInstance) -> Value 
             }
             CreatedZoneEffect::TemporaryLeaveExile(id) => {
                 return json!({"source":opaque(value.source),"effect":"TemporaryLeaveExile","id":id});
+            }
+            CreatedZoneEffect::StaticLeaveExile(id) => {
+                return json!({"source":opaque(value.source),"effect":"StaticLeaveExile","id":id.0});
+            }
+            CreatedZoneEffect::DestroyReplacement {
+                ability,
+                is_regenerate,
+                ..
+            } => {
+                return json!({"source":opaque(value.source),"effect":"DestroyReplacement","ability":ability.0,"isRegenerate":is_regenerate});
             }
         };
         return json!({"source":opaque(value.source),"effect":kind,"entry":opaque(entry),"instruction":instruction});
@@ -3528,6 +3639,7 @@ fn zone_reason(value: ZoneReason) -> Value {
         ZoneReason::Manifest => json!({"tag":"Manifest"}),
         ZoneReason::ReturnFromSacrifice => json!({"tag":"ReturnFromSacrifice"}),
         ZoneReason::ExileToBattlefield => json!({"tag":"ExileToBattlefield"}),
+        ZoneReason::Conjure => json!({"tag":"Conjure"}),
         ZoneReason::HandToBattlefield => json!({"tag":"HandToBattlefield"}),
         ZoneReason::LookTopToBattlefield => json!({"tag":"LookTopToBattlefield"}),
         ZoneReason::SearchToBattlefield => json!({"tag":"SearchToBattlefield"}),
@@ -3558,6 +3670,7 @@ fn zone_reason(value: ZoneReason) -> Value {
         ZoneReason::EscapeCost => json!({"tag":"EscapeCost"}),
         ZoneReason::DelveCost => json!({"tag":"DelveCost"}),
         ZoneReason::ExiledByEffect => json!({"tag":"ExiledByEffect"}),
+        ZoneReason::Champion { source } => json!({"tag":"Champion","source":opaque(source)}),
         ZoneReason::Destroyed => json!({"tag":"Destroyed"}),
         ZoneReason::ReturnToOwnersHand => json!({"tag":"ReturnToOwnersHand"}),
         ZoneReason::Countered => json!({"tag":"Countered"}),
@@ -3591,6 +3704,7 @@ fn zone_reason(value: ZoneReason) -> Value {
             json!({"tag":"StateBased","causes":causes.iter().map(opaque).collect::<Vec<_>>()})
         }
         ZoneReason::MechanismUnit => json!({"tag":"MechanismUnit"}),
+        ZoneReason::Companion => json!({"tag":"Companion"}),
     }
 }
 fn cause(value: &EventCause) -> Value {
@@ -3719,6 +3833,19 @@ fn cause(value: &EventCause) -> Value {
             tagged!("StepBegan","position":damage_trace::turn_position_view(*position))
         }
         EventCause::MechanismUnit => json!({"tag":"MechanismUnit"}),
+        EventCause::DiscardSpecialAction { actor, source } => {
+            json!({"tag":"DiscardSpecialAction","actor":actor.0,"source":opaque(source)})
+        }
+        EventCause::RevealCompanion { actor, card } => {
+            json!({"tag":"RevealCompanion","actor":actor.0,"card":opaque(card)})
+        }
+        EventCause::CompanionToHand {
+            actor,
+            source,
+            payment,
+        } => {
+            json!({"tag":"CompanionToHand","actor":actor.0,"source":opaque(source),"payment":spend(payment)})
+        }
     }
 }
 pub fn shuffle(value: &spellwake_engine::shuffle::ShuffleRecord) -> Value {
@@ -3842,8 +3969,12 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         RulesOccurrence::ExtraTurnCreated { player } => {
             json!({"tag":"ExtraTurnCreated","player":player.0})
         }
-        RulesOccurrence::CardDrawOrdinal { player, number } => {
-            json!({"tag":"CardDrawOrdinal","player":player.0,"number":number})
+        RulesOccurrence::CardDrawOrdinal {
+            player,
+            number,
+            card,
+        } => {
+            json!({"tag":"CardDrawOrdinal","player":player.0,"number":number,"card":opaque(card)})
         }
         RulesOccurrence::CityBlessingGained { player } => {
             json!({"tag":"CityBlessingGained","player":player.0})
@@ -3995,11 +4126,19 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             entry,
             before,
             after,
+            ..
         } => {
             let choices = |bounds: &[spellwake_engine::targets::TargetChoice]| {
                 bounds.iter().map(|choice| json!({"id":choice.id.0,"clause":choice.clause.0,"target":target(choice.target)})).collect::<Vec<_>>()
             };
             json!({"tag":"StackTargetsChanged","entry":opaque(entry),"before":choices(before),"after":choices(after)})
+        }
+        RulesOccurrence::TargetsChosen {
+            entry,
+            actor,
+            suppress_source_name,
+        } => {
+            json!({"tag":"TargetsChosen","entry":opaque(entry),"actor":actor.0,"suppress_source_name":suppress_source_name})
         }
         RulesOccurrence::AbilityCountered { entry } => {
             json!({"tag":"AbilityCountered","entry":opaque(entry)})
@@ -4031,6 +4170,7 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             before,
             after,
             ability,
+            chosen_x: _,
         } => {
             json!({"tag":"TurnedFaceUp","before":appearance(before),"after":appearance(after),"ability":ability})
         }
@@ -4447,6 +4587,7 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
             source,
             actor,
             appearance: app,
+            ..
         } => {
             json!({"tag":"PermanentTappedForMana","source":opaque(source),"actor":actor.0,"appearance":appearance(app)})
         }
@@ -4468,6 +4609,16 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         } => {
             json!({"tag":"DoorUnlocked","object":opaque(object),"player":player.0,"half":format!("{half:?}"),"fully_unlocked":fully_unlocked})
         }
+        RulesOccurrence::PlanarEvent {
+            event,
+            plane,
+            player,
+        } => {
+            json!({"tag":"PlanarEvent","event":format!("{event:?}"),"plane":opaque(plane),"player":player.0})
+        }
+        RulesOccurrence::SchemeSetInMotion { scheme, archenemy } => {
+            json!({"tag":"SchemeSetInMotion","scheme":opaque(scheme),"archenemy":archenemy.0})
+        }
         RulesOccurrence::DieRolled {
             player,
             sides,
@@ -4483,6 +4634,113 @@ pub fn occurrence(value: &RulesOccurrence) -> Value {
         }
         RulesOccurrence::PermanentFought { object, opponent } => {
             json!({"tag":"PermanentFought","object":opaque(object),"opponent":opaque(opponent)})
+        }
+        RulesOccurrence::UpkeepKeywordOutcome {
+            object,
+            player,
+            keyword,
+            paid,
+        } => {
+            json!({"tag":"UpkeepKeywordOutcome","object":opaque(object),"player":player.0,"keyword":format!("{keyword:?}"),"paid":paid})
+        }
+        RulesOccurrence::KeywordCostResolved {
+            object,
+            player,
+            keyword,
+            paid,
+        } => {
+            json!({"tag":"KeywordCostResolved","object":opaque(object),"player":player.0,"keyword":format!("{keyword:?}"),"paid":paid})
+        }
+        RulesOccurrence::TriggeredAbilityPlaced {
+            entry,
+            ability_source,
+            ability_controller,
+            cause,
+            causing_permanent,
+        } => {
+            json!({"tag":"TriggeredAbilityPlaced","entry":opaque(entry),"ability_source":opaque(ability_source),"ability_controller":ability_controller.0,"cause":format!("{cause:?}"),"causing_permanent":opaque(causing_permanent)})
+        }
+        RulesOccurrence::CreatureEnlisted { object, controller } => {
+            json!({"tag":"CreatureEnlisted","object":opaque(object),"controller":controller.0})
+        }
+        RulesOccurrence::CreatureTrained { object, controller } => {
+            json!({"tag":"CreatureTrained","object":opaque(object),"controller":controller.0})
+        }
+        RulesOccurrence::RingBearerChosen { player, bearer } => {
+            json!({"tag":"RingBearerChosen","player":player.0,"bearer":opaque(bearer)})
+        }
+        RulesOccurrence::AttractionOpened { player, attraction } => {
+            json!({"tag":"AttractionOpened","player":player.0,"attraction":opaque(attraction)})
+        }
+        RulesOccurrence::RolledToVisitAttractions { player, result } => {
+            json!({"tag":"RolledToVisitAttractions","player":player.0,"result":result})
+        }
+        RulesOccurrence::AttractionVisited { player, attraction } => {
+            json!({"tag":"AttractionVisited","player":player.0,"attraction":opaque(attraction)})
+        }
+        RulesOccurrence::AttractionPrizeClaimed { player, attraction } => {
+            json!({"tag":"AttractionPrizeClaimed","player":player.0,"attraction":opaque(attraction)})
+        }
+        RulesOccurrence::StickerPut {
+            player,
+            object,
+            kind,
+        } => {
+            json!({"tag":"StickerPut","player":player.0,"object":opaque(object),"kind":format!("{kind:?}")})
+        }
+        RulesOccurrence::PlanarDieRolled { player, outcome } => {
+            json!({"tag":"PlanarDieRolled","player":player.0,"outcome":format!("{outcome:?}")})
+        }
+        RulesOccurrence::ContraptionAssembled {
+            player,
+            contraption,
+        } => {
+            json!({"tag":"ContraptionAssembled","player":player.0,"contraption":opaque(contraption)})
+        }
+        RulesOccurrence::ContraptionCranked {
+            player,
+            contraption,
+        } => {
+            json!({"tag":"ContraptionCranked","player":player.0,"contraption":opaque(contraption)})
+        }
+        RulesOccurrence::TookInitiative { player } => {
+            json!({"tag":"TookInitiative","player":player.0})
+        }
+        RulesOccurrence::ManualTabletopClaim {
+            source,
+            claimant,
+            prompt,
+        } => {
+            json!({"tag":"ManualTabletopClaim","source":opaque(source),"claimant":claimant.0,"prompt":prompt})
+        }
+        RulesOccurrence::TaxPaid {
+            payer,
+            source,
+            mana_paid,
+        } => {
+            json!({"tag":"TaxPaid","payer":payer.0,"source":source.map(opaque),"mana_paid":mana_paid})
+        }
+        RulesOccurrence::SpellCausedCardAdvantage { controller, spell } => {
+            json!({"tag":"SpellCausedCardAdvantage","controller":controller.0,"spell":opaque(spell)})
+        }
+        RulesOccurrence::CounterTrackMoved {
+            source,
+            player,
+            counter_type,
+            from_position,
+            to_position,
+        } => {
+            json!({"tag":"CounterTrackMoved","source":opaque(source),"player":player.map(|p| p.0),"counter_type":counter_type,"from_position":from_position,"to_position":to_position})
+        }
+        RulesOccurrence::ChecklistObjectiveCompleted {
+            source,
+            player,
+            objective_index,
+        } => {
+            json!({"tag":"ChecklistObjectiveCompleted","source":opaque(source),"player":player.0,"objective_index":objective_index})
+        }
+        RulesOccurrence::NotedWordGuessed { source, player } => {
+            json!({"tag":"NotedWordGuessed","source":opaque(source),"player":player.0})
         }
     }
 }
@@ -4711,6 +4969,9 @@ fn completion(value: &RuleCompletion) -> Value {
                     additional_step_required,
                 } => {
                     json!({"tag":"CombatDamage","additional_step_required":additional_step_required})
+                }
+                WorkCompleted::CombatDamageLastStrikeRequired => {
+                    json!({"tag":"CombatDamageLastStrikeRequired"})
                 }
                 WorkCompleted::Cleanup { priority_required } => {
                     json!({"tag":"Cleanup","priority_required":priority_required})

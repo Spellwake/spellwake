@@ -520,6 +520,9 @@ impl EffectWindow {
         cursor: Option<&ResolutionCursor>,
     ) -> Result<Vec<SeatId>, EffectError> {
         match players {
+            AffectedPlayers::BoundSlot(slot) => Ok(cursor
+                .map(|c| c.env.players(slot).to_vec())
+                .unwrap_or_default()),
             AffectedPlayers::One(role) => Ok(vec![self.resolving_player_at(role, cursor)?]),
             AffectedPlayers::EachPlayer => Ok(self.window.apnap_players()?.collect()),
             AffectedPlayers::EachOtherPlayer => Ok(self
@@ -527,14 +530,45 @@ impl EffectWindow {
                 .apnap_players()?
                 .filter(|seat| *seat != controller)
                 .collect()),
+            AffectedPlayers::YourTeam => Ok(self
+                .window
+                .apnap_players()?
+                .filter(|&seat| crate::variants::are_teammates(&self.seat_teams, controller, seat))
+                .collect()),
+            AffectedPlayers::StonedPlayers => Ok(self
+                .window
+                .apnap_players()?
+                .filter(|&seat| self.is_player_stoned(seat))
+                .collect()),
             AffectedPlayers::EachOpponent => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 Ok(self
                     .window
                     .apnap_players()?
-                    .filter(|p| opponents.contains(p))
+                    .filter(|p| {
+                        opponents.contains(p)
+                            && !crate::variants::are_teammates(&self.seat_teams, controller, *p)
+                    })
+                    .collect())
+            }
+            AffectedPlayers::OpponentsOf(role) => {
+                let base = self.resolving_player_at(role, cursor)?;
+                let opponents = self.opponents_of(base)?;
+                Ok(self
+                    .window
+                    .apnap_players()?
+                    .filter(|p| {
+                        opponents.contains(p)
+                            && !crate::variants::are_teammates(&self.seat_teams, base, *p)
+                    })
+                    .collect())
+            }
+            AffectedPlayers::EachPlayerExcept(role) => {
+                let base = self.resolving_player_at(role, cursor)?;
+                Ok(self
+                    .window
+                    .apnap_players()?
+                    .filter(|seat| *seat != base)
                     .collect())
             }
         }
@@ -564,6 +598,8 @@ impl EffectWindow {
                 | PendingWork::GraveyardExile(_)
                 | PendingWork::GraveyardShuffle(_)
                 | PendingWork::Resolution(_)
+                | PendingWork::AsEntersBody(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::OptionalEffect(_)
                 | PendingWork::ResolutionPayment(_)
                 | PendingWork::ManaColor(_)
@@ -597,6 +633,8 @@ impl EffectWindow {
                 | PendingWork::GraveyardExile(_)
                 | PendingWork::GraveyardShuffle(_)
                 | PendingWork::Resolution(_)
+                | PendingWork::AsEntersBody(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::OptionalEffect(_)
                 | PendingWork::ResolutionPayment(_)
                 | PendingWork::ManaColor(_)
@@ -707,10 +745,49 @@ impl EffectWindow {
         effect_controller: SeatId,
     ) -> Result<bool, EffectError> {
         Ok(evaluated.ignores_opposing_sacrifices(player)
-            && self
-                .combat_rules
-                .opponents(self.window.participants(), player)?
-                .contains(&effect_controller))
+            && self.opponents_of(player)?.contains(&effect_controller))
+    }
+
+    pub(super) fn opposing_discard_prohibited(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        player: SeatId,
+        effect_controller: SeatId,
+    ) -> Result<bool, EffectError> {
+        Ok(evaluated.ignores_opposing_discards(player)
+            && self.opponents_of(player)?.contains(&effect_controller))
+    }
+
+    /// True if the currently resolving stack entry is a triggered ability controlled by a player
+    /// protected by `StaticRestriction::TriggeredAbilitiesCantCauseSacrificeOrExile` for `object`
+    /// (CR 101.2, e.g. The Master, Multiplied).
+    pub(super) fn triggered_ability_prohibits_zone_action(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        object: ObjectId,
+        is_exile: bool,
+    ) -> bool {
+        let Some(entry) = self.window.resolving() else {
+            return false;
+        };
+        let ctrl = entry.controller();
+        if evaluated.get(object).is_some_and(|obj| {
+            obj.controller_effects_cant_affect.get(&ctrl).is_some_and(
+                |&(_destroy, exile, _target, sacrifice)| {
+                    if is_exile { exile } else { sacrifice }
+                },
+            )
+        }) {
+            return true;
+        }
+        if !matches!(entry.kind(), StackKind::TriggeredAbility { .. }) {
+            return false;
+        }
+        evaluated.get(object).is_some_and(|obj| {
+            obj.triggered_abilities_cant_cause_sacrifice_or_exile
+                .get(&ctrl)
+                .is_some_and(|&include_exile| !is_exile || include_exile)
+        })
     }
 
     /// Send an already-chosen group through ordinary sacrifice replacement and ordering.
@@ -728,6 +805,7 @@ impl EffectWindow {
             .filter(|_| !protected)
             .filter(|id| {
                 !evaluated.sacrifice_prohibited(*id)
+                    && !self.triggered_ability_prohibits_zone_action(&evaluated, *id, false)
                     && evaluated.get(*id).is_some_and(|o| {
                         o.zone == ObjectZone::Battlefield && o.controller == Some(player)
                     })
@@ -1096,15 +1174,22 @@ impl EffectWindow {
                             .window
                             .resolving()
                             .ok_or(EffectError::WrongResolutionFrame)?;
-                        let player = spec
-                            .resolving_player()
-                            .ok_or(EffectError::InconsistentProgram)?;
+                        let players = match &spec.players {
+                            crate::toolbox::PlayerSelector::Resolving(p) => {
+                                AffectedPlayers::One(*p)
+                            }
+                            crate::toolbox::PlayerSelector::Group(group) => *group,
+                            crate::toolbox::PlayerSelector::Bound(slot) => {
+                                AffectedPlayers::BoundSlot(*slot)
+                            }
+                            _ => return Err(EffectError::InconsistentProgram),
+                        };
                         let count = self
                             .resolve_value_expr(entry.controller(), amount)?
                             .max(0.into());
                         all = ValueExpr::Literal(1.into());
                         (
-                            AffectedPlayers::One(player),
+                            players,
                             &all,
                             ResolutionSelectionOperation::Blight { amount: count },
                         )
@@ -1181,7 +1266,7 @@ impl EffectWindow {
             | Instruction::SideDeckOp(_)
             | Instruction::StackOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::FixedTargetClause(_)
             | Instruction::SearchLibrary { .. }
@@ -1361,22 +1446,40 @@ impl EffectWindow {
                     ZoneReason::ExiledByEffect,
                 ),
                 SubjectDestination::Library(placement) => {
-                    let dest = match placement {
-                        LibraryPlacement::Top => ObjectDestination::LibraryTop,
+                    let (dest, to_top, nth_offset) = match placement {
+                        LibraryPlacement::Top => (ObjectDestination::LibraryTop, true, None),
                         LibraryPlacement::Bottom | LibraryPlacement::BottomRandom => {
-                            ObjectDestination::LibraryBottom
+                            (ObjectDestination::LibraryBottom, false, None)
                         }
-                        LibraryPlacement::FromTop(offset) => {
-                            ObjectDestination::LibraryFromTop(offset)
-                        }
+                        LibraryPlacement::FromTop(offset) => (
+                            ObjectDestination::LibraryFromTop(offset),
+                            true,
+                            Some(usize::from(offset).saturating_add(1)),
+                        ),
                         LibraryPlacement::ChoiceTopOrBottom { .. } => {
                             return Err(EffectError::InconsistentProgram);
                         }
                     };
-                    (
-                        live.iter().map(|id| (*id, dest)).collect(),
-                        ZoneReason::PutIntoOwnersLibrary(placement),
-                    )
+                    let mut same_zone_by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
+                    let mut reordered_ids = Vec::new();
+                    let mut cross_zone = Vec::new();
+                    for &id in &live {
+                        if let Some(card) = self.window.cards().get(id)
+                            && card.zone() == ObjectZone::Library(card.owner())
+                        {
+                            same_zone_by_owner.entry(card.owner()).or_default().push(id);
+                            reordered_ids.push(id);
+                        } else {
+                            cross_zone.push((id, dest));
+                        }
+                    }
+                    for (owner, ids) in same_zone_by_owner {
+                        self.reorder_library_cards(owner, entry.id(), &ids, to_top, nth_offset)?;
+                    }
+                    if cross_zone.is_empty() {
+                        return Ok(reordered_ids);
+                    }
+                    (cross_zone, ZoneReason::PutIntoOwnersLibrary(placement))
                 }
             };
         for (obj_id, dest) in &mut moves {
@@ -1502,6 +1605,13 @@ impl EffectWindow {
                             {
                                 let cur = map.get(&new_id).cloned().unwrap_or_else(|| 0.into());
                                 map.insert(new_id, cur.plus(&amount));
+                                if other.keyword_counter_ability().is_some() {
+                                    let _ = self.characteristics.refresh_keyword_counter_grant(
+                                        entry.id(),
+                                        new_id,
+                                        other,
+                                    );
+                                }
                             }
                         }
                     }
@@ -1513,10 +1623,12 @@ impl EffectWindow {
                         .cards()
                         .get(src)
                         .is_some_and(|c| c.zone() == ObjectZone::Battlefield)
-                {
-                    let _ = self
+                    && self
                         .characteristics
-                        .attach(new_id, TargetRef::Object(src), false);
+                        .attach(new_id, TargetRef::Object(src), false)
+                        .is_ok()
+                {
+                    self.queue_as_becomes_attached_choices_now(new_id);
                 }
                 if attacking
                     && self.combat.is_some()
@@ -1534,6 +1646,19 @@ impl EffectWindow {
                     let _ = self.put_attacking_at(new_id, seat, target);
                 }
             }
+        } else {
+            let newly_entered_battlefield: Vec<ObjectId> = movements
+                .iter()
+                .filter(|m| {
+                    m.after.zone() == ObjectZone::Battlefield
+                        && m.before.zone() != ObjectZone::Battlefield
+                })
+                .map(|m| m.after.id())
+                .collect();
+            if !newly_entered_battlefield.is_empty() {
+                self.characteristics
+                    .register_battlefield_entries(&newly_entered_battlefield)?;
+            }
         }
         self.emit_from(
             EventCause::Instruction {
@@ -1546,7 +1671,16 @@ impl EffectWindow {
             |previous, current, controllers| {
                 movements
                     .iter()
-                    .map(|m| zone_occurrence_at(previous, current, m, reason, controllers))
+                    .map(|m| {
+                        zone_occurrence_at(previous, current, m, reason, controllers).map(|value| {
+                            occurrence_flow::madness_replaced(
+                                value,
+                                replacement_batch
+                                    .as_ref()
+                                    .is_some_and(|b| b.used_madness(m.before.id())),
+                            )
+                        })
+                    })
                     .collect()
             },
         )?;
@@ -1617,6 +1751,12 @@ impl EffectWindow {
                             .entry(src)
                             .or_default()
                             .extend(new_ids.iter().copied());
+                    }
+                }
+                DelayedReturnTiming::UntilOpponentBecomesMonarch => {
+                    for &exiled_id in &new_ids {
+                        self.monarch_linked_exiles
+                            .push((exiled_id, entry.controller()));
                     }
                 }
                 DelayedReturnTiming::LinkedGroup(group) => {
@@ -1771,9 +1911,20 @@ impl EffectWindow {
                             )?;
                             cursor.results.last_amassed_army = Some(*object);
                             cursor.last_created_tokens = vec![*object];
+                            self.pending_work = Some(PendingWork::Resolution(cursor));
+                            self.advance_instruction()?;
+                            return Ok(None);
                         }
+                        // CR 701.44a: Controller controls no Army creature -> create a 0/0 black
+                        // <subtype> Army creature token first, then place mount +1/+1 counters
+                        // on it in inish_token_entry.
+                        let army_program = self.build_amass_army_token_program(army, subtype)?;
                         self.pending_work = Some(PendingWork::Resolution(cursor));
-                        self.advance_instruction()?;
+                        self.begin_materialized_token_entries(
+                            vec![(selection.player, 1, army_program, false)],
+                            None,
+                            false,
+                        )?;
                         return Ok(None);
                     }
                     if let ResolutionSelectionOperation::Bolster {
@@ -1798,25 +1949,31 @@ impl EffectWindow {
                             },
                             append,
                         )?;
+                        cursor.results.last_moved_objects = selection.objects.to_vec();
                         self.pending_work = Some(PendingWork::Resolution(cursor));
                         self.advance_instruction()?;
                         return Ok(None);
                     }
 
                     if let ResolutionSelectionOperation::Blight { amount } = operation {
-                        let [selection] = accepted.as_slice() else {
-                            return Err(EffectError::InconsistentSelectionWork);
-                        };
-                        if let Some(&target_id) = selection.objects.first() {
+                        let targets: Vec<ObjectId> = accepted
+                            .iter()
+                            .filter_map(|selection| selection.objects.first().copied())
+                            .collect();
+                        if !targets.is_empty() {
                             if amount.is_positive() {
                                 let before_snapshot = self.rules_snapshot(None)?;
-                                let before = self.characteristics.counters(target_id);
                                 let delta = crate::characteristics::PowerToughnessCounters {
                                     plus_one: 0.into(),
                                     minus_one: amount,
                                 };
-                                self.characteristics.place_counters(target_id, &delta)?;
-                                let after = self.characteristics.counters(target_id);
+                                let mut placed = Vec::with_capacity(targets.len());
+                                for &target_id in &targets {
+                                    let before = self.characteristics.counters(target_id);
+                                    self.characteristics.place_counters(target_id, &delta)?;
+                                    let after = self.characteristics.counters(target_id);
+                                    placed.push((target_id, before, after));
+                                }
                                 self.emit_from(
                                     EventCause::Instruction {
                                         entry: cursor.entry,
@@ -1826,28 +1983,35 @@ impl EffectWindow {
                                     None,
                                     append,
                                     |previous, current, _| {
-                                        Ok(vec![RulesOccurrence::CountersPlaced {
-                                            object: target_id,
-                                            before: before.clone(),
-                                            added: delta.clone(),
-                                            after: after.clone(),
-                                            before_appearance: Box::new(
-                                                previous
-                                                    .appearance(target_id)
-                                                    .ok_or(EffectError::InconsistentProgram)?,
-                                            ),
-                                            after_appearance: Box::new(
-                                                current
-                                                    .appearance(target_id)
-                                                    .ok_or(EffectError::InconsistentProgram)?,
-                                            ),
-                                        }])
+                                        let mut occs = Vec::with_capacity(placed.len());
+                                        for (target_id, before, after) in &placed {
+                                            occs.push(RulesOccurrence::CountersPlaced {
+                                                object: *target_id,
+                                                before: before.clone(),
+                                                added: delta.clone(),
+                                                after: after.clone(),
+                                                before_appearance: Box::new(
+                                                    previous
+                                                        .appearance(*target_id)
+                                                        .ok_or(EffectError::InconsistentProgram)?,
+                                                ),
+                                                after_appearance: Box::new(
+                                                    current
+                                                        .appearance(*target_id)
+                                                        .ok_or(EffectError::InconsistentProgram)?,
+                                                ),
+                                            });
+                                        }
+                                        Ok(occs)
                                     },
                                 )?;
                             }
+                            let count = RulesInteger::from_usize(targets.len());
+                            cursor.results.last_moved_objects = targets;
                             cursor.results.last_action_succeeded = true;
-                            cursor.results.last_action_count = Some(1.into());
+                            cursor.results.last_action_count = Some(count);
                         } else {
+                            cursor.results.last_moved_objects.clear();
                             cursor.results.last_action_succeeded = false;
                             cursor.results.last_action_count = Some(0.into());
                         }
@@ -1890,7 +2054,7 @@ impl EffectWindow {
                                 None,
                                 append,
                                 |previous, current, controllers| {
-                                    movements
+                                    let mut events = movements
                                         .iter()
                                         .map(|m| {
                                             zone_occurrence_at(
@@ -1901,7 +2065,14 @@ impl EffectWindow {
                                                 controllers,
                                             )
                                         })
-                                        .collect()
+                                        .collect::<Result<Vec<_>, _>>()?;
+                                    events.push(
+                                        crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                                            player: selection.player,
+                                            action: crate::program::PlayerTriggerAction::CollectedEvidence,
+                                        },
+                                    );
+                                    Ok(events)
                                 },
                             )?;
                             true
@@ -2006,6 +2177,7 @@ impl EffectWindow {
                 ResolutionSelectionStage::Ready(batch) => {
                     if matches!(operation, ResolutionSelectionOperation::Discard) {
                         cursor.results.discarded_types.clear();
+                        cursor.results.discarded_types_by_player.clear();
                         cursor.results.last_nonland_discarded = 0;
                         cursor.discarded_nonland_mana_value = None;
                         if !batch.logical.is_empty() {
@@ -2027,6 +2199,16 @@ impl EffectWindow {
                                 .filter_map(|selection| current.get(selection.object))
                                 .flat_map(|card| card.current_types.iter().copied())
                                 .collect();
+                            for selection in &batch.logical {
+                                if let Some(card) = current.get(selection.object) {
+                                    cursor
+                                        .results
+                                        .discarded_types_by_player
+                                        .entry(card.owner)
+                                        .or_default()
+                                        .extend(card.current_types.iter().copied());
+                                }
+                            }
                         }
                         if batch.logical.len() == 1 {
                             let object = batch.logical[0].object;
@@ -2791,7 +2973,10 @@ impl EffectWindow {
                 self.permanent_mana_value(object.id())
             }
         };
-        if operation.is_sacrifice() && evaluated.sacrifice_prohibited(object.id()) {
+        if operation.is_sacrifice()
+            && (evaluated.sacrifice_prohibited(object.id())
+                || self.triggered_ability_prohibits_zone_action(evaluated, object.id(), false))
+        {
             return false;
         }
         match operation {

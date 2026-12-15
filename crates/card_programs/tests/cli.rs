@@ -16,6 +16,8 @@ fn cli_reports_partial_coverage_and_rejects_invalid_or_unavailable_inputs() {
     ));
     std::fs::write(&vocabulary_path,serde_json::to_vec(&serde_json::json!({"rules_revision":vocabulary.rules_revision(),"rules_sha256":"0".repeat(64),"members":vocabulary.members(),"id":vocabulary.id().to_string()})).unwrap()).unwrap();
     let output = Command::new(binary)
+        .env_remove("SPELLWAKE_CREATURE_VOCABULARY_INPUT")
+        .env_remove("SPELLWAKE_CREATURE_VOCABULARY_PUBLICATION")
         .args([
             root.join("tests/catalogue/registry-cards.meta.json"),
             root.join("tests/catalogue/registry-cards.jsonl.gz"),

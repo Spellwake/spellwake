@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { DamagePairControls, type DamagePair } from "./DamagePairControls";
 import { ArrowRight } from "lucide-react";
 import { QuantityControl, CoinAmount } from "@spellwake/ui";
-import coin from "../../../assets/ui-study/coin.svg?inline";
+import coin from "../../play/public/coin.webp?inline";
 import type { View } from "./references";
 import type { ControlUse } from "./UsageMap";
 
@@ -184,6 +184,10 @@ function ResultAmounts() {
         <div>
           Returned
           <CoinAmount amount={500} iconSrc={coin} />
+        </div>
+        <div>
+          Unit price
+          <CoinAmount amount={1000} iconSrc={coin} unit="/ ea" />
         </div>
       </div>
     </div>

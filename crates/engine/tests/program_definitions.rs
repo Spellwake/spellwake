@@ -43,7 +43,7 @@ fn damage(amount: i64) -> Instruction {
             amount: spellwake_engine::program::DamageAmountSpec::Expr(
                 spellwake_engine::program::ValueExpr::Literal(amount.into()),
             ),
-            exile_if_dies: false,
+            exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
         },
     ))
 }
@@ -244,27 +244,33 @@ fn act(game: &GameState, actor: SeatId, command: GameCommand) -> Result<GameStat
 
 #[test]
 fn spell_support_filter_is_explicit_and_independent_of_counter_copy_order() {
-    for instructions in [
-        vec![
-            Instruction::StackOp(Box::new(
-                spellwake_engine::toolbox::StackOpSpec::counter_targeted(
-                    spellwake_engine::toolbox::CounterDestination::Graveyard,
-                ),
-            )),
-            Instruction::StackOp(Box::new(
-                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
-            )),
-        ],
-        vec![
-            Instruction::StackOp(Box::new(
-                spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
-            )),
-            Instruction::StackOp(Box::new(
-                spellwake_engine::toolbox::StackOpSpec::counter_targeted(
-                    spellwake_engine::toolbox::CounterDestination::Graveyard,
-                ),
-            )),
-        ],
+    for (copy_first, instructions) in [
+        (
+            false,
+            vec![
+                Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                )),
+                Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                )),
+            ],
+        ),
+        (
+            true,
+            vec![
+                Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::copy_targeted_spell(),
+                )),
+                Instruction::StackOp(Box::new(
+                    spellwake_engine::toolbox::StackOpSpec::counter_targeted(
+                        spellwake_engine::toolbox::CounterDestination::Graveyard,
+                    ),
+                )),
+            ],
+        ),
     ] {
         for filter in [
             spellwake_engine::program::SpellFilter::any(),
@@ -323,7 +329,17 @@ fn spell_support_filter_is_explicit_and_independent_of_counter_copy_order() {
                         .zone(),
                     ObjectZone::Graveyard(A)
                 );
-                assert!(game.execution().window().entries().is_empty());
+                if copy_first {
+                    // CR 707.10f / CR 111.13: Copying a permanent spell before countering the
+                    // original leaves the permanent spell copy on the stack.
+                    assert_eq!(game.execution().window().entries().len(), 1);
+                    assert!(matches!(
+                        game.execution().window().entries()[0].kind(),
+                        spellwake_engine::stack_window::StackKind::SpellCopy { .. }
+                    ));
+                } else {
+                    assert!(game.execution().window().entries().is_empty());
+                }
             }
         }
     }

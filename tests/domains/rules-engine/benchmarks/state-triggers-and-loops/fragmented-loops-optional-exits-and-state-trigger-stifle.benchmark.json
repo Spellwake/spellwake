@@ -3,8 +3,12 @@
   "id": "state-triggers-and-loops/fragmented-loops-optional-exits-and-state-trigger-stifle",
   "title": "Worldgorger Dragon + Animate Dead optional exit shortcut vs draw, Dark Depths + Vampire Hexmage + Stifle state-trigger re-trigger, and two-player fragmented loop deviation",
   "category": "state-triggers-and-loops",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

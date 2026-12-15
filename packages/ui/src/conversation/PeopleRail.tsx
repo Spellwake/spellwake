@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus } from "../icons";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion } from "motion/react";
 import { PlayerAvatar } from "../identity/PlayerAvatar";

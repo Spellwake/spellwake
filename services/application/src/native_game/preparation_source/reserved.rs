@@ -13,6 +13,8 @@ pub struct NativeReservedSeat {
     pub controller_kind: ControllerKind,
     #[serde(deserialize_with = "crate::identifiers::nullable_uuid")]
     pub sponsor_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "Option::deserialize")]
+    pub team_ref: Option<SourceProof>,
     #[serde(deserialize_with = "crate::identifiers::uuid")]
     pub original_revision_id: Uuid,
     pub original_snapshot_ref: SourceProof,
@@ -58,6 +60,12 @@ pub struct NativeReservedGameMetadata {
     pub allow_custom_cards: bool,
     #[serde(default)]
     pub share_host_decks: bool,
+    #[serde(default)]
+    pub planechase_enabled: bool,
+    #[serde(default)]
+    pub playing_for_ante: bool,
+    #[serde(default)]
+    pub range_of_influence: Option<u8>,
 }
 impl NativeReservedGameMetadata {
     fn valid(&self, game: Uuid) -> bool {
@@ -123,7 +131,7 @@ impl NativePreparationRepository {
         game: Uuid,
     ) -> Result<Option<NativeReservedGameSource>, NativePreparationError> {
         if game.is_nil() {
-            return Err(invalid());
+            return Err(invalid_reason("nil_game_id"));
         }
         let record: Option<NativeReservedGameMetadata> = self.record(
             "read_native_admission_source",
@@ -135,7 +143,7 @@ impl NativePreparationRepository {
                 if record.valid(game) {
                     Ok(NativeReservedGameSource { record })
                 } else {
-                    Err(invalid())
+                    Err(invalid_reason("reserved_game_invariant"))
                 }
             })
             .transpose()

@@ -17,6 +17,8 @@ export const cardMetadataSchema = z.object({
   externalPrintingRef: z.string(),
   rarity: z.string(),
   finish: z.string(),
+  isUniversesBeyond: z.boolean().nullable().optional(),
+  isGameChanger: z.boolean().nullable().optional(),
   imageUrl: z.string().nullable(),
   setId: identifierSchema,
   setName: z.string(),
@@ -43,6 +45,32 @@ export const duplicateDeckAckSchema = z.object({
   revisionId: identifierSchema.nullable(),
 });
 
+export const cosmeticOfferSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("stripe") }),
+  z.strictObject({
+    kind: z.literal("kofi"),
+    listingId: identifierSchema,
+    priceCents: z.number().int().positive().max(99_999_999),
+  }),
+]);
+
+export const kofiStartSchema = z.strictObject({
+  cosmeticId: identifierSchema,
+  listingId: identifierSchema,
+  adultConfirmed: z.literal(true),
+});
+export const kofiCheckoutSchema = z.strictObject({
+  url: z.string().regex(/^https:\/\/ko-fi\.com\/s\/[a-zA-Z0-9_-]{1,64}$/),
+});
+export const kofiClaimSchema = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  confirm: z.boolean(),
+});
+export const kofiClaimResultSchema = z.strictObject({
+  names: z.array(z.string().min(1)).min(1).max(50),
+  claimed: z.boolean(),
+});
+
 export const richCosmeticSchema = z.object({
   id: identifierSchema,
   kind: z.enum([
@@ -62,6 +90,7 @@ export const richCosmeticSchema = z.object({
   rarity: z.string().nullable(),
   state: z.string(),
   priceCents: z.number().int().nonnegative().nullable(),
+  offer: cosmeticOfferSchema.nullish(),
   priceCoins: amountSchema.nullable(),
   owned: z.boolean(),
   // Postgres IN returns NULL for an unmatched cosmetic when a slot is unset.
@@ -110,11 +139,13 @@ export const leaderboardEntrySchema = z.object({
   formatId: identifierSchema,
   seasonId: identifierSchema,
   tier: z.string(),
+  division: z.number().int().min(1).max(4).nullable().optional(),
   rating: z.string(),
   finalized: z.boolean(),
   selectedBadge: z.string().nullable(),
   cardArtProfile: z.unknown().nullable(),
   supporter: z.boolean(),
+  supporterTier: z.string().nullable().optional(),
   wins: z.number().int().nonnegative(),
   losses: z.number().int().nonnegative(),
   draws: z.number().int().nonnegative(),
@@ -129,6 +160,15 @@ export const leaderboardPageSchema = z.object({
   items: z.array(leaderboardEntrySchema),
 });
 
+export const portraitRankEntrySchema = z.object({
+  tier: z.string(),
+  division: z.number().int().min(1).max(4).nullable().optional(),
+  rating: z.string(),
+  formatId: identifierSchema,
+  seasonId: identifierSchema,
+});
+export type PortraitRankEntry = z.infer<typeof portraitRankEntrySchema>;
+
 export const playerPublicSummarySchema = z.object({
   viewerAccountId: identifierSchema,
   person: z.object({
@@ -139,12 +179,15 @@ export const playerPublicSummarySchema = z.object({
   cardArtProfile: z.unknown().nullable(),
   selectedBadge: z.string().nullable(),
   supporter: z.boolean(),
+  supporterTier: z.string().nullable().optional(),
+  highestRank: portraitRankEntrySchema.nullable().optional(),
   ranks: z.array(
     z.object({
       id: identifierSchema,
       formatId: identifierSchema,
       seasonId: identifierSchema,
       tier: z.string(),
+      division: z.number().int().min(1).max(4).nullable().optional(),
       rating: z.string(),
       finalized: z.boolean(),
     }),
@@ -193,6 +236,11 @@ export const tradeSessionSchema = z.object({
   initiatorItems: z.array(tradeSessionItemSchema),
   counterpartyItems: z.array(tradeSessionItemSchema),
   settlementOperationId: identifierSchema.nullable().optional(),
+  countdownEndsAt: instantSchema.nullable().optional(),
+  expiresAt: instantSchema.nullable().optional(),
+  unevenTrade: z.boolean().optional(),
+  initiatorRestricted: z.boolean().optional(),
+  counterpartyRestricted: z.boolean().optional(),
   createdAt: instantSchema,
   updatedAt: instantSchema,
 });
@@ -279,7 +327,10 @@ export const roomEnrichedDetailSchema = z.object({
       accountId: identifierSchema.nullable(),
       username: z.string().nullable(),
       supporter: z.boolean(),
+      supporterTier: z.string().nullable().optional(),
       selectedBadge: z.string().nullable(),
+      highestRank: portraitRankEntrySchema.nullable().optional(),
+      formatRank: portraitRankEntrySchema.nullable().optional(),
       cardArtProfile: z.unknown().nullable(),
       deckRevisionId: identifierSchema.nullable(),
       deckName: z.string().nullable().optional(),
@@ -330,6 +381,9 @@ export const dmAttachmentMessageSchema = z.object({
 export const openingChoiceResponseSchema = z.object({
   gameId: identifierSchema,
   chooserSeatId: identifierSchema,
-  selectedFirstSeatId: identifierSchema.nullable(),
-  playFirst: z.boolean().nullable(),
+  firstSeatId: identifierSchema.nullable(),
+  yourChoice: z.boolean(),
+  rolls: z.array(z.number().int().min(1).max(20)).nullable(),
+  seatIds: z.array(identifierSchema).optional(),
+  rollRounds: z.array(z.array(z.number().int().min(1).max(20))).optional(),
 });

@@ -1,12 +1,14 @@
+// TODO(legacy-ui): Legacy UI — rework onto shared obsidian-glass stage/dialog primitives and Sonner toast (remove FeedbackMessages and hard-coded chrome).
 import { useEffect, useState, type ReactElement } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, Link2, Pencil, UsersRound } from "lucide-react";
+import { ChevronLeft, Link2, Pencil, UsersRound } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
   EmptyState,
-  FeedbackMessages,
 } from "@spellwake/ui";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { StageEmpty } from "../../components/StageEmpty";
 import { DeckBox } from "@spellwake/deck-box";
 import {
   canStart,
@@ -18,12 +20,13 @@ import { failed, succeeded, type Outcome } from "../../decks/deck-sources";
 import { useCommand, useNotice } from "../account/operation";
 import { DepartureDialog } from "./DepartureDialog";
 import { ChooseDeckDialog, InviteDialog } from "./LobbyChoosers";
+import { LobbyDraftStage } from "./LobbyDraftStage";
 import { RulesDrawer } from "./RulesDrawer";
 import { SeatRow } from "./SeatRow";
 import { useArrival } from "../../lib/arrival";
 import * as s from "./lobby.css";
 
-const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 const GAP_COPY = {
   closed: { title: "Lobby closed", text: "The host closed this lobby." },
   full: { title: "Lobby full", text: "Ask the host to add a player slot." },
@@ -65,6 +68,14 @@ export function LobbyPage({
   const reduce = useReducedMotion() ?? false;
   const arrival = useArrival(source.status === "ready");
 
+  const messages = [
+    ...(source.status === "ready" && source.notice
+      ? [{ id: "lobby", text: source.notice, onDismiss: source.dismissNotice }]
+      : []),
+    ...notice.items,
+  ];
+  useToastFeedback(messages);
+
   if (source.status !== "ready")
     return (
       <section className={s.page} aria-label="Lobby">
@@ -78,13 +89,15 @@ export function LobbyPage({
             Opening lobby…
           </p>
         ) : (
-          <div className={s.gap} role="alert">
-            <h1 className={s.gapTitle}>{GAP_COPY[source.status].title}</h1>
-            <p className={s.gapText}>{GAP_COPY[source.status].text}</p>
-            <ActionButton emphasis="primary" onClick={onBack}>
-              Back
-            </ActionButton>
-          </div>
+          <StageEmpty>
+            <div className={s.gap} role="alert">
+              <h1 className={s.gapTitle}>{GAP_COPY[source.status].title}</h1>
+              <p className={s.gapText}>{GAP_COPY[source.status].text}</p>
+              <ActionButton emphasis="primary" onClick={onBack}>
+                Back
+              </ActionButton>
+            </div>
+          </StageEmpty>
         )}
       </section>
     );
@@ -121,12 +134,6 @@ export function LobbyPage({
           );
       });
   };
-  const messages = [
-    ...(lobby.notice
-      ? [{ id: "lobby", text: lobby.notice, onDismiss: lobby.dismissNotice }]
-      : []),
-    ...notice.items,
-  ];
 
   return (
     // The whole lobby scrolls as one region on screens too short to hold it.
@@ -198,11 +205,18 @@ export function LobbyPage({
                   : "Advanced Bot: Unlimited"
                 : `Advanced Bot: ${q.remainingToday ?? 0}/${q.dailyLimit ?? 0} remaining today · Resets 00:00 UTC`;
               return (
-                <p
-                  className={`${overLimit ? s.warning : s.passive} ${s.quotaLine}`}
-                >
-                  {label}
-                </p>
+                <>
+                  <p
+                    className={`${overLimit ? s.warning : s.passive} ${s.quotaLine}`}
+                  >
+                    {label}
+                  </p>
+                  {q.basicCooldown && (
+                    <p className={`${s.warning} ${s.quotaLine}`} role="status">
+                      Basic Bots are cooling down · Available tomorrow
+                    </p>
+                  )}
+                </>
               );
             })()}
           <ul className={s.seats} {...arrival.group}>
@@ -221,7 +235,11 @@ export function LobbyPage({
                 }
                 setController={
                   lobby.setController &&
-                  (seat.kind === "open" || seat.kind === "ai")
+                  (seat.kind === "open" ||
+                    seat.kind === "ai" ||
+                    (seat.kind === "you" &&
+                      seat.isHost &&
+                      lobby.seats.every((other) => other.kind !== "open")))
                     ? (kind) => {
                         const set = lobby.setController;
                         if (set) run(() => set(seat.id, kind));
@@ -239,6 +257,14 @@ export function LobbyPage({
               />
             ))}
           </ul>
+          {lobby.limitedDraft && (
+            <LobbyDraftStage
+              draft={lobby.limitedDraft}
+              onOutcome={(outcome) => {
+                if (outcome.status === "fail") notice.say(outcome.message);
+              }}
+            />
+          )}
         </section>
 
         <div className={s.side}>
@@ -313,14 +339,6 @@ export function LobbyPage({
         </div>
       </div>
 
-      {/* Toasts float in the gap above the actions, never over them. */}
-      <div className={s.notice}>
-        <FeedbackMessages
-          label="Lobby messages"
-          presentation="toast"
-          items={messages}
-        />
-      </div>
       <div className={s.footer}>
         {isCommitting ? (
           <p className={s.starting} role="status">
@@ -421,7 +439,7 @@ export function LobbyPage({
         </Dialog>
       )}
       {lobby.phase === "started" && (
-        <EmptyState title="Game started" description="Opening the table…" />
+        <EmptyState title="Game started" />
       )}
     </section>
   );

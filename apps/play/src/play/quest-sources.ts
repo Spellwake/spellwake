@@ -16,12 +16,12 @@ export type QuestsSource =
   | {
       status: "ready";
       quests: readonly DailyQuest[];
-      /** The quest today's one swap may be spent on; null once it is used or cannot be. */
-      swappable: string | null;
-      /** True while a swap is in flight. */
-      swapping: boolean;
-      /** Swaps the swappable quest for another. */
-      swap: () => void;
+      /** Any active incomplete quest IDs that today's 1 free swap may be spent on; empty once used. */
+      swappableIds: ReadonlySet<string>;
+      /** The quest ID currently being swapped, or null when idle. */
+      swappingId: string | null;
+      /** Spends today's free swap on the chosen active quest. */
+      swap: (questId: string) => void;
       /** Why the last swap did not happen; cleared by the next. */
       notice: string | null;
       /** Games won today and the coins they have paid; null where that is not read. */

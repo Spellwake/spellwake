@@ -225,11 +225,41 @@ impl EffectWindow {
     }
     fn cleanup_discard_count(&self, cards_in_hand: usize) -> Result<usize, EffectError> {
         let active = self.window.active_player();
-        let emblem = self.characteristics.emblems.values().any(|emblem| {
-            emblem.controller == active
-                && emblem.definition
-                    == crate::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn
-        });
+        let Some(max_hand_size) = self.effective_max_hand_size(active)? else {
+            return Ok(0);
+        };
+        Ok(cards_in_hand.saturating_sub(max_hand_size))
+    }
+
+    /// Compute `player`'s effective maximum hand size (`None` = no maximum hand size, CR 402.2).
+    pub(crate) fn effective_max_hand_size(
+        &self,
+        active: SeatId,
+    ) -> Result<Option<usize>, EffectError> {
+        let emblem = self
+            .characteristics
+            .emblems
+            .values()
+            .any(|emblem| match &emblem.definition {
+                crate::emblem::EmblemDefinition::UnlimitedHandWithGraveyardReturn => {
+                    emblem.controller == active
+                }
+                crate::emblem::EmblemDefinition::Authored { continuous, .. } => {
+                    continuous.iter().any(|ab| match ab {
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                            ..
+                        } => emblem.controller == active,
+                        crate::characteristics::StaticContinuousAbility::DrawRule {
+                            rule:
+                                crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
+                            ..
+                        } => true,
+                        _ => false,
+                    })
+                }
+                _ => false,
+            });
         let evaluated = self.evaluated_characteristics()?;
         let temp_no_limit = self.temporary_rules.iter().any(|rule_entry| {
             self.active_temporary_static(rule_entry, &evaluated)
@@ -245,36 +275,32 @@ impl EffectWindow {
                     _ => false,
                 })
         });
-        let no_limit = emblem
+        // CR 402.2 / CR 613.11: All continuous effects setting a player's maximum hand size
+        // (both finite values like Null Profusion and "no maximum hand size" like Reliquary Tower)
+        // compete in timestamp order — the latest timestamp wins.
+        let mut best_setting: Option<(
+            crate::characteristics::CharacteristicTimestamp,
+            Option<usize>,
+        )> = None;
+        if emblem
             || temp_no_limit
             || self
                 .characteristics
                 .no_max_hand_size_players
                 .contains(&active)
-            || evaluated.objects.values().any(|object| {
-                object.zone == ObjectZone::Battlefield
-                    && object.has_battlefield_rule(|rule| match rule {
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
-                            ..
-                        } => object.controller == Some(active),
-                        crate::characteristics::StaticContinuousAbility::DrawRule {
-                            rule:
-                                crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
-                            ..
-                        } => true,
-                        _ => false,
-                    })
-            });
-        if no_limit {
-            return Ok(0);
+        {
+            best_setting = Some((
+                crate::characteristics::CharacteristicTimestamp(u64::MAX),
+                None,
+            ));
         }
-        // CR 402.2: If multiple effects modify maximum hand size, the one with the latest timestamp wins.
-        let mut best_limit: Option<(crate::characteristics::CharacteristicTimestamp, usize)> = None;
         for object in evaluated.objects.values() {
-            if object.zone != ObjectZone::Battlefield || object.controller != Some(active) {
+            if object.zone != ObjectZone::Battlefield {
                 continue;
             }
+            let Some(ctrl) = object.controller else {
+                continue;
+            };
             for ability in object
                 .printed_text
                 .continuous
@@ -289,25 +315,109 @@ impl EffectWindow {
                 if !is_active {
                     continue;
                 }
-                if let crate::characteristics::StaticContinuousAbility::DrawRule {
-                    rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
-                    ..
-                } = ability
-                    && let Some(ts) = self.characteristics.object_timestamp(object.object)
-                    && best_limit.is_none_or(|(prev_ts, _)| ts >= prev_ts)
-                {
-                    best_limit = Some((ts, usize::from(*limit)));
+                match ability {
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::NoMaximumHandSize,
+                        ..
+                    } if ctrl == active => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_setting = Some((ts, None));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::AllPlayersNoMaximumHandSize,
+                        ..
+                    } => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_setting = Some((ts, None));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule: crate::characteristics::StaticDrawRule::MaxHandSize(limit),
+                        ..
+                    } if ctrl == active => {
+                        if let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            best_setting = Some((ts, Some(usize::from(*limit))));
+                        }
+                    }
+                    crate::characteristics::StaticContinuousAbility::DrawRule {
+                        rule:
+                            crate::characteristics::StaticDrawRule::MaxHandSizeExpr { player, value },
+                        ..
+                    } => {
+                        let applies = match player {
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::Controller,
+                            ) => active == ctrl,
+                            crate::program::AffectedPlayers::One(
+                                crate::program::ResolvingPlayer::SourceChosenPlayer,
+                            ) => {
+                                self.characteristics
+                                    .entry_player_choices
+                                    .get(&object.object)
+                                    .copied()
+                                    == Some(active)
+                            }
+                            crate::program::AffectedPlayers::EachOpponent
+                            | crate::program::AffectedPlayers::EachOtherPlayer => active != ctrl,
+                            crate::program::AffectedPlayers::YourTeam => {
+                                crate::variants::are_teammates(&self.seat_teams, ctrl, active)
+                            }
+                            crate::program::AffectedPlayers::StonedPlayers => {
+                                self.is_player_stoned(active)
+                            }
+                            crate::program::AffectedPlayers::EachPlayer => true,
+                            _ => false,
+                        };
+                        if applies
+                            && let Some(ts) = self.characteristics.object_timestamp(object.object)
+                            && best_setting.is_none_or(|(prev_ts, _)| ts >= prev_ts)
+                        {
+                            let ctx = crate::characteristics::WorldEvalCtx {
+                                active_player: self.window.active_player(),
+                                step: self.current_step,
+                                participants: self.window.participants(),
+                                life: Some(&self.life),
+                                combat: self.combat.as_ref(),
+                                cards: self.window.cards(),
+                                programs: &self.programs,
+                                state: &self.characteristics,
+                                objects: &evaluated.objects,
+                                source: object.object,
+                                controller: ctrl,
+                                name_rules: &self.name_rules,
+                                trigger_subject: None,
+                                related_player: Some(active),
+                                defending_player: None,
+                                mana: Some(&self.mana),
+                            };
+                            let val = crate::characteristics::eval_world_value_expr(&ctx, value);
+                            let limit = val.to_usize().unwrap_or(0);
+                            best_setting = Some((ts, Some(limit)));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
-        let base_limit = best_limit.map_or(7, |(_, limit)| limit);
+        let base_limit = match best_setting {
+            Some((_, None)) => return Ok(None),
+            Some((_, Some(limit))) => limit,
+            None => 7,
+        };
         let delta = self.max_hand_size_delta(active)?;
         let adjusted = i64::try_from(base_limit)
             .unwrap_or(i64::MAX)
             .saturating_add(i64::from(delta))
             .max(0);
         let max_hand_size = usize::try_from(adjusted).unwrap_or(0);
-        Ok(cards_in_hand.saturating_sub(max_hand_size))
+        Ok(Some(max_hand_size))
     }
     fn cleanup_hand(&self) -> Vec<ObjectId> {
         let active = self.window.active_player();
@@ -686,33 +796,133 @@ impl EffectWindow {
             .collect::<Vec<_>>();
         let active = self.window.active_player();
         let number = turn.position().number;
-        let expiring = self
-            .characteristics
-            .effects()
-            .any(|effect| effect.duration.expires_at_cleanup(active, number));
-        self.floating_mana.end_turn_effects();
-        self.damage_state.prevention_disallowed_this_turn = false;
-        self.damage_state.turn_preventions.clear();
-        self.damage_state.expire_reflecting_shields();
-        self.flash_through_cleanup.clear();
-        self.granted_flashback.clear();
-        self.granted_flashback_costs.clear();
-        self.creatures_required_to_attack.clear();
-        self.damage_exile_until_cleanup.clear();
-        self.temporary_rules
-            .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
-        self.triggers.expire_end_of_turn_watches();
-        self.regeneration_shields.clear();
+        let staying_power_active = self.has_static_modifier(|rule| {
+            matches!(
+                rule,
+                crate::characteristics::StaticModifierRule::UntilEndOfTurnEffectsDontEnd
+            )
+        });
+        let expiring = !staying_power_active
+            && (self
+                .characteristics
+                .effects()
+                .any(|effect| effect.duration.expires_at_cleanup(active, number))
+                || self
+                    .characteristics
+                    .temporary_statics
+                    .values()
+                    .any(|temp| temp.duration.expires_at_cleanup(active, number)));
+        if !staying_power_active {
+            self.floating_mana.end_turn_effects();
+            self.state_tracks
+                .clear_player_key_prefix("rolled_die_this_turn:");
+            self.state_tracks
+                .clear_player_key_prefix("v2:delayed-dmg-player:");
+            self.state_tracks
+                .clear_object_key_prefix("v2:do_this_once:");
+            self.state_tracks.clear_object_key("noted_number_this_turn");
+            self.characteristics
+                .clear_object_state_track_key("noted_number_this_turn");
+            self.damage_state.prevention_disallowed_this_turn = false;
+            self.damage_state.turn_preventions.clear();
+            self.damage_state.expire_reflecting_shields();
+            self.flash_through_cleanup.clear();
+            self.ignored_statics_this_turn.clear();
+            self.granted_flashback.clear();
+            self.granted_flashback_costs.clear();
+            self.creatures_required_to_attack.clear();
+            self.turn_attacking_chooser = None;
+            self.turn_blocking_chooser = None;
+            self.turn_camouflage_blockers = false;
+            self.turn_vote_chooser = None;
+            self.damage_exile_until_cleanup.clear();
+            self.temporary_rules
+                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.sync_stoned_players();
+            self.timed_skip_steps
+                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.timed_goads
+                .retain(|tg| !tg.duration.expires_at_cleanup(active, number));
+            self.forced_attack_targets
+                .retain(|rule| !rule.duration.expires_at_cleanup(active, number));
+            self.triggers.expire_end_of_turn_watches();
+            self.regeneration_shields.clear();
+            self.half_prevention_shields
+                .retain(|shield| !shield.duration.expires_at_cleanup(active, number));
+            self.card_play_permissions.retain(|grant| {
+                !matches!(
+                    grant.duration,
+                    super::CardPlayDuration::ThroughTurn
+                        | super::CardPlayDuration::DuringNextTurnActive(_)
+                )
+            });
+        }
+        let retained_damage_ids: BTreeSet<ObjectId> = if self.damage.is_empty()
+            && self.damage_half.is_empty()
+            && self.damage_pi.is_empty()
+        {
+            BTreeSet::new()
+        } else {
+            self.evaluated_characteristics()
+                .map(|eval| {
+                    eval.objects
+                        .values()
+                        .filter(|p| {
+                            p.has_battlefield_rule(|ab| {
+                                matches!(
+                                    ab,
+                                    crate::characteristics::StaticContinuousAbility::DamageRule {
+                                        rule: crate::characteristics::StaticDamageRule::DamageNotRemovedDuringCleanup,
+                                        ..
+                                    }
+                                )
+                            })
+                        })
+                        .map(|p| p.object)
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         if !expiring && marks_removed.is_empty() && self.characteristics.saddled.is_empty() {
-            self.triggers
-                .expire_delayed_event_triggers_at_cleanup(active, number);
-            self.damage.clear();
+            if !staying_power_active {
+                self.triggers
+                    .expire_delayed_event_triggers_at_cleanup(active, number);
+            }
+            self.damage.retain(|id, _| retained_damage_ids.contains(id));
+            self.damage_half
+                .retain(|id, _| retained_damage_ids.contains(id));
+            self.damage_pi
+                .retain(|id, _| retained_damage_ids.contains(id));
             return Ok(());
         }
         let before = self.rules_snapshot(Some(turn))?;
         self.characteristics.saddled.clear();
-        let expired_effects = self.characteristics.expire_at_cleanup(active, number);
-        self.damage.clear();
+        let suspended_ids: BTreeSet<crate::characteristics::ContinuousEffectId> = {
+            let cards = self.window.cards();
+            self.characteristics
+                .suspended_turn_effects
+                .retain(|&(_, keeper)| {
+                    cards.get(keeper).is_some_and(|c| {
+                        c.zone() == ObjectZone::Battlefield && c.tapped() == Some(true)
+                    })
+                });
+            self.characteristics
+                .suspended_turn_effects
+                .iter()
+                .map(|&(eid, _)| eid)
+                .collect()
+        };
+        let expired_effects = if staying_power_active {
+            Vec::new()
+        } else {
+            self.characteristics
+                .expire_at_cleanup_excluding(active, number, &suspended_ids)
+        };
+        self.damage.retain(|id, _| retained_damage_ids.contains(id));
+        self.damage_half
+            .retain(|id, _| retained_damage_ids.contains(id));
+        self.damage_pi
+            .retain(|id, _| retained_damage_ids.contains(id));
         self.emit_from(
             EventCause::CleanupCharacteristics {
                 position: turn.position(),
@@ -961,7 +1171,7 @@ impl EffectWindow {
         });
         for op in &mut bound.instructions {
             if let Instruction::FixedTargetClause(clause) = op {
-                clause.target = clause.target.with_ability_source(src.object.id());
+                clause.target = clause.target.clone().with_ability_source(src.object.id());
                 if let BodyTarget::Object {
                     zone: crate::program::TargetZone::Battlefield,
                     filter,
@@ -981,6 +1191,7 @@ impl EffectWindow {
         body: &ExecutableBody,
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
+        excluding_entry: Option<StackEntryId>,
     ) -> Result<Option<FixedClauseDomains>, EffectError> {
         let mut per_clause: Vec<Vec<TargetRef>> = Vec::new();
         let mut min_total = 0usize;
@@ -1000,7 +1211,7 @@ impl EffectWindow {
                     && let BodyTarget::Object {
                         zone: crate::program::TargetZone::Battlefield,
                         filter,
-                    } = clause.target
+                    } = clause.target.clone()
                     && filter.uses_first_target_controller()
                 {
                     let mut seats = BTreeSet::new();
@@ -1023,15 +1234,23 @@ impl EffectWindow {
                         bound_clause.target = BodyTarget::filtered_permanent(
                             filter.bind_first_target_controller(seat),
                         );
-                        for target in
-                            self.trigger_target_domain(&bound_clause, controller, source)?
-                        {
+                        for target in self.trigger_target_domain_excluding(
+                            &bound_clause,
+                            controller,
+                            source,
+                            excluding_entry,
+                        )? {
                             union.insert(target);
                         }
                     }
                     union.into_iter().collect()
                 } else {
-                    self.trigger_target_domain(clause, controller, source)?
+                    self.trigger_target_domain_excluding(
+                        clause,
+                        controller,
+                        source,
+                        excluding_entry,
+                    )?
                 };
                 if domain.len() < min {
                     return Ok(None);
@@ -1069,9 +1288,7 @@ impl EffectWindow {
         {
             return Ok(None);
         }
-        if (body.targets_must_differ_in_controller || body.targets_must_share_card_type)
-            && per_clause.len() == 2
-        {
+        if body.has_multi_target_constraints() && per_clause.len() == 2 {
             let evaluated = self.evaluated_characteristics()?;
             let mut found_pair = false;
             'pair_check: for &a in &per_clause[0] {
@@ -1152,6 +1369,7 @@ impl EffectWindow {
         controller: SeatId,
         source: Option<&crate::occurrence::SupportedAppearance>,
         ability_id: Option<crate::program::TriggeredAbilityId>,
+        excluding_entry: Option<StackEntryId>,
     ) -> Result<crate::occurrence::TriggerModesChoice, EffectError> {
         let excluded_modes: Option<&BTreeSet<u8>> = match (spec.uniqueness, source, ability_id) {
             (crate::program::ModalUniqueness::OncePerTurn, Some(src), Some(id)) => {
@@ -1170,9 +1388,12 @@ impl EffectWindow {
             }
             if body_has_fixed_target_clauses(body) {
                 let bound_body = self.bound_trigger_fixed_clause_body(body, instance, source)?;
-                if let Some((bounds, targets)) =
-                    self.trigger_fixed_clause_domains(&bound_body, controller, source)?
-                {
+                if let Some((bounds, targets)) = self.trigger_fixed_clause_domains(
+                    &bound_body,
+                    controller,
+                    source,
+                    excluding_entry,
+                )? {
                     modes.push(crate::occurrence::TriggerModeOption {
                         index: mode_idx,
                         multiple: Some(bounds),
@@ -1185,14 +1406,14 @@ impl EffectWindow {
             let target_required = body.target != BodyTarget::None;
             let bounds = self.trigger_effective_target_bounds(body, instance);
             let targets = if target_required {
-                self.trigger_target_domain(body, controller, source)?
+                self.trigger_target_domain_excluding(body, controller, source, excluding_entry)?
             } else {
                 Vec::new()
             };
             let min_targets = bounds.map_or(1, |(minimum, _)| minimum);
             let pair_ok = !target_required
                 || min_targets < 2
-                || self.has_legal_multi_target_pair(body, &targets)?;
+                || self.has_legal_multi_target_subset(body, &targets, min_targets)?;
             if (!target_required || targets.len() >= min_targets) && pair_ok {
                 modes.push(crate::occurrence::TriggerModeOption {
                     index: mode_idx,
@@ -1203,19 +1424,130 @@ impl EffectWindow {
                 });
             }
         }
-        let maximum = if spec.allow_repeat {
-            if modes.is_empty() { 0 } else { spec.maximum }
+        let mut raw_max = if let Some(expr) = &spec.dynamic_max {
+            let val = if let crate::program::ValueExpr::ObjectStat {
+                subject: crate::program::ValueObjectRef::TriggerSubject,
+                stat,
+            } = expr.as_ref()
+            {
+                let subj_id = self
+                    .triggers
+                    .waiting()
+                    .get(&instance)
+                    .and_then(|w| w.causes.members().first())
+                    .and_then(|m| m.subject_object_id());
+                if let Some(id) = subj_id {
+                    if *stat == crate::program::ObjectStatKind::ModesChosen {
+                        RulesInteger::from_usize(
+                            self.characteristics
+                                .spell_chosen_mode_counts
+                                .get(&id)
+                                .copied()
+                                .unwrap_or(0),
+                        )
+                    } else if let Some(v) = self.current_characteristics(id)?
+                        && let Some(stat_val) = self.read_live_object_stat(id, &v, *stat)
+                    {
+                        stat_val
+                    } else {
+                        0.into()
+                    }
+                } else {
+                    0.into()
+                }
+            } else {
+                self.resolve_value_expr_with_source(
+                    controller,
+                    expr,
+                    None,
+                    source.map(|s| s.object.id()),
+                )?
+            };
+            u8::try_from(val.max(0.into()).to_usize().unwrap_or(0)).unwrap_or(u8::MAX)
         } else {
             spec.maximum
-                .min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
         };
+        if let Some((cond, cond_max)) = &spec.conditional_maximum {
+            let lhs = self.resolve_value_expr_with_source(
+                controller,
+                &cond.left,
+                None,
+                source.map(|s| s.object.id()),
+            )?;
+            let rhs = self.resolve_value_expr_with_source(
+                controller,
+                &cond.right,
+                None,
+                source.map(|s| s.object.id()),
+            )?;
+            if cond.comparison.evaluate(&lhs, &rhs) {
+                raw_max = raw_max.max(*cond_max);
+            }
+        }
+        let far_out = self
+            .evaluated_characteristics()
+            .ok()
+            .and_then(|eval| self.choose_any_number_of_modes_for(&eval, controller));
+        let (effective_min, effective_max, effective_allow_repeat) = if let Some(no_repeat) =
+            far_out
+        {
+            let total = u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?;
+            (1u8.min(total), total, !no_repeat && spec.allow_repeat)
+        } else {
+            let maximum = if spec.allow_repeat {
+                if modes.is_empty() { 0 } else { raw_max }
+            } else {
+                raw_max
+                    .min(u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?)
+            };
+            (spec.minimum, maximum, spec.allow_repeat)
+        };
+        if let Some(locked) = self.pending_random_trigger_modes.get(&instance) {
+            modes.retain(|m| locked.contains(&m.index));
+            let count = u8::try_from(modes.len()).map_err(|_| EffectError::InconsistentProgram)?;
+            return Ok(crate::occurrence::TriggerModesChoice {
+                minimum: count,
+                maximum: count,
+                distinct_targets: spec.distinct_targets,
+                allow_repeat: spec.allow_repeat,
+                optional: false,
+                modes,
+            });
+        }
         Ok(crate::occurrence::TriggerModesChoice {
-            minimum: spec.minimum,
-            maximum,
+            minimum: effective_min,
+            maximum: effective_max,
             distinct_targets: spec.distinct_targets,
-            allow_repeat: spec.allow_repeat,
+            allow_repeat: effective_allow_repeat,
+            optional: spec.optional,
             modes,
         })
+    }
+
+    fn trigger_chosen_x(&self, instance: TriggerInstanceId) -> Option<RulesInteger> {
+        let waiting = self.triggers.waiting().get(&instance)?;
+        waiting
+            .causes
+            .members()
+            .iter()
+            .find_map(|m| match &m.related {
+                crate::occurrence::TriggerRelated::ReflexiveTrigger {
+                    chosen_x: Some(x), ..
+                } => Some(x.clone()),
+                crate::occurrence::TriggerRelated::Discard { before, .. }
+                    if before.spell_x.is_some() =>
+                {
+                    before.spell_x.clone()
+                }
+                _ => None,
+            })
+            .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
+            .or_else(|| {
+                self.characteristics
+                    .cast_summaries
+                    .get(&waiting.source.object.id())
+                    .and_then(|s| s.chosen_x.clone())
+            })
     }
 
     fn trigger_effective_target_bounds(
@@ -1236,8 +1568,81 @@ impl EffectWindow {
                         .find_map(|m| match &m.related {
                             crate::occurrence::TriggerRelated::ReflexiveTrigger {
                                 chosen_x: Some(x),
+                                ..
                             } => Some(x.clone()),
+                            crate::occurrence::TriggerRelated::Discard { before, .. }
+                                if before.spell_x.is_some() =>
+                            {
+                                before.spell_x.clone()
+                            }
                             _ => None,
+                        })
+                        .or_else(|| self.triggers.turned_face_up_chosen_x(instance).cloned())
+                        .or_else(|| {
+                            if let Some(Instruction::MutatePlayer(spec)) = body.instructions.first()
+                                && let crate::toolbox::PlayerMutation::BindResolutionX(expr) =
+                                    &spec.op
+                            {
+                                if let crate::program::ValueExpr::EventValue(
+                                    crate::program::EventValueKind::KickerCount(index),
+                                ) = expr
+                                {
+                                    let src_id = waiting.source.object.id();
+                                    return Some(
+                                        self.characteristics
+                                            .kicker_counts
+                                            .get(&src_id)
+                                            .and_then(|m| m.get(index))
+                                            .cloned()
+                                            .unwrap_or_else(|| {
+                                                if *index == 0
+                                                    && self.characteristics.kicked.contains(&src_id)
+                                                {
+                                                    1.into()
+                                                } else {
+                                                    0.into()
+                                                }
+                                            }),
+                                    );
+                                }
+                                if let Ok(evaluated) = self.evaluated_characteristics() {
+                                    let trigger_subject = waiting
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| m.subject_object_id());
+                                    let related_player = waiting
+                                        .causes
+                                        .members()
+                                        .first()
+                                        .and_then(|m| m.related_player);
+                                    let defending_player = self.combat.as_ref().and_then(|c| {
+                                        c.attacker(waiting.source.object.id()).map(|a| a.defender())
+                                    });
+                                    let world_ctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &evaluated.objects,
+                                        source: waiting.source.object.id(),
+                                        controller: waiting.controller,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject,
+                                        related_player,
+                                        defending_player,
+                                        mana: Some(&self.mana),
+                                    };
+                                    return Some(crate::characteristics::eval_world_value_expr(
+                                        &world_ctx, expr,
+                                    ));
+                                }
+                            }
+                            None
                         })
                         .or_else(|| {
                             self.characteristics
@@ -1256,13 +1661,32 @@ impl EffectWindow {
         }
         body.permanent_target_bounds()
             .or_else(|| body.ordered_any_target_bounds())
+            .or_else(|| body.is_up_to_one_target().then_some((0, 1)))
     }
 
-    fn has_legal_multi_target_pair(
+    fn has_legal_multi_target_subset(
         &self,
         body: &ExecutableBody,
         domain: &[TargetRef],
+        min_targets: usize,
     ) -> Result<bool, EffectError> {
+        if !body.has_multi_target_constraints() || min_targets < 2 {
+            return Ok(true);
+        }
+        if body.targets_must_share_graveyard() {
+            let mut by_owner: BTreeMap<SeatId, usize> = BTreeMap::new();
+            for target in domain {
+                if let TargetRef::Object(id) = target
+                    && let Some(ObjectZone::Graveyard(owner)) =
+                        self.window.cards().get(*id).map(GameObject::zone)
+                {
+                    *by_owner.entry(owner).or_default() += 1;
+                }
+            }
+            if !by_owner.values().any(|&count| count >= min_targets) {
+                return Ok(false);
+            }
+        }
         if !body.targets_must_differ_in_controller && !body.targets_must_share_card_type {
             return Ok(true);
         }
@@ -1311,28 +1735,78 @@ impl EffectWindow {
                     placement.controller,
                     source,
                     ability_id,
+                    Some(placement.entry),
                 )
             })
             .transpose()?;
         let has_fixed = modal.is_none() && body_has_fixed_target_clauses(body);
+        let mut target_slots = None;
         let (domain, bounds) = if modal.is_some() {
             (Vec::new(), None)
+        } else if let BodyTarget::MultiTarget(multi_spec) = &body.target {
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = source
+                .map(|s| self.waiting_protection_source(s, &evaluated))
+                .unwrap_or_default();
+            let source_ctx = TargetSourceContext {
+                id: source.map(|s| s.object.id()),
+                names: source.map(|s| &s.current_names),
+                related_player: self
+                    .triggers
+                    .waiting()
+                    .get(&placement.instance)
+                    .and_then(|w| multi_target::extract_related_player_from_causes(&w.causes)),
+            };
+            let trigger_x = self.trigger_chosen_x(placement.instance);
+            let empty_kicker_counts = BTreeMap::new();
+            let Some(domains) = self.multi_target_slot_domains(
+                multi_spec,
+                placement.controller,
+                source_ctx,
+                &protection,
+                trigger_x.as_ref(),
+                0,
+                &empty_kicker_counts,
+                &evaluated,
+                Some(placement.entry),
+            )?
+            else {
+                return Ok(None);
+            };
+            let union: Vec<TargetRef> = domains
+                .iter()
+                .flat_map(|d| d.targets.iter().copied())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            target_slots = Some(domains);
+            (union, None)
         } else if has_fixed {
             let bound_body =
                 self.bound_trigger_fixed_clause_body(body, placement.instance, source)?;
-            let Some((bounds, union)) =
-                self.trigger_fixed_clause_domains(&bound_body, placement.controller, source)?
+            let Some((bounds, union)) = self.trigger_fixed_clause_domains(
+                &bound_body,
+                placement.controller,
+                source,
+                Some(placement.entry),
+            )?
             else {
                 return Ok(None);
             };
             (union, Some(bounds))
         } else {
-            let domain = self.trigger_target_domain(body, placement.controller, source)?;
+            let domain = self.trigger_target_domain_excluding(
+                body,
+                placement.controller,
+                source,
+                Some(placement.entry),
+            )?;
             let bounds = self.trigger_effective_target_bounds(body, placement.instance);
             let min_targets = bounds.map_or(1, |(min, _)| min);
             if domain.len() < min_targets
                 || body.target == BodyTarget::None
-                || (min_targets >= 2 && !self.has_legal_multi_target_pair(body, &domain)?)
+                || (min_targets >= 2
+                    && !self.has_legal_multi_target_subset(body, &domain, min_targets)?)
             {
                 return Ok(None);
             }
@@ -1369,8 +1843,21 @@ impl EffectWindow {
         } else {
             None
         };
+        let chooser = if let BodyTarget::MultiTarget(multi_spec) = &body.target
+            && multi_spec.slots.len() == 1
+            && multi_spec.slots[0].chooser.is_some()
+            && let Some(slot_chooser) = target_slots
+                .as_ref()
+                .and_then(|slots| slots.first())
+                .and_then(|s| s.per_player_seat)
+        {
+            slot_chooser
+        } else {
+            placement.controller
+        };
         Ok(Some(TriggerTargetChoice {
             modal,
+            target_slots,
             secondary_targets,
             bounds,
             ordered_any: body.ordered_any_target_bounds().is_some(),
@@ -1379,13 +1866,18 @@ impl EffectWindow {
                     op,
                     Instruction::DealDamage(spec)
                         if matches!(spec.recipients, crate::toolbox::DamageTargetQuery::DivideThree)
+                            || matches!(
+                                &spec.recipients,
+                                crate::toolbox::DamageTargetQuery::Divided { total, .. }
+                                    if matches!(total.as_ref(), crate::program::ValueExpr::Literal(n) if *n == 3.into())
+                            )
                 )
             }),
             revision: self.revision,
             boundary: process.boundary,
             event: process.event,
             wave: placement.wave,
-            chooser: placement.controller,
+            chooser,
             instance: placement.instance,
             entry: placement.entry,
             domain,
@@ -1413,6 +1905,104 @@ impl EffectWindow {
             };
             return self.place_selected_trigger_modes(frame, revision, modal, &modes, turn);
         }
+        if frame.target_slots().is_some() {
+            let (slot_targets, target_division) = match reply {
+                DecisionReply::TriggerSlotTargets {
+                    slot_targets,
+                    target_division,
+                } => (slot_targets, target_division),
+                DecisionReply::TriggerPermanentTargets(targets)
+                    if frame.target_slots().is_some_and(|slots| slots.len() == 1) =>
+                {
+                    (vec![targets], Vec::new())
+                }
+                _ => return Err(EffectError::WrongDecisionKind),
+            };
+            let (body, source) = self
+                .waiting_target_body(frame.instance())
+                .ok_or(EffectError::InconsistentProgram)?;
+            let BodyTarget::MultiTarget(multi_spec) = &body.target else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = source
+                .map(|s| self.waiting_protection_source(s, &evaluated))
+                .unwrap_or_default();
+            let source_ctx = TargetSourceContext {
+                id: source.map(|s| s.object.id()),
+                names: source.map(|s| &s.current_names),
+                related_player: None,
+            };
+            let trigger_x = self.trigger_chosen_x(frame.instance());
+            let empty_kicker_counts = BTreeMap::new();
+            let captured = self.validate_and_capture_multi_targets(
+                multi_spec,
+                &slot_targets,
+                &target_division,
+                frame.chooser(),
+                source_ctx,
+                &protection,
+                trigger_x.as_ref(),
+                0,
+                &empty_kicker_counts,
+                &evaluated,
+                Some(frame.entry()),
+            )?;
+            let placement = self
+                .pending_trigger_placement()?
+                .ok_or(EffectError::InconsistentProgram)?;
+            let mut next = self.clone();
+            next.revision = revision;
+            if !captured.choices.is_empty() {
+                next.window = next.window.bind_trigger_mode_targets(
+                    next.window.revision(),
+                    frame.entry(),
+                    captured.clauses,
+                    captured.choices.clone(),
+                )?;
+            }
+            let mut append = RulesJournal::default();
+            for target in captured.choices {
+                append.records.push(RulesRecord::TriggerTargetSelected {
+                    placement: placement.clone(),
+                    target,
+                });
+            }
+            let target_entry = placement.entry;
+            next.finish_trigger_with_modes(placement, None, None, &mut append)?;
+            if let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&target_entry)
+            {
+                payload.slot_bindings = captured.slot_bindings;
+                payload.slot_clauses = captured.slot_clauses;
+                payload.slot_target_lki = captured.slot_target_lki;
+                payload.target_division.extend(captured.target_division);
+                payload
+                    .target_controllers
+                    .extend(captured.target_controllers);
+            }
+            let before = next.rules_snapshot(turn)?;
+            let selected_at_random = captured.selected_at_random;
+            let chooser = frame.chooser();
+            next.emit_from(
+                crate::occurrence::EventCause::TriggerTargetsBound {
+                    entry: target_entry,
+                },
+                &before,
+                turn,
+                &mut append,
+                |_, _, _| {
+                    let mut events = Vec::new();
+                    if selected_at_random {
+                        events.push(crate::occurrence::RulesOccurrence::KeywordActionPerformed {
+                            player: chooser,
+                            action: crate::program::PlayerTriggerAction::SelectedTargetsAtRandom,
+                        });
+                    }
+                    Ok(events)
+                },
+            )?;
+            return next.progress_checks(CheckJournal::default(), append, turn);
+        }
         let bounds = frame
             .permanent_target_bounds()
             .or_else(|| frame.ordered_any_target_bounds());
@@ -1438,17 +2028,19 @@ impl EffectWindow {
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
+                related_player: None,
             };
             let mode_choice = crate::mana::CastMode {
                 mode: 0,
                 target: None,
                 targets,
             };
-            let (expanded_body, selected, choices) = self.compose_modes_with_wrap(
+            let (expanded_body, selected, choices, _) = self.compose_modes_with_wrap(
                 &[&bound_body],
                 &[mode_choice],
                 (1, 1),
                 false,
+                None,
                 None,
                 None,
                 |_, clause, target| {
@@ -1521,6 +2113,7 @@ impl EffectWindow {
         let source_ctx = TargetSourceContext {
             id: source.map(|s| s.object.id()),
             names: source.map(|s| &s.current_names),
+            related_player: None,
         };
         let mut choices = Vec::new();
         for (ordinal, target) in targets.into_iter().enumerate() {
@@ -1643,20 +2236,52 @@ impl EffectWindow {
         {
             return Err(EffectError::IllegalTarget);
         }
-        let (body, selected, choices) = self.compose_modes_with_wrap(
+        let bounds = if modal.optional && modes.is_empty() {
+            (0, 0)
+        } else {
+            (usize::from(modal.minimum), usize::from(modal.maximum))
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let empty_kicker_counts = BTreeMap::new();
+        let protection = source
+            .map(|s| self.waiting_protection_source(s, &evaluated))
+            .unwrap_or_default()
+            .with_ability_controller(frame.chooser());
+        let multi_ctx = super::modes::ModalMultiTargetContext {
+            actor: frame.chooser(),
+            source_ctx: TargetSourceContext {
+                id: source.map(|s| s.object.id()),
+                names: source.map(|s| &s.current_names),
+                related_player: None,
+            },
+            protection,
+            chosen_x: None,
+            kicker_count: 0,
+            kicker_counts: &empty_kicker_counts,
+            target_division: &[],
+            evaluated: &evaluated,
+            excluding_stack_entry: Some(frame.entry()),
+        };
+        let (body, selected, choices, mode_multi) = self.compose_modes_with_wrap(
             &bodies,
             modes,
-            (usize::from(modal.minimum), usize::from(modal.maximum)),
+            bounds,
             spec.allow_repeat,
             spec.prefix.as_deref(),
             spec.suffix.as_deref(),
+            Some(&multi_ctx),
             |index, clause, target| {
                 if bodies
                     .get(usize::from(index))
                     .is_some_and(|option| body_has_fixed_target_clauses(option))
                 {
-                    self.trigger_target_domain(clause, frame.chooser(), source)
-                        .is_ok_and(|domain| domain.contains(&target))
+                    self.trigger_target_domain_excluding(
+                        clause,
+                        frame.chooser(),
+                        source,
+                        Some(frame.entry()),
+                    )
+                    .is_ok_and(|domain| domain.contains(&target))
                 } else {
                     modal
                         .modes
@@ -1699,7 +2324,8 @@ impl EffectWindow {
         if has_targets {
             let clauses = selected
                 .iter()
-                .filter_map(|mode| mode.clause.clone())
+                .flat_map(super::modes::SelectedMode::clauses)
+                .cloned()
                 .collect();
             next.window = next.window.bind_trigger_mode_targets(
                 next.window.revision(),
@@ -1717,6 +2343,15 @@ impl EffectWindow {
         }
         let entry = placement.entry;
         next.finish_trigger_with_modes(placement, None, Some((body, selected)), &mut append)?;
+        if let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&entry) {
+            payload.slot_bindings = mode_multi.slot_bindings;
+            payload.slot_clauses = mode_multi.slot_clauses;
+            payload.slot_target_lki = mode_multi.slot_target_lki;
+            payload.target_division.extend(mode_multi.target_division);
+            payload
+                .target_controllers
+                .extend(mode_multi.target_controllers);
+        }
         if has_targets {
             let before = next.rules_snapshot(turn)?;
             next.emit_from(
@@ -1754,10 +2389,14 @@ impl EffectWindow {
             } else {
                 use crate::occurrence::DelayedCopyAction;
                 let instructions = match &action {
-                    DelayedCopyAction::ReturnExiledWithCounters(objects) => {
+                    DelayedCopyAction::ReturnExiledWithCounters {
+                        objects,
+                        owner_controls,
+                    } => {
                         vec![Instruction::ZoneOp(Box::new(
                             crate::toolbox::ZoneOpSpec::return_delayed_exile_with_counters(
                                 objects.clone(),
+                                *owner_controls,
                             ),
                         ))]
                     }
@@ -1780,6 +2419,33 @@ impl EffectWindow {
                             crate::toolbox::StackOpSpec::copy_captured_ability(),
                         )),
                     ],
+                    DelayedCopyAction::InitiativeVenture => vec![Instruction::MutatePlayer(
+                        Box::new(crate::toolbox::MutatePlayerSpec::venture_into_dungeon(
+                            crate::program::ResolvingPlayer::Controller,
+                            true,
+                        )),
+                    )],
+                    DelayedCopyAction::DungeonRoom {
+                        ops,
+                        complete_dungeon,
+                    } => {
+                        let mut body = ops.clone();
+                        if let Some(dungeon) = complete_dungeon {
+                            body.push(Instruction::MutatePlayer(Box::new(
+                                crate::toolbox::MutatePlayerSpec::new(
+                                    crate::toolbox::PlayerSelector::Resolving(
+                                        crate::program::ResolvingPlayer::Controller,
+                                    ),
+                                    crate::toolbox::PlayerMutation::Designation(
+                                        crate::toolbox::PlayerDesignationOp::CompleteDungeon(
+                                            *dungeon,
+                                        ),
+                                    ),
+                                ),
+                            )));
+                        }
+                        body
+                    }
                 };
                 let mut payload = StackPayload::from_body(
                     ExecutableBody::new(BodyTarget::None, instructions),
@@ -1812,8 +2478,24 @@ impl EffectWindow {
                     p.modes = chosen_modes;
                     p.bindings.trigger = waiting.trigger;
                 }
-                self.payloads.insert(placement.entry, payload);
+                let placed_entry = placement.entry;
+                let placed_controller = placement.controller;
+                self.payloads.insert(placed_entry, payload);
                 append.records.push(RulesRecord::TriggerPlaced(placement));
+                if let Some(modal_choice) =
+                    self.record_modal_choice_if_any(placed_entry, placed_controller, None)
+                {
+                    let before = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::TriggerTargetsBound {
+                            entry: placed_entry,
+                        },
+                        &before,
+                        None,
+                        append,
+                        |_, _, _| Ok(vec![modal_choice]),
+                    )?;
+                }
             }
         } else if let Some((_, beneficiary)) = self.triggers.take_monarch(placement.instance) {
             let instruction = match beneficiary {
@@ -1861,13 +2543,51 @@ impl EffectWindow {
                 return Err(EffectError::InconsistentProgram);
             }
             let waiting = waiting.pop().ok_or(EffectError::InconsistentProgram)?;
+            self.pending_random_trigger_modes
+                .remove(&placement.instance);
+            let triggering_cause = self.triggers.take_triggering_cause(placement.instance);
             if let Some(reason) = removed {
                 append
                     .records
                     .push(RulesRecord::TriggerRemoved { placement, reason });
             } else {
-                self.install_waiting_payload(placement.entry, waiting, selected)?;
+                let placed_entry = placement.entry;
+                let ability_source = waiting.source.object.id();
+                let ability_controller = waiting.controller;
+                self.install_waiting_payload(placed_entry, waiting, selected)?;
                 append.records.push(RulesRecord::TriggerPlaced(placement));
+                let modal_choice = self.record_modal_choice_if_any(
+                    placed_entry,
+                    ability_controller,
+                    Some(ability_source),
+                );
+                if triggering_cause.is_some() || modal_choice.is_some() {
+                    let before = self.rules_snapshot(None)?;
+                    self.emit_from(
+                        EventCause::TriggerTargetsBound {
+                            entry: placed_entry,
+                        },
+                        &before,
+                        None,
+                        append,
+                        |_, _, _| {
+                            let mut events = Vec::new();
+                            if let Some((cause, causing_permanent)) = triggering_cause {
+                                events.push(RulesOccurrence::TriggeredAbilityPlaced {
+                                    entry: placed_entry,
+                                    ability_source,
+                                    ability_controller,
+                                    cause,
+                                    causing_permanent,
+                                });
+                            }
+                            if let Some(choice) = modal_choice {
+                                events.push(choice);
+                            }
+                            Ok(events)
+                        },
+                    )?;
+                }
             }
         }
         let CheckPhase::Placement(cursor) = &mut self.check_process_mut()?.phase else {
@@ -1917,7 +2637,7 @@ impl EffectWindow {
             let emblem_has_legal_choice = if waiting.body.triggered_modes().is_some() {
                 true
             } else if has_fixed {
-                self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None)?
+                self.trigger_fixed_clause_domains(&waiting.body, waiting.controller, None, None)?
                     .is_some()
             } else {
                 let domain = self.trigger_target_domain(&waiting.body, waiting.controller, None)?;
@@ -1928,7 +2648,11 @@ impl EffectWindow {
                     .map_or(1, |(min, _)| min);
                 domain.len() >= min_targets
                     && (min_targets < 2
-                        || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
+                        || self.has_legal_multi_target_subset(
+                            &waiting.body,
+                            &domain,
+                            min_targets,
+                        )?)
             };
             if !emblem_has_legal_choice {
                 self.window = self
@@ -2021,6 +2745,8 @@ impl EffectWindow {
         };
         let entry = *entry;
         self.window = window;
+        self.window
+            .set_triggered_ability_id(entry, waiting.definition);
         let placement = self.placement_metadata(order, position, entry)?;
         append
             .records
@@ -2038,8 +2764,86 @@ impl EffectWindow {
                 placement.controller,
                 Some(&waiting.source),
                 Some(waiting.definition),
+                Some(placement.entry),
             )?;
-            domain.maximum >= domain.minimum
+            let legal = domain.optional || domain.maximum >= domain.minimum;
+            // CR 700.2a / 700.2g: For "choose one at random" triggered abilities whose randomly
+            // selected mode(s) need no targets (e.g. Cult of Skaro), resolve the random mode
+            // selection automatically at trigger placement time without prompting a player.
+            if spec.random && legal && !domain.modes.is_empty() {
+                let avail: Vec<u8> = domain.modes.iter().map(|m| m.index).collect();
+                let want = usize::from(domain.minimum)
+                    .max(1)
+                    .min(usize::from(domain.maximum).max(1));
+                let salt = placement.instance.sequence()
+                    ^ placement.entry.raw().wrapping_mul(0x517C_C1B7_2722_0A95);
+                let picked = self.pick_random_mode_indices(
+                    want,
+                    &avail,
+                    spec.allow_repeat,
+                    placement.controller,
+                    salt,
+                );
+                let any_targets_needed = picked.iter().any(|idx| {
+                    domain
+                        .modes
+                        .iter()
+                        .find(|m| m.index == *idx)
+                        .is_none_or(|m| m.target_required)
+                });
+                if !picked.is_empty() && !any_targets_needed {
+                    let cast_modes: Vec<crate::mana::CastMode> = picked
+                        .iter()
+                        .map(|&mode| crate::mana::CastMode {
+                            mode,
+                            target: None,
+                            targets: Vec::new(),
+                        })
+                        .collect();
+                    let spec_clone = spec.clone();
+                    let waiting_source_id = waiting.source.object.id();
+                    let waiting_def = waiting.definition;
+                    let bodies: Vec<&ExecutableBody> = spec_clone.options.iter().collect();
+                    let (composed_body, selected, _, _) = self.compose_modes_with_wrap(
+                        &bodies,
+                        &cast_modes,
+                        (want, want),
+                        spec_clone.allow_repeat,
+                        spec_clone.prefix.as_deref(),
+                        spec_clone.suffix.as_deref(),
+                        None,
+                        |_, _, _| false,
+                    )?;
+                    if spec_clone.uniqueness != crate::program::ModalUniqueness::None {
+                        let key = (waiting_source_id, waiting_def);
+                        let map = match spec_clone.uniqueness {
+                            crate::program::ModalUniqueness::OncePerTurn => {
+                                &mut self.chosen_modal_modes_turn
+                            }
+                            crate::program::ModalUniqueness::OncePerGame => {
+                                &mut self.chosen_modal_modes_ever
+                            }
+                            crate::program::ModalUniqueness::None => unreachable!(),
+                        };
+                        let used = map.entry(key).or_default();
+                        for &mode in &picked {
+                            used.insert(mode);
+                        }
+                    }
+                    return self.finish_trigger_with_modes(
+                        placement,
+                        None,
+                        Some((composed_body, selected)),
+                        append,
+                    );
+                } else if !picked.is_empty() {
+                    // CR 700.2a / 700.2g: Lock the randomly selected targeted mode(s) so the
+                    // controller chooses targets only and cannot override the random mode roll.
+                    self.pending_random_trigger_modes
+                        .insert(placement.instance, picked);
+                }
+            }
+            legal
         } else if has_fixed {
             let bound_body = self.bound_trigger_fixed_clause_body(
                 &waiting.body,
@@ -2050,21 +2854,46 @@ impl EffectWindow {
                 &bound_body,
                 placement.controller,
                 Some(&waiting.source),
+                Some(placement.entry),
+            )?
+            .is_some()
+        } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
+            let evaluated = self.evaluated_characteristics()?;
+            let protection = self.waiting_protection_source(&waiting.source, &evaluated);
+            let source_ctx = TargetSourceContext {
+                id: Some(waiting.source.object.id()),
+                names: Some(&waiting.source.current_names),
+                related_player: multi_target::extract_related_player_from_causes(&waiting.causes),
+            };
+            let trigger_x = self.trigger_chosen_x(placement.instance);
+            let empty_kicker_counts = BTreeMap::new();
+            self.multi_target_slot_domains(
+                multi_spec,
+                placement.controller,
+                source_ctx,
+                &protection,
+                trigger_x.as_ref(),
+                0,
+                &empty_kicker_counts,
+                &evaluated,
+                Some(placement.entry),
             )?
             .is_some()
         } else if waiting.body.target == BodyTarget::None {
             return self.finish_trigger_placement(placement, None, append);
         } else {
-            let domain = self.trigger_target_domain(
+            let domain = self.trigger_target_domain_excluding(
                 &waiting.body,
                 placement.controller,
                 Some(&waiting.source),
+                Some(placement.entry),
             )?;
             let min_targets = self
                 .trigger_effective_target_bounds(&waiting.body, placement.instance)
                 .map_or(1, |(min, _)| min);
             domain.len() >= min_targets
-                && (min_targets < 2 || self.has_legal_multi_target_pair(&waiting.body, &domain)?)
+                && (min_targets < 2
+                    || self.has_legal_multi_target_subset(&waiting.body, &domain, min_targets)?)
         };
         if !has_legal_choice {
             self.window = self
@@ -2106,6 +2935,304 @@ impl EffectWindow {
                 && matches!(self.payloads.get(&entry.id()), Some(StackPayload::Instructions(payload))
                     if payload.bindings.trigger.as_ref().is_some_and(|binding| chapter(&binding.causes))))
     }
+    pub(crate) fn has_static_modifier(
+        &self,
+        predicate: impl Fn(&crate::characteristics::StaticModifierRule) -> bool,
+    ) -> bool {
+        let on_battlefield = self.evaluated_characteristics().ok().is_some_and(|eval| {
+            eval.objects.values().any(|p| {
+                p.zone == ObjectZone::Battlefield
+                    && p.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule,
+                                ..
+                            } if predicate(rule)
+                        )
+                    })
+            })
+        });
+        if on_battlefield {
+            return true;
+        }
+        self.characteristics.temporary_statics.values().any(|temp| {
+            matches!(
+                &temp.ability,
+                crate::characteristics::StaticContinuousAbility::Modifier { rule, .. }
+                    if predicate(rule)
+            )
+        })
+    }
+
+    fn player_relation_matches(
+        relation: crate::program::PlayerRelation,
+        source_controller: SeatId,
+        target: SeatId,
+    ) -> bool {
+        match relation {
+            crate::program::PlayerRelation::Controller => source_controller == target,
+            crate::program::PlayerRelation::Opponent => source_controller != target,
+            crate::program::PlayerRelation::AnyParticipant => true,
+        }
+    }
+
+    pub(crate) fn sba_exempt_player(
+        &self,
+        current: &EvaluatedCharacteristics,
+        target_player: SeatId,
+    ) -> bool {
+        current.objects.values().any(|source| {
+            source.zone == ObjectZone::Battlefield
+                && source.controller.is_some_and(|src_ctrl| {
+                    source.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                    player,
+                                    ..
+                                },
+                                ..
+                            } if Self::player_relation_matches(*player, src_ctrl, target_player)
+                        )
+                    })
+                })
+        })
+    }
+
+    pub(crate) fn sba_exempt_permanent(
+        &self,
+        current: &EvaluatedCharacteristics,
+        target_object: ObjectId,
+    ) -> bool {
+        current.objects.iter().any(|(&src_id, source)| {
+            source.zone == ObjectZone::Battlefield
+                && source.controller.is_some_and(|src_ctrl| {
+                    source.has_battlefield_rule(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::StateBasedActionsDontApply {
+                                    selector: Some(selector),
+                                    ..
+                                },
+                                ..
+                            } if crate::characteristics::selector_matches_permanent(
+                                self.window.cards(),
+                                current,
+                                src_id,
+                                src_ctrl,
+                                selector,
+                                target_object,
+                                &self.name_rules,
+                            )
+                        )
+                    })
+                })
+        })
+    }
+
+    pub(crate) fn tokens_persist_for_owner(
+        &self,
+        current: &EvaluatedCharacteristics,
+        token_owner: SeatId,
+    ) -> bool {
+        let on_battlefield = current.objects.values().any(|source| {
+            let Some(src_ctrl) = source.controller else {
+                return false;
+            };
+            source.zone == ObjectZone::Battlefield
+                && source.has_battlefield_rule(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::TokensBecomeCards {
+                                owner,
+                            },
+                            ..
+                        } if Self::player_relation_matches(*owner, src_ctrl, token_owner)
+                    )
+                })
+        });
+        if on_battlefield {
+            return true;
+        }
+        if self.characteristics.temporary_statics.values().any(|temp| {
+            matches!(
+                &temp.ability,
+                crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::TokensBecomeCards { owner },
+                    ..
+                } if Self::player_relation_matches(*owner, temp.controller, token_owner)
+            )
+        }) {
+            return true;
+        }
+        self.temporary_rules.iter().any(|active| {
+            self.active_temporary_static(active, current)
+                .is_some_and(|ab| {
+                    matches!(
+                        ab,
+                        crate::characteristics::StaticContinuousAbility::Modifier {
+                            rule: crate::characteristics::StaticModifierRule::TokensBecomeCards {
+                                owner,
+                            },
+                            ..
+                        } if Self::player_relation_matches(*owner, active.controller, token_owner)
+                    )
+                })
+        })
+    }
+
+    pub(crate) fn sync_persistent_token_owners(&mut self) {
+        let owners: BTreeSet<SeatId> = if let Ok(current) = self.evaluated_characteristics() {
+            self.window
+                .participants()
+                .iter()
+                .copied()
+                .filter(|&seat| self.tokens_persist_for_owner(&current, seat))
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        self.window.set_persistent_token_owners(owners);
+    }
+
+    pub(crate) fn die_roll_result_delta(&self, roller: SeatId) -> i32 {
+        let mut total: i32 = 0;
+        if let Ok(current) = self.evaluated_characteristics() {
+            for source in current
+                .objects
+                .values()
+                .filter(|p| p.zone == ObjectZone::Battlefield)
+            {
+                let Some(src_ctrl) = source.controller else {
+                    continue;
+                };
+                for ab in source.active_battlefield_rules() {
+                    if let crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule:
+                            crate::characteristics::StaticModifierRule::ModifyDieRollResult {
+                                player,
+                                delta,
+                            },
+                        ..
+                    } = ab
+                        && Self::player_relation_matches(*player, src_ctrl, roller)
+                    {
+                        total = total.saturating_add(i32::from(*delta));
+                    }
+                }
+            }
+        }
+        for temp in self.characteristics.temporary_statics.values() {
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule:
+                    crate::characteristics::StaticModifierRule::ModifyDieRollResult { player, delta },
+                ..
+            } = &temp.ability
+                && Self::player_relation_matches(*player, temp.controller, roller)
+            {
+                total = total.saturating_add(i32::from(*delta));
+            }
+        }
+        total
+    }
+
+    pub(crate) fn apply_die_roll_delta(value: u16, delta: i32) -> u16 {
+        let adjusted = i32::from(value).saturating_add(delta);
+        u16::try_from(adjusted.clamp(0, i32::from(u16::MAX))).unwrap_or(u16::MAX)
+    }
+
+    pub(crate) fn count_double_doubling_effects(
+        &self,
+        current: &EvaluatedCharacteristics,
+    ) -> usize {
+        let bf = current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield)
+            .map(|p| {
+                p.active_battlefield_rules()
+                    .filter(|ab| {
+                        matches!(
+                            ab,
+                            crate::characteristics::StaticContinuousAbility::Modifier {
+                                rule: crate::characteristics::StaticModifierRule::DoubleDoublingEffects,
+                                ..
+                            }
+                        )
+                    })
+                    .count()
+            })
+            .sum::<usize>();
+        let temp = self
+            .characteristics
+            .temporary_statics
+            .values()
+            .filter(|t| {
+                matches!(
+                    t.ability,
+                    crate::characteristics::StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::DoubleDoublingEffects,
+                        ..
+                    }
+                )
+            })
+            .count();
+        bf.saturating_add(temp)
+    }
+
+    pub(crate) fn adjust_doubling_factor(base_factor: usize, double_doublers: usize) -> usize {
+        if base_factor == 2 && double_doublers > 0 {
+            let shift = u32::try_from(double_doublers.min(10)).unwrap_or(10);
+            2usize.saturating_mul(1usize << shift)
+        } else {
+            base_factor
+        }
+    }
+
+    pub(crate) fn choose_any_number_of_modes_for(
+        &self,
+        current: &EvaluatedCharacteristics,
+        controller: SeatId,
+    ) -> Option<bool> {
+        let mut found: Option<bool> = None;
+        for source in current
+            .objects
+            .values()
+            .filter(|p| p.zone == ObjectZone::Battlefield && p.controller == Some(controller))
+        {
+            for ab in source.active_battlefield_rules() {
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ChooseAnyNumberOfModes {
+                            no_repeat_modes,
+                        },
+                    ..
+                } = ab
+                {
+                    found = Some(found.unwrap_or(false) || *no_repeat_modes);
+                }
+            }
+        }
+        for temp in self.characteristics.temporary_statics.values() {
+            if temp.controller == controller
+                && let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule:
+                        crate::characteristics::StaticModifierRule::ChooseAnyNumberOfModes {
+                            no_repeat_modes,
+                        },
+                    ..
+                } = &temp.ability
+            {
+                found = Some(found.unwrap_or(false) || *no_repeat_modes);
+            }
+        }
+        found
+    }
+
     fn collect_state_actions(&self, event: CheckEventId) -> Result<StateActions, EffectError> {
         let current = self.evaluated_characteristics()?;
         let mut dead: BTreeMap<_, _> = current
@@ -2116,9 +3243,14 @@ impl EffectWindow {
                 {
                     return None;
                 }
-                let derived = &characteristics.power_toughness.as_ref()?.derived;
+                let pt = characteristics.power_toughness.as_ref()?;
+                let derived = &pt.derived;
                 let damage = self.damage.get(object).cloned().unwrap_or_else(|| 0.into());
-                if derived.toughness <= 0.into() {
+                let half_dmg = self.damage_half.get(object).copied().unwrap_or(false);
+                let pi_dmg = self.damage_pi.get(object).copied().unwrap_or(0);
+                if derived.toughness < 0.into()
+                    || (derived.toughness == 0.into() && !pt.half_toughness)
+                {
                     return Some((
                         *object,
                         StateBasedMoveReasons::new(StateBasedMoveReason::ZeroToughness),
@@ -2127,9 +3259,29 @@ impl EffectWindow {
                 if characteristics.has_keyword(KeywordAbility::Indestructible) {
                     return None;
                 }
-                let mut causes = if damage.is_positive()
-                    && damage >= current.lethal_damage_threshold(characteristics)?
-                {
+                let has_any_damage = damage.is_positive() || half_dmg || pi_dmg > 0;
+                let threshold = current.lethal_damage_threshold(characteristics)?;
+                let threshold_halves = threshold
+                    .times(&2.into())
+                    .plus(&i64::from(pt.half_toughness).into());
+                let damage_halves = damage.times(&2.into()).plus(&i64::from(half_dmg).into());
+                let is_lethal = if !has_any_damage {
+                    false
+                } else if pi_dmg == 0 {
+                    damage_halves >= threshold_halves
+                } else {
+                    let diff = threshold_halves.minus(&damage_halves);
+                    if !diff.is_positive() {
+                        true
+                    } else if let Some(diff_u) = diff.to_usize() {
+                        // `damage` already includes `3 * pi_dmg` routed through the damage pipeline;
+                        // `pi_dmg` tracks the exact irrational excess `(π - 3)` per π-damage unit.
+                        (2.0 * f64::from(pi_dmg) * (std::f64::consts::PI - 3.0)) >= (diff_u as f64)
+                    } else {
+                        false
+                    }
+                };
+                let mut causes = if is_lethal {
                     StateBasedMoveReasons::new(StateBasedMoveReason::LethalDestruction)
                 } else if self.deathtouch_damage.contains(object) {
                     return Some((
@@ -2191,6 +3343,7 @@ impl EffectWindow {
                 }
             }
             if view.zone == ObjectZone::Battlefield
+                && !view.cannot_be_sacrificed
                 && let Some(chapter) = view.final_saga_chapter()
                 && self
                     .characteristics
@@ -2222,11 +3375,50 @@ impl EffectWindow {
                     .get(&object)
                     .is_some_and(RulesInteger::is_positive)
             {
-                dead.entry(object)
-                    .and_modify(|causes| causes.insert(StateBasedMoveReason::ZeroLoyalty))
-                    .or_insert_with(|| {
-                        StateBasedMoveReasons::new(StateBasedMoveReason::ZeroLoyalty)
-                    });
+                let exempted = current.objects.values().any(|source| {
+                    source.zone == ObjectZone::Battlefield
+                        && source.controller.is_some_and(|src_ctrl| {
+                            source.has_battlefield_rule(|rule| match rule {
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule:
+                                        crate::characteristics::StaticRestriction::DontDieForZeroLoyalty(
+                                            filter,
+                                        ),
+                                    ..
+                                } => {
+                                    let wctx = crate::characteristics::WorldEvalCtx {
+                                        active_player: self.window.active_player(),
+                                        step: self.current_step,
+                                        participants: self.window.participants(),
+                                        life: Some(&self.life),
+                                        combat: self.combat.as_ref(),
+                                        cards: self.window.cards(),
+                                        programs: &self.programs,
+                                        state: &self.characteristics,
+                                        objects: &current.objects,
+                                        source: source.object,
+                                        controller: src_ctrl,
+                                        name_rules: &self.name_rules,
+                                        trigger_subject: None,
+                                        related_player: None,
+                                        defending_player: None,
+                                        mana: Some(&self.mana),
+                                    };
+                                    crate::characteristics::matches_world_object_filter(
+                                        &wctx, **filter, view,
+                                    )
+                                }
+                                _ => false,
+                            })
+                        })
+                });
+                if !exempted {
+                    dead.entry(object)
+                        .and_modify(|causes| causes.insert(StateBasedMoveReason::ZeroLoyalty))
+                        .or_insert_with(|| {
+                            StateBasedMoveReasons::new(StateBasedMoveReason::ZeroLoyalty)
+                        });
+                }
             }
         }
         for object in self.characteristics.world_eliminations(&current)? {
@@ -2249,10 +3441,12 @@ impl EffectWindow {
             if self.characteristics.bestowed_auras.contains_key(&id) {
                 detach.insert(id);
             } else if object.has_type(CardType::Enchantment)
-                && matches!(
-                    self.attachment_kind(id),
+                && (matches!(
+                    object.attachment_kind,
                     Some(crate::attachment::AttachmentKind::Aura(_))
-                )
+                ) || object
+                    .current_enchantment_subtypes
+                    .contains(&crate::program::EnchantmentSubtype::Aura))
             {
                 dead.entry(id)
                     .and_modify(|causes| causes.insert(StateBasedMoveReason::IllegalAura))
@@ -2284,7 +3478,9 @@ impl EffectWindow {
         }
         for roles in roles_by_controller_host.values() {
             if roles.len() > 1
-                && let Some(&newest) = roles.iter().max()
+                && let Some(&newest) = roles.iter().max_by_key(|&&role_id| {
+                    (self.characteristics.object_timestamp(role_id), role_id)
+                })
             {
                 for &role_id in roles {
                     if role_id != newest {
@@ -2297,9 +3493,35 @@ impl EffectWindow {
                 }
             }
         }
+        dead.retain(|id, _| {
+            !current
+                .get(*id)
+                .is_some_and(|c| c.cant_leave_battlefield || c.cant_die)
+                && !self.sba_exempt_permanent(&current, *id)
+        });
+        detach.retain(|id| !self.sba_exempt_permanent(&current, *id));
         let mut losses = BTreeSet::new();
         for &player in &self.failed_draws {
+            let exempt_empty_lib = current.objects.values().any(|perm| {
+                perm.zone == ObjectZone::Battlefield
+                    && perm.controller.is_some_and(|rule_ctrl| {
+                        perm.active_battlefield_rules().any(|ab| {
+                            matches!(
+                                ab,
+                                crate::characteristics::StaticContinuousAbility::Restriction {
+                                    rule: crate::characteristics::StaticRestriction::CantLoseForEmptyLibrary { player: rel },
+                                    ..
+                                } if match rel {
+                                    crate::program::PlayerRelation::Controller => rule_ctrl == player,
+                                    crate::program::PlayerRelation::Opponent => rule_ctrl != player,
+                                    crate::program::PlayerRelation::AnyParticipant => true,
+                                }
+                            )
+                        })
+                    })
+            });
             if self.window.participants().contains(&player)
+                && !exempt_empty_lib
                 && !self.player_cannot_lose(&current, player, false)?
             {
                 losses.insert(player);
@@ -2329,6 +3551,7 @@ impl EffectWindow {
                 losses.insert(player);
             }
         }
+        losses.retain(|player| !self.sba_exempt_player(&current, *player));
         let mut by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
         for record in self.commanders.values() {
             if let Some(object) = record
@@ -2376,6 +3599,7 @@ impl EffectWindow {
                         .cards()
                         .get(*object)
                         .is_some_and(|card| card.zone() == ObjectZone::Battlefield)
+                        && !self.sba_exempt_permanent(&current, *object)
                 })
                 .collect(),
             departed_copies: self
@@ -2390,8 +3614,12 @@ impl EffectWindow {
                 .cards()
                 .iter()
                 .filter(|object| {
-                    (object.is_token() && object.zone() != ObjectZone::Battlefield)
-                        || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
+                    (object.is_token()
+                        && object.zone() != ObjectZone::Battlefield
+                        && !self.tokens_persist_for_owner(&current, object.owner()))
+                        || (object.is_spell_copy()
+                            && object.zone() != ObjectZone::Stack
+                            && !self.is_active_prepared_exile_copy(object.id()))
                 })
                 .map(GameObject::id)
                 .collect(),
@@ -2407,6 +3635,21 @@ impl EffectWindow {
         turn: Option<&TurnScheduler>,
     ) -> Result<RuleProgress, EffectError> {
         loop {
+            self.sync_persistent_token_owners();
+            if let Some(frame) = self.pending_scheme_choice_decision()? {
+                return Ok(RuleProgress::new(
+                    self,
+                    RuleResult::Pending {
+                        checks: journal,
+                        frame: EffectDecision::EntryChoice(frame),
+                        journal: DamageJournal::default(),
+                        declarations: vec![],
+                        assignments: vec![],
+                        draws: DrawJournal::default(),
+                    },
+                    append,
+                ));
+            }
             if let Some(frame) = self.linked_return_decision()? {
                 return Ok(RuleProgress::new(
                     self,
@@ -2468,10 +3711,37 @@ impl EffectWindow {
                         self.deathtouch_damage.clear();
                         if process.boundary == CheckBoundary::Priority
                             && !self.ending_turn
-                            && self.triggers.waiting_count() != 0
+                            && !self.ending_combat_phase
                         {
-                            self.start_placement()?;
-                            continue;
+                            // CR 603.8: Evaluate state triggers on priority check even when no
+                            // prior game event ran (e.g. turn start or seeded battlefield state).
+                            let evaluated = self.evaluated_characteristics()?;
+                            let has_state_trigger_source = evaluated.objects.values().any(|obj| {
+                                obj.zone == ObjectZone::Battlefield
+                                    && obj.printed_text.triggered.iter().any(|ab| {
+                                        matches!(
+                                            ab.condition.event,
+                                            crate::program::TriggerEvent::StateThreshold(_)
+                                        )
+                                    })
+                            });
+                            if has_state_trigger_source {
+                                let before = self.rules_snapshot(None)?;
+                                self.emit_from(
+                                    EventCause::StateBasedActions {
+                                        event: process.event,
+                                        boundary: process.boundary,
+                                    },
+                                    &before,
+                                    None,
+                                    &mut append,
+                                    |_, _, _| Ok(Vec::new()),
+                                )?;
+                            }
+                            if self.triggers.waiting_count() != 0 {
+                                self.start_placement()?;
+                                continue;
+                            }
                         }
                         return self.complete_checks(
                             process.boundary,
@@ -2666,6 +3936,12 @@ impl EffectWindow {
                             .window
                             .cease_tokens(self.window.revision(), &actions.departed_tokens)?;
                         self.window = window;
+                        if !self.characteristics.ext.prepared_exile_copies.is_empty() {
+                            self.characteristics
+                                .ext
+                                .prepared_exile_copies
+                                .retain(|_, copy_id| !actions.departed_tokens.contains(copy_id));
+                        }
                         occurrences.extend(
                             ceased
                                 .into_iter()
@@ -2674,6 +3950,7 @@ impl EffectWindow {
                     }
                     let check_evaluated = before.view().evaluated.clone();
                     let mut surviving_losses = BTreeSet::new();
+                    let mut replaced_any_loss = false;
                     let apnap: Vec<SeatId> = self.window.apnap_players()?.collect();
                     for player in apnap {
                         if actions.losses.contains(&player) {
@@ -2714,6 +3991,7 @@ impl EffectWindow {
                                 loss_cause,
                                 &mut append,
                             )? {
+                                replaced_any_loss = true;
                                 continue;
                             }
                             surviving_losses.insert(player);
@@ -2772,11 +4050,18 @@ impl EffectWindow {
                         &mut append,
                     )?;
                     if !self.state_based_losses.is_empty() {
-                        if self.window.participants().len() - self.state_based_losses.len() <= 1 {
+                        if self.checked_losses_conclude_game(&self.state_based_losses) {
                             return self.complete_checks(process.boundary, true, journal, append);
                         }
                         let departed = std::mem::take(&mut self.state_based_losses);
                         self.apply_player_departures(&departed, turn, &mut append)?;
+                    }
+                    // CR 104.4b / CR 704.3: An uninterruptible mandatory SBA loss-replacement
+                    // loop (such as non-owned Lich's Mirror + Sulfuric Vortex at 0 life) repeats
+                    // without ever granting priority and ends the game in a draw.
+                    if replaced_any_loss && process.event.pass >= 8 {
+                        self.triggered_mana_loop_draw = true;
+                        return self.complete_checks(process.boundary, true, journal, append);
                     }
                     let current = self.check_process_mut()?;
                     current.performed = true;
@@ -2870,7 +4155,7 @@ impl EffectWindow {
         self.prune_payloads();
         self.pending_work = None;
         if boundary == CheckBoundary::Priority && self.state_based_losses.is_empty() {
-            self.window = if self.ending_turn {
+            self.window = if self.ending_turn || self.ending_combat_phase {
                 self.window.finish_end_turn_checks()?
             } else {
                 self.window.finish_checks(self.window.revision())?

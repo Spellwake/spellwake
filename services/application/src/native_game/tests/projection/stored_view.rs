@@ -388,3 +388,87 @@ fn stored_view_restores_triggered_and_continuous_descriptors_without_activating_
         ));
     }
 }
+
+#[test]
+#[ignore = "requires genuine vocabulary; cached verified view parity and speedup check"]
+fn cached_verified_view_preserves_snapshot_and_handles_without_reprojecting() {
+    let source = source();
+    let display = Display::default();
+    let prepared =
+        prepare_view(&source, binding(&source, viewer_a()), &metadata(), &display).unwrap();
+    let restored = restore(
+        &source,
+        viewer_a(),
+        NativeDisclosure::LiveParticipant,
+        prepared.original_bytes(),
+        &display,
+    )
+    .unwrap();
+    let cached = restored.to_cached();
+
+    let rehydrated = RestoredNativeView::from_cached(
+        &source,
+        binding(&source, viewer_a()),
+        prepared.reference().clone(),
+        cached.clone(),
+    )
+    .unwrap();
+    assert!(rehydrated.snapshot() == restored.snapshot());
+    assert!(rehydrated.reference() == restored.reference());
+
+    let land = rehydrated
+        .snapshot()
+        .visible_objects
+        .iter()
+        .find(|object| object.owner_seat_id == viewer_a())
+        .unwrap()
+        .handle
+        .clone();
+    let from_cached_proposal = rehydrated
+        .scope()
+        .propose(&command(
+            rehydrated.scope(),
+            PlayerAction::PlayLand {
+                source: land.clone(),
+            },
+        ))
+        .unwrap();
+    let from_full_proposal = restored
+        .scope()
+        .propose(&command(
+            restored.scope(),
+            PlayerAction::PlayLand { source: land },
+        ))
+        .unwrap();
+    assert_eq!(
+        from_cached_proposal.candidate(),
+        from_full_proposal.candidate()
+    );
+
+    // Measure pure-CPU uncached projection (`prepare_view`) vs cached rehydration (`from_cached`).
+    let meta = metadata();
+    let full_start = std::time::Instant::now();
+    for _ in 0..20 {
+        let view = prepare_view(&source, binding(&source, viewer_a()), &meta, &display).unwrap();
+        assert_eq!(view.snapshot().visible_objects.len(), 1);
+    }
+    let full_us = full_start.elapsed().as_micros();
+
+    let cache_start = std::time::Instant::now();
+    for _ in 0..20 {
+        let view = RestoredNativeView::from_cached(
+            &source,
+            binding(&source, viewer_a()),
+            prepared.reference().clone(),
+            cached.clone(),
+        )
+        .unwrap();
+        assert_eq!(view.snapshot().visible_objects.len(), 1);
+    }
+    let cache_us = cache_start.elapsed().as_micros();
+    eprintln!(
+        "VERIFIED_VIEW_CACHE_BENCH full_20x_us={full_us} cached_20x_us={cache_us} speedup={:.1}x",
+        full_us as f64 / cache_us.max(1) as f64
+    );
+    assert!(cache_us < full_us);
+}

@@ -11,7 +11,7 @@ use crate::{
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 
-use super::qualified_opening::{OpeningMaterial, open_qualified};
+use super::qualified_opening::{OpenGameOutcome, OpeningMaterial, open_qualified};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -82,6 +82,114 @@ pub fn open_commander_game_from_env(game: Uuid) -> Result<bool, Box<dyn Error>> 
     CommanderWorker::from_env()?.open(game)
 }
 
+/// Open an already admitted Commander reservation using the caller's live
+/// `NativeGameRuntime` and `CommanderRelease` without reloading the catalog.
+///
+/// Checks opening readiness before fetching the full 4-player admission payload
+/// so pending starter decisions avoid redundant 400-card reads and revalidation.
+pub(crate) fn open_commander_game_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    manifest: &CommanderRelease,
+    game: Uuid,
+) -> Result<OpenGameOutcome, Box<dyn Error>> {
+    let preparation = NativePreparationRepository::new(backend.clone());
+    let repository = NativeSourceRepository::new(backend.clone());
+    let owner = NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?;
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game":game}),
+        None,
+    )?;
+    if !material.ready {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    }
+    let Some(reservation) = preparation.reserved_game(game)? else {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    let meta = reservation.metadata();
+    let bytes = backend.select_bytes_bounded(
+        "format",
+        &[
+            ("select", "id,key,name".to_owned()),
+            ("id", format!("eq.{}", meta.format_id)),
+        ],
+        4096,
+    )?;
+    let [format]: [FormatSummary; 1] = serde_json::from_slice(&bytes)?;
+    if format.id != meta.format_id || format.key != "commander" {
+        return Err(invalid().into());
+    }
+    let allow_custom =
+        meta.allow_custom_cards && meta.mode == crate::decks::PlayMode::Open && !meta.competitive;
+    let mode_profile_ok = if meta.competitive {
+        meta.mode == crate::decks::PlayMode::Collection
+            && CommanderRelease::is_ranked_cedh_profile(&meta.profile)
+    } else {
+        (meta.mode == crate::decks::PlayMode::Open
+            || (meta.mode == crate::decks::PlayMode::Collection && !meta.allow_custom_cards))
+            && meta.profile.id == manifest.profile_id
+    };
+    if !mode_profile_ok
+        || !manifest.binds(
+            &runtime.programs,
+            &meta.release,
+            meta.format_id,
+            &meta.profile,
+            meta.legality_revision_id,
+        )
+        || !meta.seats.iter().all(|seat| {
+            manifest.validate_deck_with_custom(
+                &runtime.programs,
+                &seat.entries,
+                &seat.custom_entries,
+                allow_custom,
+            )
+        })
+    {
+        return Err(invalid().into());
+    }
+    let context = material
+        .context_id
+        .filter(|id| !id.is_nil())
+        .ok_or_else(invalid)?;
+    let first = material.first_seat_id.ok_or_else(invalid)?;
+    let seeds = [
+        material.seed_a.ok_or_else(invalid)?,
+        material.seed_b.ok_or_else(invalid)?,
+    ];
+    let entropy = opening_entropy(game, context, seeds, meta.seats.len())?;
+    let root = prepare_reserved_commander_opening(
+        context,
+        &runtime.programs,
+        &reservation,
+        &format,
+        first,
+        entropy,
+    )?;
+    runtime.accept_prepared_opening(
+        &repository,
+        &reservation,
+        &owner,
+        context,
+        root,
+        "native-commander-opening-v1",
+    )?;
+    Ok(OpenGameOutcome::Opened {
+        context_id: context,
+    })
+}
+
 enum WorkerRelease {
     Commander(CommanderRelease),
     Qualified(AdmissionManifest),
@@ -144,9 +252,15 @@ impl ReleaseOpeningWorker {
         ))
     }
 
-    fn with_release(release: WorkerRelease) -> Result<Self, Box<dyn Error>> {
+    fn with_release(mut release: WorkerRelease) -> Result<Self, Box<dyn Error>> {
         let base = std::env::var("SPELLWAKE_SUPABASE_URL")?;
         let secret = std::env::var("SPELLWAKE_SUPABASE_SECRET_KEY")?;
+        let commander = match &mut release {
+            WorkerRelease::Commander(release) => Some(release),
+            WorkerRelease::Qualified(_) => None,
+        };
+        let runtime = NativeGameRuntime::from_env_with_release(&base, &secret, commander)?
+            .ok_or_else(invalid)?;
         Ok(Self {
             backend: BackendClient::new(
                 BackendConfig::new(&base, &secret)?,
@@ -155,7 +269,7 @@ impl ReleaseOpeningWorker {
             )?,
             preparation: NativePreparationRepository::from_env()?,
             repository: NativeSourceRepository::from_env()?,
-            runtime: NativeGameRuntime::from_env(&base, &secret)?.ok_or_else(invalid)?,
+            runtime,
             owner: NativeHostOwner::new(&std::env::var("SPELLWAKE_NATIVE_HOST_OWNER")?)?,
             release,
         })
@@ -329,6 +443,14 @@ impl ReleaseOpeningWorker {
     /// # Errors
     /// Rejects mismatched retained content and any failure to record the opening.
     pub fn open(&self, game: Uuid) -> Result<bool, Box<dyn Error>> {
+        let material: OpeningMaterial = self.repository.native_record(
+            "read_native_opening_material",
+            &json!({"p_game":game}),
+            None,
+        )?;
+        if !material.ready {
+            return Ok(false);
+        }
         let Some(reservation) = self.preparation.reserved_game(game)? else {
             return Ok(false);
         };
@@ -362,29 +484,32 @@ impl ReleaseOpeningWorker {
         let allow_custom = meta.allow_custom_cards
             && meta.mode == crate::decks::PlayMode::Open
             && !meta.competitive;
-        if !manifest.binds(
-            &runtime.programs,
-            &meta.release,
-            meta.format_id,
-            &meta.profile,
-            meta.legality_revision_id,
-        ) || !meta.seats.iter().all(|seat| {
-            manifest.validate_deck_with_custom(
+        let mode_profile_ok = if meta.competitive {
+            meta.mode == crate::decks::PlayMode::Collection
+                && CommanderRelease::is_ranked_cedh_profile(&meta.profile)
+        } else {
+            (meta.mode == crate::decks::PlayMode::Open
+                || (meta.mode == crate::decks::PlayMode::Collection && !meta.allow_custom_cards))
+                && meta.profile.id == manifest.profile_id
+        };
+        if !mode_profile_ok
+            || !manifest.binds(
                 &runtime.programs,
-                &seat.entries,
-                &seat.custom_entries,
-                allow_custom,
+                &meta.release,
+                meta.format_id,
+                &meta.profile,
+                meta.legality_revision_id,
             )
-        }) {
+            || !meta.seats.iter().all(|seat| {
+                manifest.validate_deck_with_custom(
+                    &runtime.programs,
+                    &seat.entries,
+                    &seat.custom_entries,
+                    allow_custom,
+                )
+            })
+        {
             return Err(invalid().into());
-        }
-        let material: OpeningMaterial = self.repository.native_record(
-            "read_native_opening_material",
-            &json!({"p_game":game}),
-            None,
-        )?;
-        if !material.ready {
-            return Ok(false);
         }
         let context = material
             .context_id

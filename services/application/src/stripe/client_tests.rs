@@ -32,6 +32,31 @@ fn config(base: &str, cosmetic: Uuid) -> StripeConfig {
     )
     .unwrap()
 }
+#[test]
+fn restricted_keys_preserve_live_mode_and_fixture_isolation() {
+    let build = |key: &str, base: &str| {
+        StripeConfig::new(
+            key.into(),
+            "whsec_spellwake_synthetic_only".into(),
+            "acct_synthetic".into(),
+            BTreeMap::new(),
+            "https://app.example/return".into(),
+            "https://app.example/cancel".into(),
+            base,
+        )
+    };
+    let live = "rk_live_spellwake_synthetic_only";
+    let fixture = "http://127.0.0.1:8080/";
+    assert!(build(live, "https://api.stripe.com/").unwrap().live);
+    assert!(build(live, fixture).is_err());
+    assert!(
+        !build("rk_test_spellwake_synthetic_only", fixture)
+            .unwrap()
+            .live
+    );
+    assert!(build("pk_test_spellwake_synthetic_only", fixture).is_err());
+}
+
 fn ticket(id: Uuid, cosmetic: Uuid, terms: CheckoutTerms) -> Purchase {
     serde_json::from_value(json!({
  "id":id,"accountId":Uuid::new_v4(),"accountState":"active","cosmeticId":cosmetic,"state":"creating","revision":"1","terms":terms,"termsHash":"a".repeat(64),"requestKey":format!("spellwake-purchase-{id}"),"checkoutRef":null,"paymentRef":null,"deadline":Utc::now()+chrono::Duration::hours(23),"reversalEventId":null,"reversalKey":null
@@ -83,7 +108,13 @@ fn checkout_uses_merchant_bound_private_credentials_and_exact_persisted_form() {
         form.get("payment_intent_data[metadata][spellwake_purchase_id]"),
         Some(&id.to_string())
     );
-    assert_eq!(form.len(), 8);
+    assert_eq!(
+        form.get("custom_text[submit][message]").map(String::as_str),
+        Some(
+            "Original Spellwake artwork supporting free, ad-free servers. Unofficial Fan Content, not affiliated with or endorsed by Wizards of the Coast."
+        )
+    );
+    assert_eq!(form.len(), 9);
     assert!(!headers.contains_key("apikey"));
     assert!(!headers.contains_key("stripe-account"));
 }
@@ -176,4 +207,69 @@ fn wrong_merchant_redirect_and_private_shape_values_cannot_become_provider_proof
         Err(ClientError::Contract)
     ));
     mock.finish();
+}
+
+#[test]
+fn terms_for_dynamic_price_creates_idempotent_usd_price_without_static_map() {
+    let cosmetic = Uuid::from_u128(0xE000_0005_0001_4000_8000_0000_0000_0002);
+    let create_price = post(
+        "/v1/prices",
+        json!({
+            "id": "price_dynamic_blood_red",
+            "object": "price",
+            "active": true,
+            "livemode": false,
+            "currency": "usd",
+            "unit_amount": 49,
+            "billing_scheme": "per_unit",
+            "type": "one_time",
+            "recurring": null,
+            "custom_unit_amount": null,
+            "transform_quantity": null,
+        }),
+    );
+    let mock = Mock::new(vec![merchant(), create_price]);
+    let cfg = StripeConfig::new(
+        SECRET.into(),
+        "whsec_spellwake_synthetic_only".into(),
+        "acct_synthetic".into(),
+        BTreeMap::new(),
+        "https://app.example/return".into(),
+        "https://app.example/cancel".into(),
+        &mock.base,
+    )
+    .unwrap();
+    let client = StripeClient::new(cfg).unwrap();
+    let terms = client
+        .terms_for_dynamic_price(cosmetic, "Blood Red Matte", 49)
+        .unwrap();
+    assert_eq!(terms.price_id, "price_dynamic_blood_red");
+    assert_eq!(terms.currency, "usd");
+    assert_eq!(terms.minor_units, "49");
+    let seen = mock.finish();
+    let (_, headers, body) = &seen[1];
+    assert_eq!(
+        headers.get("idempotency-key").map(String::as_str),
+        Some(format!("spellwake-price-{cosmetic}-usd-49-v3").as_str())
+    );
+    let parsed = reqwest::Url::parse(&format!(
+        "https://fixture.invalid/?{}",
+        String::from_utf8(body.clone()).unwrap()
+    ))
+    .unwrap();
+    let form: BTreeMap<String, String> = parsed.query_pairs().into_owned().collect();
+    assert_eq!(form.get("currency").map(String::as_str), Some("usd"));
+    assert_eq!(
+        form.get("tax_behavior").map(String::as_str),
+        Some("inclusive")
+    );
+    assert_eq!(form.get("unit_amount").map(String::as_str), Some("49"));
+    assert_eq!(
+        form.get("product_data[tax_code]").map(String::as_str),
+        Some("txcd_10201000")
+    );
+    assert_eq!(
+        form.get("product_data[name]").map(String::as_str),
+        Some("Blood Red Matte")
+    );
 }

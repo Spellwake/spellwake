@@ -418,16 +418,22 @@ async fn carryover_republishes_one_window_and_retains_original_purchase_provenan
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
-async fn exact_recipe_values_refuse_unqualified_sources_and_preserve_fractional_bundles()
+async fn unqualified_recipes_use_rarity_fallback_and_qualified_bundles_keep_exact_values()
 -> TestResult {
     let client = connection().await?;
     let product = product(&client, false).await?;
     let lines = json!([{"assetId":product.cards[0],"quantity":"3"}]);
-    assert!(
-        client
-            .query_one("SELECT app.assess_bundle($1)", &[&lines])
-            .await
-            .is_err()
+    let unqualified: Value = client
+        .query_one("SELECT app.assess_bundle($1)", &[&lines])
+        .await?
+        .get(0);
+    assert_eq!(
+        unqualified["lines"][0]["unitAssessment"]["basis"]["kind"],
+        "rarity_fallback"
+    );
+    assert_eq!(
+        unqualified["total"],
+        json!({"numerator":"1500","denominator":"1"})
     );
     assert!(quote(&client, product.recipe, 1).await.is_err());
     client
@@ -765,7 +771,12 @@ async fn exchange_limit_is_exact_and_held_coins_or_deleting_accounts_cannot_buy(
         .await?
         .get(0);
     let outgoing = json!([{"assetId":product.cards[0],"quantity":"3"}]);
-    for (amount, allowed) in [("1538", false), ("1539", true)] {
+    for (amount, allowed) in [
+        ("1428", false),
+        ("1429", true),
+        ("3333", true),
+        ("3334", false),
+    ] {
         let incoming = json!([{"assetId":coin,"quantity":amount}]);
         let assessment: Value = client
             .query_one("SELECT app.assess_exchange($1,$2)", &[&outgoing, &incoming])
@@ -777,7 +788,7 @@ async fn exchange_limit_is_exact_and_held_coins_or_deleting_accounts_cannot_buy(
         .query_one("SELECT app.assess_exchange('[]'::jsonb,$1)", &[&outgoing])
         .await?
         .get(0);
-    assert_eq!(gift["outgoingAllowed"], true);
+    assert_eq!(gift["outgoingAllowed"], false);
     let inventory: Uuid = client
         .query_one(
             "SELECT id FROM app.inventory_asset WHERE owner_id=$1 AND asset_definition_id=$2",
@@ -1063,5 +1074,63 @@ async fn catalogue_retries_preserve_epoch_and_product_revision() -> TestResult {
     assert_eq!(before.get::<_, String>(0), after.get::<_, String>(0));
     assert_eq!(before.get::<_, String>(1), after.get::<_, String>(1));
     transaction.commit().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn sealed_purchase_receipt_requires_owner_and_exact_purchase_terms() -> TestResult {
+    let c = connection().await?;
+    let (actor, subject) = super::account(&c).await?;
+    let (_, stranger) = super::account(&c).await?;
+    let (request, pool, product) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let session_for = "SELECT (test_fixture.claims_for_subject($1)->>'session_id')::uuid";
+    let session: Uuid = c.query_one(session_for, &[&subject]).await?.get(0);
+    let other_session: Uuid = c.query_one(session_for, &[&stranger]).await?.get(0);
+    let id: Uuid = c
+        .query_one(
+            "SELECT (app.begin_account_command($1,$2,'sealed_product_purchase_v1',$3,
+        jsonb_build_object('quantity',2,'maxTotalCoins','2003'))).id",
+            &[&actor, &request, &format!("{pool}:{product}")],
+        )
+        .await?
+        .get(0);
+    let ack = json!({"operationId":Uuid::new_v4().to_string(),"quantity":"2","totalCoins":"2003"});
+    let original: Value = c
+        .query_one(
+            "SELECT app.finish_account_command($1,true,$2)",
+            &[&id, &ack],
+        )
+        .await?
+        .get(0);
+    c.batch_execute("SET ROLE service_role").await?;
+    let sql = "SELECT app.read_sealed_purchase_receipt($1,$2,$3,$4,$5,2,$6)";
+    for (user, login, price, expected) in [
+        (
+            subject,
+            session,
+            "2003",
+            json!({"status":"success","data":{"state":"accepted","response":original}}),
+        ),
+        (
+            subject,
+            session,
+            "2004",
+            json!({"status":"fail","data":{"request":"conflict"}}),
+        ),
+        (
+            stranger,
+            other_session,
+            "2003",
+            json!({"status":"success","data":{"state":"unknown","response":null}}),
+        ),
+    ] {
+        assert_eq!(
+            c.query_one(sql, &[&user, &login, &request, &pool, &product, &price])
+                .await?
+                .get::<_, Value>(0),
+            expected
+        );
+    }
     Ok(())
 }

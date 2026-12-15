@@ -223,6 +223,7 @@ def run_command_spec(spec: CommandSpec) -> dict[str, Any]:
     env = os.environ.copy()
     env.setdefault("CARGO_TARGET_DIR", str(ROOT / "services" / "application" / "target"))
     env.update(spec.env_extra)
+    print(f"Running {spec.label}", file=sys.stderr, flush=True)
     started = time.monotonic()
     proc = subprocess.run(
         list(spec.args),
@@ -242,6 +243,7 @@ def run_command_spec(spec: CommandSpec) -> dict[str, Any]:
         status = "unknown"
     else:
         status = "passing"
+    print(f"{spec.label}: {status} ({elapsed_ms / 1000:.1f}s)", file=sys.stderr, flush=True)
     tail_lines = [line for line in combined.splitlines() if line.strip()][-8:]
     return {
         "kind": spec.kind,
@@ -440,16 +442,6 @@ def write_domain_badges(report: dict[str, Any], badges_dir: Path) -> dict[str, A
             is_error=domain["localStatus"] == "failing",
             aria_label=lb.get("ariaLabel"),
         )
-        live_b = domain["liveBadge"]
-        endpoints[f"{slug}-live"] = badge_svg.write_badge(
-            badges_dir,
-            f"health-{slug}-live",
-            live_b["label"],
-            live_b["message"],
-            live_b["color"],
-            is_error=False,
-            aria_label=live_b.get("ariaLabel"),
-        )
 
     bench_report = report.get("rulesBenchmarks")
     if isinstance(bench_report, dict):
@@ -499,7 +491,7 @@ def main() -> int:
         for spec in selected
     ]
     benchmark_report = (
-        None if args.skip_benchmarks else rules_benchmarks.evaluate_benchmarks()
+        None if args.skip_benchmarks else rules_benchmarks.evaluate_benchmarks(run_card_cases=True)
     )
 
     report: dict[str, Any] = {

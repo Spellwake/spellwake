@@ -508,6 +508,7 @@ fn reply(fixture: &Fixture, history: &History, value: &DecisionReply) -> Result<
             choice: match v {
                 MulliganChoice::Keep => "keep",
                 MulliganChoice::Mulligan => "mulligan",
+                MulliganChoice::ExileHandAndDraw => "exile-hand-and-draw",
             },
         },
         DecisionReply::DeclareBandedAttackers { .. } => {
@@ -572,6 +573,9 @@ fn reply(fixture: &Fixture, history: &History, value: &DecisionReply) -> Result<
         }
         DecisionReply::OptionIndex(_) => {
             return Err("historical scope excludes option-index selection".into());
+        }
+        DecisionReply::TriggerSlotTargets { .. } => {
+            return Err("historical scope excludes multi-target slot replies".into());
         }
         DecisionReply::UntapKeepTapped(_) | DecisionReply::OpeningBattlefield(_) => {
             return Err(
@@ -643,6 +647,10 @@ pub(super) fn input(
         basis: observed_basis,
         actor: value.actor.0,
         command: match &value.command {
+            #[cfg(debug_assertions)]
+            GameCommand::Developer(_) => {
+                return Err("ordinary predecessor projection excludes developer actions".into());
+            }
             GameCommand::ActivateWithCostObjects { .. }
             | GameCommand::ActivateEmblem { .. }
             | GameCommand::ActivatePermanentTargets { .. }
@@ -659,6 +667,7 @@ pub(super) fn input(
             }
             GameCommand::Foretell { .. }
             | GameCommand::Suspend { .. }
+            | GameCommand::DiscardSpecialAction { .. }
             | GameCommand::Plot { .. }
             | GameCommand::CastWithResources { .. } => {
                 return Err(
@@ -690,7 +699,9 @@ pub(super) fn input(
             }
             GameCommand::Ninjutsu { .. }
             | GameCommand::Transmute { .. }
-            | GameCommand::Cycle { .. } => {
+            | GameCommand::Augment { .. }
+            | GameCommand::Cycle { .. }
+            | GameCommand::CycleWithX { .. } => {
                 return Err("ordinary predecessor projection excludes cycling".into());
             }
             GameCommand::Concede => {
@@ -732,6 +743,15 @@ pub(super) fn input(
                 target: target(fixture, history, *t)?,
                 payment: p.as_ref().map(payment),
             },
+            GameCommand::ActivateSlotTargets { .. } => {
+                return Err("historical scope excludes multi-target slot activations".into());
+            }
+            GameCommand::PayToIgnoreStatic { .. } => {
+                return Err("historical scope excludes pay-to-ignore static actions".into());
+            }
+            GameCommand::RevealCompanion { .. } | GameCommand::CompanionPutIntoHand { .. } => {
+                return Err("historical scope excludes companion actions".into());
+            }
             GameCommand::Reply { decision, choice } => CommandView::Reply {
                 decision: decision.0.to_string(),
                 choice: reply(fixture, history, choice)?,
@@ -1235,7 +1255,8 @@ fn decision(
                     count: *count,
                     exact_hand: refs(hand)?,
                 },
-                OpeningDecision::PregameBattlefield { .. } => {
+                OpeningDecision::PregameBattlefield { .. }
+                | OpeningDecision::PregameExile { .. } => {
                     return Err("historical scope excludes pregame battlefield choices".into());
                 }
             },
@@ -1510,6 +1531,8 @@ pub(super) fn header(
                 ("stack", 0),
                 ("exile", 0),
                 ("command", 0),
+                ("ante", 0),
+                ("absolutely-removed", 0),
             ]),
         );
     }
@@ -1522,6 +1545,9 @@ pub(super) fn header(
             ObjectZone::Stack => "stack",
             ObjectZone::Exile => "exile",
             ObjectZone::Command => "command",
+            ObjectZone::OutsideTheGame(_) => "outside-the-game",
+            ObjectZone::Ante => "ante",
+            ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "absolutely-removed",
         };
         *counts
             .get_mut(&card.owner().0)
@@ -1906,14 +1932,14 @@ fn interaction_program(program: &spellwake_engine::program::Program) -> bool {
         ProgramKind::Spell(spell)
             if program.has_type(CardType::Instant) || program.has_type(CardType::Sorcery) =>
         {
-            match (spell.body.target, spell.body.instructions.as_slice()) {
+            match (&spell.body.target, spell.body.instructions.as_slice()) {
                 (
                     BodyTarget::Object {
                         zone: TargetZone::Battlefield,
                         filter,
                     },
                     [Instruction::ZoneOp(spec)],
-                ) if filter == ObjectFilter::creature()
+                ) if *filter == ObjectFilter::creature()
                     && matches!(spec.source, spellwake_engine::toolbox::ObjectQuery::Targets)
                     && matches!(
                         spec.selection,
@@ -1930,7 +1956,7 @@ fn interaction_program(program: &spellwake_engine::program::Program) -> bool {
                         include_abilities: false,
                     },
                     [Instruction::StackOp(spec)],
-                ) if filter == spellwake_engine::program::SpellFilter::any()
+                ) if *filter == spellwake_engine::program::SpellFilter::any()
                     && **spec
                         == spellwake_engine::toolbox::StackOpSpec::counter_targeted(
                             spellwake_engine::toolbox::CounterDestination::Graveyard,
@@ -2309,8 +2335,8 @@ mod tests {
                     spellwake_engine::program::ObjectFilter::self_object(),
                 ),
                 body: ExecutableBody::new(
-                    target,
-                    vec![match target {
+                    target.clone(),
+                    vec![match &target {
                         BodyTarget::None => Instruction::DrawCards(Box::new(
                             spellwake_engine::toolbox::DrawCardsSpec::simple(
                                 spellwake_engine::toolbox::PlayerSelector::Resolving(
@@ -2330,7 +2356,7 @@ mod tests {
                         BodyTarget::Object {
                             zone: spellwake_engine::program::TargetZone::Battlefield,
                             filter,
-                        } if filter == spellwake_engine::program::ObjectFilter::creature() => {
+                        } if *filter == spellwake_engine::program::ObjectFilter::creature() => {
                             Instruction::DealDamage(Box::new(
                                 spellwake_engine::toolbox::DealDamageSpec {
                                     source:
@@ -2340,7 +2366,7 @@ mod tests {
                                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                                         spellwake_engine::program::ValueExpr::literal(1),
                                     ),
-                                    exile_if_dies: false,
+                                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                                 },
                             ))
                         }

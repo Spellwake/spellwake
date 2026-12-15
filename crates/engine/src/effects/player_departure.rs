@@ -170,7 +170,7 @@ impl EffectWindow {
             }
             ended_control_effects.extend(expired);
         };
-        let exile = evaluated
+        let mut exile = evaluated
             .objects
             .values()
             .filter(|object| {
@@ -188,6 +188,55 @@ impl EffectWindow {
             })
             .map(|object| (object.object, ObjectDestination::Exile))
             .collect::<Vec<_>>();
+        // CR 800.4a + CR 702.26b: Phased-out permanents are omitted from `evaluated.objects`
+        // while phased out, yet any phased-out permanent still controlled by a departing player
+        // after their control effects end must be exiled (clearing its phased-out status).
+        let mut phased_exile_ids = Vec::new();
+        let mut surviving_phased_under_departed: Vec<(ObjectId, SeatId)> = Vec::new();
+        for card in self.window.cards().physical_objects() {
+            if card.zone() == ObjectZone::Battlefield
+                && let Some(phased_seat) = self.window.cards().phased_out_under(card.id())
+                && !exile.iter().any(|(id, _)| *id == card.id())
+            {
+                let effective_ctrl = card
+                    .default_controller()
+                    .map(|default_ctrl| {
+                        self.characteristics
+                            .resolved_controller_for_phased_out(card.id(), default_ctrl)
+                    })
+                    .or_else(|| card.controller());
+                if effective_ctrl.is_some_and(|seat| players.contains(&seat)) {
+                    phased_exile_ids.push(card.id());
+                    exile.push((card.id(), ObjectDestination::Exile));
+                } else if players.contains(&phased_seat)
+                    && let Some(surviving_ctrl) = effective_ctrl
+                {
+                    surviving_phased_under_departed.push((card.id(), surviving_ctrl));
+                }
+            }
+        }
+        // CR 702.26g vs CR 702.26n: Directly phased-out permanents controlled by a surviving
+        // player remain phased out until the departing player's next turn slot (CR 702.26n).
+        // Only indirectly phased-out attachments whose phased-out host is being exiled right now
+        // are reassigned to phase in on their surviving controller's next untap step (CR 702.26g).
+        let surviving_phased_reassign: BTreeMap<ObjectId, SeatId> = surviving_phased_under_departed
+            .into_iter()
+            .filter(|(att_id, _)| {
+                matches!(
+                    self.characteristics.attachments.get(att_id),
+                    Some(crate::targets::TargetRef::Object(host_id))
+                        if phased_exile_ids.contains(host_id)
+                )
+            })
+            .collect();
+        if !phased_exile_ids.is_empty() {
+            self.window.phase_in(&phased_exile_ids)?;
+        }
+        if !surviving_phased_reassign.is_empty() {
+            self.window
+                .reassign_phased_out_under(&surviving_phased_reassign)?;
+        }
+        let phased_exile_set: BTreeSet<ObjectId> = phased_exile_ids.into_iter().collect();
         let exile = self.window.remove_departed_players(players, &exile)?;
         self.prune_payloads();
 
@@ -231,6 +280,9 @@ impl EffectWindow {
                     }
                 }));
                 for change in &exile {
+                    if phased_exile_set.contains(&change.before.id()) {
+                        continue;
+                    }
                     occurrences.push(zone_occurrence_at(
                         previous,
                         current,

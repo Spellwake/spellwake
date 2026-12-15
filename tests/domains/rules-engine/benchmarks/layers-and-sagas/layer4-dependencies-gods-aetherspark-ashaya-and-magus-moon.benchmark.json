@@ -3,8 +3,12 @@
   "id": "layers-and-sagas/layer4-dependencies-gods-aetherspark-ashaya-and-magus-moon",
   "title": "Layer 4 dependencies and type rules: Ephara vs Humility + typeless mutated permanent, March of the Machines + The Aetherspark (CR 205.1b), Valkyrie's Call + Sleek Schooner Crew dependency (CR 613.8a), Ashaya + Darksteel Mutation, and Magus of the Moon + Imprisoned in the Moon",
   "category": "layers-and-sagas",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -1103,9 +1107,9 @@
         {
           "step": 13,
           "action": {
-            "kind": "resolve-all",
+            "kind": "resolve-top",
             "actor": "game",
-            "description": "Archetype of Courage dies; Player B's Grizzly Bears remains 5/2 WITHOUT first strike because Sure Strike's first-strike grant did not apply when it resolved (CR 113.11)."
+            "description": "Murder #3 resolves and Archetype of Courage dies (before Valkyrie's Call's trigger resolves); Player B's Grizzly Bears remains 5/2 WITHOUT first strike because Sure Strike's first-strike grant did not apply when it resolved (CR 113.11)."
           },
           "checkpoint": {
             "id": "sure-strike-first-strike-absent-even-after-archetype-leaves",

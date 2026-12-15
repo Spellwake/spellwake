@@ -1,0 +1,1452 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/wave8-kic-layers-copy-timestamps-and-stickers",
+  "title": "Wave 8 KIC Layers & Stickers: Kudo Copy Layer, Weatherlight+Dress Down, Toph+Lattice+Zhao, Maze's End Stickers, Paradigm+Stickers",
+  "category": "layers-and-sagas",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "123.5",
+        "summary": "Stickers remain on an object as it moves between public zones."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1a copy effects apply before Layer 4 type changes and Layer 7b P/T setting."
+      },
+      {
+        "rule": "613.1c",
+        "summary": "Layer 3 text-changing effects (including name stickers) apply after Layer 1 copy effects."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 type-changing effects apply in dependency or timestamp order."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 ability removal applies after Layer 4 and does not restart layer evaluation."
+      },
+      {
+        "rule": "702.192a",
+        "summary": "Paradigm tracks first resolution per exact spell name."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Layer 3 name stickers are not copiable values."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #11 hJNghwq7Fxo-02, #12 hJNghwq7Fxo-03, #14 TaVUtYqMlmY-01, #76 aVvoUs0qHew-01, #46/#50/#52 y4CcEui3EUM-01 & A4ZRjQFQ2lw-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect, weatherlight-compleated-layer4-creature-survives-dress-down-layer6, toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain, mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win, paradigm-name-sticker-and-reverberate-two-distinct-paradigms."
+  },
+  "required_capabilities": [
+    "layers.layer1-copy-blocks-later-layers",
+    "layers.layer4-dependency-chain",
+    "layers.layer4-survives-layer6-no-reeval",
+    "paradigm.name-sticker-distinct-resolutions",
+    "stickers.layer3-after-layer1-copy"
+  ],
+  "cards": {
+    "kudo": {
+      "name": "Kudo, King Among Bears",
+      "oracle_id": "070d22cf-2eed-4d04-b932-4b8339ea9b7a",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Bear",
+      "oracle_text": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "true_polymorph": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "weatherlight": {
+      "name": "Weatherlight Compleated",
+      "oracle_id": "060a7d77-61a8-4964-8fb6-35bd9a999517",
+      "mana_cost": "{2}",
+      "type_line": "Legendary Artifact — Vehicle",
+      "oracle_text": "Flying\nAs long as Weatherlight Compleated has four or more phyresis counters on it, it's a Phyrexian creature in addition to its other types.\nWhenever a creature you control dies, put a phyresis counter on Weatherlight Compleated. Then draw a card if it has seven or more phyresis counters on it. If it doesn't, scry 1.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "toph": {
+      "name": "Toph, the First Metalbender",
+      "oracle_id": "fbfef028-b10c-4ade-9503-d9af5b0c211b",
+      "mana_cost": "{1}{R}{G}{W}",
+      "type_line": "Legendary Creature — Human Warrior Ally",
+      "oracle_text": "Nontoken artifacts you control are lands in addition to their other types. (They don't gain the ability to {T} for mana.)\nAt the beginning of your end step, earthbend 2. (Target land you control becomes a 0/0 creature with haste that's still a land. Put two +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "lattice": {
+      "name": "Mycosynth Lattice",
+      "oracle_id": "ae1f2ab5-c6a5-4d49-a746-3cb4668bf805",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "All permanents are artifacts in addition to their other types.\nAll cards that aren't on the battlefield, spells, and permanents are colorless.\nPlayers may spend mana as though it were mana of any color."
+    },
+    "zhao": {
+      "name": "Zhao, the Moon Slayer",
+      "oracle_id": "94c64d41-d756-42b6-b0e7-0a351d64a68c",
+      "mana_cost": "{1}{R}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Menace\nNonbasic lands enter tapped.\n{7}: Put a conqueror counter on Zhao.\nAs long as Zhao has a conqueror counter on him, nonbasic lands are Mountains. (They lose all other land types and abilities and have \"{T}: Add {R}.\")",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "mazes_end": {
+      "name": "Maze's End",
+      "oracle_id": "49479778-c4c0-43ba-a7b7-45f00d067462",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {C}.\n{3}, {T}, Return this land to its owner's hand: Search your library for a Gate card, put it onto the battlefield, then shuffle. If you control ten or more Gates with different names, you win the game."
+    },
+    "safehouse": {
+      "name": "Mirran Safehouse",
+      "oracle_id": "08826de5-a2d7-4732-a5f7-f580507a7844",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is on the battlefield, it has all activated abilities of all land cards in all graveyards."
+    },
+    "mirage_mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "baldurs_gate": {
+      "name": "Baldur's Gate",
+      "oracle_id": "da307ea2-4df7-4d6b-be0f-9dc6ac93db61",
+      "mana_cost": "",
+      "type_line": "Legendary Land — Gate",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: Add X mana of any one color, where X is the number of other Gates you control."
+    },
+    "baaallerina": {
+      "name": "Baaallerina",
+      "oracle_id": "3bf3e503-0628-4550-84a9-7c1dd0a97457",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Sheep Performer",
+      "oracle_text": "Flying\nWhen this creature enters, you may put a name sticker on a nonland permanent you own.\n{2}{U}: Another target creature with a name sticker on it gains flying until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "azorius_gate": {
+      "name": "Azorius Guildgate",
+      "oracle_id": "ad1712d8-809f-410c-8b91-ffe6fb8a69a1",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {W} or {U}."
+    },
+    "boros_gate": {
+      "name": "Boros Guildgate",
+      "oracle_id": "73c423b7-cab8-4e69-8070-9edbf96a6c2c",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {R} or {W}."
+    },
+    "dimir_gate": {
+      "name": "Dimir Guildgate",
+      "oracle_id": "52d14717-0cbc-4d7e-b546-54ea91580338",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {B}."
+    },
+    "golgari_gate": {
+      "name": "Golgari Guildgate",
+      "oracle_id": "fa2da325-6859-45bb-b185-35526b01bcc1",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {B} or {G}."
+    },
+    "gruul_gate": {
+      "name": "Gruul Guildgate",
+      "oracle_id": "d38476e9-2e47-4c0c-8129-483c0bd09ec0",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {R} or {G}."
+    },
+    "izzet_gate": {
+      "name": "Izzet Guildgate",
+      "oracle_id": "bf75a3d1-f184-4b48-a913-21caee1db084",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {U} or {R}."
+    },
+    "orzhov_gate": {
+      "name": "Orzhov Guildgate",
+      "oracle_id": "57b37df5-fee4-4720-931f-f0cb0a8b338c",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {W} or {B}."
+    },
+    "selesnya_gate": {
+      "name": "Selesnya Guildgate",
+      "oracle_id": "75b235d3-595a-4859-be45-9559d8445db5",
+      "mana_cost": "",
+      "type_line": "Land — Gate",
+      "oracle_text": "This land enters tapped.\n{T}: Add {G} or {W}."
+    },
+    "scroll_of_fate": {
+      "name": "Scroll of Fate",
+      "oracle_id": "c15c13d2-8db9-4801-a1f0-f087f2551c92",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Manifest a card from your hand. (Put that card onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)"
+    },
+    "decorum": {
+      "name": "Decorum Dissertation",
+      "oracle_id": "f4c57454-d36f-4f38-b7ac-76477a516c3e",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Target player draws two cards and loses 2 life.\nParadigm (Then exile this spell. After you first resolve a spell with this name, you may cast a copy of it from exile without paying its mana cost at the beginning of each of your first main phases.)"
+    },
+    "iroh_lotus": {
+      "name": "Iroh, Grand Lotus",
+      "oracle_id": "ee8e6ef3-eb96-48bd-8619-8a9112b3d4f0",
+      "mana_cost": "{3}{G}{U}{R}",
+      "type_line": "Legendary Creature — Human Noble Ally",
+      "oracle_text": "Firebending 2\nDuring your turn, each non-Lesson instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost. (You may cast a card from your graveyard for its flashback cost. Then exile it.)\nDuring your turn, each Lesson card in your graveyard has flashback {1}.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "reverberate": {
+      "name": "Reverberate",
+      "oracle_id": "a1f55890-31c5-4ed4-a2cd-7a4a9f05f8ca",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect",
+      "name": "Layer 1 copy effect turning Kudo into Grizzly Bears prevents its Layer 4/7b Bear effect from ever starting",
+      "summary": "Unlike Layer 6 ability removal (Dress Down), turning Kudo, King Among Bears into a copy of Grizzly Bears in Layer 1 via True Polymorph removes Kudo's static ability before Layer 4 begins, so Hill Giant remains a 3/3 Giant rather than a 2/2 Bear.",
+      "rules": [
+        "613.1a",
+        "613.1d",
+        "613.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kudo",
+            "card": "kudo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "poly",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "poly",
+            "targets": [
+              "kudo",
+              "bears"
+            ],
+            "description": "Player A casts True Polymorph making Kudo a copy of Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "True Polymorph resolves."
+          },
+          "checkpoint": {
+            "id": "giant-stays-3-3-giant",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "kudo",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "giant",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "giant",
+                "subtypes": [
+                  "Giant"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kudo-copied-by-grizzly-bears-prevents-layer4-and-7b-effect",
+          "rules": [
+            "613.1a",
+            "613.1d",
+            "613.4b"
+          ],
+          "description": "Unlike Layer 6 ability removal (Dress Down), turning Kudo, King Among Bears into a copy of Grizzly Bears in Layer 1 via True Polymorph removes Kudo's static ability before Layer 4 begins, so Hill Giant remains a 3/3 Giant rather than a 2/2 Bear."
+        }
+      ]
+    },
+    {
+      "id": "weatherlight-compleated-layer4-creature-survives-dress-down-layer6",
+      "name": "Weatherlight Compleated with 4 phyresis counters remains a 5/5 Phyrexian creature under Dress Down without reevaluation",
+      "summary": "Weatherlight Compleated's Layer 4 static ability animates it into a Phyrexian creature when it has 4+ phyresis counters. Dress Down removes its abilities in Layer 6, but layer evaluation does not restart, so Weatherlight remains a 5/5 Phyrexian artifact creature without flying.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "613.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wl",
+            "card": "weatherlight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "phyresis": 4
+            }
+          },
+          {
+            "alias": "dd",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "dd",
+            "description": "Player B flashes in Dress Down."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dress Down resolves."
+          },
+          "checkpoint": {
+            "id": "weatherlight-still-5-5-creature-no-flying",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "wl",
+                "types": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "wl",
+                "subtypes": [
+                  "Phyrexian",
+                  "Vehicle"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "wl",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "wl",
+                "abilities": [
+                  "Flying"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "weatherlight-compleated-layer4-creature-survives-dress-down-layer6",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.6"
+          ],
+          "description": "Weatherlight Compleated's Layer 4 static ability animates it into a Phyrexian creature when it has 4+ phyresis counters. Dress Down removes its abilities in Layer 6, but layer evaluation does not restart, so Weatherlight remains a 5/5 Phyrexian artifact creature without flying."
+        }
+      ]
+    },
+    {
+      "id": "toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain",
+      "name": "Layer 4 dependency chain orders Lattice -> Toph -> Zhao so nonbasic artifact lands become Mountains",
+      "summary": "With Zhao (conqueror counter), Toph, and Mycosynth Lattice on board, Lattice applies first (everything becomes artifacts), then Toph (nontoken artifacts controlled by Toph's controller become lands), then Zhao (nonbasic lands become Mountains, stripping abilities and granting {T}: Add {R}).",
+      "rules": [
+        "613.1d",
+        "613.8a",
+        "305.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zhao",
+            "card": "zhao",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "conqueror": 1
+            }
+          },
+          {
+            "alias": "toph",
+            "card": "toph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lattice",
+            "card": "lattice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Evaluate Layer 4 dependency chain Lattice -> Toph -> Zhao."
+          },
+          "checkpoint": {
+            "id": "sol-ring-and-zhao-are-artifact-land-mountains",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "ring",
+                "types": [
+                  "Artifact",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "ring",
+                "subtypes": [
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "zhao",
+                "types": [
+                  "Artifact",
+                  "Creature",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "zhao",
+                "subtypes": [
+                  "Human",
+                  "Soldier",
+                  "Mountain"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "zhao",
+                "abilities": [
+                  "Menace"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "toph-mycosynth-lattice-zhao-conqueror-layer4-dependency-chain",
+          "rules": [
+            "613.1d",
+            "613.8a",
+            "305.7"
+          ],
+          "description": "With Zhao (conqueror counter), Toph, and Mycosynth Lattice on board, Lattice applies first (everything becomes artifacts), then Toph (nontoken artifacts controlled by Toph's controller become lands), then Zhao (nonbasic lands become Mountains, stripping abilities and granting {T}: Add {R})."
+        }
+      ]
+    },
+    {
+      "id": "mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win",
+      "name": "Layer 3 name stickers apply after Mirage Mirror copies Baldur's Gate, giving 10 uniquely named Gates for Mirran Safehouse + Maze's End win",
+      "summary": "Player A controls 7 distinct Guildgates, Baldur's Gate (8th), Mirran Safehouse (borrowing Maze's End from graveyard), and two Mirage Mirrors that receive distinct name stickers before copying Baldur's Gate. Because Layer 3 name stickers apply after Layer 1 copy effects, Player A controls 10 differently named Gates and wins via Maze's End's borrowed activation.",
+      "rules": [
+        "123.6",
+        "613.1a",
+        "613.1c",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "g1",
+            "card": "azorius_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g2",
+            "card": "boros_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g3",
+            "card": "dimir_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g4",
+            "card": "golgari_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g5",
+            "card": "gruul_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g6",
+            "card": "izzet_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g7",
+            "card": "orzhov_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bgate",
+            "card": "baldurs_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "g_lib",
+            "card": "selesnya_gate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "mazes",
+            "card": "mazes_end",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "safehouse",
+            "card": "safehouse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "m1",
+            "card": "mirage_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m2",
+            "card": "mirage_mirror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "baa1",
+            "card": "baaallerina",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "baa2",
+            "card": "baaallerina",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u10",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u11",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u12",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u13",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u14",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u15",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u16",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u17",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u18",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "baa1",
+            "description": "Player A casts first Baaallerina; its ETB puts the 'Ancestral' name sticker on m1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "m1 gets a name sticker."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "baa2",
+            "description": "Player A casts second Baaallerina; its ETB puts the 'Goblin' name sticker on m2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "m2 gets a second distinct name sticker."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "m1",
+            "target": "bgate",
+            "description": "Player A activates m1 copying Baldur's Gate."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "m1 becomes a Gate with its Layer 3 name sticker."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "m2",
+            "target": "bgate",
+            "description": "Player A activates m2 copying Baldur's Gate."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "m2 becomes a Gate with its distinct Layer 3 name sticker."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "safehouse",
+            "description": "Player A casts Mirran Safehouse so it enters untapped with Maze's End's borrowed ability."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirran Safehouse enters untapped."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "safehouse",
+            "ability": "mazes-end-search",
+            "description": "Player A activates Mirran Safehouse's borrowed Maze's End ability ({3}, {T}, return to hand) with 10+ differently named Gates."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Borrowed Maze's End ability resolves and sees 10+ differently named Gates."
+          },
+          "checkpoint": {
+            "id": "player-a-wins-via-10-gates",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "A-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mazes-end-mirran-safehouse-mirage-mirror-name-stickers-win",
+          "rules": [
+            "123.6",
+            "613.1a",
+            "613.1c",
+            "707.2"
+          ],
+          "description": "Player A controls 7 distinct Guildgates, Baldur's Gate (8th), Mirran Safehouse (borrowing Maze's End from graveyard), and two Mirage Mirrors that receive distinct name stickers before copying Baldur's Gate. Because Layer 3 name stickers apply after Layer 1 copy effects, Player A controls 10 differently named Gates and wins via Maze's End's borrowed activation."
+        }
+      ]
+    },
+    {
+      "id": "paradigm-name-sticker-and-reverberate-two-distinct-paradigms",
+      "name": "Name-stickered Paradigm spell copied by Reverberate resolves under two distinct names, creating two Paradigm triggers",
+      "summary": "Scroll of Fate manifests Decorum Dissertation, Baaallerina puts a name sticker on it, Murder kills it (retaining the sticker per CR 123.5), Iroh flashes it back, and Reverberate copies it. Under CR 707.2 the Reverberate copy has base name 'Decorum Dissertation' while the original has the stickered name, so BOTH establish separate Paradigm delayed triggers under CR 702.192a.",
+      "rules": [
+        "123.5",
+        "613.1c",
+        "702.192a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "scroll",
+            "card": "scroll_of_fate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "iroh",
+            "card": "iroh_lotus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "decorum",
+            "card": "decorum",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "baa",
+            "card": "baaallerina",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reverb",
+            "card": "reverberate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib10",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "blib1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "blib2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scroll",
+            "description": "Player A activates Scroll of Fate to manifest Decorum Dissertation from hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Decorum Dissertation is manifested face down."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "baa",
+            "description": "Player A casts Baaallerina putting the 'Ancestral' name sticker onto manifested decorum."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Face-down Decorum Dissertation receives the 'Ancestral' name sticker."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "decorum",
+            "description": "Player A casts Murder destroying manifested Decorum Dissertation; sticker persists into graveyard (CR 123.5)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stickered Decorum Dissertation goes to graveyard as 'Ancestral Decorum Dissertation'."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "decorum",
+            "target": "A",
+            "cast_mode": "flashback",
+            "description": "Player A flashes back stickered Decorum Dissertation for {1} via Iroh, Grand Lotus, targeting Player A."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reverb",
+            "target": "decorum",
+            "description": "Player A casts Reverberate copying stickered Decorum Dissertation (copy has base name 'Decorum Dissertation' per CR 707.2)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both the base-named copy and the stickered original resolve, each establishing a distinct Paradigm delayed trigger (Player A loses 4 life -> 16)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player B's turn."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's next turn."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter Player A's Precombat Main where BOTH Paradigm triggers fire."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "A",
+            "description": "Both Paradigm triggers resolve and cast two copies of Decorum Dissertation targeting Player A (losing 4 more life -> 12)."
+          },
+          "checkpoint": {
+            "id": "two-paradigm-triggers-both-fired",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 12
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "paradigm-name-sticker-and-reverberate-two-distinct-paradigms",
+          "rules": [
+            "123.5",
+            "613.1c",
+            "702.192a",
+            "707.2"
+          ],
+          "description": "Scroll of Fate manifests Decorum Dissertation, Baaallerina puts a name sticker on it, Murder kills it (retaining the sticker per CR 123.5), Iroh flashes it back, and Reverberate copies it. Under CR 707.2 the Reverberate copy has base name 'Decorum Dissertation' while the original has the stickered name, so BOTH establish separate Paradigm delayed triggers under CR 702.192a."
+        }
+      ]
+    }
+  ]
+}

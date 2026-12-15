@@ -13,6 +13,7 @@ import {
   writePatreonLink,
   type PatreonReturn,
 } from "../data/patreon-link";
+import { parsePatreonTier, type PatreonTier } from "@spellwake/rank-emblem/spec";
 import { failed, succeeded, type Outcome } from "../decks/deck-sources";
 import type { AccountSettingsSource, PatreonLink } from "./account-sources";
 import type { RegisteredSession } from "./connected-account";
@@ -67,6 +68,7 @@ export function usePatreonLink(
 
   const accountPatreon = useQuery({
     queryKey: ["patreon-account-status", owner.accountId, owner.sessionId],
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       const result = await services.api.patreonAccountStatus(
         await ownerBearer(services, owner),
@@ -87,6 +89,7 @@ export function usePatreonLink(
       record?.requestId ?? null,
     ],
     enabled: record !== null,
+    refetchOnWindowFocus: true,
     queryFn: async ({ signal }) => {
       if (!record) throw new Error("No Patreon link request is saved.");
       const result = await services.api.patreonStatus(
@@ -230,8 +233,25 @@ export function usePatreonLink(
     return failed(FAILED);
   };
 
+  const tierFromRank = (rank: number | null | undefined): PatreonTier | null => {
+    if (!rank || rank <= 0) return null;
+    if (rank >= 5) return "benefactor";
+    if (rank === 4) return "archmage";
+    if (rank === 3) return "mage";
+    if (rank === 2) return "adept";
+    return "initiate";
+  };
+  const tier: PatreonTier | null =
+    link === "active"
+      ? (parsePatreonTier(accountPatreon.data?.tier?.name) ??
+        tierFromRank(accountPatreon.data?.tier?.rank) ??
+        parsePatreonTier(profile.data?.supporterTier) ??
+        "initiate")
+      : null;
+
   return {
     link,
+    tier,
     connect:
       canLink && (link === "unknown" || link === "unlinked") ? connect : null,
     manage: isTauri()

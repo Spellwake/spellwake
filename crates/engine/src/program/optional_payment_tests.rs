@@ -261,20 +261,23 @@ fn spell_controller_requires_single_spell_and_consumes_the_target() {
     ] {
         assert_eq!(
             check(
-                target,
+                target.clone(),
                 vec![optional(ResolvingPlayer::TargetSpellController), gain()]
             ),
             Ok(())
         );
         assert_eq!(
             check(
-                target,
+                target.clone(),
                 vec![offer(ResolvingPlayer::TargetSpellController, 1, 1)]
             ),
             Ok(())
         );
         assert_eq!(
-            check(target, vec![offer(ResolvingPlayer::Controller, 1, 1)]),
+            check(
+                target.clone(),
+                vec![offer(ResolvingPlayer::Controller, 1, 1)]
+            ),
             Err(DefinitionError::PhantomTarget)
         );
     }
@@ -290,7 +293,7 @@ fn spell_controller_requires_single_spell_and_consumes_the_target() {
             vec![offer(ResolvingPlayer::TargetSpellController, 1, 1)],
         ] {
             assert_eq!(
-                check(target, instructions),
+                check(target.clone(), instructions),
                 Err(DefinitionError::ResolvingPlayerTarget)
             );
         }

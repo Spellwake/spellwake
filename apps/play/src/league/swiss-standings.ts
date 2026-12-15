@@ -113,56 +113,56 @@ export function describeEventEntry(tier: LimitedEventTier): EventEntryBadge {
     case "open_free":
       return {
         entryLabel: "Free (Open Play)",
-        sinkLabel: "No fee",
+        sinkLabel: "",
         maturityRequired: false,
         keepsCards: false,
       };
     case "new_player_phantom_draft":
       return {
-        entryLabel: "500 coins (New Player Phantom)",
-        sinkLabel: "75 coin burn (15%)",
+        entryLabel: "500 (New Player Phantom)",
+        sinkLabel: "",
         maturityRequired: false,
         keepsCards: false,
       };
     case "collection_phantom_draft":
       return {
-        entryLabel: "1,500 coins (Phantom Draft)",
-        sinkLabel: "225 coin burn (15%)",
+        entryLabel: "1,500 (Phantom Draft)",
+        sinkLabel: "",
         maturityRequired: true,
         keepsCards: false,
       };
     case "collection_phantom_sealed":
       return {
-        entryLabel: "2,000 coins (Phantom Sealed League)",
-        sinkLabel: "300 coin burn (15%)",
+        entryLabel: "2,000 (Phantom Sealed League)",
+        sinkLabel: "",
         maturityRequired: true,
         keepsCards: false,
       };
     case "collection_keeper_draft":
       return {
-        entryLabel: "3 owned packs + 600 coins (Keeper Draft)",
-        sinkLabel: "200 coin burn",
+        entryLabel: "3 packs + 600 (Keeper Draft)",
+        sinkLabel: "+200 bonus / player",
         maturityRequired: true,
         keepsCards: true,
       };
     case "collection_keeper_sealed":
       return {
-        entryLabel: "6 owned packs + 600 coins (Keeper Sealed)",
-        sinkLabel: "200 coin burn",
+        entryLabel: "6 packs + 600 (Keeper Sealed)",
+        sinkLabel: "+250 bonus / player",
         maturityRequired: true,
         keepsCards: true,
       };
     case "weekly_swiss_open":
       return {
         entryLabel: "Free (Open Play Swiss)",
-        sinkLabel: "No fee",
+        sinkLabel: "",
         maturityRequired: false,
         keepsCards: false,
       };
     case "weekly_swiss_collection":
       return {
-        entryLabel: "500 coins (Collection Swiss)",
-        sinkLabel: "75 coin burn (15%)",
+        entryLabel: "500 (Collection Swiss)",
+        sinkLabel: "+150 bonus / player",
         maturityRequired: true,
         keepsCards: false,
       };
