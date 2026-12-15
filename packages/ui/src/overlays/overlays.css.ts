@@ -69,6 +69,7 @@ export const item = style({
   color: "inherit",
   font: "inherit",
   textAlign: "start",
+  textDecoration: "none",
   outline: "none",
   cursor: "pointer",
   selectors: {
@@ -112,6 +113,19 @@ export const leading = style({
 });
 
 globalStyle(`${leading} > svg`, { width: 20, height: 20, strokeWidth: 1.75 });
+
+export const trailing = style({
+  marginLeft: "auto",
+  paddingLeft: 8,
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  flexShrink: 0,
+  color: t.color.muted,
+  opacity: 0.72,
+});
+
+globalStyle(`${trailing} > svg`, { width: 15, height: 15 });
 
 export const detail = style({
   display: "block",

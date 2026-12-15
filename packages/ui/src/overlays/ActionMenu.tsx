@@ -14,6 +14,10 @@ export interface MenuCommand {
   id: string;
   label: string;
   leading?: ReactNode;
+  /** Optional trailing glyph (e.g. external-link arrow) aligned at the far right of the menu item. */
+  trailing?: ReactNode;
+  /** When set, renders the menu item as a new-tab anchor (`target="_blank" rel="noopener noreferrer"`). */
+  href?: string;
   detail?: string;
   danger?: boolean;
   disabled?: boolean;
@@ -80,49 +84,74 @@ export function ActionMenu({
           className={[s.menu, className].join(" ")}
         >
           <div className={s.scrollArea}>
-            {commands.map((command) => (
-              <Fragment key={command.id}>
-                {command.dividerBefore && (
-                  <Menu.Separator asChild>
-                    <hr className={s.divider} />
-                  </Menu.Separator>
-                )}
-                <Menu.Item
-                  asChild
-                  disabled={command.disabled}
-                  textValue={command.label}
-                  onSelect={() => onCommand(command.id)}
-                >
-                  <button
-                    type="button"
-                    aria-current={command.current ? "page" : undefined}
-                    className={[s.item, command.danger ? s.danger : ""].join(
-                      " ",
-                    )}
-                  >
-                    {command.leading && (
-                      <span aria-hidden className={s.leading}>
-                        {command.leading}
-                      </span>
-                    )}
-                    <span>
-                      <span className={s.label}>{command.label}</span>
-                      {command.detail && (
-                        <small className={s.detail}>{command.detail}</small>
-                      )}
+            {commands.map((command) => {
+              const itemClass = [s.item, command.danger ? s.danger : ""].join(
+                " ",
+              );
+              const itemBody = (
+                <>
+                  {command.leading && (
+                    <span aria-hidden className={s.leading}>
+                      {command.leading}
                     </span>
-                    {command.badge && (
-                      <span className={s.menuBadge} aria-hidden="true">
-                        {command.badge}
-                      </span>
+                  )}
+                  <span>
+                    <span className={s.label}>{command.label}</span>
+                    {command.detail && (
+                      <small className={s.detail}>{command.detail}</small>
                     )}
-                    {command.hasNotification && (
-                      <NotificationDot size="sm" className={s.menuDot} />
+                  </span>
+                  {command.badge && (
+                    <span className={s.menuBadge} aria-hidden="true">
+                      {command.badge}
+                    </span>
+                  )}
+                  {command.trailing && (
+                    <span aria-hidden="true" className={s.trailing}>
+                      {command.trailing}
+                    </span>
+                  )}
+                  {command.hasNotification && (
+                    <NotificationDot size="sm" className={s.menuDot} />
+                  )}
+                </>
+              );
+              return (
+                <Fragment key={command.id}>
+                  {command.dividerBefore && (
+                    <Menu.Separator asChild>
+                      <hr className={s.divider} />
+                    </Menu.Separator>
+                  )}
+                  <Menu.Item
+                    asChild
+                    disabled={command.disabled}
+                    textValue={command.label}
+                    onSelect={() => onCommand(command.id)}
+                  >
+                    {command.href && !command.disabled ? (
+                      <a
+                        href={command.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-current={command.current ? "page" : undefined}
+                        className={itemClass}
+                      >
+                        {itemBody}
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        aria-current={command.current ? "page" : undefined}
+                        className={itemClass}
+                      >
+                        {itemBody}
+                      </button>
                     )}
-                  </button>
-                </Menu.Item>
-              </Fragment>
-            ))}
+                  </Menu.Item>
+                </Fragment>
+              );
+            })}
           </div>
           <Menu.Arrow asChild width={pointer.base} height={pointer.depth}>
             <svg aria-hidden="true" ref={marker} />

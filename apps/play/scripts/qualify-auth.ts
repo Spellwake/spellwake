@@ -417,6 +417,21 @@ await withPlayE2eRuntime(
             await page.goto(`${runtime.origin}/collection/decks`);
             await page.getByRole("heading", { name: "Goblins" }).waitFor();
             await page.getByRole("button", { name: "Account" }).click();
+            for (const [name, url] of [
+              ["Discord", "https://discord.gg/KBquKDGFuA"],
+              ["Patreon", "https://patreon.spellwake.com/membership"],
+            ] as const) {
+              const item = page.getByRole("menuitem", { name, exact: true });
+              await item.waitFor();
+              const rel = (await item.getAttribute("rel"))?.split(/\s+/);
+              assertCondition(
+                (await item.getAttribute("href")) === url &&
+                  (await item.getAttribute("target")) === "_blank" &&
+                  rel?.includes("noopener") === true &&
+                  rel.includes("noreferrer"),
+                `${name} must open its approved destination in an isolated tab`,
+              );
+            }
             await page.getByRole("menuitem", { name: "Sign out" }).click();
             await page
               .getByRole("heading", { name: "Sign in to Spellwake" })
