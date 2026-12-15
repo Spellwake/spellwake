@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
-  lookupManaSymbolSvg,
+  manaSymbolUrl,
   normalizeManaSymbolToken,
 } from "@spellwake/card-renderer";
 import {
@@ -9,7 +9,7 @@ import {
   tiptapDocToMarkup,
 } from "../../custom-cards/rich-text-markup";
 
-describe("normalizeManaSymbolToken & lookupManaSymbolSvg", () => {
+describe("normalizeManaSymbolToken & manaSymbolUrl", () => {
   it("resolves Phyrexian, dual/hybrid, 2-hybrid, colorless-hybrid, hybrid Phyrexian, and special symbols", () => {
     const tokens = [
       "{W/P}",
@@ -58,7 +58,8 @@ describe("normalizeManaSymbolToken & lookupManaSymbolSvg", () => {
     ];
     for (const token of tokens) {
       expect(normalizeManaSymbolToken(token)).toBe(token);
-      expect(lookupManaSymbolSvg(token)).toContain("<svg");
+      expect(manaSymbolUrl(token)).toStartWith("https://svgs.scryfall.io/card-symbols/");
+      expect(manaSymbolUrl(token)).toEndWith(".svg");
     }
   });
 

@@ -7,7 +7,7 @@
  * live studio previews, 300-DPI exports, and 3D table textures share one exact look.
  */
 
-import { CARD_HEIGHT, CARD_WIDTH, DRAGONFIRE_PATH, type CardFaceFrameInput } from "./card-frame-svg";
+import { CARD_HEIGHT, CARD_WIDTH, type CardFaceFrameInput } from "./card-frame-svg";
 import { markCardFontsLoadedInDom } from "./card-font-metrics";
 import {
   resolveCardFrameSpec,
@@ -273,29 +273,6 @@ function createOffscreenCanvas(width: number, height: number): HTMLCanvasElement
   return canvas;
 }
 
-function builtinWatermark(id: string): HTMLCanvasElement | null {
-  const plate = createOffscreenCanvas(360, 360);
-  const ctx = plate?.getContext("2d");
-  if (!ctx || !plate) return null;
-  ctx.scale(15, 15);
-  if (id === "builtin:flame") {
-    ctx.fill(new Path2D(DRAGONFIRE_PATH), "evenodd");
-  } else {
-    // Arcane Sphere, with a solid core and three intersecting orbits.
-    ctx.translate(12, 12);
-    ctx.beginPath();
-    ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.lineWidth = 1.3;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 10, 4.4, i * Math.PI / 3, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-  }
-  return plate;
-}
-
 // Legacy packs have no dedicated Saga-side or neutral Adventure plates.
 function legacyPlate(rel: string): string | null {
   if (rel.startsWith("nyx/sides/")) return rel.replace("nyx/sides/", "nyx/");
@@ -330,8 +307,6 @@ function collectLayerAssetPaths(layers: readonly CompositorLayer[]): string[] {
       paths.add(layer.leftAsset);
       if (layer.rightAsset) paths.add(layer.rightAsset);
       if (layer.featherMask) paths.add(layer.featherMask);
-    } else if (layer.kind === "watermark") {
-      paths.add(layer.asset);
     }
   }
   return Array.from(paths);
@@ -419,7 +394,6 @@ export function composeResolvedCardFrameCanvas(
     const assetPaths = collectLayerAssetPaths(spec.layers);
     const loadedEntries = await Promise.all(
       assetPaths.map(async (rel) => {
-        if (rel.startsWith("builtin:")) return [rel, builtinWatermark(rel)] as const;
         let image = await loadFrameImage(`${baseUrl}/${rel}`);
         const fallback = !image && legacyPlate(rel);
         if (fallback) {
@@ -772,41 +746,6 @@ export function composeResolvedCardFrameCanvas(
         ctx.drawImage(landscape, 0, 0);
         ctx.restore();
         continue;
-      }
-
-      if (layer.kind === "watermark") {
-        const img = images.get(layer.asset);
-        if (!img) continue;
-        const [dx, dy, dw, dh] = layer.rect;
-        const tintCanvas = createOffscreenCanvas(dw, dh);
-        const tCtx = tintCanvas?.getContext("2d");
-        if (!tintCanvas || !tCtx) continue;
-        tCtx.drawImage(img, 0, 0, dw, dh);
-        tCtx.globalCompositeOperation = "source-in";
-        if (layer.tintRight) {
-          const grad = tCtx.createLinearGradient(0, 0, dw, 0);
-          grad.addColorStop(0, layer.tintLeft);
-          grad.addColorStop(0.42, layer.tintLeft);
-          grad.addColorStop(0.58, layer.tintRight);
-          grad.addColorStop(1, layer.tintRight);
-          tCtx.fillStyle = grad;
-        } else {
-          tCtx.fillStyle = layer.tintLeft;
-        }
-        tCtx.fillRect(0, 0, dw, dh);
-
-        ctx.save();
-        ctx.globalAlpha = layer.opacity ?? 0.36;
-        if (layer.rotationDeg) {
-          const cx = dx + dw / 2;
-          const cy = dy + dh / 2;
-          ctx.translate(cx, cy);
-          ctx.rotate((layer.rotationDeg * Math.PI) / 180);
-          ctx.drawImage(tintCanvas, -dw / 2, -dh / 2, dw, dh);
-        } else {
-          ctx.drawImage(tintCanvas, dx, dy, dw, dh);
-        }
-        ctx.restore();
       }
     }
 

@@ -17,7 +17,6 @@ import type {
   CustomCardLayout,
   CustomCardRarity,
   CustomCardSecurityStamp,
-  CustomCardWatermark,
   CustomCardShowcaseFamily,
   SetRulesPlugin,
   VisionImportResult,
@@ -41,7 +40,6 @@ export interface ImportedStudioCardPayload {
   borderColor?: CustomCardBorderColor;
   frameEffects?: CustomCardFrameEffect[];
   securityStamp?: CustomCardSecurityStamp;
-  watermark?: CustomCardWatermark | null;
   setCode?: string | null;
   collectorNumber?: string | null;
   collectorTotal?: string | null;
@@ -85,7 +83,6 @@ function fileToDraftPayload(
       ? { frameEffects: card.frameEffects }
       : {}),
     ...(card.securityStamp ? { securityStamp: card.securityStamp } : {}),
-    ...(card.watermark !== undefined ? { watermark: card.watermark } : {}),
     ...(card.setCode !== undefined ? { setCode: card.setCode } : {}),
     ...(card.collectorNumber !== undefined
       ? { collectorNumber: card.collectorNumber }

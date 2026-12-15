@@ -1084,7 +1084,6 @@ export function CustomCardsGalleryPage({
         frameStyle: printing.frameStyle ?? "modern",
         borderColor: printing.borderColor ?? "black",
         showcaseFamily: printing.showcaseFamily ?? null,
-        watermark: printing.watermark ?? null,
         setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
         collectorNumber: printing.collectorNumber?.trim() || null,
         setSymbolIconId:

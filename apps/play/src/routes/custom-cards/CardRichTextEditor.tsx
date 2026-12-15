@@ -18,7 +18,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { Bold, Italic, Redo2, Undo2 } from "lucide-react";
 import {
-  manaSymbolDataUrl,
+  manaSymbolUrl,
   normalizeManaSymbolToken,
 } from "@spellwake/ui";
 import { List, Plus, Search } from "@spellwake/ui/icons";
@@ -139,7 +139,7 @@ const RULES_TEXT_PICKER_SYMBOLS: readonly SymbolPickerEntry[] = [
 const INVERT_ON_DARK_TOKENS = new Set(["{TK}", "{PW}", "{CHAOS}"]);
 
 function resolveManaSymbolUrl(token: string): string | null {
-  return manaSymbolDataUrl(token);
+  return manaSymbolUrl(token);
 }
 
 function SymbolPickerPopover({

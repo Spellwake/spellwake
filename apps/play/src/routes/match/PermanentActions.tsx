@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { manaSymbolDataUrl } from "@spellwake/card-renderer/mana-symbols";
+import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import type {
   PlayerDecision,
   PlayerObject,
@@ -161,7 +161,7 @@ type Actions =
       choose: (option: string) => void;
     };
 
-const tap = manaSymbolDataUrl("{T}");
+const tap = manaSymbolUrl("{T}");
 
 /** A generic handle can use printed text only when its line is unambiguous.
  * Never bind the Nth projected ability to the Nth line on the card. */
