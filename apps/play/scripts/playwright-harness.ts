@@ -89,7 +89,13 @@ export function assertCondition(
 export async function launchBrowser(): Promise<Browser> {
   const linuxWebGlArgs =
     process.platform === "linux"
-      ? ["--enable-webgl", "--ignore-gpu-blocklist"]
+      ? [
+          "--enable-webgl",
+          "--ignore-gpu-blocklist",
+          // Hosted Linux workers have no hardware GPU. Request the software
+          // WebGL backend explicitly for these local, intercepted test pages.
+          ...(process.env["GITHUB_ACTIONS"] === "true" ? ["--use-angle=swiftshader"] : []),
+        ]
       : [];
   const explicitChannel = process.env["PLAYWRIGHT_CHANNEL"];
   if (explicitChannel) {

@@ -322,7 +322,7 @@ function linkProgram(
   return program;
 }
 
-function computeTargetDimensions(
+export function computeTargetDimensions(
   sourceWidth: number,
   sourceHeight: number,
 ): { width: number; height: number } | null {
@@ -348,20 +348,14 @@ function computeTargetDimensions(
 }
 
 /**
- * Upscales a low-resolution decoded backdrop image (such as a Scryfall
- * `art_crop`) using a single-shot WebGL2 FSR 1.0 (EASU + RCAS) pass and
- * returns a lightweight 2D canvas holding the upscaled pixels, or `null` if
- * upscaling is unnecessary or unavailable.
+ * Render the backdrop once off the UI thread. The source bitmap is already
+ * flipped for WebGL, which ignores UNPACK_FLIP_Y_WEBGL on ImageBitmaps.
  */
-export function upscaleBackdropToCanvas(
-  image: HTMLImageElement,
-): HTMLCanvasElement | null {
-  const target = computeTargetDimensions(image.naturalWidth, image.naturalHeight);
-  if (!target) return null;
-
-  const glCanvas = document.createElement("canvas");
-  glCanvas.width = target.width;
-  glCanvas.height = target.height;
+export function upscaleBackdrop(
+  image: ImageBitmap,
+  target: { width: number; height: number },
+): ImageBitmap | null {
+  const glCanvas = new OffscreenCanvas(target.width, target.height);
 
   const gl = glCanvas.getContext("webgl2", {
     alpha: false,
@@ -390,7 +384,6 @@ export function upscaleBackdropToCanvas(
     sourceTexture = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, sourceTexture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -437,8 +430,8 @@ export function upscaleBackdropToCanvas(
     gl.uniform1i(gl.getUniformLocation(easuProgram, "uSource"), 0);
     gl.uniform2f(
       gl.getUniformLocation(easuProgram, "uInputSize"),
-      image.naturalWidth,
-      image.naturalHeight,
+      image.width,
+      image.height,
     );
     gl.uniform2f(
       gl.getUniformLocation(easuProgram, "uOutputSize"),
@@ -466,13 +459,7 @@ export function upscaleBackdropToCanvas(
     gl.uniform1f(gl.getUniformLocation(rcasProgram, "uGrain"), FILM_GRAIN_STRENGTH);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-    const output = document.createElement("canvas");
-    output.width = target.width;
-    output.height = target.height;
-    const ctx2d = output.getContext("2d", { alpha: false });
-    if (!ctx2d) return null;
-    ctx2d.drawImage(glCanvas, 0, 0);
-    return output;
+    return glCanvas.transferToImageBitmap();
   } catch (error: unknown) {
     console.error("Backdrop WebGL2 upscaling failed; falling back to source image.", error);
     return null;

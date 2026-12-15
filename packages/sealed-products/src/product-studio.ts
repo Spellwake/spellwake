@@ -223,7 +223,7 @@ async function drawProductStill(
 ): Promise<ImageBitmap> {
   if (signal?.aborted) throw abortError();
   const safeSize = Math.max(32, Math.min(1024, Math.round(sizePx)));
-  const isBoosterPack = kind === "booster_pack";
+
   const effectiveSkin: SealedProductSkin =
     safeSize <= 320 && openProgress === 0
       ? { ...skin, thumbnailMode: true }
@@ -242,25 +242,17 @@ async function drawProductStill(
       const { renderer, scene, camera } = initialStudio;
       camera.aspect = 1;
       camera.updateProjectionMatrix();
-      camera.position.set(
-        isBoosterPack ? 0.38 : 0.6,
-        isBoosterPack ? 0.3 : 0.52,
-        isBoosterPack ? 3.15 : 4.35,
-      );
-      camera.lookAt(0, 0, 0);
       product.setOpenProgress(openProgress);
       product.group.rotation.set(
         kind === "booster_pack" ? 0.04 : 0.1,
         kind === "booster_pack" ? -0.18 : -0.34,
         0,
       );
+      frameProduct(product.group, camera);
       scene.add(product.group);
       try {
         if (typeof renderer.compileAsync === "function") {
-          await raceWithAbort(
-            renderer.compileAsync(scene, camera),
-            signal,
-          );
+          await raceWithAbort(renderer.compileAsync(scene, camera), signal);
           if (signal?.aborted) throw abortError();
         }
         // Abort cleanly if the studio/context was invalidated while compileAsync waited.
@@ -392,4 +384,40 @@ export function renderSealedProductStill(
     queue.push(job);
     void drainStillQueue();
   });
+}
+
+/** Project each visible part at its actual depth. Reframe for every opening pose. */
+export function frameProduct(
+  root: THREE.Object3D,
+  camera: THREE.PerspectiveCamera,
+) {
+  root.updateMatrixWorld(true);
+  const bounds = new THREE.Box3(),
+    box = new THREE.Box3(),
+    centre = new THREE.Vector3();
+  const boxes: THREE.Box3[] = [];
+  root.traverseVisible((part) => {
+    if (!(part instanceof THREE.Mesh) || part.material.visible === false)
+      return;
+    if (!part.geometry.boundingBox) part.geometry.computeBoundingBox();
+    box.copy(part.geometry.boundingBox).applyMatrix4(part.matrixWorld);
+    bounds.union(box);
+    boxes.push(box.clone());
+  });
+  if (bounds.isEmpty()) return;
+  bounds.getCenter(centre);
+  const tangent = Math.tan((camera.fov * Math.PI) / 360) * 0.88;
+  let dist = 0;
+  for (const b of boxes) {
+    const width =
+      Math.max(centre.x - b.min.x, b.max.x - centre.x) / camera.aspect;
+    const height = Math.max(centre.y - b.min.y, b.max.y - centre.y);
+    dist = Math.max(
+      dist,
+      b.max.z - centre.z + Math.max(width, height) / tangent,
+    );
+  }
+  camera.position.copy(centre);
+  camera.position.z += dist;
+  camera.lookAt(centre);
 }

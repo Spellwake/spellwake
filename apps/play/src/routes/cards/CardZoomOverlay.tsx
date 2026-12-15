@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
+import { useAllowsControlMotion } from "@spellwake/ui";
 import type {
   CardBorderColor,
   NeonInkColor,
@@ -25,6 +26,9 @@ export type CardZoomCard = {
   url: string | null;
   name: string;
   finish?: string | null | undefined;
+  setCode?: string | null | undefined;
+  layout?: string | null | undefined;
+  collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
   patternKind?: PatternFoilKind | undefined;
@@ -46,6 +50,8 @@ export function computeZoomOrigin(
     aspectRatio?: number;
     /** Maximum zoomed width in CSS pixels (default 440). */
     maxWidth?: number;
+    /** Extra room below the tilted card for match controls. */
+    verticalClearance?: number;
   },
 ): CardZoomOrigin {
   const aspectRatio = options?.aspectRatio ?? 0.717;
@@ -58,7 +64,7 @@ export function computeZoomOrigin(
     Math.min(
       maxWidth,
       window.innerWidth * 0.84,
-      (window.innerHeight - 100) * aspectRatio,
+      Math.max(1, window.innerHeight - (options?.verticalClearance ?? 100)) * aspectRatio,
     ),
   );
   return {
@@ -90,6 +96,7 @@ export function StageZoomOverlay({
   origin,
   onClose,
   onExitComplete,
+  onArrive,
   onStep,
   portal = true,
   portalTarget,
@@ -100,6 +107,7 @@ export function StageZoomOverlay({
   origin: CardZoomOrigin | null;
   onClose: () => void;
   onExitComplete?: () => void;
+  onArrive?: () => void;
   /** Optional Left/Right arrow navigation while zoomed (used by PackOpening). */
   onStep?: (delta: -1 | 1) => void;
   portal?: boolean;
@@ -107,7 +115,7 @@ export function StageZoomOverlay({
   portalTarget?: Element | null | undefined;
   children: ReactNode;
 }): ReactElement | null {
-  const reduce = useReducedMotion() ?? false;
+  const reduce = !useAllowsControlMotion();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -176,8 +184,8 @@ export function StageZoomOverlay({
       {isOpen && (
         <motion.div
           className={s.overlay}
-          role="dialog"
-          aria-modal="true"
+          role={portal && !useTopLayer ? "dialog" : undefined}
+          aria-modal={portal && !useTopLayer ? true : undefined}
           aria-label={ariaLabel}
           initial={reduce ? false : { backgroundColor: "rgba(4, 7, 12, 0)" }}
           animate={{ backgroundColor: "rgba(4, 7, 12, 0.84)" }}
@@ -191,6 +199,7 @@ export function StageZoomOverlay({
         >
           <motion.div
             className={s.cardStage}
+            onAnimationComplete={() => onArrive?.()}
             style={{ width: origin?.width ?? 420 }}
             initial={
               reduce
@@ -295,27 +304,37 @@ export function CardZoomOverlay({
       portal={portal}
       portalTarget={portalTarget}
     >
-      {card && (
-        <div
-          className={s.cardFrame}
-          data-rotation={card.rotation || undefined}
-        >
-          <CardFace
-            url={card.url}
-            name={card.name}
-            finish={card.finish}
-            promoTypes={card.promoTypes}
-            neonColor={card.neonColor}
-            patternKind={card.patternKind}
-            serialNumber={card.serialNumber}
-            borderColor={card.borderColor}
-            squareCorners={card.squareCorners}
-            interactiveFoil
-            hideFinishTag
-            loading="eager"
-          />
-        </div>
-      )}
+      {card && <ZoomCardFace card={card} />}
     </StageZoomOverlay>
+  );
+}
+
+/** The interactive printing shared by menu zoom and the table inspector. */
+export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
+  return (
+    <div
+      className={s.cardFrame}
+      data-zoom-card=""
+      style={{ touchAction: "none" }}
+      data-rotation={card.rotation || undefined}
+    >
+      <CardFace
+        url={card.url}
+        name={card.name}
+        finish={card.finish}
+        setCode={card.setCode}
+        collectorNumber={card.collectorNumber}
+        layout={card.layout}
+        promoTypes={card.promoTypes}
+        neonColor={card.neonColor}
+        patternKind={card.patternKind}
+        serialNumber={card.serialNumber}
+        borderColor={card.borderColor}
+        squareCorners={card.squareCorners}
+        interactiveFoil
+        hideFinishTag
+        loading="eager"
+      />
+    </div>
   );
 }

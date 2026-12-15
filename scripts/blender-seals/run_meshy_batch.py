@@ -16,13 +16,22 @@ import time
 import shutil
 import subprocess
 
-REPO_ROOT = r"C:\Users\aaron\Projects\spellwake"
+REPO_ROOT = os.environ.get(
+    "SPELLWAKE_REPO_ROOT",
+    os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")),
+)
 INPUT_DIR = os.path.join(REPO_ROOT, "work", "meshy-seal-inputs")
 RAW_OUT_DIR = os.path.join(REPO_ROOT, "work", "meshy-seal-raw")
-OPS_DIR = r"C:\Users\aaron\.config\meshy\operations"
-EXISTING_ADEPT = r"C:\Users\aaron\.t3\userdata\attachments\f3c1fc3e-de7c-4b13-b292-2d21d91c3248-bb5362d0-716a-4d9d-8d76-9081c58b8411-glb.glb"
-MESHY_CMD = r"C:\Users\aaron\AppData\Roaming\npm\meshy.cmd"
-BLENDER_EXE = r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+OPS_DIR = os.environ.get(
+    "MESHY_OPS_DIR",
+    os.path.join(os.path.expanduser("~"), ".config", "meshy", "operations"),
+)
+EXISTING_ADEPT = os.environ.get("MESHY_EXISTING_ADEPT_GLB", "")
+MESHY_CMD = os.environ.get("MESHY_CMD") or shutil.which("meshy") or "meshy"
+BLENDER_EXE = os.environ.get(
+    "BLENDER_EXE",
+    r"C:\Program Files\Blender Foundation\Blender 5.3\blender.exe",
+)
 OPTIMIZE_SCRIPT = os.path.join(REPO_ROOT, "scripts", "blender-seals", "optimize_meshy_all26.py")
 
 os.makedirs(RAW_OUT_DIR, exist_ok=True)

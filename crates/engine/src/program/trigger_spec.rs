@@ -144,8 +144,12 @@ pub enum AttackTriggerMode {
     GroupSubtype(CreatureTypeId),
     /// Controller attacks with creatures of total power at least `u16`.
     GroupTotalPowerAtLeast(u16),
-    /// At least `minimum` creatures controlled by an opponent attack controller.
-    OpponentsAtController { minimum: u8 },
+    /// At least `minimum` creatures controlled by an opponent attack controller
+    /// (optionally including planeswalkers controlled by controller when `include_planeswalkers`).
+    OpponentsAtController {
+        minimum: u8,
+        include_planeswalkers: bool,
+    },
     /// A creature attacks controller or a planeswalker they control.
     AtControllerOrPlaneswalker,
     /// One or more creatures attack an opponent or their planeswalker (cohorts by attacked target).
@@ -931,6 +935,7 @@ impl TriggerEvent {
             | Self::LeavesBattlefieldWithoutDying { .. }
             | Self::Dies { .. }
             | Self::ReturnedToHand { .. }
+            | Self::PutIntoLibrary { .. }
             | Self::Exiled {
                 from_zone: TriggerFromZone::Battlefield,
                 ..
@@ -1011,6 +1016,137 @@ impl TriggerEvent {
                 !events.is_empty() && events.iter().all(Self::triggers_from_mana_ability)
             }
             _ => false,
+        }
+    }
+
+    /// Rewrite printed color words when a Layer 3 text-changing effect applies (CR 612.2).
+    pub(crate) fn rewrite_color_word(
+        &mut self,
+        from: Option<crate::characteristics::Color>,
+        to: crate::characteristics::Color,
+    ) {
+        match self {
+            Self::Enters { subject, .. }
+            | Self::LeavesBattlefield { subject }
+            | Self::LeavesBattlefieldWithoutDying { subject }
+            | Self::Dies { subject, .. }
+            | Self::PutIntoGraveyard { subject, .. }
+            | Self::Exiled { subject, .. }
+            | Self::ReturnedToHand { subject, .. }
+            | Self::LeavesGraveyard { subject, .. }
+            | Self::DealtDamage { subject, .. }
+            | Self::CountersChanged { subject, .. }
+            | Self::StatusChanged { subject, .. }
+            | Self::DoorUnlocked { subject, .. }
+            | Self::EntersWithoutBeingPlayed { subject }
+            | Self::PutSticker { subject, .. }
+            | Self::EnchantedZoneChanged { subject, .. }
+            | Self::PlayerTapsPermanent { subject, .. }
+            | Self::PutHatStickerOn { subject }
+            | Self::PutIntoLibrary { subject }
+            | Self::Exploits { subject } => subject.rewrite_color_word(from, to),
+            Self::PlayerAugmentsEnchantsOrMutates { filter, .. } => {
+                filter.rewrite_color_word(from, to);
+            }
+            Self::PlayerPaysTax { source, .. } => {
+                source.rewrite_color_word(from, to);
+            }
+            Self::SpellCausesCardAdvantage { spell_filter } => {
+                spell_filter.rewrite_color_word(from, to);
+            }
+            Self::Targeted {
+                subject,
+                source_filter,
+                ..
+            }
+            | Self::TargetedByController {
+                subject,
+                source_filter,
+                ..
+            } => {
+                subject.rewrite_color_word(from, to);
+                if let Some(sf) = source_filter {
+                    sf.rewrite_color_word(from, to);
+                }
+            }
+            Self::DealsDamage {
+                source, recipient, ..
+            }
+            | Self::DealsNoncombatDamage {
+                source, recipient, ..
+            }
+            | Self::DealsAtLeastDamage {
+                source, recipient, ..
+            }
+            | Self::DealsExcessDamage {
+                source, recipient, ..
+            } => {
+                source.rewrite_color_word(from, to);
+                match recipient {
+                    DamageTriggerRecipient::MatchingObject(f)
+                    | DamageTriggerRecipient::ControllerOrMatchingPermanent(f) => {
+                        f.rewrite_color_word(from, to);
+                    }
+                    _ => {}
+                }
+            }
+            Self::AbilityActivated { source_filter, .. } => {
+                source_filter.rewrite_color_word(from, to);
+            }
+            Self::BecomesAttached {
+                subject,
+                target_filter,
+            } => {
+                subject.rewrite_color_word(from, to);
+                if let Some(tf) = target_filter {
+                    tf.rewrite_color_word(from, to);
+                }
+            }
+            Self::SpellCast { filter, .. } => filter.object.rewrite_color_word(from, to),
+            Self::Attacks { subject, .. } => subject.rewrite_color_word(from, to),
+            Self::BlocksOrBlocked { subject, kind } => {
+                subject.rewrite_color_word(from, to);
+                match kind {
+                    BlockTriggerKind::BlockedByMatching(other)
+                    | BlockTriggerKind::BlocksMatching(other)
+                    | BlockTriggerKind::BlocksOrBlockedByMatching(other)
+                    | BlockTriggerKind::BlockedByAtLeast {
+                        blocker_filter: Some(other),
+                        ..
+                    }
+                    | BlockTriggerKind::BlocksAtLeast {
+                        attacker_filter: Some(other),
+                        ..
+                    } => other.rewrite_color_word(from, to),
+                    _ => {}
+                }
+            }
+            Self::PlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(filter)
+                    | PlayerTriggerAction::PermanentTappedForMana(filter)
+                    | PlayerTriggerAction::DiscardedMatching(filter)
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::DrewMatchingCard(filter)
+                    | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
+                ..
+            }
+            | Self::ScopedPlayerAction {
+                action:
+                    PlayerTriggerAction::Sacrificed(filter)
+                    | PlayerTriggerAction::PermanentTappedForMana(filter)
+                    | PlayerTriggerAction::DiscardedMatching(filter)
+                    | PlayerTriggerAction::DiscardedByOpponent(Some(filter))
+                    | PlayerTriggerAction::DrewMatchingCard(filter)
+                    | PlayerTriggerAction::LandPlayedFiltered { filter, .. },
+                ..
+            } => filter.rewrite_color_word(from, to),
+            Self::AnyOf(events) => {
+                for ev in events {
+                    ev.rewrite_color_word(from, to);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -1478,16 +1614,24 @@ impl TriggerSpec {
     /// Creature death trigger ("dies") for objects matching `subject`.
     #[must_use]
     pub const fn dies(subject: ObjectFilter) -> Self {
-        Self::new(TriggerEvent::Dies {
-            subject,
-            mode: DiesTriggerMode::Creature,
-        })
+        let mode = match subject {
+            ObjectFilter::Clause(clause)
+                if matches!(clause.source_relation, super::SourceRelation::SelfObject) =>
+            {
+                DiesTriggerMode::Permanent
+            }
+            _ => DiesTriggerMode::Creature,
+        };
+        Self::new(TriggerEvent::Dies { subject, mode })
     }
 
-    /// Trigger when this creature dies.
+    /// Trigger when this permanent dies (CR 700.4).
     #[must_use]
     pub const fn self_dies() -> Self {
-        Self::dies(ObjectFilter::self_object())
+        Self::new(TriggerEvent::Dies {
+            subject: ObjectFilter::self_object(),
+            mode: DiesTriggerMode::Permanent,
+        })
     }
 
     /// Trigger when a permanent matching `subject` becomes tapped.
@@ -1668,6 +1812,15 @@ impl TriggerSpec {
         if let Some(cond) = &mut self.intervening_if {
             cond.rewrite_creature_type(from, to);
         }
+    }
+
+    /// Rewrite printed color words when a Layer 3 text-changing effect applies (CR 612.2).
+    pub(crate) fn rewrite_color_word(
+        &mut self,
+        from: Option<crate::characteristics::Color>,
+        to: crate::characteristics::Color,
+    ) {
+        self.event.rewrite_color_word(from, to);
     }
 
     /// Validate that every referenced creature subtype exists in `vocabulary`.

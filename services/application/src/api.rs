@@ -48,6 +48,7 @@ mod history_routes;
 mod import_routes;
 mod invitation_routes;
 mod matchmaking_routes;
+mod moderation_routes;
 mod native_ai_probe_routes;
 mod native_command_routes;
 mod native_delivery_routes;
@@ -106,6 +107,7 @@ pub struct ApiConfig {
     ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
+    ai_wake: Option<Arc<tokio::sync::Notify>>,
 }
 impl ApiConfig {
     pub fn new(
@@ -169,6 +171,7 @@ impl ApiConfig {
                     .map_err(|_| ActorError::Configuration)?,
             ),
             codex_vision: None,
+            ai_wake: None,
         })
     }
 
@@ -338,6 +341,22 @@ impl ApiConfig {
         self
     }
 
+    /// Attach the in-process AI runtime wakeup handle so newly provisioned bot seats
+    /// reconcile immediately instead of waiting for the next polling interval.
+    pub fn with_ai_wake(mut self, wake: Arc<tokio::sync::Notify>) -> Self {
+        self.ai_wake = Some(wake);
+        self
+    }
+
+    pub(super) fn wake_ai_runtime(&self) -> bool {
+        if let Some(wake) = &self.ai_wake {
+            wake.notify_one();
+            true
+        } else {
+            false
+        }
+    }
+
     /// Build the optional co-located Rust AI runtime supervisor sharing this server's
     /// `NativeGameRuntime`, when `SPELLWAKE_AI_PROVIDER` or `SPELLWAKE_AI_ENABLED` is set.
     /// # Errors
@@ -399,6 +418,27 @@ impl ApiConfig {
         ))
     }
 
+    /// Build the background native lifecycle supervisor that drives validated room countdowns,
+    /// reserved game openings, durable match/rank handoffs, and browserless scheduled deadlines.
+    #[must_use]
+    pub fn build_native_lifecycle_supervisor(
+        &self,
+    ) -> Arc<crate::native_lifecycle_supervisor::NativeLifecycleSupervisor> {
+        Arc::new(
+            crate::native_lifecycle_supervisor::NativeLifecycleSupervisor::new(
+                crate::native_lifecycle_supervisor::NativeLifecycleSupervisorConfig {
+                    supabase_base: self.base.clone(),
+                    supabase_secret_key: self.secret_key.clone(),
+                    native_views: self.native_views.clone(),
+                    commander_admission: self.commander_admission.clone(),
+                    admission: self.admission.clone(),
+                    host_owner: self.native_host_owner.clone(),
+                    poll_interval: Duration::from_secs(1),
+                },
+            ),
+        )
+    }
+
     fn actor(&self) -> Result<ActorClient, ActorError> {
         ActorClient::new(ActorConfig::new(
             &self.base,
@@ -458,13 +498,21 @@ impl ProxyTrustMode {
     }
 }
 
-type RateLimitBuckets = Arc<Mutex<lru::LruCache<(String, bool), (f64, Instant)>>>;
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum RateLimitTier {
+    General,
+    UnauthSensitive,
+    PublicFormatManifest,
+}
+
+type RateLimitBuckets = Arc<Mutex<lru::LruCache<(String, RateLimitTier), (f64, Instant)>>>;
 
 #[derive(Clone)]
 struct RateLimiter {
     buckets: RateLimitBuckets,
     general_per_min: f64,
     unauth_per_min: f64,
+    public_format_per_min: f64,
     proxy_trust: ProxyTrustMode,
 }
 
@@ -478,21 +526,26 @@ impl RateLimiter {
             .ok()
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(20);
+        let public_format = std::env::var("SPELLWAKE_API_PUBLIC_FORMAT_RATE_LIMIT_PER_MIN")
+            .ok()
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1);
         let capacity = std::num::NonZeroUsize::new(MAX_RATE_LIMIT_BUCKETS)
             .expect("MAX_RATE_LIMIT_BUCKETS is non-zero");
         Self {
             buckets: Arc::new(Mutex::new(lru::LruCache::new(capacity))),
             general_per_min: f64::from(general),
             unauth_per_min: f64::from(unauth),
+            public_format_per_min: f64::from(public_format),
             proxy_trust: ProxyTrustMode::from_env(),
         }
     }
 
-    fn allow(&self, client_key: &str, unauthenticated_sensitive: bool) -> bool {
-        let capacity = if unauthenticated_sensitive {
-            self.unauth_per_min
-        } else {
-            self.general_per_min
+    fn allow(&self, client_key: &str, tier: RateLimitTier) -> bool {
+        let capacity = match tier {
+            RateLimitTier::General => self.general_per_min,
+            RateLimitTier::UnauthSensitive => self.unauth_per_min,
+            RateLimitTier::PublicFormatManifest => self.public_format_per_min,
         };
         if capacity <= 0.0 {
             return true;
@@ -502,7 +555,7 @@ impl RateLimiter {
         let Ok(mut guard) = self.buckets.lock() else {
             return true;
         };
-        let key = (client_key.to_owned(), unauthenticated_sensitive);
+        let key = (client_key.to_owned(), tier);
         let entry = guard.get_or_insert_mut(key, || (capacity, now));
         let elapsed = now.saturating_duration_since(entry.1).as_secs_f64();
         entry.0 = (entry.0 + elapsed * refill_per_sec).min(capacity);
@@ -780,6 +833,10 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/games/{game}/view", post(native_view_routes::read))
         .route(
+            "/v1/games/{game}/choices",
+            post(native_view_routes::choices),
+        )
+        .route(
             "/v1/games/{game}/spectator-view",
             post(native_view_routes::read_spectator),
         )
@@ -796,6 +853,10 @@ fn router_with_state(state: ApiState) -> Router {
         .route(
             "/v1/games/{game}/commands",
             post(native_command_routes::execute),
+        )
+        .route(
+            "/v1/games/{game}/cast-batch",
+            post(native_command_routes::execute_batch),
         )
         .route(
             "/v1/matches/{match}/decisions",
@@ -1060,6 +1121,10 @@ fn router_with_state(state: ApiState) -> Router {
         )
         .route("/v1/formats", get(deck_routes::formats))
         .route(
+            "/v1/formats/crucible",
+            get(automation_routes::crucible_manifest),
+        )
+        .route(
             "/v1/formats/canadian-highlander/points",
             get(automation_routes::canlander_points),
         )
@@ -1220,6 +1285,7 @@ fn router_with_state(state: ApiState) -> Router {
             "/v1/cubes",
             get(cube_routes::list).post(cube_routes::create),
         )
+        .route("/v1/cubes/import/link", post(cube_routes::resolve_link))
         .route(
             "/v1/cubes/import-cubecobra",
             post(cube_routes::import_cubecobra),
@@ -1261,6 +1327,14 @@ fn router_with_state(state: ApiState) -> Router {
             post(event_routes::update_visibility),
         )
         .route("/v1/events/{event}/deck", post(event_routes::select_deck))
+        .route(
+            "/v1/events/{event}/between-rounds",
+            post(event_routes::submit_tournament_deck),
+        )
+        .route(
+            "/v1/events/{event}/phantom",
+            post(event_routes::submit_phantom),
+        )
         .route("/v1/events/{event}/ready", post(event_routes::set_ready))
         .route(
             "/v1/events/{event}/countdown",
@@ -1332,6 +1406,50 @@ fn router_with_state(state: ApiState) -> Router {
             post(bug_report_routes::create_bug_report)
                 .layer(axum::extract::DefaultBodyLimit::max(8 * 1024 * 1024)),
         )
+        .route("/v1/reports", post(moderation_routes::submit_report))
+        .route("/v1/reports/mine", get(moderation_routes::my_reports))
+        .route(
+            "/v1/account/restrictions",
+            get(moderation_routes::my_restrictions),
+        )
+        .route(
+            "/v1/account/restrictions/{restriction}/appeal",
+            post(moderation_routes::submit_appeal),
+        )
+        .route("/v1/moderation/me", get(moderation_routes::moderator_me))
+        .route(
+            "/v1/moderation/reports",
+            get(moderation_routes::list_reports),
+        )
+        .route(
+            "/v1/moderation/reports/{report}",
+            get(moderation_routes::case_detail),
+        )
+        .route(
+            "/v1/moderation/reports/{report}/assign",
+            post(moderation_routes::assign_case),
+        )
+        .route(
+            "/v1/moderation/reports/{report}/notes",
+            post(moderation_routes::add_note),
+        )
+        .route(
+            "/v1/moderation/reports/{report}/resolve",
+            post(moderation_routes::resolve_case),
+        )
+        .route(
+            "/v1/moderation/restrictions/{restriction}/lift",
+            post(moderation_routes::lift_restriction),
+        )
+        .route(
+            "/v1/moderation/appeals",
+            get(moderation_routes::list_appeals),
+        )
+        .route(
+            "/v1/moderation/appeals/{appeal}/decide",
+            post(moderation_routes::decide_appeal),
+        )
+        .route("/v1/moderation/audit", get(moderation_routes::audit_log))
         .route("/v1/rooms/{room}/game", get(ui_surface_routes::room_game))
         .route(
             "/v1/rooms/{room}/detail",
@@ -1462,6 +1580,15 @@ fn router_with_state(state: ApiState) -> Router {
             post(reconcile_routes::ops_health),
         )
         .route(
+            "/v1/internal/crucible/releases",
+            get(reconcile_routes::list_crucible_releases)
+                .post(reconcile_routes::upsert_crucible_release),
+        )
+        .route(
+            "/v1/internal/crucible/releases/{release_key}",
+            axum::routing::delete(reconcile_routes::cancel_crucible_release),
+        )
+        .route(
             crate::ai_runtime::worker_provider::AI_WORKER_PROBE_PATH,
             post(native_ai_probe_routes::probe),
         )
@@ -1480,11 +1607,21 @@ fn router_with_state(state: ApiState) -> Router {
                 async move {
                     let method = request.method().clone();
                     let path = request.uri().path().to_owned();
-                    let is_private = path != "/health";
+                    let is_public_format_manifest =
+                        method == Method::GET && path == "/v1/formats/crucible";
+                    let is_private = path != "/health" && !is_public_format_manifest;
                     let started = Instant::now();
-                    if is_private && let Some(ip) = client_ip_key(&request, limiter.proxy_trust) {
-                        let sensitive_unauth = path == "/v1/account/deletion/observe";
-                        if !limiter.allow(&ip, sensitive_unauth) {
+                    if path != "/health"
+                        && let Some(ip) = client_ip_key(&request, limiter.proxy_trust)
+                    {
+                        let tier = if is_public_format_manifest {
+                            RateLimitTier::PublicFormatManifest
+                        } else if path == "/v1/account/deletion/observe" {
+                            RateLimitTier::UnauthSensitive
+                        } else {
+                            RateLimitTier::General
+                        };
+                        if !limiter.allow(&ip, tier) {
                             tracing::warn!(
                                 http.method = %method,
                                 http.path = %path,
@@ -1496,6 +1633,11 @@ fn router_with_state(state: ApiState) -> Router {
                                 "rate",
                                 "limited",
                             ));
+                            if tier == RateLimitTier::PublicFormatManifest {
+                                limited
+                                    .headers_mut()
+                                    .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+                            }
                             apply_security_headers(limited.headers_mut());
                             return limited;
                         }

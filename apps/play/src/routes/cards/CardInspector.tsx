@@ -175,6 +175,9 @@ export function CardInspector({
           url={shown}
           name={card.name}
           finish={printing.finish}
+          setCode={printing.setCode}
+          collectorNumber={printing.number}
+          layout={printing.layout}
           promoTypes={printing.promoTypes}
           serialNumber={printing.serialNumber}
           borderColor={printing.borderColor}

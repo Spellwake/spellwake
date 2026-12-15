@@ -95,11 +95,11 @@ export function setBoxSnapshot(key: string, dataUrl: string): void {
   schedulePersist();
 }
 
-/** Captures a compact WebP from the first canvas, capped along its longest edge. */
-export function captureBoxSnapshot(
+/** Copy this draw synchronously, but let the browser encode its WebP off the input thread. */
+export async function captureBoxSnapshot(
   host: HTMLElement | null,
   maxDim = 280,
-): string | null {
+): Promise<string | null> {
   if (!host) return null;
   const source = host.querySelector("canvas");
   if (!source || source.width === 0 || source.height === 0) return null;
@@ -113,7 +113,16 @@ export function captureBoxSnapshot(
     const ctx = thumb.getContext("2d");
     if (!ctx) return null;
     ctx.drawImage(source, 0, 0, w, h);
-    return thumb.toDataURL("image/webp", 0.84);
+    // A readback immediately after the 3D draw forces the GPU queue to drain.
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    return await new Promise<string | null>((resolve) => {
+      thumb.toBlob((blob) => {
+        if (!blob) return resolve(null);
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === "string" ? reader.result : null);
+        reader.readAsDataURL(blob);
+      }, "image/webp", 0.84);
+    });
   } catch {
     return null;
   }

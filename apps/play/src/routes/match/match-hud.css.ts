@@ -10,8 +10,11 @@ const compactPortrait =
 const touchPointer = "(pointer: coarse)";
 
 const buttonHeight = "clamp(52px, 12dvh, 70px)";
-const seatWidth = "228px";
-const narrowSeat = "(max-width: 13rem)";
+// Budget room for both words of a bot name beside the portrait and life.
+const seatWidth = "296px";
+// The wide tablet frame leaves 904 design pixels for four complete seats.
+const seatMinWidth = "226px";
+const narrowSeat = "(max-width: 15.5rem)";
 const compact = ':root[data-shell="compact"] &';
 
 /** Give the hanging strips real height so horizontal scrolling never cuts them off. */
@@ -29,28 +32,29 @@ export const seatBarAnchor = style({
   pointerEvents: "none",
   selectors: {
     [compact]: {
-      marginInline: 0,
-      width: "100%",
+      width: "calc(100% - 132px)",
       maxWidth: "none",
-      gap: "12px",
       pointerEvents: "auto",
-      paddingBottom: "6px",
     },
+    [compactPortrait]: { width: "100%" },
   },
 });
 
 // Overview and Return stay reachable while the player list scrolls.
 export const seatScroller = style({
-  display: "contents",
+  display: "flex",
+  minWidth: 0,
+  overflowX: "auto",
+  scrollSnapType: "x mandatory",
+  scrollbarWidth: "none",
+  overscrollBehaviorX: "contain",
+  // Keep the active turn diamond clear of the scroller's bottom edge.
+  paddingBottom: "8px",
   selectors: {
     [compact]: {
-      display: "flex",
       flex: 1,
-      minWidth: 0,
       containerType: "inline-size",
-      overflowX: "auto",
-      scrollbarWidth: "none",
-      overscrollBehaviorX: "contain",
+      justifyContent: "safe center",
     },
   },
 });
@@ -62,6 +66,11 @@ globalStyle(
     maskImage: "none",
     WebkitMaskImage: "none",
   },
+);
+
+globalStyle(
+  `:root[data-shell="compact"][data-orientation="landscape"] [data-frame="hud-players"]:has(> ${seatBarAnchor})`,
+  { left: "152px", right: "152px" },
 );
 
 export const overviewBtn = style({
@@ -101,18 +110,33 @@ export const overviewBtn = style({
       outline: `2px solid ${t.color.focus}`,
       outlineOffset: "2px",
     },
-    [compact]: { position: "relative", right: "auto" },
+    [compact]: { right: "calc(100% + 12px)" },
+    [compactPortrait]: {
+      top: "auto",
+      bottom: "calc(100% + 18px)",
+      left: "50%",
+      right: "auto",
+      transform: "translateX(-50%)",
+    },
   },
 });
 
 export const seatRow = style({
   position: "relative",
-  display: "flex",
-  minWidth: 0,
+  display: "grid",
+  gridAutoFlow: "column",
+  gridAutoColumns: `minmax(${seatMinWidth}, ${seatWidth})`,
+  minWidth: "min-content",
   alignItems: "flex-start",
   pointerEvents: "none",
   selectors: {
-    [compact]: { flexShrink: 0 },
+    ':root:not([data-shell="compact"]) &[data-pod-size="6"], :root:not([data-shell="compact"]) &[data-pod-size="5"]': {
+      gridAutoColumns: `minmax(164px, ${seatWidth})`,
+    },
+    [compact]: {
+      // Fit a whole pair where possible without squeezing out counters or life.
+      gridAutoColumns: `clamp(${seatMinWidth}, 50cqi, ${seatWidth})`,
+    },
     "&::before": {
       content: '""',
       position: "absolute",
@@ -130,18 +154,11 @@ export const seatRow = style({
 export const seatAnchor = style({
   position: "relative",
   display: "flex",
+  scrollSnapAlign: "start",
   flexDirection: "column",
   alignItems: "center",
   containerType: "inline-size",
-  width: seatWidth,
-  minWidth: 0,
   selectors: {
-    '[data-pod-size="2"] &': { width: "302px" },
-    // Fit a whole pair where possible without squeezing out counters or life totals.
-    [compact]: { width: `clamp(196px, 50cqi, ${seatWidth})` },
-    ':root[data-shell="compact"] [data-pod-size="2"] &': {
-      width: "max(182px, 50cqi)",
-    },
     "& + &::before": {
       content: '""',
       position: "absolute",
@@ -160,11 +177,11 @@ export const seatCard = style({
   width: "100%",
   height: buttonHeight,
   boxSizing: "border-box",
-  padding: "0 22px 0 18px",
+  padding: "0 18px",
   display: "grid",
-  gridTemplateColumns: "46px minmax(0,1fr) auto",
+  gridTemplateColumns: `min(54px, calc(${buttonHeight} - 8px)) minmax(0,1fr) auto`,
   alignItems: "center",
-  gap: "10px",
+  gap: "12px",
   border: 0,
   borderRadius: 0,
   background: "transparent",
@@ -173,10 +190,16 @@ export const seatCard = style({
   cursor: "pointer",
   pointerEvents: "auto",
   "@container": {
-    "(max-width: 15rem)": {
+    // Keep this threshold on the same scale as the shell's design pixels.
+    [narrowSeat]: {
+      gridTemplateColumns: "42px minmax(0,1fr) auto",
+      gap: "9px",
+      padding: "0 13px",
+    },
+    // Preserve a full name beside two-digit life in a six-seat desktop row.
+    "(max-width: 190px)": {
       gridTemplateColumns: "36px minmax(0,1fr) auto",
-      gap: "6px",
-      padding: "0 9px",
+      padding: "0 10px",
     },
   },
   "@media": {
@@ -249,12 +272,14 @@ globalStyle(`${seatSealWrap} > [data-seal]`, {
 
 export const seatName = style({
   font: `500 ${t.type.lg}/1.15 ${t.font.display}`,
+  // Keep the row height and turn marker steady when space calls for two lines.
   display: "-webkit-box",
-  WebkitLineClamp: 2,
   WebkitBoxOrient: "vertical",
-  overflow: "hidden",
+  WebkitLineClamp: 2,
+  minWidth: 0,
+  whiteSpace: "normal",
   overflowWrap: "anywhere",
-  textOverflow: "ellipsis",
+  overflow: "hidden",
   "@container": {
     [narrowSeat]: { fontSize: t.type.md },
   },
@@ -401,14 +426,6 @@ export const bottomHudWrap = style({
   },
 });
 
-export const bottomHudMetaRow = style({
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "flex-end",
-  gap: "8px",
-  flexWrap: "wrap",
-});
-
 export const bottomHudStatus = style({
   padding: "4px 10px",
   borderRadius: t.radius.pill,
@@ -426,43 +443,34 @@ export const bottomHudStatus = style({
   },
 });
 
-export const bottomHudSecondaryBtn = style({
-  appearance: "none",
-  padding: "6px 14px",
-  borderRadius: t.radius.pill,
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  color: t.ink.ivory,
-  font: `600 ${t.type.xs}/1.2 ${t.font.face}`,
-  letterSpacing: "0.02em",
-  cursor: "pointer",
+export const tableStatus = style([bottomHudStatus, {
+  position: "fixed",
+  top: "calc(env(safe-area-inset-top) + clamp(64PX, 10vh, 92PX))",
   selectors: {
-    "&:hover:not(:disabled)": {
-      borderColor: t.chrome.selectedBorder,
-      backgroundImage: `linear-gradient(${t.chrome.hover}, ${t.chrome.hover})`,
-    },
-    "&:disabled": {
-      opacity: 0.45,
-      cursor: "default",
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${t.color.focus}`,
-      outlineOffset: "2px",
+    [compactPortrait]: {
+      top: "calc(env(safe-area-inset-top) + 144PX)",
+      width: "max-content",
     },
   },
-});
+  fontSize: t.type.md,
+  padding: "6px 16px",
+  left: "50%",
+  transform: "translateX(-50%)",
+  maxWidth: "min(80vw, 480px)",
+  textAlign: "center",
+  pointerEvents: "none",
+}]);
 
-/** Locks the phase track pill and the Pass + Skip action row to the exact same width. */
 export const bottomHudDock = style({
-  width: "280px",
+  width: "280PX",
   maxWidth: "100%",
   display: "flex",
   flexDirection: "column",
   alignItems: "stretch",
-  gap: "8px",
+  gap: "8PX",
   "@media": {
     [touchPointer]: {
-      width: "256px",
+      width: "256PX",
     },
   },
   selectors: {
@@ -508,6 +516,8 @@ export const phaseTrack = style({
 });
 
 export const phaseStepItem = style({
+  minWidth: 0,
+  flex: "0 1 44PX",
   position: "relative",
   zIndex: 1,
   display: "grid",
@@ -515,12 +525,13 @@ export const phaseStepItem = style({
 });
 
 export const phaseStepBtn = style({
+  maxWidth: "100%",
   position: "relative",
   appearance: "none",
   display: "grid",
   placeItems: "center",
-  width: "44px",
-  height: "44px",
+  width: "44PX",
+  height: "44PX",
   padding: 0,
   border: 0,
   background: "transparent",
@@ -559,9 +570,6 @@ export const phaseStepBtn = style({
     },
     '&[data-active="true"]': {
       color: t.ink.goldBright,
-      transform: "scale(1.18)",
-      /* token-allow: luminous gold glow on active phase icon */
-      filter: "drop-shadow(0 0 8px rgba(226, 196, 137, 0.8))",
     },
     '&[data-active="true"][data-stop="true"]::after': {
       background: t.ink.goldBright,
@@ -569,14 +577,22 @@ export const phaseStepBtn = style({
   },
 });
 
+// Keep the tooltip and stop marker independent of the lit icon.
+globalStyle(`${phaseStepBtn}[data-active="true"] > svg`, {
+  transform: "scale(1.18)",
+  filter: `drop-shadow(0 0 8PX ${t.ink.gold})`,
+});
+
 export const phaseStepTooltip = style({
   position: "absolute",
   bottom: "calc(100% + 10px)",
   left: "50%",
-  transform: "translateX(-50%) translateY(3px)",
-  padding: "4px 8px",
+  translate: "-50% 0",
+  transform: "translateY(3px)",
+  padding: "4px 8PX",
   borderRadius: t.radius.sm,
-  ...navigationGlass,
+  background: t.glass.elevated,
+  backdropFilter: t.glass.blurControl,
   border: `1px solid ${glassEdge}`,
   boxShadow: t.shadow.card,
   color: t.ink.ivory,
@@ -590,37 +606,36 @@ export const phaseStepTooltip = style({
     },
   },
   selectors: {
+    [`${phaseStepItem}:first-child &`]: {
+      left: 0,
+      translate: "none",
+    },
     [`${phaseStepItem}:last-child &`]: {
       left: "auto",
       right: 0,
-      transform: "translateY(3px)",
+      translate: "none",
     },
     [`${phaseStepBtn}:hover &, ${phaseStepBtn}:focus-visible &`]: {
       opacity: 1,
-      transform: "translateX(-50%) translateY(0)",
+      transform: "translateY(0)",
     },
-    [`${phaseStepItem}:last-child ${phaseStepBtn}:hover &, ${phaseStepItem}:last-child ${phaseStepBtn}:focus-visible &`]:
-      {
-        opacity: 1,
-        transform: "translateY(0)",
-      },
   },
 });
 
 export const actionRow = style({
-  display: "flex",
-  justifyContent: "flex-end",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr) 54PX",
   selectors: { "&:empty": { display: "none" } },
   alignItems: "center",
   width: "100%",
-  gap: "8px",
+  gap: "8PX",
 });
 
 export const primaryActionBtn = style({
   flex: 1,
   minWidth: 0,
-  height: "54px",
-  padding: "0 18px",
+  height: "54PX",
+  padding: "0 18PX",
   borderRadius: t.radius.pill,
   border: `1px solid ${t.chrome.selectedBorder}`,
   background: t.color.primaryFill,
@@ -657,21 +672,25 @@ export const primaryActionBtn = style({
 export const waitActionLabel = style({
   flex: 1,
   minWidth: 0,
-  height: "42px",
-  padding: "0 16px",
+  boxSizing: "border-box",
+  height: "54PX",
+  padding: "0 8PX",
   borderRadius: t.radius.pill,
   border: `1px solid ${glassEdge}`,
   ...navigationGlass,
-  color: t.ink.muted,
-  font: `500 ${t.type.sm}/1 ${t.font.face}`,
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.1 ${t.font.face}`,
   display: "grid",
   placeItems: "center",
-  whiteSpace: "nowrap",
+  textAlign: "center",
+  textWrap: "balance",
+  overflowWrap: "anywhere",
 });
 
 export const skipBtn = style({
-  width: "54px",
-  height: "54px",
+  gridColumn: 2,
+  width: "54PX",
+  height: "54PX",
   flexShrink: 0,
   borderRadius: "50%",
   appearance: "none",
@@ -699,7 +718,7 @@ export const skipBtn = style({
       background: t.ink.gold,
       color: t.ink.inverse,
       /* token-allow: active yield skip button gold halo */
-      boxShadow: "0 0 18px rgba(226, 196, 137, 0.5)",
+      boxShadow: "0 0 18PX rgba(226, 196, 137, 0.5)",
     },
     "&:disabled": {
       opacity: 0.42,
@@ -716,14 +735,23 @@ export const skipBtn = style({
    RIGHT-EDGE STACK ZONE (SUBTLE DASHED FRAME + SMALL DEBOSSED "STACK")
    ========================================================================== */
 
+export const stackPreview = style({
+  position: "absolute",
+  transformOrigin: "top right",
+  pointerEvents: "none",
+  zIndex: 6,
+  borderRadius: t.radius.md,
+  boxShadow: t.shadow.modal,
+});
+globalStyle(`${stackPreview} [role="option"] > span`, { display: "none" });
+
 export const stackFrame = style({
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
-  gap: "8px",
-  padding: "10px 10px 10px",
+  padding: "0 16PX 16PX",
   borderRadius: t.radius.lg,
-  border: `1px solid ${glassEdge}`,
+  border: `1PX solid ${glassEdge}`,
   ...navigationGlass,
   pointerEvents: "auto",
   "@media": {
@@ -738,16 +766,88 @@ export const stackFrame = style({
   },
 });
 
+// Reserve a slot beside the scrollable player strip, never over a card.
+const compactStack = `:root[data-shell="compact"][data-orientation="portrait"]:has(${stackFrame}[data-folded])`;
+globalStyle(`${compactStack} ${seatScroller}`, { marginRight: "calc(min(112PX,31vw) + 8PX)" });
+globalStyle(`${compactStack} ${seatRow}`, { gridAutoColumns: "50cqi" });
+globalStyle(`${compactStack} ${seatCard}`, {
+  gridTemplateColumns: "min(26PX,22cqi) minmax(0,1fr) auto",
+  padding: "0 5PX",
+  gap: "4PX",
+});
+globalStyle(`${compactStack} ${seatLife}`, { fontSize: t.type.xl });
+globalStyle(`${stackFrame}[data-folded]`, {
+  padding: 0,
+  width: "min(112PX,31vw)",
+  boxSizing: "border-box",
+  alignItems: "stretch",
+});
+export const stackHeading = style({
+  display: "flex",
+  alignItems: "center",
+  alignSelf: "stretch",
+  minWidth: 0,
+});
+const stackControl = style({
+  appearance: "none",
+  padding: 0,
+  border: 0,
+  background: "transparent",
+  color: t.ink.secondary,
+  font: `600 ${t.type.sm}/1.1 ${t.font.display}`,
+  cursor: "pointer",
+  minHeight: "44PX",
+  ":focus-visible": { outline: `2PX solid ${t.color.focus}`, borderRadius: t.radius.md },
+});
+export const stackInspect = style([stackControl, { flex: 1 }]);
+export const stackExpand = style([stackControl, {
+  display: "grid",
+  placeItems: "center",
+  minWidth: "40PX",
+  selectors: {
+    '&[aria-expanded="false"]': {
+      width: "100%",
+      padding: "6PX 8PX",
+      gridTemplateColumns: "minmax(0,1fr) auto",
+      rowGap: "3PX",
+      textTransform: "uppercase",
+      letterSpacing: "0.07em",
+    },
+  },
+}]);
+globalStyle(`${stackExpand} small`, {
+  gridColumn: "1 / -1",
+  color: t.ink.ivory,
+  font: `500 ${t.type.sm}/1.25 ${t.font.face}`,
+  textTransform: "none",
+  letterSpacing: 0,
+  width: "100%",
+  whiteSpace: "nowrap",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+});
+
+// The shared stack fades in new cards. A local spell is already visible
+// when it leaves the hand, including while the server assigns its handle.
+globalStyle(`${stackFrame} [data-travelling]`, { opacity: "1 !important" });
+
 export const stackWatermarkBtn = style({
   appearance: "none",
+  display: "flex",
+  alignItems: "center",
+  gap: "12PX",
+  width: "100%",
+  height: "46PX",
   border: 0,
   background: "transparent",
   padding: "0 4px",
   cursor: "pointer",
-  font: `600 ${t.type.xs}/1 ${t.font.display}`,
+  font: `600 ${t.type.lg}/1 ${t.font.display}`,
   letterSpacing: "0.24em",
   textTransform: "uppercase",
-  color: t.ink.secondary,
+  color: t.ink.muted,
+  "::before": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
+  "::after": { content: '""', flex: 1, height: "1PX", background: t.glass.divider },
   /* token-allow: subtle debossed letterpress imprint */
   textShadow:
     "0 -1px 1px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.06)",

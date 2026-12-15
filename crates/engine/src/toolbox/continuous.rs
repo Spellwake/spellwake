@@ -56,6 +56,11 @@ pub enum ContinuousPayload {
         any_type: bool,
         impulse_duration: Option<crate::program::ImpulsePlayDuration>,
         exile_if_would_go_to_graveyard: bool,
+        /// CR 601.2b/601.2f: Optional cost reduction bound to this specific permission.
+        cost_reduction: Option<crate::mana::ManaCost>,
+        /// When true (e.g. "players may play cards they exiled this way"), each grantee may
+        /// only play cards they own rather than every card in the shared exiled pool.
+        owner_only: bool,
     },
     /// Generalized damage-prevention shield for this turn.
     PreventDamage(Box<TurnPreventionSpec>),
@@ -488,6 +493,8 @@ impl ApplyContinuousSpec {
                 any_type: false,
                 impulse_duration: None,
                 exile_if_would_go_to_graveyard: false,
+                cost_reduction: None,
+                owner_only: false,
             },
             duration,
             condition: None,
@@ -518,6 +525,8 @@ impl ApplyContinuousSpec {
                 any_type: false,
                 impulse_duration: Some(duration),
                 exile_if_would_go_to_graveyard: false,
+                cost_reduction: None,
+                owner_only: false,
             },
             duration: ResolvedDuration::UntilEndOfTurn,
             condition: None,
@@ -541,6 +550,15 @@ impl ApplyContinuousSpec {
             if allow_any_type {
                 *any_color = true;
             }
+        }
+        self
+    }
+
+    /// Scope a multi-player `PlayPermission` so each grantee may only play cards they own.
+    #[must_use]
+    pub fn with_owner_only(mut self, only_owned: bool) -> Self {
+        if let ContinuousPayload::PlayPermission { owner_only, .. } = &mut self.payload {
+            *owner_only = only_owned;
         }
         self
     }

@@ -491,6 +491,9 @@ impl EntryCopyPool {
                 }
                 if !def.card_types.contains(&CardType::Planeswalker) {
                     def.planeswalker_subtypes.clear();
+                    def.printed_loyalty = None;
+                    def.loyalty_is_x = false;
+                    def.loyalty_is_star = false;
                 }
                 if !def.card_types.contains(&CardType::Instant)
                     && !def.card_types.contains(&CardType::Sorcery)
@@ -994,6 +997,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
                 | SourceStateExpr::EvidenceCollected
                 | SourceStateExpr::EnteredFromGraveyard
                 | SourceStateExpr::PaidAlternative
+                | SourceStateExpr::ImpendingPaid
                 | SourceStateExpr::WasCast { .. }
                 | SourceStateExpr::EnteredFromZone(_)
                 | SourceStateExpr::PlayedFromZone(_)
@@ -1003,6 +1007,7 @@ fn expr_uses_entrant_source(expr: &crate::program::ValueExpr) -> bool {
             kind,
             EventValueKind::KickerCount(_)
                 | EventValueKind::PaidAlternative
+                | EventValueKind::Escaped
                 | EventValueKind::Bargained
                 | EventValueKind::CastDuringOwnMain
                 | EventValueKind::CastFromGraveyard
@@ -1055,6 +1060,42 @@ impl EffectWindow {
             .is_some_and(|work| false && work.objects.contains(&object))
         {
             return program.transform_back.as_deref();
+        }
+        // CR 614.12: When evaluating which ETB replacement effects apply to an entering permanent,
+        // take into account its own continuous full-text static ability (e.g. Volrath's
+        // Shapeshifter with Clone on top of its entering controller's graveyard).
+        for ab in program
+            .continuous
+            .iter()
+            .chain(&program.additional_battlefield_abilities)
+        {
+            if let crate::characteristics::StaticContinuousAbility::DynamicCardCopy {
+                source:
+                    crate::characteristics::DynamicCardCopySource::TopOfControllerGraveyardCreature,
+                mode: crate::characteristics::DynamicCardCopyMode::FullText { .. },
+                ..
+            } = ab
+            {
+                let ctrl = self
+                    .prospective_entry_controllers
+                    .get(&object)
+                    .copied()
+                    .or_else(|| {
+                        self.window
+                            .cards()
+                            .get(object)
+                            .map(|c| c.controller().unwrap_or_else(|| c.owner()))
+                    });
+                if let Some(ctrl) = ctrl
+                    && let Some(top_id) = self.window.cards().graveyard(ctrl).first().copied()
+                    && let Some(top_card) = self.window.cards().get(top_id)
+                    && let Some(donor) = top_card.base_program(&self.programs)
+                    && donor.card_types.contains(&CardType::Creature)
+                {
+                    return Some(donor);
+                }
+                break;
+            }
         }
         Some(program)
     }

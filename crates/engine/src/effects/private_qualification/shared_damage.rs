@@ -52,6 +52,7 @@ impl EffectWindow {
         let mut next = self.clone();
         next.window = gate.clone();
         next.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
+            pending_zone_op_entry_frame: None,
             revealed_piles: None,
             chosen_opponent: None,
             chosen_damage_recipient: None,
@@ -65,6 +66,7 @@ impl EffectWindow {
             chosen_effect_color: None,
             chosen_option_index: None,
             pending_sticker_kind: None,
+            pending_sticker_targets: Default::default(),
             chosen_distinct_colors: Vec::new(),
             chosen_mana_split: None,
             tempting_token_offer: None,

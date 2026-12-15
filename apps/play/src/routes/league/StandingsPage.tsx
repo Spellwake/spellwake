@@ -11,7 +11,7 @@ import {
 } from "react";
 import { parseAsString, useQueryState } from "nuqs";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
-import { EmptyState, SelectMenu } from "@spellwake/ui";
+import { ActionButton, EmptyState, SelectMenu } from "@spellwake/ui";
 import {
   playedOf,
   ratingText,
@@ -27,7 +27,7 @@ import {
 } from "../../league/league-sources";
 import { Portrait } from "../../account/Portrait";
 import { StageEmpty } from "../../components/StageEmpty";
-import { isLimitedFormat } from "../../data/formats";
+import { formatOption, isLimitedFormat } from "../../data/formats";
 import { useArrival } from "../../lib/arrival";
 import { GAP_COPY, LeagueNotice } from "./LeagueParts";
 import { SeasonCountdown } from "./SeasonPage";
@@ -155,10 +155,12 @@ export function StandingsPage({
   source,
   format,
   onFormat,
+  onOpenEvents,
 }: {
   source: LeagueSource;
   format: string | null;
   onFormat: (formatId: string) => void;
+  onOpenEvents?: (() => void) | undefined;
 }): ReactElement {
   const [, setPlayer] = useQueryState("player", parseAsString);
   const body = useRef<HTMLDivElement>(null);
@@ -241,11 +243,7 @@ export function StandingsPage({
     [setPlayer],
   );
   const formatSelectOptions = useMemo(
-    () =>
-      formats.map((entry) => ({
-        value: entry.id,
-        label: entry.name,
-      })),
+    () => formats.map((entry) => formatOption(entry.name, entry.id)),
     [formats],
   );
   const seasonEndAt = ready?.season?.endAt ?? null;
@@ -291,9 +289,22 @@ export function StandingsPage({
   ) {
     content = <div className={s.quietState}>Unable to load standings.</div>;
   } else if (standings.rows.length === 0) {
+    const isLimited =
+      standings.format.category === "limited" ||
+      (!standings.format.category && isLimitedFormat(activeFormatName));
     content = (
       <div className={s.quietState}>
-        <EmptyState title="No ranked matches" illustration="ranked" />
+        <EmptyState
+          title="No ranked matches"
+          illustration="ranked"
+          action={
+            isLimited && onOpenEvents ? (
+              <ActionButton onClick={onOpenEvents}>
+                View scheduled events
+              </ActionButton>
+            ) : undefined
+          }
+        />
       </div>
     );
   } else {
@@ -382,6 +393,7 @@ export function StandingsPage({
         <div className={s.compactBar}>
           <SelectMenu
             label="Ranked format"
+            searchable
             value={format ?? formats[0]?.id ?? ""}
             options={formatSelectOptions}
             onValueChange={onFormat}

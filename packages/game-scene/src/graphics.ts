@@ -39,7 +39,7 @@ export type SceneMetrics = {
   cpuMs: number;
   drawCalls: number;
   triangles: number;
-  roomId: string;
+  roomId: string | null;
   roomLoaded: boolean;
   glbSizeMB: number | null;
   quality: GraphicsQuality;

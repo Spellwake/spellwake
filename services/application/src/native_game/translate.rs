@@ -1083,6 +1083,34 @@ impl NativeScope<'_> {
                 source: self.object(source)?,
                 payment: allocation.as_ref().map(plain_payment).transpose()?,
             },
+            PlayerAction::PayToIgnoreStatic {
+                source,
+                ability,
+                payment: allocation,
+            } => GameCommand::PayToIgnoreStatic {
+                source: self.object(source)?,
+                ability: spellwake_engine::characteristics::StaticAbilityId(*ability),
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::RevealCompanion { card } => GameCommand::RevealCompanion {
+                card: self.object(card)?,
+            },
+            PlayerAction::CompanionPutIntoHand {
+                card,
+                payment: allocation,
+            } => GameCommand::CompanionPutIntoHand {
+                card: self.object(card)?,
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::Augment {
+                source,
+                host,
+                payment: allocation,
+            } => GameCommand::Augment {
+                source: self.object(source)?,
+                host: self.object(host)?,
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
             PlayerAction::CastUntargeted {
                 source,
                 payment: allocation,
@@ -1829,6 +1857,8 @@ impl NativeScope<'_> {
             disturb: false,
             modal_back: false,
             static_optional_mana: std::collections::BTreeMap::new(),
+            static_optional_life: std::collections::BTreeSet::new(),
+            open_mana_window: false,
             prototype: false,
             prepare: false,
             sticker_kicker: false,
@@ -2123,6 +2153,8 @@ impl NativeScope<'_> {
                         | spellwake_engine::effects::ExileCastAbility::FoundSpell
                         | spellwake_engine::effects::ExileCastAbility::MatchingHand
                         | spellwake_engine::effects::ExileCastAbility::Impulse
+                        | spellwake_engine::effects::ExileCastAbility::ImmediateCast
+                        | spellwake_engine::effects::ExileCastAbility::WhileSearchingLibrary
                 )
             }) =>
             {
@@ -2193,6 +2225,14 @@ impl NativeScope<'_> {
                             .iter()
                             .map(|target| self.target(target))
                             .collect::<Result<_, _>>()?;
+                        result.slot_targets = slot_targets
+                            .iter()
+                            .map(|slot| {
+                                slot.iter()
+                                    .map(|target| self.target(target))
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
                         result.target_division = target_division.clone();
                         result.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
                         result.modes = modes
@@ -2504,14 +2544,20 @@ impl NativeScope<'_> {
                 })
             }
             (RuleFrame::DrawReplacement(frame), PlayerChoice::Target { target }) => {
-                let TargetRef::Player(seat) = self.target(target)? else {
-                    return Err(NativeBridgeError::WrongReferenceKind);
-                };
-                DecisionReply::DrawReplacement(match frame.domain {
-                    spellwake_engine::effects::DrawReplacementDomain::OpponentLibrary(_) => {
-                        spellwake_engine::effects::DrawReplacementChoice::OpponentLibrary(seat)
+                use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
+                DecisionReply::DrawReplacement(match (&frame.domain, self.target(target)?) {
+                    (DrawReplacementDomain::OrderSources(sources), TargetRef::Object(id))
+                        if sources.contains(&id) =>
+                    {
+                        DrawReplacementChoice::Source(id)
                     }
-                    _ => spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
+                    (DrawReplacementDomain::OpponentLibrary(_), TargetRef::Player(seat)) => {
+                        DrawReplacementChoice::OpponentLibrary(seat)
+                    }
+                    (DrawReplacementDomain::Collector(_), TargetRef::Player(seat)) => {
+                        DrawReplacementChoice::Collector(seat)
+                    }
+                    _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
             (RuleFrame::DrawReplacement(_), PlayerChoice::Ordering { ordered }) => {
@@ -2636,15 +2682,24 @@ impl NativeScope<'_> {
                 DecisionReply::LinkedAuraChoice(self.target(target)?)
             }
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::PayAttackCost {
                     life_symbols,
                     payment,
                 },
-            ) if frame.payment().is_some() => DecisionReply::PayAttackCost {
-                life_symbols: life_symbols.as_rules_integer().clone(),
-                mana: plain_payment(payment)?,
-            },
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
+            {
+                DecisionReply::PayAttackCost {
+                    life_symbols: life_symbols.as_rules_integer().clone(),
+                    mana: plain_payment(payment)?,
+                }
+            }
             (
                 RuleFrame::Combat(CombatDecision::Attackers(frame)),
                 PlayerChoice::RedeclareReversingMana { activations },
@@ -2655,11 +2710,28 @@ impl NativeScope<'_> {
                     .collect(),
             ),
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::RedeclareKeepingMana {},
-            ) if frame.payment().is_some() => DecisionReply::RedeclareKeepingMana,
-            (RuleFrame::Combat(CombatDecision::Attackers(frame)), PlayerChoice::Decline {})
-                if frame.payment().is_some() =>
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
+            {
+                DecisionReply::RedeclareKeepingMana
+            }
+            (
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
+                PlayerChoice::Decline {},
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
             {
                 DecisionReply::RedeclareAttackers
             }
@@ -2884,6 +2956,7 @@ impl NativeScope<'_> {
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
                         | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
+                        | spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2893,6 +2966,18 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Reveal(
                     values.first().copied(),
                 ))
+            }
+            (
+                RuleFrame::EntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseText(_)
+            ) =>
+            {
+                DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Text(value.clone()))
             }
             (
                 RuleFrame::Checks(CheckDecision::BattleProtector(_)),
@@ -2965,6 +3050,7 @@ impl NativeScope<'_> {
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
                         | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
+                        | spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2973,6 +3059,20 @@ impl NativeScope<'_> {
                 }
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Reveal(
                     values.first().copied(),
+                ))
+            }
+            (
+                RuleFrame::TokenEntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseText(_)
+            ) =>
+            {
+                DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Text(
+                    value.clone(),
                 ))
             }
             (RuleFrame::EntryChoice(frame), PlayerChoice::TargetList { targets, .. })
@@ -2994,6 +3094,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::ChooseCardName
                         | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                        | spellwake_engine::land::EntryTap::ChooseCreatureCardName
                 ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {
@@ -3006,6 +3107,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::ChooseCardName
                         | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                        | spellwake_engine::land::EntryTap::ChooseCreatureCardName
                 ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {

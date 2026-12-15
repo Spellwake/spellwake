@@ -675,7 +675,7 @@ pub(super) fn parse_static_subject_tail(
         {
             parts.push(StaticAbility::SubjectRule {
                 subject: subject.clone(),
-                rule: SubjectStaticRule::AllMustBlock,
+                rule: SubjectStaticRule::MustBlockEachCombatIfAble,
                 condition: condition.clone(),
             });
             continue;

@@ -7,15 +7,25 @@ import {
   type ReactElement,
 } from "react";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
-import { Checkbox, MultiSelect, TextField } from "@spellwake/ui";
+import {
+  Checkbox,
+  MultiSelect,
+  RadioGroup,
+  SelectMenu,
+  SettingSwitch,
+  TextField,
+} from "@spellwake/ui";
 import {
   CARD_COLORS,
+  CARD_FINISHES,
+  CARD_FINISH_LABELS,
   CARD_TYPES,
   COLOR_NAMES,
   RARITIES,
   RARITY_NAMES,
   type CardColor,
   type CardFacets,
+  type CardFinishFilter,
   type CardQuery,
   type Rarity,
 } from "../../collection/card-sources";
@@ -51,6 +61,7 @@ export function CardFilters({
   sets,
   onChange,
   hideSets = false,
+  hideUniversesBeyond = false,
   customSetsOnly = false,
   setsHeading = "Set",
 }: {
@@ -65,6 +76,8 @@ export function CardFilters({
   onChange: (next: Partial<CardQuery>) => void;
   /** Hide the Set facet entirely. */
   hideSets?: boolean;
+  /** Hide the Universes Beyond switch when a parent renders it at the very end. */
+  hideUniversesBeyond?: boolean;
   /** Use only the caller-supplied `sets` (e.g. Custom Sets) without merging Scryfall sets. */
   customSetsOnly?: boolean;
   /** Optional heading for the Set facet (defaults to "Set"). */
@@ -243,28 +256,17 @@ export function CardFilters({
             <h3 className={s.facetLabel} id={`${id}-color`}>
               Color
             </h3>
-            <div className={s.segments} role="radiogroup" aria-label="Match by">
-              {(
-                [
-                  ["color", "Color"],
-                  ["identity", "Color identity"],
-                ] as const
-              ).map(([mode, label]) => {
-                const active = query.colorMode === mode;
-                return (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    className={s.segment}
-                    onClick={() => onChange({ colorMode: mode })}
-                  >
-                    <span className={s.segmentLabel}>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <RadioGroup
+              treatment="segmented"
+              segmentSize="compact"
+              label="Match by"
+              value={query.colorMode}
+              onValueChange={(colorMode) => onChange({ colorMode })}
+              options={[
+                { value: "color", label: "Color" },
+                { value: "identity", label: "Color identity" },
+              ]}
+            />
           </div>
           <div className={s.symbols} role="group" aria-label="Colors">
             {CARD_COLORS.map((color: CardColor) => (
@@ -362,6 +364,48 @@ export function CardFilters({
               {rangeError}
             </p>
           )}
+        </section>
+      )}
+      {facets.finish && (
+        <section className={s.facet} aria-labelledby={`${id}-finish`}>
+          <h3 className={s.facetLabel} id={`${id}-finish`}>
+            Finish
+          </h3>
+          <div>
+            <SelectMenu
+              label="Finish"
+              searchable
+              value={query.finish}
+              options={CARD_FINISHES.map((value) => ({
+                value,
+                label: CARD_FINISH_LABELS[value],
+              }))}
+              onValueChange={(value) =>
+                onChange({ finish: value as CardFinishFilter })
+              }
+            />
+          </div>
+        </section>
+      )}
+      {facets.universesBeyond && !hideUniversesBeyond && (
+        <section className={s.facet} aria-labelledby={`${id}-ub`}>
+          <div className={s.facetSwitchRow}>
+            <label
+              className={s.facetSwitchLabel}
+              id={`${id}-ub`}
+              htmlFor={`${id}-ub-switch`}
+            >
+              Universes Beyond
+            </label>
+            <SettingSwitch
+              id={`${id}-ub-switch`}
+              label="Universes Beyond"
+              checked={query.includeUniversesBeyond}
+              onCheckedChange={(includeUniversesBeyond) =>
+                onChange({ includeUniversesBeyond })
+              }
+            />
+          </div>
         </section>
       )}
     </>

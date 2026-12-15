@@ -123,9 +123,23 @@ export function Portrait({
   const is3D = interactive3D === true || interactive3D === "preview";
   const allowDrag = interactive3D === true;
   const [seal3DReady, setSeal3DReady] = useState(false);
+  const [hideFallback2D, setHideFallback2D] = useState(false);
   useEffect(() => {
-    if (!is3D) setSeal3DReady(false);
+    if (!is3D) {
+      setSeal3DReady(false);
+      setHideFallback2D(false);
+    }
   }, [is3D]);
+  useEffect(() => {
+    if (!is3D || !seal3DReady) {
+      setHideFallback2D(false);
+      return;
+    }
+    // Keep the 2D portrait visible underneath while PortraitSeal3D finishes its
+    // 160ms opacity fade-in so avatars never blink blank on mount/remount.
+    const timer = window.setTimeout(() => setHideFallback2D(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [is3D, seal3DReady]);
   const handleSeal3DReady = useCallback(() => setSeal3DReady(true), []);
   const fallback2D = (
     <>
@@ -157,7 +171,7 @@ export function Portrait({
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      {(!is3D || !seal3DReady) && fallback2D}
+      {(!is3D || !hideFallback2D) && fallback2D}
       {is3D && (
         <Suspense fallback={null}>
           <span className={s.stage3D}>

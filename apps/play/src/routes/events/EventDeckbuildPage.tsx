@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import {
   useLocation,
@@ -11,14 +12,19 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ActionButton,
+  EmptyState,
   QuantityControl,
   Tooltip,
   toast,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
+import { StageEmpty } from "../../components/StageEmpty";
+import { movePoolCopies, poolKey, type PoolCard } from "./limited-pool";
+import { phantomSeatView } from "./phantom";
+import { limitedRegistration, parseHubDeckCards, registeredSection } from "./tournament-hub-data";
 import { CardSearchPane, type CardSearchItem } from "../../components/CardSearchPane";
 import {
   PrintingPicker,
@@ -68,7 +74,20 @@ const BASIC_LANDS: readonly BasicLandSpec[] = [
   { id: "basic-forest", symbol: "G", name: "Forest" },
 ];
 
-type DeckbuildMode = "post_draft" | "bo3_sideboard";
+type MatchPool = {
+  main: PoolCard[];
+  side: PoolCard[];
+  title: string;
+  minimumMain: number;
+  fixedSize: boolean;
+  pending: boolean;
+  clock: ReactNode;
+  failure: string | null;
+  retryStart: (() => void) | undefined;
+  edit: (() => void) | undefined;
+  close: () => void;
+  submit: (main: readonly PoolCard[]) => void;
+};
 type LimitedSection = "main" | "sideboard";
 type GroupBy = "mana" | "type" | "color";
 type SortBy = "mana" | "name";
@@ -161,6 +180,7 @@ const MANA_GROUP_ORDER = [
 ] as const;
 
 type LimitedEntry = {
+  poolKey: string;
   id: string;
   section: LimitedSection;
   name: string;
@@ -180,6 +200,7 @@ type LimitedListRow = BuilderListItem & { raw: LimitedEntry };
 
 type BasicSearchRow = CardSearchItem & {
   spec: BasicLandSpec;
+  artUrl: string | null;
 };
 
 type Selection =
@@ -188,12 +209,12 @@ type Selection =
 
 function buildBasicSearchRows(
   printings: Partial<Record<BasicSymbol, PrintingChoice>>,
+  registeredFaces: ReadonlyMap<string, string>,
 ): BasicSearchRow[] {
   return BASIC_LANDS.map((spec) => {
-    const chosen = printings[spec.symbol];
-    const faceUrl = chosen?.faceUrl ?? null;
-    const artUrl = chosen?.faceUrl
-      ? chosen.faceUrl.replace(
+    const faceUrl = printings[spec.symbol]?.faceUrl ?? registeredFaces.get(spec.name) ?? null;
+    const artUrl = faceUrl
+      ? faceUrl.replace(
           /\/(small|normal|large|png|border_crop)\/(front|back)\//,
           "/art_crop/$2/",
         )
@@ -216,15 +237,16 @@ function groupCardsToEntries(
 ): LimitedEntry[] {
   const byName = new Map<string, { sample: EventCard; ids: string[] }>();
   for (const card of cards) {
-    const existing = byName.get(card.name);
+    const existing = byName.get(poolKey(card));
     if (existing) {
       existing.ids.push(card.id);
     } else {
-      byName.set(card.name, { sample: card, ids: [card.id] });
+      byName.set(poolKey(card), { sample: card, ids: [card.id] });
     }
   }
   return Array.from(byName.values(), ({ sample, ids }) => ({
-    id: `${section}:${sample.name}`,
+    id: `${section}:${poolKey(sample)}`,
+    poolKey: poolKey(sample),
     section,
     name: sample.name,
     quantity: ids.length,
@@ -242,16 +264,21 @@ function groupCardsToEntries(
 /**
  * Limited Deckbuilding and Bo3 Sideboarding surface built directly on the shared
  * Deck Builder workbench (`BuilderShell`, `BuilderInspectorPane`, `BuilderListPane`,
- * and `CardSearchPane` scoped to basic lands).
+ * and `CardSearchPane` scoped to basic lands or the registered match pool).
  */
 export function EventDeckbuildPage(): ReactElement {
+  return <LimitedDeckBuilder />;
+}
+
+export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactElement {
   const navigate = useNavigate();
   const location = useLocation();
-  const { eventId } = useParams();
+  const params = useParams();
+  const eventId = match ? undefined : params.eventId;
   const [searchParams] = useSearchParams();
-  const isBetweenRounds = searchParams.get("betweenRounds") === "1";
-  const mode: DeckbuildMode =
-    searchParams.get("mode") === "sideboard" ? "bo3_sideboard" : "post_draft";
+  const isBetweenRounds = !match && searchParams.get("betweenRounds") === "1";
+  const queryClient = useQueryClient();
+
   const { state: accountState, services } = useAccount();
   const session =
     accountState.status === "ready" &&
@@ -260,14 +287,15 @@ export function EventDeckbuildPage(): ReactElement {
       : null;
 
   const eventDetailQuery = useQuery({
-    queryKey: ["event-detail", eventId],
+    queryKey: ["event-detail", eventId, session?.accountId ?? "anon"],
     enabled: Boolean(eventId && services && session),
     refetchInterval: 3000,
     queryFn: async ({ signal }) => {
       if (!services || !session || !eventId) return null;
       const bearer = await ownerBearer(services, session);
       const res = await services.api.readEventDetail(bearer, eventId, signal);
-      return res.status === "success" ? res.data : null;
+      if (res.status !== "success") throw new Error("Could not read event.");
+      return res.data;
     },
   });
 
@@ -275,6 +303,11 @@ export function EventDeckbuildPage(): ReactElement {
     string,
     unknown
   > | null;
+  const phantom = useMemo(() => phantomSeatView(rawLiveEvent?.phantom), [rawLiveEvent]);
+  const registration = useMemo(() => isBetweenRounds ? limitedRegistration(rawLiveEvent) : null,
+    [isBetweenRounds, rawLiveEvent]);
+  const [editing, setEditing] = useState<typeof registration>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const liveTable = useMemo(
     () => (rawLiveEvent ? parseTableSummary(rawLiveEvent) : null),
     [rawLiveEvent],
@@ -297,12 +330,12 @@ export function EventDeckbuildPage(): ReactElement {
   const tablesPath =
     playMode === "open" ? "/open-play/tables" : "/collection/tables";
 
-  const draftedHandoff = location.state as {
+  const draftedHandoff = match ? { draftedMain: match.main, draftedSide: match.side } : location.state as {
     draftedMain?: EventCard[];
     draftedSide?: EventCard[];
   } | null;
   const hasDraftedHandoff = Boolean(
-    draftedHandoff &&
+    !isBetweenRounds && draftedHandoff &&
       ((draftedHandoff.draftedMain?.length ?? 0) > 0 ||
         (draftedHandoff.draftedSide?.length ?? 0) > 0),
   );
@@ -315,7 +348,7 @@ export function EventDeckbuildPage(): ReactElement {
     hasDraftedHandoff ? [...(draftedHandoff?.draftedSide ?? [])] : [],
   );
   const [basics, setBasics] = useState<Record<BasicSymbol, number>>(() => {
-    if (hasDraftedHandoff) {
+    if (hasDraftedHandoff && !match) {
       const initialMain = draftedHandoff?.draftedMain ?? [];
       return suggestBasicsForPool(initialMain, isCommanderCube ? 60 : 40).basics;
     }
@@ -331,10 +364,46 @@ export function EventDeckbuildPage(): ReactElement {
   const [basicPrintings, setBasicPrintings] = useState<
     Partial<Record<BasicSymbol, PrintingChoice>>
   >({});
+  const [registeredFaces, setRegisteredFaces] = useState<ReadonlyMap<string, string>>(new Map());
+
+  // Restore the authoritative pool on refresh or if navigation raced the last pick.
+  const loadedPool = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isBetweenRounds || !eventId || !eventDetailQuery.data || isSubmitting) return;
+    if (!registration?.editMinimum || (editing && (editing.round !== registration.round ||
+        editing.revisionId !== registration.revisionId))) {
+      toast("Deck editing closed. Returning to the tournament.");
+      void navigate(`/events/${eventId}/hub`, { replace: true });
+      return;
+    }
+    // Polls must never replace the player's in-progress edits.
+    if (editing) return;
+    const cards = parseHubDeckCards(eventDetailQuery.data.myDeck);
+    const main = registeredSection(cards.main);
+    const side = registeredSection(cards.sideboard);
+    const faces = new Map<string, string>();
+    for (const card of [...cards.sideboard, ...cards.main]) {
+      if (card.faceUrl && BASIC_LAND_BY_NAME.has(card.name)) faces.set(card.name, card.faceUrl);
+    }
+    setRegisteredFaces(faces);
+    setMainboard(main.pool);
+    setSideboard(side.pool);
+    setBasics(main.basics);
+    setSideBasics(side.basics);
+    setEditing(registration);
+  }, [editing, eventDetailQuery.data, eventId, isBetweenRounds, isSubmitting, navigate, registration]);
+  useEffect(() => {
+    if (isBetweenRounds || !phantom || !eventId || loadedPool.current === eventId || liveEventState !== "deckbuilding") return;
+    loadedPool.current = eventId;
+    const sideIds = new Set(draftedHandoff?.draftedSide?.map((c) => c.id));
+    setMainboard(phantom.pool.filter((c) => !sideIds.has(c.id)));
+    setSideboard(phantom.pool.filter((c) => sideIds.has(c.id)));
+    setBasics({ W: 0, U: 0, B: 0, R: 0, G: 0 });
+  }, [phantom, eventId, liveEventState, draftedHandoff, isBetweenRounds]);
 
   const basicDefIdsQuery = useQuery({
     queryKey: ["limited-basic-land-defs", session?.accountId],
-    enabled: Boolean(session && services),
+    enabled: Boolean(!match && !isBetweenRounds && session && services),
     staleTime: 30 * 60_000,
     queryFn: async ({ signal }): Promise<Partial<Record<BasicSymbol, string>>> => {
       if (!session || !services) return {};
@@ -368,7 +437,6 @@ export function EventDeckbuildPage(): ReactElement {
   const [basicQuery, setBasicQuery] = useState("");
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
   const [quantityError, setQuantityError] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
   const autoSubmittedRef = useRef(false);
   const accountDefaults = useAccountDefaultSelection();
@@ -393,8 +461,8 @@ export function EventDeckbuildPage(): ReactElement {
   }, [secondsLeft === null]);
 
   const allBasicSearchRows = useMemo(
-    () => buildBasicSearchRows(basicPrintings),
-    [basicPrintings],
+    () => buildBasicSearchRows(basicPrintings, registeredFaces),
+    [basicPrintings, registeredFaces],
   );
   const filteredBasicRows = useMemo(() => {
     const q = basicQuery.trim().toLowerCase();
@@ -408,23 +476,16 @@ export function EventDeckbuildPage(): ReactElement {
 
   const mainEntries = useMemo<LimitedEntry[]>(() => {
     const drafted = groupCardsToEntries(mainboard, "main");
-    const basicEntries: LimitedEntry[] = BASIC_LANDS.filter(
-      (land) => basics[land.symbol] > 0,
-    ).map((land) => {
-      const chosen = basicPrintings[land.symbol];
-      const faceUrl = chosen?.faceUrl ?? null;
-      const artUrl = chosen?.faceUrl
-        ? chosen.faceUrl.replace(
-            /\/(small|normal|large|png|border_crop)\/(front|back)\//,
-            "/art_crop/$2/",
-          )
-        : null;
+    const basicEntries: LimitedEntry[] = allBasicSearchRows.filter(
+      ({ spec }) => basics[spec.symbol] > 0,
+    ).map(({ spec: land, faceUrl, artUrl }) => {
       return {
         id: `main:basic:${land.symbol}`,
         section: "main",
         name: land.name,
         quantity: basics[land.symbol],
         isBasic: true,
+        poolKey: land.name,
         basicSymbol: land.symbol,
         cardIds: [],
         manaValue: 0,
@@ -436,27 +497,20 @@ export function EventDeckbuildPage(): ReactElement {
       };
     });
     return [...drafted, ...basicEntries];
-  }, [mainboard, basics, basicPrintings]);
+  }, [mainboard, basics, allBasicSearchRows]);
 
   const sideEntries = useMemo<LimitedEntry[]>(() => {
     const drafted = groupCardsToEntries(sideboard, "sideboard");
-    const basicEntries: LimitedEntry[] = BASIC_LANDS.filter(
-      (land) => sideBasics[land.symbol] > 0,
-    ).map((land) => {
-      const chosen = basicPrintings[land.symbol];
-      const faceUrl = chosen?.faceUrl ?? null;
-      const artUrl = chosen?.faceUrl
-        ? chosen.faceUrl.replace(
-            /\/(small|normal|large|png|border_crop)\/(front|back)\//,
-            "/art_crop/$2/",
-          )
-        : null;
+    const basicEntries: LimitedEntry[] = allBasicSearchRows.filter(
+      ({ spec }) => sideBasics[spec.symbol] > 0,
+    ).map(({ spec: land, faceUrl, artUrl }) => {
       return {
         id: `sideboard:basic:${land.symbol}`,
         section: "sideboard",
         name: land.name,
         quantity: sideBasics[land.symbol],
         isBasic: true,
+        poolKey: land.name,
         basicSymbol: land.symbol,
         cardIds: [],
         manaValue: 0,
@@ -468,7 +522,7 @@ export function EventDeckbuildPage(): ReactElement {
       };
     });
     return [...drafted, ...basicEntries];
-  }, [sideboard, sideBasics, basicPrintings]);
+  }, [sideboard, sideBasics, allBasicSearchRows]);
 
   const allEntries = useMemo(
     () => [...mainEntries, ...sideEntries],
@@ -477,9 +531,10 @@ export function EventDeckbuildPage(): ReactElement {
 
   const [selection, setSelection] = useState<Selection | null>(() => {
     const first = hasDraftedHandoff ? draftedHandoff?.draftedMain?.[0] : undefined;
-    return first ? { origin: "deck", entryId: `main:${first.name}` } : null;
+    return first ? { origin: "deck", entryId: `main:${poolKey(first)}` } : null;
   });
 
+  const locked = !!(match?.pending || match?.retryStart || isSubmitting || (isBetweenRounds && !editing));
   const activeEntries = section === "main" ? mainEntries : sideEntries;
 
   const groupedEntries = useMemo<readonly BuilderListGroup<LimitedListRow>[]>(() => {
@@ -512,13 +567,13 @@ export function EventDeckbuildPage(): ReactElement {
       return a.localeCompare(b);
     });
 
-    const mainCountByName = new Map<string, number>();
+    const mainCountByKey = new Map<string, number>();
     for (const entry of mainEntries) {
-      if (!entry.isBasic) mainCountByName.set(entry.name, entry.quantity);
+      if (!entry.isBasic) mainCountByKey.set(entry.poolKey, entry.quantity);
     }
-    const sideCountByName = new Map<string, number>();
+    const sideCountByKey = new Map<string, number>();
     for (const entry of sideEntries) {
-      sideCountByName.set(entry.name, entry.quantity);
+      sideCountByKey.set(entry.poolKey, entry.quantity);
     }
 
     return sortedLabels.map((label) => {
@@ -536,8 +591,8 @@ export function EventDeckbuildPage(): ReactElement {
           const oppositeCount = entry.isBasic
             ? 0
             : entry.section === "main"
-              ? (sideCountByName.get(entry.name) ?? 0)
-              : (mainCountByName.get(entry.name) ?? 0);
+              ? (sideCountByKey.get(entry.poolKey) ?? 0)
+              : (mainCountByKey.get(entry.poolKey) ?? 0);
           return {
             id: entry.id,
             name: entry.name,
@@ -546,7 +601,7 @@ export function EventDeckbuildPage(): ReactElement {
             canIncrease: entry.isBasic
               ? entry.quantity < MAX_BASIC_COPIES
               : oppositeCount > 0,
-            hideStepper: false,
+            hideStepper: locked,
             artUrl: entry.artUrl,
             faceUrl: entry.faceUrl,
             subLabel: entry.typeLine,
@@ -558,7 +613,7 @@ export function EventDeckbuildPage(): ReactElement {
         }),
       };
     });
-  }, [activeEntries, groupBy, sortBy, mainEntries, sideEntries]);
+  }, [activeEntries, groupBy, sortBy, mainEntries, sideEntries, locked]);
 
   const selectedEntry = useMemo(() => {
     if (selection?.origin !== "deck") return null;
@@ -586,8 +641,11 @@ export function EventDeckbuildPage(): ReactElement {
   );
   const spellCount = mainboard.length - nonbasicLandCount;
   const totalLands = nonbasicLandCount + totalBasics;
-  const minDeckSize = isCommanderCube ? 60 : 40;
-  const isLegalCount = totalMainboard >= minDeckSize;
+  const minDeckSize = match?.minimumMain ?? editing?.editMinimum ?? (isCommanderCube ? 60 : 40);
+  const isLegalCount = match?.fixedSize
+    ? totalMainboard === minDeckSize
+    : totalMainboard >= minDeckSize;
+
 
   const selectAfterRemoving = (removedId: string, focusRow = false): void => {
     const next = findNextVisualSelection(groupedEntries, removedId);
@@ -644,19 +702,16 @@ export function EventDeckbuildPage(): ReactElement {
   };
 
   const moveDraftedCopies = (
-    name: string,
+    key: string,
     from: LimitedSection,
     count: number | "all",
     focusRow = false,
   ): void => {
-    const sourceList = from === "main" ? mainboard : sideboard;
-    const matches = sourceList.filter((card) => card.name === name);
-    if (matches.length === 0) return;
-
-    const takeCount = count === "all" ? matches.length : Math.min(count, matches.length);
-    const movingIds = new Set(matches.slice(0, takeCount).map((c) => c.id));
-    const moved = matches.slice(0, takeCount);
-    const remaining = sourceList.filter((c) => !movingIds.has(c.id));
+    if (locked) return;
+    const { moved, remaining, exhausted } = movePoolCopies(
+      from === "main" ? mainboard : sideboard, key, count,
+    );
+    if (!moved.length) return;
 
     if (from === "main") {
       setMainboard(remaining);
@@ -666,8 +721,8 @@ export function EventDeckbuildPage(): ReactElement {
       setMainboard((prev) => [...moved, ...prev]);
     }
 
-    if (takeCount === matches.length) {
-      const removedEntryId = `${from}:${name}`;
+    if (exhausted) {
+      const removedEntryId = `${from}:${key}`;
       if (selection?.origin === "deck" && selection.entryId === removedEntryId) {
         selectAfterRemoving(removedEntryId, focusRow);
       }
@@ -679,7 +734,7 @@ export function EventDeckbuildPage(): ReactElement {
       entry.section === "main" ? "sideboard" : "main";
     const oppositeCount = (
       oppositeSection === "main" ? mainboard : sideboard
-    ).filter((c) => c.name === entry.name).length;
+    ).filter((c) => poolKey(c) === entry.poolKey).length;
     const totalOwned = entry.quantity + oppositeCount;
 
     const raw = (quantityDraft ?? String(entry.quantity)).trim();
@@ -692,9 +747,9 @@ export function EventDeckbuildPage(): ReactElement {
     setQuantityError(null);
     const delta = parsed - entry.quantity;
     if (delta < 0) {
-      moveDraftedCopies(entry.name, entry.section, -delta);
+      moveDraftedCopies(entry.poolKey, entry.section, -delta);
     } else if (delta > 0) {
-      moveDraftedCopies(entry.name, oppositeSection, delta);
+      moveDraftedCopies(entry.poolKey, oppositeSection, delta);
     }
   };
 
@@ -728,18 +783,64 @@ export function EventDeckbuildPage(): ReactElement {
       );
       return false;
     }
+    if (match) {
+      if (match.pending) return false;
+      if (match.retryStart) match.retryStart();
+      else match.submit(mainboard);
+      return true;
+    }
     setIsSubmitting(true);
     try {
-      if (mode === "bo3_sideboard") {
-        toast.success("Sideboard locked");
-      } else {
-        if (!eventId) {
-          toast.error("No active event.");
+      if (!eventId) {
+        toast.error("No active event.");
+        return false;
+      }
+      if (isBetweenRounds) {
+        if (!services || !session || !editing?.editMinimum || isSubmitting) return false;
+        const counts = (values: Record<BasicSymbol, number>) =>
+          Object.fromEntries(BASIC_LANDS.map((land) => [land.name, values[land.symbol]]));
+        try {
+          const bearer = await ownerBearer(services, session);
+          const result = await services.api.submitTournamentDeck(bearer, eventId, {
+            revisionId: editing.revisionId,
+            round: editing.round,
+            main: mainboard.map((card) => card.id.split(":")[0]!),
+            basics: counts(basics),
+            sideBasics: counts(sideBasics),
+          });
+          if (result.status !== "success") {
+            toast.error("Deck not saved. Check your cards and round status.");
+            void eventDetailQuery.refetch();
+            return false;
+          }
+        } catch {
+          toast.error("Could not confirm the save. Try again.");
           return false;
         }
-        toast.success("Deck submitted");
-        void navigate(`/events/${eventId}/hub`);
+        toast.success("Deck saved");
+        void queryClient.invalidateQueries({ queryKey: ["event-detail", eventId] });
+        void navigate(`/events/${eventId}/hub`, { replace: true });
+        return true;
       }
+      if (phantom) {
+        if (!services || !session || isSubmitting) return false;
+        try {
+          const bearer = await ownerBearer(services, session);
+          const result = await services.api.submitPhantomAction(
+            bearer, eventId, mainboard.map((c) => c.id.split("/")[0]!),
+            Object.fromEntries(BASIC_LANDS.map((land) => [land.name, basics[land.symbol]])),
+          );
+          if (result.status !== "success") {
+            toast.error("Check your deck and available cards.");
+            return false;
+          }
+        } catch {
+          toast.error("Could not confirm your deck.");
+          return false;
+        }
+      }
+      toast.success("Deck submitted");
+      void navigate(`/events/${eventId}/hub`);
       return true;
     } finally {
       setIsSubmitting(false);
@@ -764,11 +865,11 @@ export function EventDeckbuildPage(): ReactElement {
     const moveCount: number | "all" =
       modifiers.shift || modifiers.ctrlOrMeta ? "all" : 1;
     if (direction === "left") {
-      moveDraftedCopies(entry.name, entry.section, moveCount, focusRow);
+      moveDraftedCopies(entry.poolKey, entry.section, moveCount, focusRow);
     } else {
       const oppositeSection: LimitedSection =
         entry.section === "main" ? "sideboard" : "main";
-      moveDraftedCopies(entry.name, oppositeSection, moveCount, focusRow);
+      moveDraftedCopies(entry.poolKey, oppositeSection, moveCount, focusRow);
     }
   };
 
@@ -854,14 +955,6 @@ export function EventDeckbuildPage(): ReactElement {
   useEffect(() => {
     if (secondsLeft === null || secondsLeft > 0 || autoSubmittedRef.current) return;
     autoSubmittedRef.current = true;
-    if (mode === "bo3_sideboard") {
-      if (isLegalCount) {
-        toast("Time expired. Sideboard locked.");
-      } else {
-        toast("Time expired. Reverted to Game 1 deck.");
-      }
-      return;
-    }
     const completed = autoCompleteLimitedDeck(
       mainboard,
       sideboard,
@@ -883,7 +976,6 @@ export function EventDeckbuildPage(): ReactElement {
     }
   }, [
     secondsLeft,
-    mode,
     isLegalCount,
     mainboard,
     sideboard,
@@ -910,11 +1002,19 @@ export function EventDeckbuildPage(): ReactElement {
     }
   }, [eventId, isBetweenRounds, liveEventState, navigate, tablesPath]);
 
+  if (isBetweenRounds && !editing) {
+    return (
+      <StageEmpty>
+        {eventDetailQuery.isError ? (
+          <ActionButton onClick={() => void eventDetailQuery.refetch()}>Retry loading deck</ActionButton>
+        ) : <EmptyState title="Loading registered deck…" />}
+      </StageEmpty>
+    );
+  }
+
   const pageTitle =
-    mode === "bo3_sideboard"
-      ? "Game 2 Sideboarding"
-      : liveEventTitle
-        ? `${liveEventTitle} · Deckbuild`
+    match ? match.title : editing ? `Edit deck for Round ${editing.round + 1}` : liveEventTitle
+        ? [liveEventTitle, phantom?.label, "Deckbuild"].filter(Boolean).join(" · ")
         : isCommanderCube
           ? "Commander Limited Deckbuild"
           : "Limited Deckbuild";
@@ -923,30 +1023,48 @@ export function EventDeckbuildPage(): ReactElement {
     <BuilderShell
       kind="deck"
       isNew={false}
-      backLabel="Event"
+      backLabel={match ? "Result" : "Event"}
+      hideAppearance={!!match || isBetweenRounds}
+      {...(match && { onBack: match.close })}
       shelfPath={eventId ? `/events/${eventId}/hub` : tablesPath}
       name={pageTitle}
       isDirty={false}
       isEmpty={totalMainboard === 0 && sideboard.length === 0}
-      isSaving={isSubmitting}
+      isSaving={isSubmitting || !!match?.pending}
       saveLabel={
-        mode === "bo3_sideboard"
-          ? "Lock"
+        match
+          ? match.retryStart ? "Retry start" : "Submit deck"
           : isBetweenRounds
             ? "Save Deck"
             : "Submit"
       }
-      canSave={isLegalCount}
+      canSave={isLegalCount && (!isBetweenRounds || (!!editing && !locked))}
       paneLabels={{
         deck: "Deck",
-        search: "Basic lands",
+        search: match ? (section === "main" ? "Sideboard" : "Main") : "Basic lands",
         inspector: "Card",
       }}
       onSave={handleSubmit}
       headerPills={
         <>
+          {match?.clock}
+          {match?.failure && <span className={s.fieldError} role="alert">{match.failure}</span>}
+          {match && (match.retryStart ? (
+            <ActionButton treatment="compact-form" onClick={match.edit} disabled={match.pending}>
+              Edit sideboard
+            </ActionButton>
+          ) : (
+            <ActionButton treatment="compact-form" disabled={locked} onClick={() => {
+              setMainboard(match.main);
+              setSideboard(match.side);
+              setSelection(null);
+              setQuantityDraft(null);
+              setQuantityError(null);
+            }}>Reset</ActionButton>
+          ))}
           <Tooltip
             text={
+              match ? `Keep ${match.fixedSize ? "exactly" : "at least"} ${minDeckSize} cards in Main.` :
               isLegalCount
                 ? `${spellCount} spells and ${totalLands} lands (${totalBasics} basic).`
                 : `Add ${minDeckSize - totalMainboard} more card(s) to reach ${minDeckSize}.`
@@ -954,7 +1072,7 @@ export function EventDeckbuildPage(): ReactElement {
             placement="bottom"
             className={s.pointsPill}
             data-over={isLegalCount ? "false" : "true"}
-            aria-label={`Deck size ${totalMainboard} of ${minDeckSize} minimum`}
+            aria-label={`Deck size ${totalMainboard} of ${minDeckSize} ${match?.fixedSize ? "required" : "minimum"}`}
           >
             <span>
               {totalMainboard} / {minDeckSize}
@@ -963,9 +1081,7 @@ export function EventDeckbuildPage(): ReactElement {
           {secondsLeft !== null && (
             <Tooltip
               text={
-                mode === "bo3_sideboard"
-                  ? "Remaining sideboarding time"
-                  : "Remaining deckbuilding time"
+                "Remaining deckbuilding time"
               }
               placement="bottom"
               className={s.pointsPill}
@@ -978,10 +1094,10 @@ export function EventDeckbuildPage(): ReactElement {
         </>
       }
       appearance={appearance}
-      appearanceOptions={appearanceOptions}
+      appearanceOptions={match ? null : appearanceOptions}
       onAppearanceChange={setAppearanceOverride}
       showcaseCardFaceUrl={mainEntries[0]?.faceUrl ?? null}
-      getExportText={getExportText}
+      {...(!match && { getExportText })}
       pane={pane}
       onPaneChange={setPane}
       onModalOpenChange={setIsShellModalOpen}
@@ -1042,7 +1158,7 @@ export function EventDeckbuildPage(): ReactElement {
                   {quantityError}
                 </p>
               )}
-              {basicDefIds[selectedEntry.basicSymbol] && (
+              {!isBetweenRounds && basicDefIds[selectedEntry.basicSymbol] && (
                 <PrintingPicker
                   definitionId={basicDefIds[selectedEntry.basicSymbol]}
                   selectedPrintingId={
@@ -1063,17 +1179,18 @@ export function EventDeckbuildPage(): ReactElement {
             (() => {
               const oppositeSection: LimitedSection =
                 selectedEntry.section === "main" ? "sideboard" : "main";
+              const destination = oppositeSection === "main" ? "Main" : "Sideboard";
               const oppositeCount = (
                 oppositeSection === "main" ? mainboard : sideboard
-              ).filter((c) => c.name === selectedEntry.name).length;
+              ).filter((c) => poolKey(c) === selectedEntry.poolKey).length;
               return (
                 <>
                   <QuantityControl
                     label={`${selectedEntry.name} in ${selectedEntry.section === "main" ? "Main" : "Sideboard"}`}
                     treatment="joined"
                     value={String(selectedEntry.quantity)}
-                    canDecrease
-                    canIncrease={oppositeCount > 0}
+                    canDecrease={!locked}
+                    canIncrease={!locked && oppositeCount > 0}
                     removeOnDecrease={selectedEntry.quantity <= 1}
                     edit={{
                       draft: quantityDraft ?? String(selectedEntry.quantity),
@@ -1090,14 +1207,14 @@ export function EventDeckbuildPage(): ReactElement {
                     }}
                     onDecrease={() =>
                       moveDraftedCopies(
-                        selectedEntry.name,
+                        selectedEntry.poolKey,
                         selectedEntry.section,
                         1,
                       )
                     }
                     onIncrease={() =>
                       moveDraftedCopies(
-                        selectedEntry.name,
+                        selectedEntry.poolKey,
                         oppositeSection,
                         1,
                       )
@@ -1111,16 +1228,17 @@ export function EventDeckbuildPage(): ReactElement {
                   <div className={s.moves}>
                     <ActionButton
                       treatment="compact-form"
-                      aria-label={`Move every copy to ${selectedEntry.section === "main" ? "Sideboard" : "Main"}`}
+                      aria-label={`Move every copy to ${destination}`}
+                      disabled={locked}
                       onClick={() =>
                         moveDraftedCopies(
-                          selectedEntry.name,
+                          selectedEntry.poolKey,
                           selectedEntry.section,
                           "all",
                         )
                       }
                     >
-                      {selectedEntry.section === "main" ? "Sideboard" : "Main"}
+                      {destination}
                     </ActionButton>
                   </div>
                 </>
@@ -1156,7 +1274,7 @@ export function EventDeckbuildPage(): ReactElement {
                 Add to Sideboard
               </ActionButton>
             </div>
-            {basicDefIds[selectedBasicRow.spec.symbol] && (
+            {!isBetweenRounds && basicDefIds[selectedBasicRow.spec.symbol] && (
               <PrintingPicker
                 definitionId={basicDefIds[selectedBasicRow.spec.symbol]}
                 selectedPrintingId={
@@ -1191,6 +1309,11 @@ export function EventDeckbuildPage(): ReactElement {
         onSectionChange={(next) => {
           const target = next as LimitedSection;
           setSection(target);
+          if (match) {
+            setBasicQuery("");
+            const first = (target === "main" ? mainEntries : sideEntries)[0];
+            setSelection(first ? { origin: "deck", entryId: first.id } : null);
+          }
           setQuantityDraft(null);
           setQuantityError(null);
         }}
@@ -1245,6 +1368,34 @@ export function EventDeckbuildPage(): ReactElement {
         defaultCurveExpanded
       />
 
+      {match ? (
+        <CardSearchPane
+          ariaLabel={section === "main" ? "Sideboard" : "Main deck"}
+          emptyTitle={basicQuery ? "No matching cards" : section === "main" ? "No cards in Sideboard" : "No cards in Main"}
+          query={basicQuery}
+          onQueryChange={setBasicQuery}
+          filters={null}
+          state="ready"
+          results={(section === "main" ? sideEntries : mainEntries)
+            .filter((entry) => entry.name.toLowerCase().includes(basicQuery.trim().toLowerCase()))
+            .map((entry) => ({ ...entry, type: `${entry.quantity} × ${entry.typeLine || entry.name}` }))}
+          selectedId={selection?.origin === "deck" ? selection.entryId : null}
+          searchWrapRef={searchWrapRef}
+          searchListRef={searchListRef}
+          addLabel={(entry) => `Move one ${entry.name} to ${section === "main" ? "Main" : "Sideboard"}`}
+          addBlock={(_entry, destination = section) => locked || destination !== section
+            ? "Unavailable" : null}
+          onSelect={(entry, source) => {
+            setQuantityDraft(null);
+            setQuantityError(null);
+            setSelection({ origin: "deck", entryId: entry.id });
+            if (source === "click") setPane("inspector");
+          }}
+          onAdd={(entry, destination = section) => {
+            if (destination === section) moveDraftedCopies(entry.poolKey, entry.section, 1);
+          }}
+        />
+      ) : (
       <CardSearchPane<BasicSearchRow>
         ariaLabel="Card search"
         emptyTitle="No matching cards"
@@ -1272,25 +1423,25 @@ export function EventDeckbuildPage(): ReactElement {
         addLabel={(card) =>
           `Add ${card.name} to ${section === "main" ? "Main" : "Sideboard"}`
         }
-        addBlock={(card) =>
-          (section === "main"
+        addBlock={(card, destination = section) =>
+          (destination === "main"
             ? basics[card.spec.symbol]
             : sideBasics[card.spec.symbol]) >= MAX_BASIC_COPIES
             ? `Maximum ${MAX_BASIC_COPIES} copies of ${card.name}.`
             : null
         }
-        onSelect={(card) => {
+        onSelect={(card, source) => {
           setQuantityDraft(null);
           setQuantityError(null);
           setSelection({ origin: "basic", symbol: card.spec.symbol });
-          setPane("inspector");
+          if (source === "click") setPane("inspector");
         }}
-        onAdd={(card) => {
-          const spec = BASIC_LAND_BY_NAME.get(card.name);
-          if (!spec) return;
-          adjustBasic(spec.symbol, 1, false, section);
+        onAdd={(card, destination = section) => {
+          if (destination === "considering") return;
+          adjustBasic(card.spec.symbol, 1, false, destination);
         }}
       />
+      )}
     </BuilderShell>
   );
 }

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
 import { parseAsString, useQueryState } from "nuqs";
 import { ActionButton, EmptyState, SelectMenu } from "@spellwake/ui";
-import { CubeBox, preloadCubeBoxModel } from "@spellwake/deck-box";
+import { CubeBox, preloadCubeBoxAssets } from "@spellwake/deck-box";
 import type { CubeMode, CubeSummary } from "@spellwake/application-contracts";
 import {
   ObjectShelfLayout,
@@ -15,7 +15,6 @@ import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { caseStatus, openCube } from "./cube-case.css";
 import { ImportCubeDialog } from "./ImportCubeDialog";
 
-const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 const ALL_KINDS = "all";
 type CubeKindFilter = "all" | "standard" | "commander";
@@ -45,10 +44,16 @@ export type CubeShelfSource =
         isCommanderCube: boolean;
       }) => Promise<{ ok: true; cubeId: string } | { ok: false; message: string }>;
       importCube: (input: {
-        name: string;
+        name?: string | undefined;
         isCommanderCube: boolean;
         text: string;
       }) => Promise<{ ok: true; cubeId: string } | { ok: false; message: string }>;
+      resolveCubeLink: (
+        url: string,
+      ) => Promise<
+        | { status: "ok"; name: string | null; text: string }
+        | { status: "fail"; message: string }
+      >;
     };
 
 function cubeShelfIssues(cube: CubeSummary): string[] | null {
@@ -112,7 +117,7 @@ export function CubeShelfPage({
   useScrollTopOnChange(scrollRef, `${query}|${kindFilter}`);
 
   useEffect(() => {
-    void preloadCubeBoxModel(CUBE_MODEL_URL).catch(() => undefined);
+    void preloadCubeBoxAssets(import.meta.env.BASE_URL).catch(() => undefined);
   }, []);
 
   const ready = source.status === "ready" ? source : null;
@@ -151,7 +156,7 @@ export function CubeShelfPage({
       return { ok: false, message: "Sign in to import a cube." };
     }
     const outcome = await ready.importCube({
-      name: suggestedName ?? "Imported Cube",
+      name: suggestedName,
       isCommanderCube: activeKind === "commander",
       text,
     });
@@ -172,7 +177,7 @@ export function CubeShelfPage({
       mode={mode}
       label="Cubes"
       searchLabel="Search cubes"
-      searchPlaceholder="Search cubes..."
+      searchPlaceholder="Search cubes…"
       searchValue={query}
       onSearchChange={(value) => void setQuery(value || null)}
       searchRegionRef={searchRegion}
@@ -226,7 +231,7 @@ export function CubeShelfPage({
                       : undefined) ??
                     null
               }
-              modelUrl={CUBE_MODEL_URL}
+              assetBaseUrl={import.meta.env.BASE_URL}
               className={openCube}
               stageClassName={shelfStyles.boxStage}
               statusClassName={caseStatus}
@@ -274,6 +279,7 @@ export function CubeShelfPage({
       {isImportOpen && ready && (
         <ImportCubeDialog
           onImport={handleImport}
+          onResolveLink={ready.resolveCubeLink}
           onClose={() => setIsImportOpen(false)}
         />
       )}

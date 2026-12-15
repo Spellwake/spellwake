@@ -5,6 +5,16 @@ import type {
   TableSummary,
 } from "./tables-types";
 
+/** Open Play constructed single games receive an explicit bot deck check. */
+export function seatReady(table: TableSummary, player: TableParticipantPreview): boolean {
+  if (player.controllerKind !== "ai") {
+    return Boolean(player.isReady && (table.cardSource !== "constructed" || player.deckSubmitted));
+  }
+  return table.origin !== "player" || table.playMode !== "open" ||
+    table.cardSource !== "constructed" || table.tournamentStructure !== "single_match" ||
+    player.isReady === true;
+}
+
 /** A zero balance wins even when the account normally displays Unlimited. */
 export function canUseAdvanced(quota: AiQuotaStatus | null) {
   return Boolean(

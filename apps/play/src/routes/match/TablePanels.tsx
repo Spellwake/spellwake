@@ -16,6 +16,7 @@ import {
   Camera,
   LogOut,
   Droplet,
+  Pause,
   Eye,
   Globe,
   Monitor,
@@ -32,15 +33,18 @@ import {
   type RoomCatalogEntry,
 } from "@spellwake/game-scene";
 import {
+  ActionMenu,
   ConfirmationDialog,
   Dialog,
   EmptyState,
   TabBar,
   RangeSlider,
   SelectMenu,
+  isLongOptionList,
   SettingSwitch,
   toast,
 } from "@spellwake/ui";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import {
   MessageConversation,
   type ConversationMessage,
@@ -58,6 +62,7 @@ import {
   type DevSceneOptions,
   type MatchPreferences,
 } from "../../match/table-panels";
+import { MatchControlsPanel } from "./MatchControlsPanel";
 import * as account from "../account/account-modal.css";
 import * as inbox from "../messages/messages.css";
 import * as s from "./match.css";
@@ -72,6 +77,9 @@ const AT_END = 24;
  */
 export function TableChat({
   open,
+  fastMode = false,
+  matchId = null,
+  humanOpponents = [],
   messages,
   send,
   watching,
@@ -81,6 +89,9 @@ export function TableChat({
   onClose,
 }: {
   open: boolean;
+  fastMode?: boolean;
+  matchId?: string | null;
+  humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   messages: readonly MatchChatEntry[];
   /** Null where this table cannot send. */
   send: ((body: string) => Promise<boolean>) | null;
@@ -92,11 +103,36 @@ export function TableChat({
   onSeen: (id: string) => void;
   onClose: () => void;
 }): ReactElement {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotion() || fastMode;
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{
+    accountId: string;
+    username: string;
+    surface: "table_chat" | "game_seat";
+  } | null>(null);
   const newest = messages.at(-1);
+
+  const chatSenderIds = new Set(
+    messages.filter((m) => !m.isMine && Boolean(m.senderId)).map((m) => m.senderId),
+  );
+  const reportableSenders = Array.from(
+    (() => {
+      const acc = new Map<string, string>();
+      for (const m of messages) {
+        if (!m.isMine && m.senderId && !acc.has(m.senderId)) {
+          acc.set(m.senderId, m.senderName || "Player");
+        }
+      }
+      for (const opp of humanOpponents) {
+        if (opp.accountId && !acc.has(opp.accountId)) {
+          acc.set(opp.accountId, opp.username || "Player");
+        }
+      }
+      return acc;
+    })().entries(),
+  );
 
   useLayoutEffect(() => {
     const node = log.current;
@@ -127,8 +163,9 @@ export function TableChat({
           className={`${inbox.panel} ${s.chatPanel}`}
           aria-label="Table chat"
           data-table-chat={watching ? "watching" : "open"}
-          initial={false}
-          exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          initial={reduced ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
           transition={{
             duration: reduced ? 0 : 0.24,
             ease: [0.22, 1, 0.36, 1],
@@ -143,6 +180,34 @@ export function TableChat({
             <div className={inbox.headText}>
               <h2 className={inbox.title}>Table chat</h2>
             </div>
+            {reportableSenders.length > 0 && (
+              <ActionMenu
+                label="Report player"
+                commands={reportableSenders.map(([accountId, username]) => ({
+                  id: accountId,
+                  label: `Report ${username}`,
+                }))}
+                onCommand={(id) => {
+                  const found = reportableSenders.find(([aid]) => aid === id);
+                  if (found) {
+                    setReportTarget({
+                      accountId: found[0],
+                      username: found[1],
+                      surface: chatSenderIds.has(found[0]) ? "table_chat" : "game_seat",
+                    });
+                  }
+                }}
+                trigger={
+                  <button
+                    type="button"
+                    className={inbox.clearButton}
+                    aria-label="Report player from table chat"
+                  >
+                    Report
+                  </button>
+                }
+              />
+            )}
             <button
               type="button"
               className={inbox.iconButton}
@@ -211,6 +276,24 @@ export function TableChat({
           />
         </motion.section>
       )}
+      {reportTarget && (
+        <ReportPlayerDialog
+          open
+          reportedAccountId={reportTarget.accountId}
+          reportedUsername={reportTarget.username}
+          sourceSurface={reportTarget.surface}
+          matchId={matchId}
+          selectableMessages={messages
+            .filter((m) => !m.isMine && m.senderId === reportTarget.accountId)
+            .slice(-15)
+            .map((m) => ({
+              id: m.id,
+              body: m.body,
+              sentAt: m.sentAt,
+            }))}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
     </AnimatePresence>
   );
 }
@@ -230,15 +313,21 @@ export function MatchSettings({
   open,
   onClose,
   onConcede,
+  fullControl,
   developerSource,
   rooms = [],
+  roomChoice,
+  onRoomChange,
 }: {
   open: boolean;
   onClose: () => void;
+  fullControl?: { enabled: boolean; shortcut: string; toggle: () => void } | undefined;
   /** Absent for a player who is watching. */
   onConcede?: (() => void) | undefined;
   /** Available 3D room scenes from the configured room catalog. */
   rooms?: readonly RoomCatalogEntry[];
+  roomChoice?: string;
+  onRoomChange?: ((id: string) => void) | undefined;
   developerSource?: ReadyMatch | undefined;
 }): ReactElement {
   const [stored, store] = useAtom(matchPreferences);
@@ -253,15 +342,13 @@ export function MatchSettings({
   const [section, setSection] = useState("game");
   const tabs = [
     { value: "game", label: "Game" },
+    { value: "controls", label: "Controls" },
     ...(devEnabled ? [{ value: "developer", label: "Developer" }] : []),
   ];
-  const bakedRoomCount = rooms.filter(
-    (room) => room.manifestPath.length > 0,
-  ).length;
   const roomSelectOptions = [
     {
       value: "auto",
-      label: bakedRoomCount > 1 ? "Random table" : "Default Room",
+      label: "Automatic",
     },
     ...rooms.map((room) => ({ value: room.id, label: room.name })),
   ];
@@ -279,16 +366,14 @@ export function MatchSettings({
         <header className={account.viewHeader}>
           <h2 className={account.viewTitle}>Settings</h2>
         </header>
-        {devEnabled && (
-          <TabBar
-            label="Settings"
-            tabs={tabs}
-            value={section}
-            onValueChange={setSection}
-            layout="stretch"
-          />
-        )}
-        {(!devEnabled || section === "game") && (
+        <TabBar
+          label="Settings"
+          tabs={tabs}
+          value={section}
+          onValueChange={setSection}
+          layout="stretch"
+        />
+        {section === "game" && (
           <div className={s.settingGroup} role="tabpanel" aria-label="Game">
             {CHANNELS.map(({ key, name, Icon }) => (
               <div key={key} className={account.staticRow}>
@@ -324,6 +409,22 @@ export function MatchSettings({
                 onCheckedChange={(autoTap) => change({ autoTap })}
               />
             </div>
+            {fullControl && (
+              <div className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Pause aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>Full control</span>
+                </span>
+                <span>{fullControl.shortcut}</span>
+                <SettingSwitch
+                  label="Full control"
+                  checked={fullControl.enabled}
+                  onCheckedChange={fullControl.toggle}
+                />
+              </div>
+            )}
             <div className={account.staticRow}>
               <span className={account.rowLeft}>
                 <span className={account.rowIcon}>
@@ -338,6 +439,9 @@ export function MatchSettings({
               />
             </div>
           </div>
+        )}
+        {section === "controls" && (
+          <MatchControlsPanel active={open && section === "controls"} />
         )}
         {devEnabled && section === "developer" && (
           <div
@@ -385,20 +489,21 @@ export function MatchSettings({
                 />
               </span>
             </div>
-            {rooms.length > 1 && (
+            {onRoomChange && roomChoice && rooms.length > 1 && (
               <div className={account.staticRow}>
                 <span className={account.rowLeft}>
                   <span className={account.rowIcon}>
                     <Globe aria-hidden="true" size={20} strokeWidth={1.7} />
                   </span>
-                  <span className={account.rowTitle}>Room</span>
+                  <span className={account.rowTitle}>Match room</span>
                 </span>
                 <span className={s.settingControl}>
                   <SelectMenu
-                    label="3D room scene"
-                    value={preferences.roomId}
+                    label="Match room"
+                    searchable={isLongOptionList(rooms.length)}
+                    value={roomChoice}
                     options={roomSelectOptions}
-                    onValueChange={(roomId) => change({ roomId })}
+                    onValueChange={onRoomChange}
                   />
                 </span>
               </div>

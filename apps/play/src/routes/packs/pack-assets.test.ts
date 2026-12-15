@@ -23,11 +23,12 @@ const EXPECTED_PRINTINGS: ReadonlyArray<
   ["duel", "Aragorn, King of Gondor", "LTC", "5", "2015", "1c7ac04c-8510-468b-aa6f-f249bde9ff87"],
   ["penny", "Storm Crow", "ALL", "36a", "1993", "a2d4ea78-16f1-46ac-8a60-db20c37aad5e"],
   ["tlr", "Geist of Saint Traft", "ISD", "213", "2003", "35b57113-b39a-460b-b4aa-02606b40bbd0"],
+  ["crucible", "Nykthos, Shrine to Nyx", "THS", "223", "2003", "834b27a0-dfd7-4f96-8cde-cacac4b24acc"],
 ];
 
 describe("hardcoded era-accurate format showcase printings", () => {
-  test("covers all 16 supported formats with exact verified Scryfall printing IDs", () => {
-    expect(Object.keys(FORMAT_SHOWCASE_PRINTINGS)).toHaveLength(16);
+  test("covers all 17 supported formats with exact verified Scryfall printing IDs", () => {
+    expect(Object.keys(FORMAT_SHOWCASE_PRINTINGS)).toHaveLength(17);
     for (const [key, name, set, collectorNumber, frame, scryfallId] of EXPECTED_PRINTINGS) {
       const entry = FORMAT_SHOWCASE_PRINTINGS[key];
       expect(entry).toBeDefined();

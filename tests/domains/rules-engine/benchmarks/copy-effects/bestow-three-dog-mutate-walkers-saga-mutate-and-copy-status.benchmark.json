@@ -3,8 +3,12 @@
   "id": "copy-effects/bestow-three-dog-mutate-walkers-saga-mutate-and-copy-status",
   "title": "Three Dog copying Bestow Auras as creatures, copying mutated Planeswalkers, mutating Dirge Bat over Primal Odin Saga, and copy/face-down status rules",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

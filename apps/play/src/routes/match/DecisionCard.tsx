@@ -1,0 +1,401 @@
+import type { ReactElement, ReactNode } from "react";
+import { Minus, Plus } from "@spellwake/ui/icons";
+import {
+  ActionButton,
+  OriginalCardFace,
+  QuantityControl,
+  TextField,
+} from "@spellwake/ui";
+import { manaSymbols } from "../../match/seat-counters";
+import { parseRulesInteger } from "../../match/decision-drafts";
+import {
+  decisionMana as manaFor,
+  manaOrder,
+  splitManaRows,
+} from "../../match/decision-mana";
+import type { ChoiceFace } from "./DecisionStage";
+import { useCardMove, type CardMove } from "./use-card-move";
+import { handPosition } from "./hand-position";
+import * as opening from "./opening.css";
+import * as ui from "./decision-fields.css";
+import type {
+  PlayerChoice,
+  PlayerDecision,
+  PlayerTarget,
+} from "@spellwake/application-contracts";
+
+export type Domain<Kind extends PlayerDecision["domain"]["kind"]> = Extract<
+  PlayerDecision["domain"],
+  { kind: Kind }
+>;
+export type Shared = {
+  /** What the question is about, where the game says. */
+  subject: string | undefined;
+  face?: ChoiceFace | null | undefined;
+  cardFace?: (handle: string, label?: string) => ChoiceFace;
+  pending: boolean;
+  onChoose: (response: PlayerChoice) => void;
+};
+export type Names = {
+  nameOf: (handle: string) => string;
+  labelOf: (target: PlayerTarget) => string;
+  seatNameOf: (seatId: string) => string;
+};
+
+const MANA_NAMES: Record<string, string> = {
+  white: "White",
+  blue: "Blue",
+  black: "Black",
+  red: "Red",
+  green: "Green",
+  colourless: "Colorless",
+};
+export const manaName = (color: string): string =>
+  MANA_NAMES[color] ?? color.charAt(0).toUpperCase() + color.slice(1);
+export const range = (least: number, most: number): string =>
+  least === most
+    ? String(most)
+    : least === 0
+      ? `up to ${most}`
+      : `${least} to ${most}`;
+
+export function DecisionCardChoice({
+  face,
+  selected,
+  disabled,
+  onClick,
+  index,
+  label,
+  hint,
+  move,
+  hand,
+}: {
+  face: ChoiceFace;
+  selected: boolean;
+  disabled: boolean;
+  onClick: () => void;
+  index?: number | undefined;
+  label?: string;
+  hint?: string;
+  move?: CardMove | undefined;
+  hand?: { slot: number; count: number } | undefined;
+}) {
+  const movement = useCardMove(disabled ? undefined : move, onClick);
+  return (
+    <button
+      type="button"
+      className={hand ? opening.face : ui.piece}
+      style={hand && handPosition(hand.slot, hand.count, true)}
+      data-selectable={hand && !disabled ? true : undefined}
+      data-order={index}
+      data-print={!!face.src}
+      aria-label={label ?? face.name}
+      aria-pressed={selected}
+      disabled={disabled}
+      title={
+        move
+          ? [hint, "Drag to move"].filter(Boolean).join(" · ")
+          : (hint ?? face.name)
+      }
+      {...movement}
+    >
+      {face.src ? (
+        <OriginalCardFace
+          image={{ name: face.name, src: face.src, width: 488, height: 680 }}
+        />
+      ) : (
+        face.name
+      )}
+      {index != null && <span className={ui.badge}>{index + 1}</span>}
+    </button>
+  );
+}
+
+export function CardZone({
+  title,
+  children,
+  controls,
+  zone,
+  hand = false,
+}: {
+  title: ReactNode;
+  children: ReactNode;
+  controls?: ReactNode;
+  zone?: string;
+  hand?: boolean;
+}) {
+  return (
+    <div
+      className={hand ? ui.handZone : ui.zone}
+      data-card-zone={zone}
+      role="group"
+      aria-label={typeof title === "string" ? title : undefined}
+    >
+      <div className={ui.zoneTitle}>{title}</div>
+      <div className={hand ? opening.hand : ui.cards}>{children}</div>
+      {controls && <div className={ui.controls}>{controls}</div>}
+    </div>
+  );
+}
+const allMana = Object.values(manaSymbols);
+export function ColorChoices({
+  options,
+  value,
+  onChange,
+  disabled,
+}: {
+  options: readonly { id: string; label: string }[];
+  value: string | null | undefined;
+  onChange: (v: string) => void;
+  disabled: boolean;
+}) {
+  const colors = options
+    .map((option) => ({ ...option, mana: manaFor(option.label) }))
+    .sort((a, b) => manaOrder(a.label, b.label));
+  const wheel =
+    colors.length === 5 &&
+    colors.every((c, index) => c.mana === allMana[index]);
+  return (
+    <div className={ui.colors} data-wheel={wheel}>
+      {colors.map(({ id, label, mana }, index) => {
+        const angle = (index * 2 * Math.PI) / 5;
+        return (
+          <button
+            key={id}
+            type="button"
+            aria-label={mana?.label.replace(" mana", "") ?? label}
+            aria-pressed={value === id}
+            disabled={disabled}
+            onClick={() => onChange(id)}
+            style={
+              wheel
+                ? {
+                    left: 50 + 35 * Math.sin(angle) + "%",
+                    top: 50 - 35 * Math.cos(angle) + "%",
+                  }
+                : undefined
+            }
+          >
+            {mana ? (
+              <img alt="" src={"/mana-symbols/" + mana.symbol + ".svg"} />
+            ) : (
+              label
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type NumericProps = {
+  label: string;
+  value: string;
+  minimum: string;
+  maximum?: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+};
+export function NumberChoice({
+  label,
+  value,
+  minimum,
+  maximum,
+  onChange,
+  disabled,
+}: NumericProps) {
+  const amount = parseRulesInteger(value);
+  const low = BigInt(minimum);
+  const high = maximum === undefined ? null : BigInt(maximum);
+  return (
+    <Amount
+      label={label}
+      disabled={disabled}
+      less={amount !== null && amount > low}
+      more={amount !== null && (high === null || amount < high)}
+      onStep={(delta) => onChange(String((amount ?? low) + BigInt(delta)))}
+    >
+      <TextField
+        label={label}
+        hideLabel
+        type="text"
+        inputMode={low < 0n ? "text" : "numeric"}
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+        treatment="compact-form"
+      />
+    </Amount>
+  );
+}
+
+function Amount({
+  label,
+  disabled,
+  less,
+  more,
+  onStep,
+  children,
+  value,
+  color,
+}: {
+  label: string;
+  disabled: boolean;
+  less: boolean;
+  more: boolean;
+  onStep: (delta: -1 | 1) => void;
+  children?: ReactNode;
+  value?: string | number;
+  color?: string | undefined;
+}) {
+  const mana = color && manaFor(color);
+  return (
+    <div className={ui.quantity}>
+      {mana ? (
+        <img
+          alt={mana.label}
+          className={ui.symbol}
+          src={"/mana-symbols/" + mana.symbol + ".svg"}
+        />
+      ) : (
+        <span>{label}</span>
+      )}
+      {value !== undefined ? (
+        <QuantityControl
+          label={label}
+          value={value}
+          treatment="joined"
+          disabled={disabled}
+          canDecrease={less}
+          canIncrease={more}
+          onDecrease={() => onStep(-1)}
+          onIncrease={() => onStep(1)}
+        />
+      ) : (
+        <span className={ui.adjust}>
+          <ActionButton
+            aria-label={`One fewer: ${label}`}
+            icon={<Minus />}
+            disabled={disabled || !less}
+            onClick={() => onStep(-1)}
+          />
+          {children}
+          <ActionButton
+            aria-label={`One more: ${label}`}
+            icon={<Plus />}
+            disabled={disabled || !more}
+            onClick={() => onStep(1)}
+          />
+        </span>
+      )}
+    </div>
+  );
+}
+export function Stepper({
+  label,
+  value,
+  most,
+  least = 0,
+  canAdd,
+  disabled,
+  onStep,
+  color,
+}: {
+  label: string;
+  value: number;
+  most: number;
+  least?: number;
+  canAdd: boolean;
+  disabled: boolean;
+  onStep: (delta: 1 | -1) => void;
+  color?: string;
+}): ReactElement {
+  return (
+    <Amount
+      label={label}
+      color={color}
+      disabled={disabled}
+      less={value > least}
+      more={canAdd && value < most}
+      onStep={onStep}
+      value={value}
+    />
+  );
+}
+
+export function ManaSplit({
+  colors,
+  value,
+  minimum,
+  maximum,
+  onChange,
+  disabled,
+}: Omit<NumericProps, "label" | "maximum"> & {
+  colors: readonly string[];
+  maximum: string;
+}) {
+  const rows = splitManaRows(colors, value, minimum, maximum);
+  return (
+    <>
+      {rows.map(({ index, color, amount, less, more }) => (
+        <Amount
+          key={index}
+          color={color}
+          label={manaName(color) + " mana"}
+          disabled={disabled}
+          less={less !== null}
+          more={more !== null}
+          onStep={(delta) => {
+            const result = delta === 1 ? more : less;
+            if (result !== null) onChange(result);
+          }}
+          value={amount.toString()}
+        />
+      ))}
+      <div className={ui.total} aria-live="polite">
+        Total{" "}
+        {rows.map(({ amount, color, index }) => {
+          const mana = manaFor(color);
+          if (amount === 0n) return null;
+          if (!mana)
+            return (
+              <span key={index}>
+                {amount.toString()} {manaName(color)}
+              </span>
+            );
+          return (
+            <span key={index}>
+              {amount > 8n ? amount.toString() + " × " : null}
+              {Array.from(
+                { length: amount > 8n ? 1 : Number(amount) },
+                (_, i) => (
+                  <img
+                    key={i}
+                    alt={mana.label}
+                    src={"/mana-symbols/" + mana.symbol + ".svg"}
+                  />
+                ),
+              )}
+            </span>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+export function AllocationTotal({
+  assigned,
+  total,
+  unit = "assigned",
+}: {
+  assigned: number;
+  total: number;
+  unit?: string;
+}) {
+  return (
+    <output className={ui.total}>
+      {assigned} / {total} {unit}
+    </output>
+  );
+}

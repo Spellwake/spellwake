@@ -1,4 +1,11 @@
-import { Fragment, useRef, type ReactElement, type ReactNode } from "react";
+import {
+  Fragment,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { NotificationDot } from "../feedback/NotificationDot";
 import { OverlayFrame, pointer } from "./OverlayFrame";
@@ -42,12 +49,20 @@ export function ActionMenu({
   portalContainer,
 }: ActionMenuProps) {
   const marker = useRef<SVGSVGElement>(null);
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const [autoDialog, setAutoDialog] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (portalContainer !== undefined) return;
+    setAutoDialog(probeRef.current?.closest("dialog") ?? null);
+  }, [portalContainer]);
+  const resolvedContainer = portalContainer ?? autoDialog ?? undefined;
   return (
     <Menu.Root defaultOpen={defaultOpen} modal={false}>
+      <span ref={probeRef} style={{ display: "none" }} aria-hidden="true" />
       <Menu.Trigger asChild disabled={disabled}>
         {trigger}
       </Menu.Trigger>
-      <Menu.Portal container={portalContainer ?? undefined}>
+      <Menu.Portal container={resolvedContainer}>
         <Menu.Content
           aria-label={label}
           align="end"

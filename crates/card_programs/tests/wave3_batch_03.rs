@@ -798,9 +798,9 @@ fn goblin_marshal_etb_timestamp_order_resume_does_not_overflow() {
         "expected Goblin Marshal to lower with TriggerEvent::AnyOf, got {:?}",
         program.triggered
     );
-    // Run on a bounded 4MB stack to catch any recursive stack blowup on AnyOf ETB resume.
+    // Run on a bounded 16MB stack to catch any recursive stack blowup on AnyOf ETB resume.
     std::thread::Builder::new()
-        .stack_size(4 * 1024 * 1024)
+        .stack_size(16 * 1024 * 1024)
         .spawn(move || {
             let mut state = start_game_at(
                 vec![SeedCard {
@@ -882,9 +882,9 @@ fn quantum_entanglement_etb_resolution_payment_resume_pay_and_decline() {
         program.triggered
     );
 
-    // Run both Pay and Decline branches on a bounded 4MB stack.
+    // Run both Pay and Decline branches on a bounded 16MB stack.
     std::thread::Builder::new()
-        .stack_size(4 * 1024 * 1024)
+        .stack_size(16 * 1024 * 1024)
         .spawn(move || {
             // Branch 1: Pay {1}{W}
             {

@@ -36,6 +36,11 @@ const same = (a: Anchors, b: Anchors): boolean => {
 
 const anchorListeners = new Set<() => void>();
 
+/** True when at least one overlay is actively tracking projected DOM anchors. */
+export function hasAnchorListeners(): boolean {
+  return anchorListeners.size > 0;
+}
+
 /**
  * Notify all active `useAnchors` hooks immediately after the 3D scene projects
  * updated card or seat-plate DOM rectangles so lines and damage pills lock onto
@@ -63,7 +68,10 @@ export function useAnchors(
   const wanted = names.join("|");
   useLayoutEffect(() => {
     const element = root.current;
-    if (!element) return;
+    if (!element || !wanted) {
+      setAnchors((current) => (current.rects.size === 0 ? current : NONE));
+      return;
+    }
     let frame = 0;
     let settled = 0;
     let frames = 0;
@@ -119,11 +127,14 @@ export function useAnchors(
     restart();
     anchorListeners.add(onSceneProject);
     window.addEventListener("resize", restart);
+    // A narrow player bar scrolls independently of the camera.
+    document.addEventListener("scroll", measureOnce, { capture: true, passive: true });
     document.addEventListener("visibilitychange", restart);
     return () => {
       cancelAnimationFrame(frame);
       anchorListeners.delete(onSceneProject);
       window.removeEventListener("resize", restart);
+      document.removeEventListener("scroll", measureOnce, true);
       document.removeEventListener("visibilitychange", restart);
     };
   }, [root, wanted, follow]);

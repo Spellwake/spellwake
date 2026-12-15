@@ -3,8 +3,12 @@
   "id": "replacement-effects/collective-inferno-double-and-imposter-mech-redirect",
   "title": "Collective Inferno damage doubling as a CR 701.10g replacement effect vs Torbran, and Imposter Mech noncreature Vehicle redirection failure under CR 614.9",
   "category": "replacement-effects",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

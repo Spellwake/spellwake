@@ -67,9 +67,94 @@
       rel="stylesheet"
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     />
+    <style>
+      .sw-boot {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: #070d14;
+      }
+      .sw-boot-mark {
+        position: relative;
+        width: 68px;
+        height: 68px;
+        display: grid;
+        place-items: center;
+      }
+      .sw-boot-video,
+      .sw-boot-static,
+      .sw-boot-webp {
+        grid-area: 1 / 1;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        pointer-events: none;
+      }
+      .sw-boot-video {
+        transform: translateZ(0);
+      }
+      .sw-boot-static,
+      .sw-boot-webp {
+        display: none;
+      }
+      @supports (hanging-punctuation: first) and (font: -apple-system-body) and (-webkit-appearance: none) {
+        .sw-boot-video {
+          display: none;
+        }
+        .sw-boot-webp {
+          display: block;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .sw-boot-video,
+        .sw-boot-webp {
+          display: none;
+        }
+        .sw-boot-static {
+          display: block;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- First paint for direct links, before the router and account shell load.
+           React replaces these children on its first commit. -->
+      <div class="sw-boot" role="status" aria-label="Loading Spellwake">
+        <span class="sw-boot-mark" aria-hidden="true">
+          <video
+            class="sw-boot-video"
+            src="/logo-morph.webm?v=sweep-full"
+            poster="/logo.svg"
+            width="68"
+            height="68"
+            autoplay
+            loop
+            muted
+            playsinline
+            preload="auto"
+            disablepictureinpicture
+          ></video>
+          <img
+            class="sw-boot-webp"
+            src="/logo-morph.webp?v=sweep-full"
+            width="68"
+            height="68"
+            alt=""
+            fetchpriority="high"
+          />
+          <img
+            class="sw-boot-static"
+            src="/logo.svg"
+            width="68"
+            height="68"
+            alt=""
+            fetchpriority="high"
+          />
+        </span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

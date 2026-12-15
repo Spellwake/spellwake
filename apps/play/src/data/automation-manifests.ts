@@ -41,6 +41,7 @@ const commanderManifestSchema = z.object({
   mldCardNames: z.array(z.string()),
   extraTurnCardNames: z.array(z.string()),
   nonlandTutorCardNames: z.array(z.string()),
+  permanentFastManaCardNames: z.array(z.string()).optional(),
   twoCardCombos: z.array(
     z.object({
       cardA: z.string(),

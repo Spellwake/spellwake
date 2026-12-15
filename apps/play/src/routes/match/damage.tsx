@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
-import { motion, useReducedMotion } from "motion/react";
+import { QuantityControl } from "@spellwake/ui";
+import * as fields from "./decision-fields.css";
 import type { PlayerDecision } from "@spellwake/application-contracts";
 import { targetKey } from "../../match/combat-draft";
 import {
@@ -29,8 +30,6 @@ export interface DamagePill {
   anchor: string;
   /** Who or what receives it, for the buttons' names. */
   name: string;
-  /** A player's name, shown above their pill. */
-  caption: string | null;
   amount: number;
   minus: (() => void) | null;
   plus: (() => void) | null;
@@ -127,7 +126,6 @@ export function useDamage(
         key: `${active.source}>${targetKey(target)}`,
         anchor: seat ? `seat:${target.seatId}` : `card:${target.handle}`,
         name,
-        caption: seat && name ? name : null,
         amount: amounts[index] ?? 0,
         minus: !sending && canMinus(draft, active, index) ? press(-1) : null,
         plus: !sending && canPlus(draft, active, index) ? press(1) : null,
@@ -184,39 +182,22 @@ export function useDamage(
   };
 }
 
-/** The turn panel, which no pill may cover. */
-const SIDE = "frame:hud-side";
-/** The players along the top, which cards' pills stay beneath. */
-const PLAYERS = "frame:hud-players";
-const coarsePointer = (): boolean =>
-  typeof window !== "undefined" &&
-  window.matchMedia("(pointer: coarse)").matches;
-
-/** Keep neighbouring pills apart, and every pill on the table. */
-function spread(centres: number[], pitch: number, low: number, high: number) {
-  const right = [...centres];
-  for (let i = 1; i < right.length; i += 1)
-    right[i] = Math.max(right[i]!, right[i - 1]! + pitch);
-  const left = [...centres];
-  for (let i = left.length - 2; i >= 0; i -= 1)
-    left[i] = Math.min(left[i]!, left[i + 1]! - pitch);
-  // Pushed half each way, a crowded group stays centred on its cards.
-  const placed = right.map((value, i) => (value + left[i]!) / 2);
-  for (let i = placed.length - 1; i >= 0; i -= 1)
-    placed[i] = Math.min(
-      placed[i]!,
-      i === placed.length - 1 ? high : placed[i + 1]! - pitch,
-    );
-  for (let i = 0; i < placed.length; i += 1)
-    placed[i] = Math.max(placed[i]!, i === 0 ? low : placed[i - 1]! + pitch);
-  return placed;
+/** Keep labels and numeric controls together when the board is too small
+ * or a target is outside the current camera view. */
+function DamageControl({ pill }: { pill: DamagePill }): ReactElement {
+  return (
+    <QuantityControl
+      treatment="joined"
+      label={`Damage to ${pill.name}`}
+      value={pill.amount}
+      canDecrease={!!pill.minus}
+      canIncrease={!!pill.plus}
+      onDecrease={() => pill.minus?.()}
+      onIncrease={() => pill.plus?.()}
+    />
+  );
 }
 
-/**
- * The pills of the source being assigned, each led by a thin line to the exact
- * card or portrait it adds to. A target the camera does not show has no pill;
- * its amount stays in the readout until its board is in view.
- */
 export function DamagePills({
   pills,
   prefer = "under",
@@ -224,234 +205,71 @@ export function DamagePills({
   clearBottom = 0,
 }: {
   pills: readonly DamagePill[];
-  /** Whether a card's pill hangs beneath it or stands above it, where there is room. */
   prefer?: "under" | "over";
   follow: unknown;
   clearBottom?: number;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
-  const anchorNames = [
-    ...pills.flatMap((pill) =>
-      pill.anchor.startsWith("seat:")
-        ? [pill.anchor, `seat-board:${pill.anchor.slice(5)}`]
-        : [pill.anchor],
-    ),
-    SIDE,
-    PLAYERS,
-  ];
-  const { rects, width, height } = useAnchors(root, anchorNames, follow);
-  const coarse = coarsePointer();
-  const pillWidth = coarse ? 136 : 112;
-  const pillHeight = coarse ? 47 : 38;
-  const drop = 18;
+  const anchors = pills.length
+    ? [
+        ...pills.map(({ anchor }) => anchor.replace(/^seat:/, "seat-board:")),
+        "frame:hud-side",
+        "frame:hud-players",
+      ]
+    : [];
+  const { rects, width, height } = useAnchors(root, anchors, follow);
+  const side = rects.get("frame:hud-side");
+  const ceiling = (rects.get("frame:hud-players")?.bottom ?? 0) + 8;
   const floor = height - clearBottom - 8;
-
-  // Cards' pills stay directly centered on top of their cards and track every camera frame;
-  // seat pills attach neatly to an in-view on-board seat plate or under the top-bar seat chip.
-  const ceiling = (rects.get(PLAYERS)?.bottom ?? 0) + 6;
-  const cardPlaced: {
-    pill: DamagePill;
-    centre: number;
-    from: number;
-    x: number;
-    top: number;
-    below: boolean;
-    onCard: boolean;
-  }[] = [];
-  const seatHung: {
-    pill: DamagePill;
-    centre: number;
-    top: number;
-    from: number;
-    below: boolean;
-    onCard: boolean;
-  }[] = [];
+  const rail =
+    side && side.width < width * 0.6 && side.top < height * 0.7 ? side : null;
+  const halfWidth = 72;
+  const halfHeight = 24;
+  const placed: { pill: DamagePill; x: number; y: number }[] = [];
   for (const pill of pills) {
-    if (pill.anchor.startsWith("card:")) {
-      const rect = rects.get(pill.anchor);
-      if (!rect) continue;
-      const centre = rect.left + rect.width / 2;
-      const midY = rect.top + rect.height / 2;
-      // Hide pills for cards currently panned off-screen.
-      if (
-        centre < -pillWidth * 0.5 ||
-        centre > width + pillWidth * 0.5 ||
-        midY < -pillHeight ||
-        midY > height + pillHeight
-      ) {
-        continue;
-      }
-      const x = Math.min(
-        Math.max(8 + pillWidth / 2, centre),
-        Math.max(8 + pillWidth / 2, width - 8 - pillWidth / 2),
-      );
-      const top = Math.min(
-        Math.max(ceiling, midY - pillHeight / 2),
-        Math.max(ceiling, floor - pillHeight),
-      );
-      cardPlaced.push({
-        pill,
-        centre,
-        from: midY,
-        x,
-        top,
-        below: false,
-        onCard: true,
-      });
-      continue;
-    }
-    const boardRect = pill.anchor.startsWith("seat:")
-      ? rects.get(`seat-board:${pill.anchor.slice(5)}`)
-      : undefined;
-    const boardVisible =
-      boardRect &&
-      boardRect.left > 24 &&
-      boardRect.right < width - 24 &&
-      boardRect.top > 36 &&
-      boardRect.bottom < height - 18;
-    // Keep seat pills strictly anchored to their 3D board seat plate (never jumping
-    // up to the top HUD bar chip when that opponent's board is off-screen).
-    if (pill.anchor.startsWith("seat:") && !boardVisible) continue;
-    const rect = boardVisible ? boardRect : rects.get(pill.anchor);
-    if (!rect) continue;
-    const centre = rect.left + rect.width / 2;
-    const under = rect.bottom + (boardVisible ? 10 : drop) + (pill.caption ? 16 : 0);
-    const over = rect.top - (boardVisible ? 10 : drop) - pillHeight;
-    const fitsUnder = under + pillHeight <= floor;
-    if (boardVisible) {
-      seatHung.push({
-        pill,
-        centre,
-        top: fitsUnder ? under : Math.max(ceiling, over),
-        from: fitsUnder ? rect.bottom : rect.top,
-        below: fitsUnder,
-        onCard: true,
-      });
-    } else if (
-      pill.caption ||
-      (fitsUnder && (prefer === "under" || over < ceiling))
-    ) {
-      seatHung.push({
-        pill,
-        centre,
-        top: under,
-        from: rect.bottom,
-        below: true,
-        onCard: Boolean(boardVisible),
-      });
-    } else if (over >= ceiling) {
-      seatHung.push({
-        pill,
-        centre,
-        top: over,
-        from: rect.top,
-        below: false,
-        onCard: false,
-      });
-    } else {
-      const top = Math.max(ceiling, floor - pillHeight);
-      seatHung.push({
-        pill,
-        centre,
-        top,
-        from: Math.min(rect.bottom, top),
-        below: true,
-        onCard: false,
-      });
-    }
+    const rect = rects.get(pill.anchor.replace(/^seat:/, "seat-board:"));
+    if (!rect || (pill.anchor.startsWith("card:") && rect.width < 72)) break;
+    const x = rect.left + rect.width / 2;
+    const y = prefer === "over" ? rect.top - halfHeight - 8 : rect.top + rect.height / 2;
+    if (
+      x < halfWidth + 8 ||
+      x > width - halfWidth - 8 ||
+      y < ceiling + halfHeight ||
+      y > floor - halfHeight ||
+      (side && x + halfWidth > side.left && y + halfHeight > side.top) ||
+      placed.some(
+        ({ x: otherX, y: otherY }) =>
+          Math.abs(x - otherX) < 2 * halfWidth + 8 &&
+          Math.abs(y - otherY) < 2 * halfHeight + 8,
+      )
+    )
+      break;
+    placed.push({ pill, x, y });
   }
-  // Spread only seat pills that share the top bar so they never collide.
-  const rows: (typeof seatHung)[] = [];
-  for (const entry of [...seatHung].sort((a, b) => a.top - b.top)) {
-    const row = rows.at(-1);
-    if (row && entry.top - row[0]!.top < pillHeight + 8) row.push(entry);
-    else rows.push([entry]);
-  }
-  const side = rects.get(SIDE);
-  const seatPlaced = rows.flatMap((row) => {
-    const ordered = [...row].sort((a, b) => a.centre - b.centre);
-    const top = ordered[0]!.top;
-    const bottom = Math.max(...ordered.map((entry) => entry.top)) + pillHeight;
-    const beside =
-      side && side.left > width * 0.3 && top < side.bottom && bottom > side.top;
-    const edge = (beside ? side.left : width) - 8 - pillWidth / 2;
-    const centres = spread(
-      ordered.map((entry) => entry.centre),
-      pillWidth + 10,
-      8 + pillWidth / 2,
-      Math.max(8 + pillWidth / 2, edge),
-    );
-    return ordered.map((entry, index) => ({ ...entry, x: centres[index]! }));
-  });
-  const placed = [...cardPlaced, ...seatPlaced];
-
   return (
     <div ref={root} className={s.pillLayer}>
-      <svg className={s.lines} aria-hidden="true" focusable="false">
-        {placed
-          .filter((entry) => !entry.onCard)
-          .map(({ pill, centre, from, x, top, below }) => (
-            <path
-              key={pill.key}
-              className={s.leader}
-              d={`M ${centre.toFixed(1)} ${from.toFixed(1)} L ${x.toFixed(1)} ${(below
-                ? top - (pill.caption ? 18 : 0)
-                : top + pillHeight
-              ).toFixed(1)}`}
-            />
-          ))}
-      </svg>
-      {placed.map(({ pill, x, top }) => (
-        <motion.div
-          key={pill.key}
-          role="group"
-          aria-label={`Damage to ${pill.name}`}
-          className={s.pill}
-          style={{ x: x - pillWidth / 2, y: top }}
-          initial={reduced ? false : { opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{
-            duration: reduced ? 0 : 0.24,
-            ease: [0.22, 1, 0.36, 1],
-          }}
+      {placed.length === pills.length ? (
+        placed.map(({ pill, x, y }) => (
+          <div key={pill.key} className={s.pill} style={{ left: x, top: y }}>
+            <DamageControl pill={pill} />
+          </div>
+        ))
+      ) : (
+        <div
+          className={s.damageList}
+          data-spell={prefer === "over" || undefined}
+          style={
+            rail ? { left: rail.left / 2, maxWidth: rail.left - 16 } : undefined
+          }
         >
-          {pill.caption && (
-            <span className={s.pillCaption} aria-hidden="true">
-              {pill.caption}
-            </span>
-          )}
-          <button
-            type="button"
-            className={s.pillStep}
-            aria-label={`Less damage to ${pill.name}`}
-            disabled={!pill.minus}
-            onClick={() => pill.minus?.()}
-          >
-            −
-          </button>
-          <output className={s.pillAmount} aria-label={`${pill.amount} damage`}>
-            <motion.span
-              key={pill.amount}
-              style={{ display: "inline-block" }}
-              initial={reduced ? false : { opacity: 0.5, y: 3 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: reduced ? 0 : 0.16 }}
-            >
-              {pill.amount}
-            </motion.span>
-          </output>
-          <button
-            type="button"
-            className={s.pillStep}
-            aria-label={`More damage to ${pill.name}`}
-            disabled={!pill.plus}
-            onClick={() => pill.plus?.()}
-          >
-            +
-          </button>
-        </motion.div>
-      ))}
+          {pills.map((pill) => (
+            <div key={pill.key} className={fields.quantity}>
+              <span>{pill.name}</span>
+              <DamageControl pill={pill} />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

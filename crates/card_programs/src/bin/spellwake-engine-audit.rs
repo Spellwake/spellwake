@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, Cursor, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::ExitCode;
 
+use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
 use spellwake_card_programs::catalog_support::{
     evaluate_single_card_support, vocabulary_with_extra_subtypes,
@@ -336,31 +337,15 @@ fn run_audit(
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("gz"));
+    let file =
+        File::open(snapshot).map_err(|e| format!("failed to open {}: {e}", snapshot.display()))?;
     if is_gz {
-        let mut child = Command::new("gzip")
-            .args(["-dc"])
-            .arg(snapshot)
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| format!("failed to spawn gzip -dc {}: {e}", snapshot.display()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| "gzip child missing stdout".to_string())?;
-        let reader = BufReader::new(stdout);
+        let reader = BufReader::new(GzDecoder::new(file));
         for (idx, line_res) in reader.lines().enumerate() {
             let line = line_res.map_err(|e| format!("i/o error at line {}: {e}", idx + 1))?;
             handle_line(line, idx + 1)?;
         }
-        let status = child
-            .wait()
-            .map_err(|e| format!("failed waiting on gzip: {e}"))?;
-        if !status.success() {
-            return Err(format!("gzip exited with status {status}"));
-        }
     } else {
-        let file = File::open(snapshot)
-            .map_err(|e| format!("failed to open {}: {e}", snapshot.display()))?;
         let reader = BufReader::new(file);
         for (idx, line_res) in reader.lines().enumerate() {
             let line = line_res.map_err(|e| format!("i/o error at line {}: {e}", idx + 1))?;
@@ -620,7 +605,7 @@ fn main() -> ExitCode {
 
     std::thread::Builder::new()
         .name("spellwake-engine-audit".into())
-        .stack_size(32 * 1024 * 1024)
+        .stack_size(64 * 1024 * 1024)
         .spawn(move || {
             match run_audit(
                 &snap,

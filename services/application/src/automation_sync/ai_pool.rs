@@ -1403,6 +1403,31 @@ fn archidekt_backfill_feed(client: &Client, rules: &BracketRules, out: &mut Vec<
     }
 }
 
+fn crucible_curated_seed_feed(out: &mut Vec<Value>) {
+    for deck in crate::crucible_format::curated_decks() {
+        let cards: Vec<Value> = deck
+            .cards
+            .iter()
+            .map(|c| {
+                json!({
+                    "name": c.name,
+                    "quantity": c.quantity,
+                    "section": c.section,
+                })
+            })
+            .collect();
+        out.push(json!({
+            "formatKey": "crucible",
+            "sourceProvider": "curated_seed",
+            "sourceDeckRef": deck.source_deck_ref,
+            "name": deck.name,
+            "tier": deck.tier,
+            "archetypeTags": deck.archetype_tags,
+            "cards": cards,
+        }));
+    }
+}
+
 pub(super) fn sync(
     client: &Client,
     backend: &BackendClient,
@@ -1424,6 +1449,7 @@ pub(super) fn sync(
         .rpc("ai_pool_bracket_rules", &json!({}))
         .map_err(|_| "ai_pool_bracket_rules_unavailable")?;
 
+    crucible_curated_seed_feed(&mut candidates);
     commander_feed(client, &rules, &mut candidates);
     mtgjson_precon_feed(client, &rules, &mut candidates);
 

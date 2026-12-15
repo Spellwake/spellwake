@@ -6,18 +6,27 @@ import type {
   CustomCardSecurityStamp,
   SetRulesPlugin,
 } from "@spellwake/application-contracts";
+import { DRAGONFIRE_PATH } from "@spellwake/card-renderer";
 import type {
   CardFaceFrameInput,
   CardFrameBorder,
   CardFrameEffect,
   CardFrameStyle,
+  CardShowcaseFamily,
   CardSecurityStamp,
   CardWatermarkId,
 } from "@spellwake/card-renderer";
+import { FOIL_FINISH_SPECS, ORIGINAL_FRAME_FOIL } from "../cosmetics/card-foils";
 import type { StudioDraftFace } from "./studio-draft";
 import { normalizeTypeLine } from "./type-line";
 
+declare const __SPELLWAKE_PATHS__:
+  | readonly [string, string, string, string]
+  | null
+  | undefined;
+
 export type BuiltinSetIconId =
+  | "spellwake"
   | "crown"
   | "flame"
   | "compass"
@@ -29,11 +38,66 @@ export type BuiltinSetIconId =
   | "sun"
   | "star";
 
-export const BUILTIN_SET_ICONS: readonly {
+const SPELLWAKE_LOGO_VIEWBOX_CENTER_X = 30;
+const SPELLWAKE_LOGO_VIEWBOX_CENTER_Y = 35;
+const SPELLWAKE_LOGO_TO_24_SCALE = 24 / 70;
+
+function formatSvgCoord(value: number): string {
+  return String(Number(value.toFixed(2)));
+}
+
+function scaleSpellwakeLogoPathTo24(rawPath: string): string | null {
+  const trimmed = rawPath.trim();
+  if (!trimmed || !/^[MCLZz0-9.,\s-]+$/.test(trimmed)) return null;
+  let replacedAny = false;
+  const scaled = trimmed.replace(
+    /(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/g,
+    (_match, rawX: string, rawY: string) => {
+      replacedAny = true;
+      const x =
+        (Number.parseFloat(rawX) - SPELLWAKE_LOGO_VIEWBOX_CENTER_X) *
+          SPELLWAKE_LOGO_TO_24_SCALE +
+        12;
+      const y =
+        (Number.parseFloat(rawY) - SPELLWAKE_LOGO_VIEWBOX_CENTER_Y) *
+          SPELLWAKE_LOGO_TO_24_SCALE +
+        12;
+      return `${formatSvgCoord(x)},${formatSvgCoord(y)}`;
+    },
+  );
+  return replacedAny ? scaled : null;
+}
+
+/**
+ * Converts the packaged 60x70 Spellwake logo ribbon paths (`__SPELLWAKE_PATHS__`)
+ * into a centered 24x24 SVG path for set symbols without embedding private
+ * artwork vectors in public source files.
+ */
+export function buildSpellwakeSetSymbolPath(
+  paths: readonly [string, string, string, string] | null | undefined =
+    typeof __SPELLWAKE_PATHS__ !== "undefined" ? __SPELLWAKE_PATHS__ : null,
+): string | null {
+  if (!paths) return null;
+  const upper = scaleSpellwakeLogoPathTo24(paths[0]);
+  const lower = scaleSpellwakeLogoPathTo24(paths[2]);
+  if (!upper || !lower) return null;
+  return `${upper} ${lower}`;
+}
+
+const SPELLWAKE_SET_SYMBOL_PATH = buildSpellwakeSetSymbolPath();
+
+export interface BuiltinSetIconOption {
   id: BuiltinSetIconId;
   label: string;
   svgPath: string;
-}[] = [
+}
+
+export const BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] = [
+  {
+    id: "spellwake",
+    label: "Spellwake",
+    svgPath: SPELLWAKE_SET_SYMBOL_PATH ?? "",
+  },
   {
     id: "sparkles",
     label: "Arcane Crest",
@@ -55,8 +119,7 @@ export const BUILTIN_SET_ICONS: readonly {
   {
     id: "flame",
     label: "Dragonfire",
-    svgPath:
-      "M12.4 1.6C14.8 5.2 19.2 8.4 19.2 13.8A7.2 7.2 0 1 1 4.8 13.8C4.8 10.2 6.9 7.3 8.8 5.4C8.9 7.5 9.9 8.7 11.1 9.2C10.5 6.4 11.2 3.8 12.4 1.6ZM12 11.8C10.4 13.4 9.5 14.9 9.5 16.4A2.5 2.5 0 0 0 14.5 16.4C14.5 14.8 13.4 13.3 12 11.8Z",
+    svgPath: DRAGONFIRE_PATH,
   },
   {
     id: "crown",
@@ -96,21 +159,64 @@ export const BUILTIN_SET_ICONS: readonly {
   },
 ];
 
-export const CUSTOM_FOIL_FINISHES = [
-  { value: "Nonfoil", label: "Nonfoil" },
-  { value: "Traditional Foil", label: "Traditional Foil" },
-  { value: "Etched Foil", label: "Etched Foil" },
-  { value: "Surge Foil", label: "Surge Foil" },
-  { value: "Galaxy Foil", label: "Galaxy Foil" },
-  { value: "Textured Foil", label: "Textured Foil" },
-  { value: "Halo Foil", label: "Halo Foil" },
-  { value: "Gilded Foil", label: "Gilded Foil" },
-  { value: "Confetti Foil", label: "Confetti Foil" },
-  { value: "Raised Foil", label: "Raised Foil" },
-  { value: "Fractured Foil", label: "Fractured Foil" },
-  { value: "Double Rainbow Foil", label: "Double Rainbow Foil" },
-  { value: "Oil Slick Raised Foil", label: "Oil Slick Raised Foil" },
-] as const;
+const PICKER_BUILTIN_SET_ICON_IDS: readonly BuiltinSetIconId[] =
+  SPELLWAKE_SET_SYMBOL_PATH
+    ? [
+        "spellwake",
+        "moon",
+        "flame",
+        "crown",
+        "shield",
+        "swords",
+        "compass",
+        "sun",
+        "star",
+      ]
+    : [
+        "gem",
+        "moon",
+        "flame",
+        "crown",
+        "shield",
+        "swords",
+        "compass",
+        "sun",
+        "star",
+      ];
+
+/** The 9 built-in example symbols shown beside the upload slot in the 5x2 set symbol picker. */
+export const PICKER_BUILTIN_SET_ICONS: readonly BuiltinSetIconOption[] =
+  PICKER_BUILTIN_SET_ICON_IDS.map(
+    (id) => BUILTIN_SET_ICONS.find((entry) => entry.id === id)!,
+  );
+
+/** Default built-in example symbol selected when creating a new custom set. */
+export const DEFAULT_PICKER_BUILTIN_ICON_ID: BuiltinSetIconId =
+  PICKER_BUILTIN_SET_ICONS[0]!.id;
+
+export const CUSTOM_FOIL_FINISHES = Object.values(FOIL_FINISH_SPECS).flatMap(({ id, label }) =>
+  id === "traditional"
+    ? [{ value: label, label }, { value: ORIGINAL_FRAME_FOIL, label: "Original Frame Foil · Shooting Star" }]
+    : [{ value: label, label }],
+);
+
+export function supportsOriginalFoil(layout: CustomCardLayout): boolean {
+  return layout === "normal" || layout === "token" || layout === "transform" || layout === "modal_dfc";
+}
+
+/** A shooting star needs the portrait retro plate. Keep other printings independent. */
+export function updatePrintingStyle(
+  printing: CustomCardPrinting,
+  patch: Partial<CustomCardPrinting>,
+  layout: CustomCardLayout,
+): CustomCardPrinting {
+  const next = { ...printing, ...patch };
+  if (next.finish !== ORIGINAL_FRAME_FOIL) return next;
+  if (!supportsOriginalFoil(layout) || (patch.frameStyle && patch.frameStyle !== "retro")) {
+    return { ...next, finish: FOIL_FINISH_SPECS.traditional.label };
+  }
+  return { ...next, frameStyle: "retro" };
+}
 
 export interface CustomSet {
   id: string;
@@ -135,6 +241,19 @@ export function hasActiveSetRulesPlugin(
         (plugin.engineHooks?.length ?? 0) > 0),
   );
 }
+
+export const CUSTOM_SHOWCASE_FAMILIES = [
+  { value: "", label: "Enchanting Tales" },
+  { value: "memory", label: "Memory Corridor" },
+  { value: "fable", label: "Fable" },
+  { value: "ring", label: "Ring" },
+  { value: "dragon", label: "Dragon Hoard" },
+  { value: "stronghold", label: "Stronghold" },
+  { value: "elemental", label: "Elemental" },
+  { value: "panel", label: "Comic panel" },
+  { value: "archive", label: "Mystical Archive" },
+  { value: "invocation", label: "Invocation" },
+] satisfies { value: CardShowcaseFamily | ""; label: string }[];
 
 export const CUSTOM_FRAME_STYLES: readonly {
   value: CardFrameStyle;
@@ -178,6 +297,8 @@ export const CUSTOM_WATERMARKS: readonly {
   { value: "golgari", label: "Golgari" },
   { value: "boros", label: "Boros" },
   { value: "simic", label: "Simic" },
+  { value: "firenation", label: "Fire Nation" },
+  { value: "kolaghan", label: "Kolaghan" },
   { value: "mirran", label: "Mirran" },
   { value: "colorpie", label: "Color Pie" },
   { value: "dungeons", label: "Dungeons" },
@@ -244,6 +365,7 @@ export interface CustomCardPrinting {
   /** Optional per-face frame accent overrides for two-face layouts (Front/Back or Left/Right). */
   frameAccents?: [CustomCardFrameAccent, CustomCardFrameAccent];
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
   frameEffects?: CardFrameEffect[];
   securityStamp?: CardSecurityStamp;
@@ -258,7 +380,7 @@ export const DEFAULT_CUSTOM_SET: CustomSet = {
   name: "Custom Set",
   code: "CST",
   iconKind: "builtin",
-  builtinIconId: "sparkles",
+  builtinIconId: SPELLWAKE_SET_SYMBOL_PATH ? "spellwake" : "sparkles",
   uploadedIconDataUrl: null,
 };
 
@@ -319,6 +441,7 @@ export function createDefaultPrinting(
     ...(overrides.securityStamp !== undefined
       ? { securityStamp: overrides.securityStamp }
       : {}),
+    showcaseFamily: overrides.showcaseFamily ?? null,
     watermark: overrides.watermark ?? null,
     flavorTexts: overrides.flavorTexts ?? ["", ""],
     artist: overrides.artist ?? "",
@@ -339,9 +462,12 @@ export function resolvePrintingFaceAccent(
 }
 
 export interface ImportedPrintingSeed {
+  finish?: string;
+  layout?: CustomCardLayout;
   frameStyle?: CardFrameStyle;
+  showcaseFamily?: CardShowcaseFamily | null;
   borderColor?: CardFrameBorder;
-  frameEffects?: CardFrameEffect[];
+  frameEffects?: (CardFrameEffect | "enchantment")[];
   securityStamp?: CardSecurityStamp;
   watermark?: CardWatermarkId | null;
   setCode?: string | null;
@@ -361,9 +487,12 @@ export interface ImportedPrintingSeed {
 export function resolveBuiltinSetIconId(
   iconId: string | null | undefined,
 ): BuiltinSetIconId {
-  if (!iconId) return "sparkles";
+  const fallback: BuiltinSetIconId = SPELLWAKE_SET_SYMBOL_PATH
+    ? "spellwake"
+    : "sparkles";
+  if (!iconId) return fallback;
   const matched = BUILTIN_SET_ICONS.find((entry) => entry.id === iconId);
-  return matched ? matched.id : "sparkles";
+  return matched ? matched.id : fallback;
 }
 
 /**
@@ -414,6 +543,10 @@ export function hydrateImportedPrintingAndSet(params: {
 
   const a0 = params.imported.faces[0]?.frameAccent ?? "auto";
   const a1 = params.imported.faces[1]?.frameAccent ?? "auto";
+  // Store the catalogue's enchantment marker as the creator's existing Nyx toggle.
+  const frameEffects = new Set(
+    params.imported.frameEffects?.map((effect) => effect === "enchantment" ? "nyxtouched" : effect),
+  );
   const rawArt0 = params.imported.faces[0]?.artUrl ?? null;
   const rawArt1 = params.imported.faces[1]?.artUrl ?? null;
 
@@ -433,15 +566,17 @@ export function hydrateImportedPrintingAndSet(params: {
     ...(params.imported.collectorCopyright
       ? { collectorCopyright: params.imported.collectorCopyright }
       : {}),
+    ...(params.imported.finish && CUSTOM_FOIL_FINISHES.some((f) => f.value === params.imported.finish)
+      ? { finish: params.imported.finish }
+      : {}),
+    showcaseFamily: params.imported.showcaseFamily ?? null,
     ...(params.imported.frameStyle
       ? { frameStyle: params.imported.frameStyle }
       : {}),
     ...(params.imported.borderColor
       ? { borderColor: params.imported.borderColor }
       : {}),
-    ...(params.imported.frameEffects && params.imported.frameEffects.length > 0
-      ? { frameEffects: [...params.imported.frameEffects] }
-      : {}),
+    ...(frameEffects.size ? { frameEffects: [...frameEffects] } : {}),
     ...(params.imported.securityStamp
       ? { securityStamp: params.imported.securityStamp }
       : {}),
@@ -461,7 +596,7 @@ export function hydrateImportedPrintingAndSet(params: {
     ],
   });
 
-  return { printing, createdSet };
+  return { printing: updatePrintingStyle(printing, {}, params.imported.layout ?? "normal"), createdSet };
 }
 
 /**
@@ -470,6 +605,7 @@ export function hydrateImportedPrintingAndSet(params: {
  */
 export function createDefaultPrintingFromRevision(params: {
   cardId: string;
+  primaryPrinting?: { finish: string; frameStyle: CardFrameStyle } | null | undefined;
   visualFrameAccents: readonly CustomCardFrameAccent[];
   flavorTexts: readonly (string | null | undefined)[];
   artist?: string | null;
@@ -477,6 +613,7 @@ export function createDefaultPrintingFromRevision(params: {
   const a0 = params.visualFrameAccents[0] ?? "auto";
   const a1 = params.visualFrameAccents[1] ?? "auto";
   return createDefaultPrinting({
+    ...params.primaryPrinting,
     id: `${params.cardId}-default`,
     label: "Original",
     frameAccent: a0,
@@ -597,11 +734,13 @@ export function buildCustomCardFrameInput(params: {
     effectiveSetCode ? effectiveSetCode.toUpperCase() : null,
     collectorNumber ? `#${collectorNumber}` : null,
   ].filter(Boolean);
-  const setSymbolPath =
+  const builtinIcon =
     params.customSet && params.customSet.iconKind === "builtin"
-      ? (BUILTIN_SET_ICONS.find((i) => i.id === params.customSet?.builtinIconId)
-          ?.svgPath ?? null)
+      ? (BUILTIN_SET_ICONS.find(
+          (i) => i.id === params.customSet?.builtinIconId,
+        ) ?? null)
       : null;
+  const setSymbolPath = builtinIcon?.svgPath || null;
   const setSymbolUrl =
     params.customSet && params.customSet.iconKind === "upload"
       ? params.customSet.uploadedIconDataUrl
@@ -616,6 +755,9 @@ export function buildCustomCardFrameInput(params: {
       effectiveFaceIndex,
       primary.frameAccent,
     ),
+    ...(secondary && isSingleSidedTwoFace
+      ? { secondaryFrameAccent: resolvePrintingFaceAccent(printing, secondaryFaceIndex, secondary.frameAccent) }
+      : {}),
     frameStyle: printing?.frameStyle ?? "modern",
     borderColor: printing?.borderColor ?? "black",
     ...(printing?.frameEffects && printing.frameEffects.length > 0
@@ -624,6 +766,7 @@ export function buildCustomCardFrameInput(params: {
     ...(printing?.securityStamp
       ? { securityStamp: printing.securityStamp }
       : {}),
+    showcaseFamily: printing?.showcaseFamily ?? null,
     watermark: printing?.watermark ?? null,
     faceIndex: effectiveFaceIndex,
     collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,

@@ -281,7 +281,7 @@ export const playerChoiceSchema = z.discriminatedUnion("kind", [
       mode: z.number().int().min(0).max(255),
       target: playerTargetSchema.nullable(),
       targets: z.array(playerTargetSchema).max(PLAYER_ITEMS).refine((values) => uniquePlayerValues(values, playerTargetKey)).optional(),
-    }).refine((mode) => mode.target === null || (mode.targets?.length ?? 0) === 0)).max(PLAYER_ITEMS).refine((options) => uniquePlayerValues(options, (option) => String(option.mode))),
+    }).refine((mode) => mode.target === null || (mode.targets?.length ?? 0) === 0)).max(PLAYER_ITEMS),
   }),
   z.strictObject({kind:z.literal("madness-cast"),adventure:z.boolean().optional(),face:playerChoiceCastFaceSchema.optional(),chosenX:rulesCountSchema.optional(),manaAbilities:z.array(z.strictObject({source:playerHandleSchema,ability:playerHandleSchema,color:playerManaColorSchema.nullable().optional(),payment:playerPaymentSchema.nullable().optional(),bundle:playerPaymentSchema.nullable().optional(),costObjects:handles.optional(),recipientSeatId:identifierSchema.optional()})).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.source,x.ability,x.costObjects ?? []]))).optional(),target:playerTargetSchema.nullable(),payment:playerPaymentSchema.nullable(),
     resources:z.array(playerCastResource).max(PLAYER_ITEMS).refine(xs=>uniquePlayerValues(xs,x=>JSON.stringify([x.kind === "splice", x.source]))).optional(),

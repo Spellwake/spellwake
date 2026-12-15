@@ -23,10 +23,10 @@ describe("event-calendar", () => {
         endDateIso: "2026-12-03", // Ends when Pre-Prerelease Thursday begins
       },
     );
-    // 4 weeks * 40 weekly slots (160) + 12 prerelease (Thu-Sun 18/20/21 UTC) - 6 overlapping slots + 3 phantom preview = 169
-    expect(events.length).toBe(169);
+    // 4 weeks * 47 weekly slots (188) + 12 prerelease (Thu-Sun 18/20/21 UTC) - 6 overlapping slots + 3 phantom preview = 197
+    expect(events.length).toBe(197);
     const uniqueKeys = new Set(events.map((e) => e.idempotencyKey));
-    expect(uniqueKeys.size).toBe(169);
+    expect(uniqueKeys.size).toBe(197);
 
     // Non-overlapping 30-minute open-window invariant holds across every scheduled pair.
     for (let i = 1; i < events.length; i++) {
@@ -56,7 +56,7 @@ describe("event-calendar", () => {
     expect(weekendMajors.has("vintage")).toBe(true);
 
     // Sunday includes Canadian Highlander (18:00), Commander B4 (19:00), Old School 93/94 (20:00),
-    // Tiny Leaders Reborn (21:00), and cEDH B5 (22:00 UTC).
+    // Tiny Leaders Reborn (21:00), and Unlimited B5 (22:00 UTC).
     const sundayBrackets = new Set(
       events
         .filter(

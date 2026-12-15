@@ -5,9 +5,6 @@ export type SceneResult<T> =
   | { status: "success"; data: T }
   | { status: "fail"; reason: string };
 
-/** Built-in zero-asset procedural tabletop room ID. */
-export const PROCEDURAL_FELT_ROOM_ID = "procedural-felt" as const;
-
 const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 
 /** Real-time specular-only light placed at a baked Blender light fixture position. */
@@ -32,6 +29,12 @@ export const RoomHeroConfigSchema = z.object({
   chairNodePattern: z.string().default("dinnerchair"),
   floorTextureDir: z.string().optional(),
   tableTextureDir: z.string().optional(),
+  /** Rectangular skylight above a horizontal table, in the mesh's local coordinates. */
+  skylight: z.object({
+    center: Vec3Schema,
+    size: z.tuple([z.number().positive(), z.number().positive()]),
+    intensity: z.number().nonnegative(),
+  }).optional(),
 });
 export type RoomHeroConfig = z.infer<typeof RoomHeroConfigSchema>;
 
@@ -78,7 +81,7 @@ export const RoomCatalogEntrySchema = z.object({
   name: z.string().min(1),
   maxSeats: z.number().int().min(2).max(8).default(6),
   tableMode: z.enum(["native", "replaced"]).default("native"),
-  manifestPath: z.string().min(1),
+  manifestPath: z.string().trim().min(1),
   dracoPath: z.string().optional(),
   texturesBasePath: z.string().optional(),
   tags: z.array(z.string()).optional(),
@@ -90,20 +93,12 @@ export type RoomCatalogEntry = z.infer<typeof RoomCatalogEntrySchema>;
 export const RoomCatalogSchema = z.object({
   version: z.number().int().positive().default(1),
   defaultRoomId: z.string().optional(),
+  matchRoom: z.string().min(1).optional(),
   dracoPath: z.string().optional(),
   texturesBasePath: z.string().optional(),
-  rooms: z.array(RoomCatalogEntrySchema),
+  rooms: z.array(RoomCatalogEntrySchema).min(1),
 });
 export type RoomCatalog = z.infer<typeof RoomCatalogSchema>;
-
-/** Zero-asset fallback room entry always available even with no room packs hosted. */
-export const PROCEDURAL_FELT_CATALOG_ENTRY: RoomCatalogEntry = {
-  id: PROCEDURAL_FELT_ROOM_ID,
-  name: "Classic Felt Tabletop",
-  maxSeats: 6,
-  tableMode: "replaced",
-  manifestPath: "",
-};
 
 /** Normalize a base URL and relative path without duplicate slashes. */
 export function joinAssetUrl(baseUrl: string, relativePath: string): string {
@@ -129,19 +124,14 @@ export function dirnameUrl(url: string): string {
 export async function fetchRoomCatalog(
   assetBaseUrl: string,
   signal?: AbortSignal,
+  match?: string,
 ): Promise<SceneResult<RoomCatalog>> {
   const trimmed = assetBaseUrl.trim();
   if (!trimmed) {
-    return {
-      status: "success",
-      data: {
-        version: 1,
-        defaultRoomId: PROCEDURAL_FELT_ROOM_ID,
-        rooms: [PROCEDURAL_FELT_CATALOG_ENTRY],
-      },
-    };
+    return { status: "fail", reason: "No room host configured" };
   }
-  const url = joinAssetUrl(trimmed, "catalog.json");
+  const url = joinAssetUrl(trimmed, "catalog.json") +
+    (match ? "?match=" + encodeURIComponent(match) : "");
   try {
     const response = await fetch(url, {
       cache: "default",
@@ -161,18 +151,7 @@ export async function fetchRoomCatalog(
         reason: `Invalid room catalog schema: ${parsed.error.issues[0]?.message ?? "malformed JSON"}`,
       };
     }
-    const hasFallback = parsed.data.rooms.some(
-      (room) => room.id === PROCEDURAL_FELT_ROOM_ID,
-    );
-    return {
-      status: "success",
-      data: {
-        ...parsed.data,
-        rooms: hasFallback
-          ? parsed.data.rooms
-          : [...parsed.data.rooms, PROCEDURAL_FELT_CATALOG_ENTRY],
-      },
-    };
+    return { status: "success", data: parsed.data };
   } catch (error: unknown) {
     const message =
       error instanceof Error ? error.message : "Unable to load room catalog";

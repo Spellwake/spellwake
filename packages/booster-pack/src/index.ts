@@ -4,13 +4,14 @@
  */
 export type { PackStage, PackStageOptions, Rect } from "./pack-stage";
 export type { PackPalette, PackPrint, PackTier } from "./pack-print";
-export { inferPackTier } from "./pack-print";
+export { inferPackTier, localPrintFonts } from "./pack-print";
 export type { Curve, MotionBeats, MotionCurves } from "./pack-timeline";
 export type { PackThickness } from "./pack-geometry";
 export type {
   CardBorderColor,
   FoilCardHandle,
   FoilFinishId,
+  OriginalFoilFrame,
   NeonInkColor,
   PatternFoilKind,
 } from "./foil-card-stage";

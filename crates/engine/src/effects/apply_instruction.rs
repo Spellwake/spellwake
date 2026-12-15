@@ -130,6 +130,9 @@ impl EffectWindow {
                             .iter()
                             .find(|candidate| candidate.id() == countered)
                             .and_then(|candidate| self.window.spell_object(candidate));
+                        let target_lki = target_card_id
+                            .and_then(|id| view.evaluated.get(id).cloned())
+                            .map(Box::new);
                         let target_mv = self.entry_spell_mana_value(countered);
                         {
                             let results = &mut self
@@ -139,6 +142,7 @@ impl EffectWindow {
                             results.counter_target_types = target_type_set;
                             results.counter_target_entry = Some(countered);
                             results.counter_target_card = target_card_id;
+                            results.counter_target_lki = target_lki;
                             results.counter_target_mana_value = target_mv;
                         }
                         if self.spell_cannot_be_countered_by(countered, Some(&entry))? {
@@ -542,9 +546,7 @@ impl EffectWindow {
         let chosen_basic_land_type = cursor
             .and_then(|c| c.results.chosen_basic_land_type)
             .and_then(crate::land::LandType::basic);
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), entry.controller())?;
+        let opponents = self.opponents_of(entry.controller())?;
         let subject_object = parts.0.iter().find_map(|spec| {
             if let crate::characteristics::ResolvedPartSpec::MustBlockSubject(subj) = spec {
                 self.resolve_pass_c_move_subject(entry, *subj)

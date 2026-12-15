@@ -574,7 +574,6 @@ function MilestoneTrackCard({
   const artUrl = useMilestoneArtUrl(track.artQuery);
   const uid = useId().replace(/:/g, "");
   const gradId = `milestone-gold-${uid}`;
-  const glowId = `milestone-glow-${uid}`;
 
   const spline = useMemo(
     () => buildWaveSpline(track.steps.length),
@@ -800,19 +799,6 @@ function MilestoneTrackCard({
                   <stop offset="50%" stopColor="#fff1c4" />
                   <stop offset="100%" stopColor="#e5be72" />
                 </linearGradient>
-                <filter
-                  id={glowId}
-                  x="-10%"
-                  y="-40%"
-                  width="120%"
-                  height="180%"
-                >
-                  <feGaussianBlur stdDeviation="5.5" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
               </defs>
 
               <path
@@ -824,19 +810,32 @@ function MilestoneTrackCard({
               />
 
               {track.pathFraction > 0 ? (
-                <path
-                  d={spline.svgPath}
-                  pathLength={1000}
-                  fill="none"
-                  stroke={`url(#${gradId})`}
-                  strokeWidth={8}
-                  strokeLinecap="round"
-                  strokeDasharray="1000"
-                  strokeDashoffset={1000 * (1 - track.pathFraction)}
-                  opacity={0.48}
-                  filter={`url(#${glowId})`}
-                  vectorEffect="non-scaling-stroke"
-                />
+                <>
+                  <path
+                    d={spline.svgPath}
+                    pathLength={1000}
+                    fill="none"
+                    stroke={`url(#${gradId})`}
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    strokeDasharray="1000"
+                    strokeDashoffset={1000 * (1 - track.pathFraction)}
+                    opacity={0.14}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <path
+                    d={spline.svgPath}
+                    pathLength={1000}
+                    fill="none"
+                    stroke={`url(#${gradId})`}
+                    strokeWidth={7}
+                    strokeLinecap="round"
+                    strokeDasharray="1000"
+                    strokeDashoffset={1000 * (1 - track.pathFraction)}
+                    opacity={0.28}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </>
               ) : null}
 
               {track.pathFraction > 0 ? (
@@ -1178,7 +1177,7 @@ export function MilestonesPage(): ReactElement {
               className={s.openSlotDashed}
               disabled={availableCount === 0}
               onClick={() => setPickerOpen(true)}
-              aria-label={`Add a Milestone (${availableLabel})`}
+              aria-label={`Add milestone (${availableLabel})`}
               initial={
                 animate
                   ? { opacity: 0, y: 20, scale: 0.92, filter: "blur(6px)" }
@@ -1200,7 +1199,7 @@ export function MilestonesPage(): ReactElement {
                 ease: [0.16, 1, 0.3, 1],
               }}
             >
-              <span className={s.openSlotTitle}>Add a Milestone</span>
+              <span className={s.openSlotTitle}>Add milestone</span>
               <span className={s.openSlotSubtitle}>{availableLabel}</span>
               <span className={s.openSlotAction} aria-hidden="true">
                 Open
@@ -1213,7 +1212,7 @@ export function MilestonesPage(): ReactElement {
       {/* 3-Option Daily Milestone Picker Modal */}
       <Dialog
         open={pickerOpen}
-        title="Add a Milestone"
+        title="Add milestone"
         onClose={() => setPickerOpen(false)}
         chrome="bare"
         size="wide"
@@ -1221,7 +1220,7 @@ export function MilestonesPage(): ReactElement {
       >
         <div className={s.pickerShell}>
           <div className={s.pickerHeader}>
-            <h2 className={s.pickerTitle}>Add a Milestone</h2>
+            <h2 className={s.pickerTitle}>Add milestone</h2>
             <CountdownPill
               label="Refreshes in"
               targetMs={resetsAtMs}

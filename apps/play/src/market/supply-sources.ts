@@ -11,6 +11,7 @@ import type {
   SealedProductModelKind,
 } from "@spellwake/sealed-products";
 import { isCollectibleCatalogueSet } from "../data/catalogue-policy";
+import { isUniversesBeyondSet } from "../data/universes-beyond";
 
 export type Availability = "all" | "available" | "sold-out";
 export const AVAILABILITY_LABELS: Record<Availability, string> = {
@@ -43,10 +44,10 @@ export type SupplySort =
   | "stock-high";
 export const SUPPLY_SORT_LABELS: Record<SupplySort, string> = {
   default: "Featured",
-  "price-low": "Price: Low to High",
-  "price-high": "Price: High to Low",
-  name: "Name: A–Z",
-  "stock-high": "Most Available",
+  "price-low": "Price low–high",
+  "price-high": "Price high–low",
+  name: "Name A–Z",
+  "stock-high": "Most available",
 };
 
 export function categoryOfProductLine(
@@ -228,15 +229,26 @@ export function tileAvailability(
   return unlocked > 0 ? "available" : "sold-out";
 }
 
-/** Search matches set names, set codes and product names; Category and Availability apply as chosen. */
+/** Search matches set names, set codes and product names; Category, Availability, and UB apply as chosen. */
 export function matchTiles(
   tiles: readonly SupplyTile[],
   query: string,
   availability: Availability,
   category: ProductCategory = "all",
+  includeUniversesBeyond = true,
 ): SupplyTile[] {
   const needle = query.trim().toLowerCase();
   return tiles.filter((tile) => {
+    if (
+      !includeUniversesBeyond &&
+      isUniversesBeyondSet({
+        code: tile.setCode,
+        name: tile.setName,
+        product: tile.kind === "product" ? tile.fullName : null,
+      })
+    ) {
+      return false;
+    }
     const text = [
       tile.setName,
       tile.setCode ?? "",
@@ -290,9 +302,9 @@ export const BALLOT_BUCKET_ORDER: readonly BallotBucket[] = [
   "deep_cut",
 ];
 export const BALLOT_BUCKET_QUOTAS: Readonly<Record<BallotBucket, number>> = {
-  premier: 3,
+  premier: 2,
   supplemental: 2,
-  deep_cut: 2,
+  deep_cut: 1,
 };
 export const BALLOT_BUCKET_META: Readonly<
   Record<BallotBucket, { label: string; shortLabel: string; rule: string }>
@@ -300,7 +312,7 @@ export const BALLOT_BUCKET_META: Readonly<
   premier: {
     label: "Premier Historical",
     shortLabel: "Premier",
-    rule: "3 slots · 3-quarter cooldown",
+    rule: "2 slots · 3-quarter cooldown",
   },
   supplemental: {
     label: "Supplemental / Masters / Commander",
@@ -310,7 +322,7 @@ export const BALLOT_BUCKET_META: Readonly<
   deep_cut: {
     label: "Deep-Cut Archive",
     shortLabel: "Deep-Cut",
-    rule: "2 slots · 5+ yrs old · 6-quarter cooldown",
+    rule: "1 slot · 5+ yrs old · 6-quarter cooldown",
   },
 };
 
@@ -320,6 +332,15 @@ const SUPPLEMENTAL_SET_TYPES = new Set([
   "commander",
   "funny",
   "jumpstart",
+  "starter",
+  "duel_deck",
+  "box",
+  "from_the_vault",
+  "planechase",
+  "archenemy",
+  "spellbook",
+  "premium_deck",
+  "arsenal",
 ]);
 
 /**
@@ -358,16 +379,116 @@ export type BallotCandidate = {
   cooldownLabel?: string | null;
 };
 export type BallotResult = {
+  setId?: string | null;
   name: string;
+  code: string | null;
+  bucket?: BallotBucket;
+  releaseYear?: string | null;
+  artUrl?: string | null;
   votes: number | null;
   packs: number | null;
+  isCrucibleAuto?: boolean;
 };
+
+export type CrucibleAutoDropSet = {
+  code: string;
+  name: string;
+  blockName: string;
+  releaseYear: string | null;
+};
+
+export type CrucibleAutoDrop = {
+  seasonLabel: string;
+  blockNames: readonly string[];
+  sets: readonly CrucibleAutoDropSet[];
+};
+
+export type CrucibleQueuedRotationLike = {
+  seasonLabel: string;
+  effectiveAt: string;
+  status: string;
+  incomingBlocks: readonly {
+    name: string;
+    sets: readonly {
+      code: string;
+      name: string;
+      releasedAt?: string | null;
+    }[];
+  }[];
+};
+
+/**
+ * Returns true only for seasons whose drop date (`startAt`) is still in the future,
+ * hiding the Supply Drop banner during the 1-week post-drop breather until the next ballot opens.
+ */
+export function isUpcomingBallotSeason(
+  startAt: string | null | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!startAt) return false;
+  const parsed = Date.parse(startAt);
+  return Number.isFinite(parsed) && parsed > nowMs;
+}
+
+/**
+ * Resolves any announced automatic Crucible rotation supply drop scheduled for `nextDrop`
+ * from the public (zero-leak) Crucible rotation queue. Returns null if no announced
+ * Crucible sets are scheduled for that quarter.
+ */
+export function findCrucibleAutoDropForDate(
+  rotationQueue: readonly CrucibleQueuedRotationLike[],
+  nextDrop: Date,
+): CrucibleAutoDrop | null {
+  if (!Number.isFinite(nextDrop.getTime())) return null;
+  const targetDate = nextDrop.toISOString().slice(0, 10);
+  const match = rotationQueue.find(
+    (entry) => entry.effectiveAt.slice(0, 10) === targetDate,
+  );
+  if (
+    !match ||
+    match.status === "to_be_announced" ||
+    match.incomingBlocks.length === 0
+  ) {
+    return null;
+  }
+
+  const seen = new Set<string>();
+  const sets: CrucibleAutoDropSet[] = [];
+  for (const block of match.incomingBlocks) {
+    for (const set of block.sets) {
+      const code = set.code.trim().toUpperCase();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      sets.push({
+        code,
+        name: set.name,
+        blockName: block.name,
+        releaseYear:
+          set.releasedAt && set.releasedAt.length >= 4
+            ? set.releasedAt.slice(0, 4)
+            : null,
+      });
+    }
+  }
+
+  if (sets.length === 0) return null;
+
+  sets.sort((a, b) => a.code.localeCompare(b.code));
+
+  return {
+    seasonLabel: match.seasonLabel,
+    blockNames: match.incomingBlocks.map((b) => b.name),
+    sets,
+  };
+}
+
 export type BallotSave =
   | { kind: "pending" }
   | { kind: "unconfirmed"; isChecking: boolean }
   | { kind: "rejected"; message: string };
 /**
- * The quarterly historical archive supply vote (3 Premier + 2 Supplemental + 2 Deep-Cut = 7 slots).
+ * The quarterly historical archive supply vote (2 Premier + 2 Supplemental + 1 Deep-Cut = 5 slots),
+ * paired with automatic Crucible rotation drops (1–3 newly entering sets on rotation quarters).
  * New Magic releases enter automatically on Pre-Prerelease Thursday without a ballot.
  */
 export type Ballot =
@@ -383,19 +504,21 @@ export type Ballot =
       /** Compact season code for the drop being voted on, e.g. "27-Q1". */
       seasonLabel: string;
       isOpen: boolean;
-      /** Open, and this account is mature (7d + 25 PvP) with 5+ quarterly Collection Play games. */
+      /** Open, active account with at least one qualifying real game. */
       canVote: boolean;
       qualifies: boolean;
       candidates: readonly BallotCandidate[];
       /** The saved choices, by set. */
       saved: readonly string[];
+      /** Automatic Crucible drop paired with this quarter's rotation, if any. */
+      crucibleAutoDrop?: CrucibleAutoDrop | null;
       /** Winners once published; null until then. */
       results: readonly BallotResult[] | null;
       /** The last read failed; the shown choices are the last good ones. */
       readFailed: boolean;
       save: BallotSave | null;
     };
-export const BALLOT_LIMIT = 7;
+export const BALLOT_LIMIT = 5;
 
 export type Completed =
   { kind: "bought"; setName: string; quantity: number } | { kind: "voted" };

@@ -1,8 +1,11 @@
-//! Built-in two-layer Hybrid Commander Bracket System (Brackets 1 to 5).
+//! Built-in two-layer Hybrid Commander Bracket System (Brackets 1 to 5, WotC Dec 14, 2026 Beta Update).
 //!
 //! - Layer 1 (synchronous, zero LLM cost): deterministic floor from Scryfall `game_changer`
-//!   count, Mass Land Denial (MLD), extra-turn chaining, fast-mana/tutor density, known 2-card
-//!   early infinite combo pairs, and informational `Includes UB` / `Universes Within` tag.
+//!   count (`1..=3` -> B3, `4..=6` -> B4, `7+` -> B5), Permanent Fast Mana Game Changers
+//!   (`1..=3` -> B4, `4+` -> B5; *Sol Ring* excluded), Mass Land Denial (`>= 1` -> B5),
+//!   multiple extra-turn spells (`>= 2` -> B4), known 2-card combos (`>= 1` -> B4), and
+//!   informational `Includes UB` / `Universes Within` tag. Nonland tutors are governed through
+//!   the Game Changers list rather than a separate count threshold.
 //! - Layer 2 (lazy, private, globally cached, prompt-injection safe): passes ONLY canonical
 //!   Scryfall card names + quantities + Layer 1 floor JSON (zero user-authored deck names or
 //!   notes), caches globally by SHA-256 of sorted `(oracle_id, section, quantity)` +
@@ -15,9 +18,10 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Current prompt version pinned into the global canonical deck-bracket cache key.
-pub const COMMANDER_BRACKET_PROMPT_VERSION: &str = "commander-bracket-v1";
+/// Bumped to `v2` for the December 14, 2026 Commander Brackets Beta Update.
+pub const COMMANDER_BRACKET_PROMPT_VERSION: &str = "commander-bracket-v2";
 
-/// Canonical Mass Land Denial (MLD) cards enforcing a Bracket 4 floor.
+/// Canonical Mass Land Denial (MLD) cards enforcing a Bracket 5 (Unlimited) floor.
 pub const MLD_CARDS: &[&str] = &[
     "armageddon",
     "ravages of war",
@@ -40,7 +44,33 @@ pub const MLD_CARDS: &[&str] = &[
     "worldslayer",
 ];
 
-/// Canonical extra-turn spells counted toward extra-turn chaining density (`>= 3` -> Bracket 4).
+/// Canonical Permanent Fast Mana Game Changers (WotC Dec 14, 2026 categorization; *Sol Ring* excluded).
+/// `1..=3` enforces a Bracket 4 (High-Power) floor; `4+` enforces a Bracket 5 (Unlimited) floor.
+pub const PERMANENT_FAST_MANA_CARDS: &[&str] = &[
+    "ancient tomb",
+    "chrome mox",
+    "gaea's cradle",
+    "gemstone caverns",
+    "grim monolith",
+    "lion's eye diamond",
+    "mana vault",
+    "mishra's workshop",
+    "mox amber",
+    "mox diamond",
+    "mox opal",
+    "serra's sanctum",
+];
+
+/// Default owned list of canonical Permanent Fast Mana Game Changers for manifest hydration.
+#[must_use]
+pub fn default_permanent_fast_mana_card_names() -> Vec<String> {
+    PERMANENT_FAST_MANA_CARDS
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect()
+}
+
+/// Canonical extra-turn spells counted toward multi-extra-turn heuristic (`>= 2` -> Bracket 4+).
 pub const EXTRA_TURN_CARDS: &[&str] = &[
     "time warp",
     "time stretch",
@@ -86,7 +116,7 @@ pub const NONLAND_TUTOR_CARDS: &[&str] = &[
 ];
 
 /// Known 2-card infinite / instant-win combo pairs: `(card_a, card_b, early_game)`.
-/// Early-game combos enforce a Bracket 4+ floor; late-game combos enforce a Bracket 3+ floor.
+/// Under the Dec 14, 2026 rules, any intentional 2-card combo enforces a Bracket 4+ floor.
 pub const TWO_CARD_COMBO_PAIRS: &[(&str, &str, bool)] = &[
     ("thassa's oracle", "demonic consultation", true),
     ("thassa's oracle", "tainted pact", true),
@@ -122,6 +152,7 @@ pub struct DeterministicBracketFloor {
     /// Minimum allowed bracket (`1..=5`; players may declare up, never below this floor).
     pub floor_bracket: u8,
     pub game_changer_count: u32,
+    pub permanent_fast_mana_count: u32,
     pub mld_count: u32,
     pub extra_turn_count: u32,
     pub tutor_count: u32,
@@ -184,6 +215,8 @@ pub struct CommanderBracketManifest {
     pub mld_card_names: Vec<String>,
     pub extra_turn_card_names: Vec<String>,
     pub nonland_tutor_card_names: Vec<String>,
+    #[serde(default = "default_permanent_fast_mana_card_names")]
+    pub permanent_fast_mana_card_names: Vec<String>,
     pub two_card_combos: Vec<SyncedTwoCardCombo>,
 }
 
@@ -200,6 +233,7 @@ impl CommanderBracketManifest {
                 .iter()
                 .map(|s| (*s).to_owned())
                 .collect(),
+            permanent_fast_mana_card_names: default_permanent_fast_mana_card_names(),
             two_card_combos: TWO_CARD_COMBO_PAIRS
                 .iter()
                 .map(|&(a, b, early_game)| SyncedTwoCardCombo {
@@ -301,8 +335,20 @@ pub fn evaluate_deterministic_floor_with_manifest(
             .map(|s| normalize_card_lookup_name(s))
             .collect(),
     };
+    let fast_mana_set: BTreeSet<String> = match manifest {
+        Some(m) => m
+            .permanent_fast_mana_card_names
+            .iter()
+            .map(|s| normalize_card_lookup_name(s))
+            .collect(),
+        None => PERMANENT_FAST_MANA_CARDS
+            .iter()
+            .map(|s| normalize_card_lookup_name(s))
+            .collect(),
+    };
 
     let mut game_changer_count = 0u32;
+    let mut permanent_fast_mana_count = 0u32;
     let mut mld_count = 0u32;
     let mut extra_turn_count = 0u32;
     let mut tutor_count = 0u32;
@@ -320,6 +366,9 @@ pub fn evaluate_deterministic_floor_with_manifest(
         };
         if card.is_game_changer {
             game_changer_count = game_changer_count.saturating_add(card.quantity);
+        }
+        if matches_set(&fast_mana_set) {
+            permanent_fast_mana_count = permanent_fast_mana_count.saturating_add(card.quantity);
         }
         if card.is_universes_beyond {
             includes_ub = true;
@@ -339,8 +388,7 @@ pub fn evaluate_deterministic_floor_with_manifest(
         }
     }
 
-    let mut early_two_card_combos_found = 0u32;
-    let mut late_two_card_combos_found = 0u32;
+    let mut two_card_combos_found = 0u32;
     let has_combo_card = |raw: &str| {
         let norm = normalize_card_lookup_name(raw);
         if normalized_names.contains(&norm) {
@@ -353,32 +401,28 @@ pub fn evaluate_deterministic_floor_with_manifest(
         Some(m) => {
             for combo in &m.two_card_combos {
                 if has_combo_card(&combo.card_a) && has_combo_card(&combo.card_b) {
-                    if combo.early_game {
-                        early_two_card_combos_found += 1;
-                    } else {
-                        late_two_card_combos_found += 1;
-                    }
+                    two_card_combos_found += 1;
                 }
             }
         }
         None => {
-            for &(a, b, early_game) in TWO_CARD_COMBO_PAIRS {
+            for &(a, b, _) in TWO_CARD_COMBO_PAIRS {
                 if has_combo_card(a) && has_combo_card(b) {
-                    if early_game {
-                        early_two_card_combos_found += 1;
-                    } else {
-                        late_two_card_combos_found += 1;
-                    }
+                    two_card_combos_found += 1;
                 }
             }
         }
     }
-    let two_card_combos_found = early_two_card_combos_found + late_two_card_combos_found;
 
     let mut floor_bracket = 1u8;
     let mut reasons = Vec::new();
 
-    if game_changer_count >= 4 {
+    if game_changer_count >= 7 {
+        floor_bracket = floor_bracket.max(5);
+        reasons.push(format!(
+            "{game_changer_count} Game Changers (Bracket 5 floor)"
+        ));
+    } else if game_changer_count >= 4 {
         floor_bracket = floor_bracket.max(4);
         reasons.push(format!(
             "{game_changer_count} Game Changers (Bracket 4+ floor)"
@@ -389,38 +433,36 @@ pub fn evaluate_deterministic_floor_with_manifest(
             "{game_changer_count} Game Changer(s) (Bracket 3+ floor)"
         ));
     }
-    if mld_count > 0 {
+    if permanent_fast_mana_count >= 4 {
+        floor_bracket = floor_bracket.max(5);
+        reasons.push(format!(
+            "{permanent_fast_mana_count} Permanent Fast Mana Game Changers (Bracket 5 floor)"
+        ));
+    } else if permanent_fast_mana_count >= 1 {
         floor_bracket = floor_bracket.max(4);
-        reasons.push("Mass Land Denial present (Bracket 4+ floor)".to_owned());
+        reasons.push(format!(
+            "{permanent_fast_mana_count} Permanent Fast Mana Game Changer(s) (Bracket 4+ floor)"
+        ));
     }
-    if extra_turn_count >= 3 {
+    if mld_count > 0 {
+        floor_bracket = floor_bracket.max(5);
+        reasons.push("Mass Land Denial present (Bracket 5 floor)".to_owned());
+    }
+    if extra_turn_count >= 2 {
         floor_bracket = floor_bracket.max(4);
         reasons.push(format!(
             "{extra_turn_count} extra-turn spells (Bracket 4+ floor)"
         ));
     }
-    if early_two_card_combos_found > 0 {
+    if two_card_combos_found > 0 {
         floor_bracket = floor_bracket.max(4);
-        reasons.push("Early 2-card infinite/win combo detected (Bracket 4+ floor)".to_owned());
-    } else if late_two_card_combos_found > 0 {
-        floor_bracket = floor_bracket.max(3);
-        reasons.push("Late-game 2-card infinite combo detected (Bracket 3+ floor)".to_owned());
-    }
-    if tutor_count >= 6 {
-        floor_bracket = floor_bracket.max(4);
-        reasons.push(format!(
-            "High tutor density ({tutor_count}, Bracket 4+ floor)"
-        ));
-    } else if tutor_count >= 3 {
-        floor_bracket = floor_bracket.max(3);
-        reasons.push(format!(
-            "Moderate tutor density ({tutor_count}, Bracket 3+ floor)"
-        ));
+        reasons.push("2-card combo detected (Bracket 4+ floor)".to_owned());
     }
 
     DeterministicBracketFloor {
         floor_bracket,
         game_changer_count,
+        permanent_fast_mana_count,
         mld_count,
         extra_turn_count,
         tutor_count,
@@ -565,20 +607,24 @@ pub fn finalize_bracket_assessment_with_manifest(
         ),
         None => {
             let mut default_tags = Vec::new();
-            if floor.two_card_combos_found > 0 {
-                default_tags.push("Fast Combo Threat".to_owned());
-            }
             if floor.mld_count > 0 {
                 default_tags.push("Mass Land Denial".to_owned());
             }
-            if floor.tutor_count >= 3 {
-                default_tags.push("Tutor Package".to_owned());
+            if floor.permanent_fast_mana_count > 0 {
+                default_tags.push("Permanent Fast Mana".to_owned());
+            }
+            if floor.two_card_combos_found > 0 {
+                default_tags.push("2-Card Combo".to_owned());
+            }
+            if floor.extra_turn_count >= 2 {
+                default_tags.push("Multiple Extra Turns".to_owned());
             }
             if default_tags.is_empty() {
-                default_tags.push(if floor.floor_bracket <= 2 {
-                    "Casual / Precon Floor".to_owned()
-                } else {
-                    "Upgraded / Interactive".to_owned()
+                default_tags.push(match floor.floor_bracket {
+                    1 | 2 => "Battlecruiser / Casual Floor".to_owned(),
+                    3 => "Clash / Interactive".to_owned(),
+                    4 => "High-Power".to_owned(),
+                    _ => "Unlimited".to_owned(),
                 });
             }
             let summary = if floor.floor_reasons.is_empty() {
@@ -697,12 +743,92 @@ mod tests {
         assert_eq!(key_a.len(), 71);
         assert_eq!(key_a, key_b);
 
-        // Late-game 2-card combos enforce Bracket 3+ rather than Bracket 4+.
-        let late_combo = vec![
+        // Any 2-card combo (including formerly "late-game" pairs) enforces Bracket 4+ under Dec 14, 2026 rules.
+        let combo_deck = vec![
             card("o10", "Exquisite Blood", false, false),
             card("o11", "Sanguine Bond", false, false),
         ];
-        assert_eq!(evaluate_deterministic_floor(&late_combo).floor_bracket, 3);
+        assert_eq!(evaluate_deterministic_floor(&combo_deck).floor_bracket, 4);
+    }
+
+    #[test]
+    fn dec_2026_rules_enforce_b5_mld_gc_caps_permanent_fast_mana_extra_turns_and_no_tutor_floor() {
+        // Sol Ring alone is explicitly excluded from Permanent Fast Mana.
+        let sol_ring_only = vec![card("o-sol", "Sol Ring", false, false)];
+        let sol_floor = evaluate_deterministic_floor(&sol_ring_only);
+        assert_eq!(sol_floor.floor_bracket, 1);
+        assert_eq!(sol_floor.permanent_fast_mana_count, 0);
+
+        // 1..=3 non-fast-mana Game Changers -> Bracket 3; 4..=6 -> Bracket 4; 7+ -> Bracket 5.
+        let gcs_3: Vec<_> = ["Rhystic Study", "Smothering Tithe", "The One Ring"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| card(&format!("gc-{i}"), n, true, false))
+            .collect();
+        assert_eq!(evaluate_deterministic_floor(&gcs_3).floor_bracket, 3);
+
+        let gcs_6: Vec<_> = [
+            "Rhystic Study",
+            "Smothering Tithe",
+            "The One Ring",
+            "Cyclonic Rift",
+            "Force of Will",
+            "Mana Drain",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| card(&format!("gc6-{i}"), n, true, false))
+        .collect();
+        assert_eq!(evaluate_deterministic_floor(&gcs_6).floor_bracket, 4);
+
+        let mut gcs_7 = gcs_6;
+        gcs_7.push(card("gc7", "Griselbrand", true, false));
+        assert_eq!(evaluate_deterministic_floor(&gcs_7).floor_bracket, 5);
+
+        // Permanent Fast Mana: 1..=3 -> Bracket 4+, 4+ -> Bracket 5.
+        let fast_1 = vec![card("fm-1", "Ancient Tomb", true, false)];
+        let fm1_floor = evaluate_deterministic_floor(&fast_1);
+        assert_eq!(fm1_floor.permanent_fast_mana_count, 1);
+        assert_eq!(fm1_floor.floor_bracket, 4);
+
+        let fast_4: Vec<_> = ["Ancient Tomb", "Chrome Mox", "Mox Opal", "Gemstone Caverns"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| card(&format!("fm4-{i}"), n, true, false))
+            .collect();
+        let fm4_floor = evaluate_deterministic_floor(&fast_4);
+        assert_eq!(fm4_floor.permanent_fast_mana_count, 4);
+        assert_eq!(fm4_floor.floor_bracket, 5);
+
+        // Mass Land Denial now enforces Bracket 5 (Unlimited).
+        let mld = vec![card("mld-1", "Armageddon", false, false)];
+        assert_eq!(evaluate_deterministic_floor(&mld).floor_bracket, 5);
+
+        // Extra turns: 1 allowed in B1-B3, 2+ enforces Bracket 4+.
+        let one_extra = vec![card("et-1", "Time Warp", false, false)];
+        assert_eq!(evaluate_deterministic_floor(&one_extra).floor_bracket, 1);
+        let two_extra = vec![
+            card("et-1", "Time Warp", false, false),
+            card("et-2", "Temporal Manipulation", false, false),
+        ];
+        assert_eq!(evaluate_deterministic_floor(&two_extra).floor_bracket, 4);
+
+        // Non-GC nonland tutors do not independently escalate the deterministic floor.
+        let tutors: Vec<_> = [
+            "Grim Tutor",
+            "Diabolic Intent",
+            "Eladamri's Call",
+            "Chord of Calling",
+            "Finale of Devastation",
+            "Spellseeker",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, n)| card(&format!("tut-{i}"), n, false, false))
+        .collect();
+        let tutor_floor = evaluate_deterministic_floor(&tutors);
+        assert_eq!(tutor_floor.tutor_count, 6);
+        assert_eq!(tutor_floor.floor_bracket, 1);
     }
 
     #[test]
@@ -713,6 +839,7 @@ mod tests {
             mld_card_names: vec!["new future mld spell".to_owned()],
             extra_turn_card_names: vec![],
             nonland_tutor_card_names: vec![],
+            permanent_fast_mana_card_names: vec![],
             two_card_combos: vec![SyncedTwoCardCombo {
                 card_a: "brand new combo a".to_owned(),
                 card_b: "brand new combo b".to_owned(),
@@ -756,6 +883,7 @@ mod tests {
                 "Demonic Tutor".to_owned(),
                 "Vampiric Tutor".to_owned(),
             ],
+            permanent_fast_mana_card_names: default_permanent_fast_mana_card_names(),
             two_card_combos: vec![SyncedTwoCardCombo {
                 card_a: "Birgi, God of Storytelling".to_owned(),
                 card_b: "Grinning Ignus".to_owned(),

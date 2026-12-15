@@ -93,11 +93,15 @@ pub(crate) struct LowerCtx<'a> {
     /// Binding slot of the most recent `RevealOnly` zone op; matches `last_moved_binding` iff the
     /// latest zone op was a reveal (not a non-reveal move).
     pub last_reveal_binding: Option<BindingId>,
+    /// Binding slot of the most recent `RevealOnly` or `LookOnly` zone op (survives intervening
+    /// battlefield sacrifice/destroy ops before `"from among those cards"`).
+    pub last_look_or_reveal_binding: Option<BindingId>,
     pub per_player_life_paid_track: Option<String>,
     /// Most recent binding of cards moved into a player's hand (survives subsequent "put the rest into your graveyard" moves).
     pub last_put_into_hand_binding: Option<BindingId>,
     pub last_unchosen_binding: Option<BindingId>,
     pub source_is_aura: bool,
+    pub source_is_multi_host_aura: bool,
     pub source_is_equipment: bool,
     /// Most recent exiled-pool binding (survives partial moves from the exiled pool, e.g. Aminatou's Augury).
     pub last_exiled_pool_binding: Option<BindingId>,
@@ -139,6 +143,11 @@ pub(crate) struct LowerCtx<'a> {
     pub self_antecedent: bool,
     pub last_antecedent_is_source: bool,
     pub attached_host_antecedent: bool,
+    /// True when the enclosing trigger event involves the attached host (even when a distinct
+    /// second creature is the `TriggerSubject`, e.g. "Whenever equipped creature blocks or
+    /// becomes blocked by a creature, ..."). Allows explicit paired references (`BothPairedCreatures`,
+    /// `FirstCreature`) to resolve the host while keeping ambiguous `that creature` on `TriggerSubject`.
+    pub trigger_host_is_attached: bool,
     /// Reference for a paired-partner anaphora inside `BranchCondition(SubjectState(Paired))`.
     pub paired_partner_antecedent: Option<spellwake_engine::program::RelationReference>,
     /// Recipient filter introduced by `BranchCondition(PriorActionMatched(ExcessDamageThisWay, filter))`.
@@ -159,6 +168,10 @@ pub(crate) struct LowerCtx<'a> {
     /// Count expression introduced by an enclosing trigger's intervening-if (e.g. Sawblade Skinripper:
     /// "if you sacrificed one or more permanents this turn, ... deals that much damage").
     pub intervening_if_count_expr: Option<spellwake_engine::program::ValueExpr>,
+    /// Subtypes from a non-self trigger event filter while lowering an enclosing trigger's
+    /// CR 603.4 intervening-if (e.g. `"Whenever a Mountain enters, if you control at least five
+    /// other Mountains"`), so `"other <subtype>"` excludes the triggering object rather than self.
+    pub intervening_if_non_self_subject_subtypes: Option<Vec<String>>,
     pub is_spell_body: bool,
     pub last_damage_was_self: bool,
     pub has_chosen_number: bool,
@@ -176,6 +189,11 @@ pub(crate) struct LowerCtx<'a> {
     /// True while lowering the `then_body` of a `RolledDoubles` branch so `"that result"`
     /// reads the matching single-die face value rather than the sum of both dice.
     pub in_rolled_doubles_branch: bool,
+    /// True inside a branch conditioned on mana spent to cast the spell (e.g.
+    /// `"If eight or more mana was spent to cast that spell, ... deals that much damage"`),
+    /// so `"that much"` resolves to `TriggeringSpellManaSpent` / `ManaSpentToCast` even after
+    /// an intervening sacrifice/zone-move sets `last_moved_binding`.
+    pub in_mana_spent_branch: bool,
     pub has_prior_damage: bool,
     /// True only when the current face has strictly one top-level ability and zero printed
     /// keywords, static abilities, or replacements, so `CopyException::HasThisAbility` is
@@ -188,6 +206,10 @@ pub(crate) struct LowerCtx<'a> {
     /// body, preserved across subsequent `"put the rest on the bottom of your library"` moves so
     /// `"If you put fewer than N <filter> onto <zone> this way"` reads the right batch.
     pub last_moved_to_zone: Vec<(spellwake_oracle_compiler::v2::ir::ZoneKind, BindingId)>,
+    /// Monotonic counter incremented for each sequential effect statement in `lower_effects_into`,
+    /// used to distinguish genuine CR 115.3 repeated `"target <filter>"` clauses across separate
+    /// statements (e.g. Seeds of Strength) from multiple references within the same statement.
+    pub effect_statement_seq: u32,
     /// Nesting depth inside structured control flow (`BranchCondition`, etc.) where
     /// `lower_step_with_target_dispatch` must NOT promote `acc` into `FixedTargetClause`.
     pub inside_control_flow_depth: usize,
@@ -230,6 +252,7 @@ pub(crate) struct LowerCtx<'a> {
     pub last_exiled_cost: bool,
     /// True when an activation cost sacrificed object(s) (e.g. The Guardian of Forever).
     pub last_sacrificed_cost: bool,
+    pub last_sacrificed_selected_cost: bool,
     /// True after an inline energy payment ran in the current body.
     #[allow(dead_code)] // Consumed by Step B2.2 value lowering.
     pub last_energy_paid: bool,
@@ -410,6 +433,8 @@ pub(crate) struct BindingEnv {
     pub last_milled_binding: Option<BindingId>,
     /// Most recent draw result binding (survives subsequent moves and isolates drawn cards from prior object choices).
     pub last_drawn_binding: Option<BindingId>,
+    /// Most recent discard result binding (survives subsequent draws/moves, e.g. Chains of Mephistopheles).
+    pub last_discarded_binding: Option<BindingId>,
 }
 
 /// Parameters captured by `SearchLibraryForIndicatedTableCard` (`Goblin Tutor`) so
@@ -433,6 +458,7 @@ pub(crate) enum TriggerEventKind {
     LifeChange,
     AttackOrBlock,
     Counter,
+    StatusChange,
     Other,
 }
 
@@ -482,10 +508,12 @@ impl<'a> LowerCtx<'a> {
             bound_x_slot: None,
             last_moved_binding: None,
             last_reveal_binding: None,
+            last_look_or_reveal_binding: None,
             per_player_life_paid_track: None,
             last_put_into_hand_binding: None,
             last_unchosen_binding: None,
             source_is_aura: false,
+            source_is_multi_host_aura: false,
             source_is_equipment: false,
             last_exiled_pool_binding: None,
             all_exiled_bindings: Vec::new(),
@@ -508,6 +536,7 @@ impl<'a> LowerCtx<'a> {
             self_antecedent: false,
             last_antecedent_is_source: false,
             attached_host_antecedent: false,
+            trigger_host_is_attached: false,
             paired_partner_antecedent: None,
             excess_damage_filter: None,
             cast_spell_in_body: false,
@@ -518,6 +547,7 @@ impl<'a> LowerCtx<'a> {
             intervening_if_object_filter: None,
             intervening_if_linked_exile: false,
             intervening_if_count_expr: None,
+            intervening_if_non_self_subject_subtypes: None,
             is_spell_body: false,
             last_damage_was_self: false,
             has_chosen_number: false,
@@ -527,10 +557,12 @@ impl<'a> LowerCtx<'a> {
             starting_with_player: None,
             use_unchosen_die_roll: false,
             in_rolled_doubles_branch: false,
+            in_mana_spent_branch: false,
             has_prior_damage: false,
             has_only_single_ability: false,
             last_zone_put: None,
             last_moved_to_zone: Vec::new(),
+            effect_statement_seq: 0,
             inside_control_flow_depth: 0,
             link_exiles_to_source: false,
             has_entry_chosen_permanent: false,
@@ -547,6 +579,7 @@ impl<'a> LowerCtx<'a> {
             last_tapped_cost: false,
             last_exiled_cost: false,
             last_sacrificed_cost: false,
+            last_sacrificed_selected_cost: false,
             last_energy_paid: false,
             had_counters_target: false,
             last_prevented_damage: false,
@@ -613,6 +646,7 @@ impl<'a> LowerCtx<'a> {
         self.self_antecedent = false;
         self.last_antecedent_is_source = false;
         self.attached_host_antecedent = false;
+        self.trigger_host_is_attached = false;
         self.one_of_them_pool = None;
         self.delayed_tag_key = None;
         self.delayed_other_tag_key = None;
@@ -624,6 +658,7 @@ impl<'a> LowerCtx<'a> {
         self.starting_with_player = None;
         self.use_unchosen_die_roll = false;
         self.in_rolled_doubles_branch = false;
+        self.in_mana_spent_branch = false;
         self.has_prior_damage = false;
         self.last_zone_put = None;
         self.last_moved_to_zone.clear();
@@ -636,6 +671,7 @@ impl<'a> LowerCtx<'a> {
         self.last_tapped_cost = false;
         self.last_exiled_cost = false;
         self.last_sacrificed_cost = false;
+        self.last_sacrificed_selected_cost = false;
         self.last_energy_paid = false;
         self.had_counters_target = false;
         self.last_prevented_damage = false;
@@ -741,6 +777,7 @@ impl<'a> LowerCtx<'a> {
         self.reset_body_target_state();
         self.last_moved_binding = None;
         self.last_reveal_binding = None;
+        self.last_look_or_reveal_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
         self.that_many_override = None;
@@ -753,6 +790,7 @@ impl<'a> LowerCtx<'a> {
         self.reset_body_target_state();
         self.last_moved_binding = None;
         self.last_reveal_binding = None;
+        self.last_look_or_reveal_binding = None;
         self.last_unchosen_binding = None;
         self.last_succeeded_binding = None;
         self.that_many_override = None;
@@ -903,6 +941,7 @@ impl<'a> LowerCtx<'a> {
 pub(crate) struct BodyAcc {
     pub target: BodyTarget,
     pub target_set: bool,
+    pub first_target_effect_seq: Option<u32>,
     pub target_bounds: Option<(u16, u16)>,
     pub up_to_one: bool,
     pub x_target_count: bool,
@@ -923,6 +962,7 @@ impl BodyAcc {
         Self {
             target: BodyTarget::None,
             target_set: false,
+            first_target_effect_seq: None,
             target_bounds: None,
             up_to_one: false,
             x_target_count: false,
@@ -1426,6 +1466,18 @@ impl BodyAcc {
                     .map(|&i| spec.slots[i].bind_to)
                     .collect();
                 rewrite_instructions_legacy_targets_to_union(&mut self.instructions, &bindings);
+            } else {
+                let all_obj_slots: Vec<usize> = spec
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| !is_player_single_kind(&s.kind))
+                    .map(|(i, _)| i)
+                    .collect();
+                if all_obj_slots.len() == 1 {
+                    let bind_to = spec.slots[all_obj_slots[0]].bind_to;
+                    rewrite_instructions_legacy_object_target(&mut self.instructions, bind_to);
+                }
             }
             let referenced = collect_referenced_slot_bindings(&self.instructions);
             for slot in &mut spec.slots {

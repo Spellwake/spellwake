@@ -11,9 +11,7 @@ import { shellTokens } from "../../components/shell/shell.css";
  */
 const ivory = t.ink.ivory;
 const gold = t.ink.goldBright;
-// Unified luminous Spellwake teal-blue across both spell targeting and combat arrows.
 const combatTeal = "#5ec7c4";
-const blockTeal = "#9cd8d4";
 const teal = "#7fe9e0";
 
 export const stage = style({
@@ -69,6 +67,7 @@ export const hitAnchor = style({
   pointerEvents: "auto",
 });
 export const hitButton = style({
+  touchAction: "none",
   appearance: "none",
   display: "block",
   position: "relative",
@@ -90,6 +89,42 @@ export const hitButton = style({
   },
 });
 
+export const foldedAnchor = style({
+  position: "absolute",
+  inset: 0,
+  pointerEvents: "none",
+});
+export const landCount = style({
+  ...navigationGlass,
+  position: "absolute",
+  top: "-6PX",
+  left: "-4PX",
+  padding: "3PX 5PX",
+  minWidth: "26PX",
+  minHeight: "23PX",
+  borderRadius: "6PX",
+  border: `1PX solid ${glassEdge}`,
+  color: ivory,
+  font: `600 13PX/1 ${shellTokens.serif}`,
+  fontVariantNumeric: "tabular-nums",
+  cursor: "pointer",
+  selectors: {
+    "&[data-far]": { top: "auto", bottom: "-6PX", left: "auto", right: "-4PX" },
+    "&:hover": { borderColor: gold },
+    "&:disabled": { pointerEvents: "none" },
+    "&:focus-visible": { outline: `2PX solid ${t.color.focus}` },
+  },
+  "@media": {
+    "(max-width: 600px)": {
+      fontSize: "11PX",
+      padding: "2PX 3PX",
+      minWidth: "23PX",
+      minHeight: "21PX",
+      top: "-18PX",
+      selectors: { "&[data-far]": { bottom: "-18PX" } },
+    },
+  },
+});
 export const badge = style({
   position: "absolute",
   right: "-4PX",
@@ -104,6 +139,12 @@ export const badge = style({
   textAlign: "center",
   pointerEvents: "none",
   whiteSpace: "nowrap",
+});
+export const markedDamage = style({
+  display: "block",
+  color: t.status.dangerInk,
+  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
 });
 export const seatLabel = style({
   position: "absolute",
@@ -120,11 +161,23 @@ export const seatLabel = style({
  * Portrait Seal in the WebGL scene: zero 2D image duplication, compact
  * life badge cleanly below the seal rim, crisp name, and icon-only counter badges.
  */
+export const hoverFace = style({
+  position: "absolute", zIndex: 620, pointerEvents: "none",
+  borderRadius: "5% / 3.6%", boxShadow: t.shadow.modal,
+  "@media": { "(hover: none)": { display: "none" } },
+});
+
+export const carryLayer = style({
+  position: "absolute", inset: 0, zIndex: 750, cursor: "grabbing", touchAction: "none",
+});
+
 export const seatCrest = style({
   appearance: "none",
   position: "absolute",
-  // Centers the circular hitbox dead-center over the native 3D seal's projected center
-  transform: "translate(-50%, -50%)",
+  left: 0,
+  top: 0,
+  // Projection writes the transform directly on the WebGL frame.
+  willChange: "transform",
   display: "inline-flex",
   flexDirection: "column",
   alignItems: "center",
@@ -148,6 +201,8 @@ export const seatCrest = style({
 
 export const seatCrestHitbox = style({
   display: "block",
+  width: "100%",
+  height: "100%",
   borderRadius: "50%",
   pointerEvents: "auto",
   cursor: "pointer",
@@ -157,75 +212,85 @@ export const seatCrestHitbox = style({
       cursor: "default",
       pointerEvents: "none",
     },
-    [`${seatCrest}[data-targetable="true"]:hover &`]: {
-      boxShadow: `0 0 0 2px ${blockTeal}, 0 0 18px rgba(127, 233, 224, 0.55)`,
-    },
   },
 });
 
-export const seatCrestCaption = style({
-  position: "absolute",
-  left: "50%",
-  top: "calc(100% + 4px)",
-  transform: "translateX(-50%)",
-  display: "flex",
-  alignItems: "center",
-  gap: "12px",
-  padding: "6px 14px",
-  borderRadius: t.radius.pill,
-  ...navigationGlass,
-  border: `1px solid ${glassEdge}`,
-  boxShadow: t.shadow.card,
-  color: t.ink.ivory,
-  pointerEvents: "auto",
-  cursor: "pointer",
-  selectors: {
-    [`${seatCrest}[data-inert="true"] &`]: {
-      cursor: "default",
-      pointerEvents: "none",
-    },
-    [`${seatCrest}[data-targetable="true"] &`]: { borderColor: combatTeal },
-    [`${seatCrest}[data-targeted="true"] &`]: { borderColor: blockTeal },
-  },
-});
-
-export const seatCrestName = style({
-  maxWidth: "min(200px, 36vw)",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  font: `500 ${t.type.md}/1.2 ${t.font.display}`,
-});
+// At phone sizes the player strip already shows the name, life and counters.
+// Keep the tabletop seal usable without laying a duplicate label over the deck.
+const collapseSeatDetails = {
+  "(max-width: 540px), (max-height: 480px)": { display: "none" },
+} as const;
 
 export const seatCrestLifeBadge = style({
-  font: `600 ${t.type.lg}/1.1 ${t.font.face}`,
+  "@media": collapseSeatDetails,
+  position: "absolute",
+  left: "50%",
+  top: "92%",
+  transform: "translate(-50%, -50%)",
+  ...navigationGlass,
+  boxShadow: t.shadow.card,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  minWidth: "56%",
+  // The WebGL hitbox uses CSS pixels, independent of the shell's display density.
+  padding: "2PX 8PX",
+  textAlign: "center",
+  font: `600 calc(${t.type.lg} / var(--sw-display-scale))/1.1 ${t.font.face}`,
+  color: t.ink.ivory,
   fontVariantNumeric: "tabular-nums",
+  selectors: {
+    [`${seatCrest}[data-size="compact"] &`]: {
+      fontSize: `calc(${t.type.sm} / var(--sw-display-scale))`,
+      padding: "1PX 5PX",
+    },
+    [`${seatCrest}[data-targetable="true"] &`]: { borderColor: t.ink.gold },
+    [`${seatCrest}[data-targeted="true"] &`]: { borderColor: t.ink.goldBright },
+  },
 });
 
-/** Compact icon-only counter badges flanking cleanly beside the 3D seal. */
-export const seatCrestCounters = style({
+// Grow outwards after three rows so a full pool stays clear of the hand.
+const crestResources = style({
+  "@media": collapseSeatDetails,
   position: "absolute",
-  left: "calc(100% + 6px)",
   top: "50%",
   transform: "translateY(-50%)",
   display: "flex",
   flexDirection: "column",
-  gap: "4px",
+  alignItems: "flex-start",
+  gap: "3PX",
   pointerEvents: "none",
+  selectors: {
+    "&:has(> :nth-child(4))": {
+      display: "grid",
+      gridAutoFlow: "column",
+      gridTemplateRows: "repeat(3, auto)",
+      justifyItems: "start",
+    },
+  },
 });
 
-export const seatCrestCounterChip = style({
+export const seatCrestMana = style([
+  crestResources,
+  { right: "calc(100% + 3PX)", direction: "rtl" },
+]);
+export const seatCrestCounters = style([
+  crestResources,
+  { left: "calc(100% + 3PX)" },
+]);
+
+export const seatCrestChip = style({
   display: "inline-flex",
+  direction: "ltr",
   alignItems: "center",
-  gap: "3px",
-  padding: "2px 6px",
+  gap: "3PX",
+  padding: "2PX 5PX",
   borderRadius: t.radius.pill,
   border: `1px solid ${glassEdge}`,
   ...navigationGlass,
   boxShadow: t.shadow.card,
   color: t.ink.ivory,
-  font: `700 ${t.type.xs}/1 ${shellTokens.sans}`,
+  font: `700 calc(${t.type.xs} / var(--sw-display-scale))/1 ${shellTokens.sans}`,
   fontVariantNumeric: "tabular-nums",
-  pointerEvents: "auto",
   selectors: {
     '&[data-tone="poison"]': {
       borderColor: t.status.successBorder,
@@ -246,7 +311,7 @@ export const seatCrestCounterChip = style({
   },
 });
 
-export const seatCrestCounterCount = style({
+export const seatCrestCount = style({
   color: ivory,
   fontWeight: 700,
 });
@@ -272,16 +337,14 @@ export const line = style({
   fill: "none",
   strokeWidth: "2.4PX",
   strokeLinecap: "round",
-  filter: "drop-shadow(0 0 6PX rgba(94, 199, 196, 0.55))",
+  filter: `drop-shadow(0 0 4PX ${t.status.dangerInk})`,
   selectors: {
-    '&[data-tone="copper"]': { stroke: combatTeal },
-    '&[data-tone="ivory"]': { stroke: blockTeal },
+    '&[data-tone="copper"]': { stroke: t.status.dangerInk },
   },
 });
 export const lineHead = style({
   selectors: {
-    '&[data-tone="copper"]': { fill: combatTeal },
-    '&[data-tone="ivory"]': { fill: blockTeal },
+    '&[data-tone="copper"]': { fill: t.status.dangerInk },
   },
 });
 /** A player offered as a defender, or chosen as one. */
@@ -305,84 +368,70 @@ export const seatAnchor = style({
 });
 
 /** Damage controls, beside the cards and portraits they assign to (DA-01 to DA-08). */
-const coarse = "(pointer: coarse)";
 export const pillLayer = style({
   position: "absolute",
   inset: 0,
   zIndex: 12,
   pointerEvents: "none",
 });
-export const leader = style({
-  fill: "none",
-  stroke: `color-mix(in srgb, ${gold} 85%, transparent)`,
-  strokeWidth: "1.4PX",
-  strokeLinecap: "round",
-});
 export const pill = style({
   position: "absolute",
-  left: 0,
-  top: 0,
-  display: "grid",
-  gridTemplateColumns: "var(--pill-step) minmax(0, 1fr) var(--pill-step)",
-  alignItems: "center",
-  width: "112PX",
-  height: "36PX",
-  boxSizing: "border-box",
-  borderRadius: "7PX",
-  border: `1PX solid ${gold}`,
-  ...navigationGlass,
+  transform: "translate(-50%, -50%)",
+  background: t.glass.elevated,
+  borderRadius: t.radius.sm,
   boxShadow: t.shadow.card,
-  color: ivory,
   pointerEvents: "auto",
-  vars: { "--pill-step": "36PX" },
-  "@media": {
-    [coarse]: {
-      width: "136PX",
-      // Its buttons are 44 high inside the border.
-      height: "47PX",
-      vars: { "--pill-step": "44PX" },
-    },
-  },
 });
-export const pillStep = style({
-  appearance: "none",
-  display: "grid",
-  placeItems: "center",
-  width: "100%",
-  height: "100%",
-  padding: 0,
-  border: 0,
-  borderRadius: "999PX",
-  background: "none",
-  color: "inherit",
-  font: `400 22PX/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&:disabled": { opacity: 0.34, cursor: "default" },
-    "&:focus-visible": {
-      outline: `2PX solid ${ivory}`,
-      outlineOffset: "-4PX",
-    },
-    "&:not(:disabled):hover": { background: t.chrome.selected },
-  },
-});
-export const pillAmount = style({
-  display: "block",
-  textAlign: "center",
-  font: `400 24PX/1 ${shellTokens.serif}`,
-  fontVariantNumeric: "tabular-nums",
-});
-/** The player's name above a pill that hangs from their portrait. */
-export const pillCaption = style({
+globalStyle(`${pill} button`, { width: "44PX", height: "44PX" });
+globalStyle(`${pill} span`, { width: "52PX", height: "44PX" });
+
+export const damageList = style({
   position: "absolute",
   left: "50%",
-  bottom: "calc(100% + 4PX)",
-  transform: "translateX(-50%)",
-  font: `14PX/1 ${shellTokens.serif}`,
-  color: ivory,
-  textShadow: "0 1PX 4PX #000c",
-  whiteSpace: "nowrap",
-  pointerEvents: "none",
+  top: "50%",
+  transform: "translate(-50%, -50%)",
+  width: "min(92vw, 480PX)",
+  maxHeight: "40dvh",
+  overflowY: "auto",
+  overscrollBehavior: "contain",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr)",
+  padding: t.space.sm,
+  gap: t.space.sm,
+  borderRadius: t.radius.xl,
+  background: t.glass.elevated,
+  backdropFilter: t.glass.blurPanel,
+  boxShadow: t.shadow.panel,
+  color: t.ink.primary,
+  fontFamily: t.font.face,
+  overflowWrap: "anywhere",
+  boxSizing: "border-box",
+  pointerEvents: "auto",
+  selectors: {
+    "&[data-spell]": { top: "59%", maxHeight: "32dvh" },
+    ':root[data-shell="compact"][data-orientation="portrait"] &[data-spell]': {
+      top: "68%",
+      maxHeight: "29dvh",
+    },
+  },
+  "@media": {
+    "(max-height: 480px)": { top: "57%", maxHeight: "44dvh", width: "min(60vw, 420PX)" },
+  },
+});
+globalStyle(`${damageList}[data-spell] > div`, {
+  "@media": {
+    "(max-width: 600px)": { minHeight: "54PX", paddingBlock: "4PX" },
+  },
+});
+
+export const divisionReadout = style({
+  selectors: {
+    ':root[data-shell="compact"][data-orientation="portrait"] &&': {
+      left: "5vw",
+      transform: "none",
+      maxWidth: "49vw",
+    },
+  },
 });
 
 /** The spell pile, to the right of the table and facing the camera (CP-01 to CP-10). */
@@ -457,81 +506,6 @@ export const castPrompt = style({
 });
 globalStyle(`${castPrompt} p`, { margin: 0 });
 
-/** Choosing a mode on the original card (MC-01, MC-02): over the dimmed table. */
-export const modeDialog = style({
-  width: "100vw",
-  height: "100dvh",
-  maxWidth: "none",
-  maxHeight: "none",
-  margin: 0,
-  padding: 0,
-  border: 0,
-  background: t.glass.panel,
-  color: ivory,
-  overflow: "hidden",
-  userSelect: "none",
-  selectors: { "&::backdrop": { background: "transparent" } },
-});
-export const modeScreen = style({
-  height: "100%",
-  boxSizing: "border-box",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: "24PX",
-  padding: "24PX 20PX 28PX",
-  "@media": {
-    // A phone on its side: everything draws closer so Cancel stays in view.
-    "(max-height: 480px)": { gap: "8PX", padding: "8PX 16PX 10PX" },
-  },
-});
-export const modeHeading = style({
-  margin: 0,
-  font: `600 44PX/1.1 ${shellTokens.serif}`,
-  letterSpacing: "0.01em",
-  textShadow: "0 2PX 8PX #000c",
-  "@media": {
-    // Beside View Battlefield, and clear of it: the faces start beneath both.
-    "(max-height: 480px)": { fontSize: "26PX", marginTop: "-40PX" },
-  },
-});
-/**
- * The faces. Two rows on a small phone are taller than the screen, so they
- * scroll here while View Battlefield, Cancel and Next stay in view.
- */
-export const modeFaces = style({
-  flex: "0 1 auto",
-  alignSelf: "stretch",
-  minHeight: 0,
-  display: "flex",
-  justifyContent: "center",
-  overflowY: "auto",
-  overscrollBehavior: "contain",
-  // Room for a face's shadow inside the scrolling edge.
-  padding: "4PX 0 6PX",
-  margin: "-4PX 0 -6PX",
-});
-// Keep unavailable modes dimmed/disabled without noisy "No legal targets" caption clutter.
-globalStyle(`${modeFaces} span[id]`, { display: "none" });
-export const modeFooter = style({
-  display: "flex",
-  justifyContent: "center",
-  gap: "16PX",
-  minWidth: "min(220PX, 70vw)",
-});
-globalStyle(`${modeFooter} > button`, { flex: 1 });
-/** Next, once enough modes are marked: the one gold action (MM-03). */
-export const modeNext = style({});
-globalStyle(`${modeFooter} > button${modeNext}:enabled`, {
-  borderColor: "#fff3c9",
-  background: "linear-gradient(180deg, #f6e7b4, #d8c07a)",
-  color: t.ink.inverse,
-  textShadow: "none",
-});
-globalStyle(`${modeFooter} > button${modeNext}:enabled:hover`, {
-  background: "linear-gradient(180deg, #fdf1c6, #e3cc88)",
-});
 
 /**
  * The spell being cast on its own face, beside the table, and the lines from
@@ -564,37 +538,7 @@ export const pendingCastFallback = style({
   background: t.glass.elevated,
 });
 
-export const pendingCastArrowSvg = style({
+export const targetArrows = style({
   position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  overflow: "visible",
   pointerEvents: "none",
-});
-
-export const pendingCastArrowGlow = style({
-  fill: "none",
-  stroke: "rgba(94, 199, 196, 0.34)",
-  strokeWidth: "8px",
-  strokeLinecap: "round",
-});
-
-export const pendingCastArrowPath = style({
-  fill: "none",
-  stroke: combatTeal,
-  strokeWidth: "3px",
-  strokeLinecap: "round",
-  filter: "drop-shadow(0 0 8px rgba(94, 199, 196, 0.65))",
-});
-
-export const pendingCastArrowHead = style({
-  fill: combatTeal,
-  filter: "drop-shadow(0 0 8px rgba(94, 199, 196, 0.72))",
-});
-
-export const pendingCastReticle = style({
-  fill: "rgba(94, 199, 196, 0.14)",
-  stroke: blockTeal,
-  strokeWidth: "1.8px",
 });

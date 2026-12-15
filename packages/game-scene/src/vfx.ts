@@ -70,10 +70,10 @@ type RingEffect = {
 
 type ArcEffect = {
   kind: "arc";
-  head: THREE.Mesh;
-  headMat: THREE.MeshBasicMaterial;
-  halo: THREE.Mesh;
-  haloMat: THREE.MeshBasicMaterial;
+  head: THREE.Sprite;
+  headMat: THREE.SpriteMaterial;
+  halo: THREE.Sprite;
+  haloMat: THREE.SpriteMaterial;
   trail: THREE.Line;
   trailMat: THREE.LineBasicMaterial;
   trailGeo: THREE.BufferGeometry;
@@ -90,6 +90,7 @@ type SparkBurstEffect = {
   geometry: THREE.BufferGeometry;
   material: THREE.PointsMaterial;
   velocities: Float32Array;
+  count: number;
   age: number;
   duration: number;
   gravity: number;
@@ -97,6 +98,33 @@ type SparkBurstEffect = {
 };
 
 type ActiveEffect = RingEffect | ArcEffect | SparkBurstEffect;
+
+const MAX_SPARK_COUNT = 36;
+const ARC_SEGMENTS = 22;
+const MAX_POOLED_RINGS = 24;
+const MAX_POOLED_ARCS = 12;
+const MAX_POOLED_SPARKS = 16;
+
+function createGlowSpriteTexture(): THREE.CanvasTexture | null {
+  if (typeof document === "undefined") return null;
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const half = size / 2;
+  const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+  grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+  grad.addColorStop(0.32, "rgba(255, 255, 255, 0.85)");
+  grad.addColorStop(0.68, "rgba(255, 255, 255, 0.25)");
+  grad.addColorStop(1, "rgba(255, 255, 255, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
 
 const DEFAULT_GOLD = 0xe7cf9f;
 const DEFAULT_ARC = 0x7fe9e0;
@@ -133,9 +161,12 @@ function tierScale(tier: VfxImpactTier | undefined): {
 export class SceneVfxManager {
   readonly group = new THREE.Group();
   private readonly ringGeo: THREE.RingGeometry;
-  private readonly orbGeo: THREE.SphereGeometry;
-  private readonly haloGeo: THREE.SphereGeometry;
+  private readonly glowTex: THREE.CanvasTexture | null;
   private readonly active: ActiveEffect[] = [];
+  private readonly ringPool: RingEffect[] = [];
+  private readonly arcPool: ArcEffect[] = [];
+  private readonly sparkPool: SparkBurstEffect[] = [];
+  private readonly scratchPos = new THREE.Vector3();
   private enabled = true;
   private reducedMotion = false;
   private fastMode = false;
@@ -145,8 +176,7 @@ export class SceneVfxManager {
     this.group.name = "spellwake-vfx";
     this.ringGeo = new THREE.RingGeometry(0.72, 1.0, 40);
     this.ringGeo.rotateX(-Math.PI / 2);
-    this.orbGeo = new THREE.SphereGeometry(0.24, 14, 12);
-    this.haloGeo = new THREE.SphereGeometry(0.46, 12, 10);
+    this.glowTex = createGlowSpriteTexture();
   }
 
   /** Update graphics, reduced-motion, and Spike Fast Mode gates. */
@@ -439,27 +469,25 @@ export class SceneVfxManager {
           ? fx.baseOpacity * Math.sin(t * Math.PI)
           : fx.baseOpacity * (1 - t);
         if (t >= 1) {
-          fx.mesh.removeFromParent();
-          fx.material.dispose();
+          this.releaseEffect(fx);
           this.active.splice(i, 1);
         }
       } else if (fx.kind === "arc") {
         const t = Math.min(1, fx.age / fx.duration);
-        const pos = new THREE.Vector3().lerpVectors(fx.from, fx.to, t);
+        const pos = this.scratchPos.lerpVectors(fx.from, fx.to, t);
         pos.y = 0.28 + Math.sin(t * Math.PI) * fx.peakY;
         fx.head.position.copy(pos);
         fx.halo.position.copy(pos);
         const fade = t < 0.8 ? 1 : (1 - t) / 0.2;
         fx.headMat.opacity = 0.95 * fade;
-        fx.haloMat.opacity = 0.34 * fade;
+        fx.haloMat.opacity = 0.42 * fade;
         fx.trailMat.opacity = 0.72 * fade;
 
         // Progressive trail sweep
-        const segs = 22;
         const attr = fx.trailGeo.getAttribute("position") as THREE.BufferAttribute;
         const tailStart = Math.max(0, t - 0.45);
-        for (let s = 0; s <= segs; s++) {
-          const u = THREE.MathUtils.lerp(tailStart, t, s / segs);
+        for (let s = 0; s <= ARC_SEGMENTS; s++) {
+          const u = THREE.MathUtils.lerp(tailStart, t, s / ARC_SEGMENTS);
           const tx = THREE.MathUtils.lerp(fx.from.x, fx.to.x, u);
           const tz = THREE.MathUtils.lerp(fx.from.z, fx.to.z, u);
           const ty = 0.28 + Math.sin(u * Math.PI) * fx.peakY;
@@ -468,19 +496,13 @@ export class SceneVfxManager {
         attr.needsUpdate = true;
 
         if (t >= 1) {
-          fx.head.removeFromParent();
-          fx.halo.removeFromParent();
-          fx.trail.removeFromParent();
-          fx.headMat.dispose();
-          fx.haloMat.dispose();
-          fx.trailMat.dispose();
-          fx.trailGeo.dispose();
+          this.releaseEffect(fx);
           this.active.splice(i, 1);
         }
       } else {
         const t = Math.min(1, fx.age / fx.duration);
         const attr = fx.geometry.getAttribute("position") as THREE.BufferAttribute;
-        const count = attr.count;
+        const count = fx.count;
         for (let p = 0; p < count; p++) {
           const vx = fx.velocities[p * 3]!;
           const vy = fx.velocities[p * 3 + 1]! - fx.gravity * dt;
@@ -495,34 +517,72 @@ export class SceneVfxManager {
         fx.material.opacity = fx.baseOpacity * (1 - t * t);
 
         if (t >= 1) {
-          fx.points.removeFromParent();
-          fx.geometry.dispose();
-          fx.material.dispose();
+          this.releaseEffect(fx);
           this.active.splice(i, 1);
         }
       }
     }
   }
 
-  /** Immediately clear all active transient VFX meshes. */
-  clear(): void {
-    for (const fx of this.active) {
-      if (fx.kind === "ring") {
-        fx.mesh.removeFromParent();
+  private releaseEffect(fx: ActiveEffect): void {
+    if (fx.kind === "ring") {
+      fx.mesh.visible = false;
+      fx.mesh.removeFromParent();
+      if (this.ringPool.length < MAX_POOLED_RINGS) {
+        this.ringPool.push(fx);
+      } else {
         fx.material.dispose();
-      } else if (fx.kind === "arc") {
-        fx.head.removeFromParent();
-        fx.halo.removeFromParent();
-        fx.trail.removeFromParent();
+      }
+    } else if (fx.kind === "arc") {
+      fx.head.visible = false;
+      fx.halo.visible = false;
+      fx.trail.visible = false;
+      fx.head.removeFromParent();
+      fx.halo.removeFromParent();
+      fx.trail.removeFromParent();
+      if (this.arcPool.length < MAX_POOLED_ARCS) {
+        this.arcPool.push(fx);
+      } else {
         fx.headMat.dispose();
         fx.haloMat.dispose();
         fx.trailMat.dispose();
         fx.trailGeo.dispose();
+      }
+    } else {
+      fx.points.visible = false;
+      fx.points.removeFromParent();
+      if (this.sparkPool.length < MAX_POOLED_SPARKS) {
+        this.sparkPool.push(fx);
       } else {
-        fx.points.removeFromParent();
         fx.geometry.dispose();
         fx.material.dispose();
       }
+    }
+  }
+
+  private destroyEffect(fx: ActiveEffect): void {
+    if (fx.kind === "ring") {
+      fx.mesh.removeFromParent();
+      fx.material.dispose();
+    } else if (fx.kind === "arc") {
+      fx.head.removeFromParent();
+      fx.halo.removeFromParent();
+      fx.trail.removeFromParent();
+      fx.headMat.dispose();
+      fx.haloMat.dispose();
+      fx.trailMat.dispose();
+      fx.trailGeo.dispose();
+    } else {
+      fx.points.removeFromParent();
+      fx.geometry.dispose();
+      fx.material.dispose();
+    }
+  }
+
+  /** Immediately clear all active transient VFX meshes back to pools. */
+  clear(): void {
+    for (const fx of this.active) {
+      this.releaseEffect(fx);
     }
     this.active.length = 0;
   }
@@ -530,10 +590,16 @@ export class SceneVfxManager {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.clear();
+    for (const fx of this.active) this.destroyEffect(fx);
+    this.active.length = 0;
+    for (const fx of this.ringPool) this.destroyEffect(fx);
+    this.ringPool.length = 0;
+    for (const fx of this.arcPool) this.destroyEffect(fx);
+    this.arcPool.length = 0;
+    for (const fx of this.sparkPool) this.destroyEffect(fx);
+    this.sparkPool.length = 0;
     this.ringGeo.dispose();
-    this.orbGeo.dispose();
-    this.haloGeo.dispose();
+    this.glowTex?.dispose();
     this.group.removeFromParent();
   }
 
@@ -547,32 +613,48 @@ export class SceneVfxManager {
     delay = 0,
     invert = false,
   ): void {
-    const material = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: baseOpacity,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-    });
-    const mesh = new THREE.Mesh(this.ringGeo, material);
-    mesh.position.set(at.x, 0.14, at.z);
-    mesh.scale.setScalar(startScale);
-    mesh.renderOrder = 10;
-    mesh.visible = delay <= 0;
-    this.group.add(mesh);
-    this.active.push({
-      kind: "ring",
-      mesh,
-      material,
-      age: 0,
-      delay,
-      duration,
-      startScale,
-      endScale,
-      baseOpacity,
-      invert,
-    });
+    const pooled = this.ringPool.pop();
+    let fx: RingEffect;
+    if (pooled) {
+      fx = pooled;
+      fx.material.color.setHex(colorHex);
+      fx.material.opacity = baseOpacity;
+      fx.age = 0;
+      fx.delay = delay;
+      fx.duration = duration;
+      fx.startScale = startScale;
+      fx.endScale = endScale;
+      fx.baseOpacity = baseOpacity;
+      fx.invert = invert;
+    } else {
+      const material = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: baseOpacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(this.ringGeo, material);
+      mesh.renderOrder = 10;
+      fx = {
+        kind: "ring",
+        mesh,
+        material,
+        age: 0,
+        delay,
+        duration,
+        startScale,
+        endScale,
+        baseOpacity,
+        invert,
+      };
+    }
+    fx.mesh.position.set(at.x, 0.14, at.z);
+    fx.mesh.scale.setScalar(startScale);
+    fx.mesh.visible = delay <= 0;
+    this.group.add(fx.mesh);
+    this.active.push(fx);
   }
 
   private spawnArc(
@@ -582,66 +664,96 @@ export class SceneVfxManager {
     duration: number,
     peakY: number,
   ): void {
-    const start = new THREE.Vector3(from.x, 0.28, from.z);
-    const end = new THREE.Vector3(to.x, 0.28, to.z);
-    const segs = 22;
-    const pts = new Float32Array((segs + 1) * 3);
-    for (let i = 0; i <= segs; i++) {
-      pts[i * 3] = start.x;
-      pts[i * 3 + 1] = start.y;
-      pts[i * 3 + 2] = start.z;
+    const pooled = this.arcPool.pop();
+    let fx: ArcEffect;
+    if (pooled) {
+      fx = pooled;
+      fx.from.set(from.x, 0.28, from.z);
+      fx.to.set(to.x, 0.28, to.z);
+      fx.peakY = peakY;
+      fx.age = 0;
+      fx.duration = duration;
+      fx.trailMat.color.setHex(colorHex);
+      fx.trailMat.opacity = 0.72;
+      fx.headMat.opacity = 0.95;
+      fx.haloMat.color.setHex(colorHex);
+      fx.haloMat.opacity = 0.42;
+      const attr = fx.trailGeo.getAttribute("position") as THREE.BufferAttribute;
+      for (let i = 0; i <= ARC_SEGMENTS; i++) {
+        attr.setXYZ(i, fx.from.x, fx.from.y, fx.from.z);
+      }
+      attr.needsUpdate = true;
+    } else {
+      const start = new THREE.Vector3(from.x, 0.28, from.z);
+      const end = new THREE.Vector3(to.x, 0.28, to.z);
+      const pts = new Float32Array((ARC_SEGMENTS + 1) * 3);
+      for (let i = 0; i <= ARC_SEGMENTS; i++) {
+        pts[i * 3] = start.x;
+        pts[i * 3 + 1] = start.y;
+        pts[i * 3 + 2] = start.z;
+      }
+
+      const trailGeo = new THREE.BufferGeometry();
+      trailGeo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
+      const trailMat = new THREE.LineBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const trail = new THREE.Line(trailGeo, trailMat);
+      trail.frustumCulled = false;
+      trail.renderOrder = 11;
+
+      const headMat = new THREE.SpriteMaterial({
+        color: 0xffffff,
+        ...(this.glowTex ? { map: this.glowTex } : {}),
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const head = new THREE.Sprite(headMat);
+      head.scale.set(0.54, 0.54, 1);
+      head.renderOrder = 12;
+
+      const haloMat = new THREE.SpriteMaterial({
+        color: colorHex,
+        ...(this.glowTex ? { map: this.glowTex } : {}),
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.scale.set(1.08, 1.08, 1);
+      halo.renderOrder = 11;
+
+      fx = {
+        kind: "arc",
+        head,
+        headMat,
+        halo,
+        haloMat,
+        trail,
+        trailMat,
+        trailGeo,
+        from: start,
+        to: end,
+        peakY,
+        age: 0,
+        duration,
+      };
     }
 
-    const trailGeo = new THREE.BufferGeometry();
-    trailGeo.setAttribute("position", new THREE.BufferAttribute(pts, 3));
-    const trailMat = new THREE.LineBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.72,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const trail = new THREE.Line(trailGeo, trailMat);
-    trail.renderOrder = 11;
-
-    const headMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.95,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const head = new THREE.Mesh(this.orbGeo, headMat);
-    head.position.copy(start);
-    head.renderOrder = 12;
-
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: colorHex,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const halo = new THREE.Mesh(this.haloGeo, haloMat);
-    halo.position.copy(start);
-    halo.renderOrder = 11;
-
-    this.group.add(trail, halo, head);
-    this.active.push({
-      kind: "arc",
-      head,
-      headMat,
-      halo,
-      haloMat,
-      trail,
-      trailMat,
-      trailGeo,
-      from: start,
-      to: end,
-      peakY,
-      age: 0,
-      duration,
-    });
+    fx.head.position.copy(fx.from);
+    fx.halo.position.copy(fx.from);
+    fx.head.visible = true;
+    fx.halo.visible = true;
+    fx.trail.visible = true;
+    this.group.add(fx.trail, fx.halo, fx.head);
+    this.active.push(fx);
   }
 
   private spawnSparks(
@@ -652,43 +764,66 @@ export class SceneVfxManager {
     speed: number,
     gravity: number,
   ): void {
-    const safeCount = Math.max(4, Math.min(36, Math.round(count)));
-    const positions = new Float32Array(safeCount * 3);
-    const velocities = new Float32Array(safeCount * 3);
+    const safeCount = Math.max(4, Math.min(MAX_SPARK_COUNT, Math.round(count)));
+    const pooled = this.sparkPool.pop();
+    let fx: SparkBurstEffect;
+    if (pooled) {
+      fx = pooled;
+      fx.count = safeCount;
+      fx.age = 0;
+      fx.duration = duration;
+      fx.gravity = gravity;
+      fx.baseOpacity = 0.9;
+      fx.material.color.setHex(colorHex);
+      fx.material.opacity = 0.9;
+    } else {
+      const positions = new Float32Array(MAX_SPARK_COUNT * 3);
+      const velocities = new Float32Array(MAX_SPARK_COUNT * 3);
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      const material = new THREE.PointsMaterial({
+        color: colorHex,
+        size: 0.26,
+        sizeAttenuation: true,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const points = new THREE.Points(geometry, material);
+      points.frustumCulled = false;
+      points.renderOrder = 12;
+      fx = {
+        kind: "sparks",
+        points,
+        geometry,
+        material,
+        velocities,
+        count: safeCount,
+        age: 0,
+        duration,
+        gravity,
+        baseOpacity: 0.9,
+      };
+    }
+    const attr = fx.geometry.getAttribute("position") as THREE.BufferAttribute;
     for (let i = 0; i < safeCount; i++) {
       const angle = (i / safeCount) * Math.PI * 2 + ((i * 7) % 5) * 0.13;
       const radial = speed * (0.45 + ((i * 13) % 10) * 0.07);
-      positions[i * 3] = at.x + Math.cos(angle) * 0.25;
-      positions[i * 3 + 1] = 0.22;
-      positions[i * 3 + 2] = at.z + Math.sin(angle) * 0.25;
-      velocities[i * 3] = Math.cos(angle) * radial;
-      velocities[i * 3 + 1] = speed * (0.65 + ((i * 17) % 7) * 0.08);
-      velocities[i * 3 + 2] = Math.sin(angle) * radial;
+      attr.setXYZ(
+        i,
+        at.x + Math.cos(angle) * 0.25,
+        0.22,
+        at.z + Math.sin(angle) * 0.25,
+      );
+      fx.velocities[i * 3] = Math.cos(angle) * radial;
+      fx.velocities[i * 3 + 1] = speed * (0.65 + ((i * 17) % 7) * 0.08);
+      fx.velocities[i * 3 + 2] = Math.sin(angle) * radial;
     }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    const material = new THREE.PointsMaterial({
-      color: colorHex,
-      size: 0.26,
-      sizeAttenuation: true,
-      transparent: true,
-      opacity: 0.9,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-    const points = new THREE.Points(geometry, material);
-    points.renderOrder = 12;
-    this.group.add(points);
-    this.active.push({
-      kind: "sparks",
-      points,
-      geometry,
-      material,
-      velocities,
-      age: 0,
-      duration,
-      gravity,
-      baseOpacity: 0.9,
-    });
+    attr.needsUpdate = true;
+    fx.geometry.setDrawRange(0, safeCount);
+    fx.points.visible = true;
+    this.group.add(fx.points);
+    this.active.push(fx);
   }
 }

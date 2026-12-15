@@ -3,8 +3,12 @@
   "id": "copy-effects/paradigm-702-192a-panoptic-mirror-linked-and-cast-vs-resolution-choices",
   "title": "Paradigm (CR 702.192a) exile copies vs Twinning Staff, Panoptic Mirror linked self-copy (CR 607.5) with Split/Fuse/Aftermath/Cascade, cast-time vs resolution choices on spell copies, and Layer 3 name stickers under Yenna",
   "category": "copy-effects",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

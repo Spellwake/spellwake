@@ -7,5 +7,8 @@ export const appearanceSchema = z.strictObject({
   diceId: identifierSchema,
   petId: identifierSchema.nullable().optional(),
   playmatId: identifierSchema.nullable(),
+  cardEffectId: identifierSchema.nullable().optional(),
+  sleeveEffectId: identifierSchema.nullable().optional(),
+  playmatEffectId: identifierSchema.nullable().optional(),
 });
 export type AppearanceSelection = z.infer<typeof appearanceSchema>;

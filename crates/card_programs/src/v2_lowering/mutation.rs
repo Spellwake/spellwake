@@ -218,7 +218,13 @@ pub(crate) fn lower_object_mutation(
             let mut parts = Vec::new();
             if !add_types.is_empty() {
                 let types_set = atoms::lower_card_type_set(*add_types);
-                let type_op = if *keep_existing_types {
+                // CR 205.1b: "Some effects state that an object becomes an 'artifact creature';
+                // these effects also allow the object to retain all of its prior card types and
+                // subtypes."
+                let effective_keep_existing = *keep_existing_types
+                    || ((add_types.0 & ast::CardTypeMask::ARTIFACT.0) != 0
+                        && (add_types.0 & ast::CardTypeMask::CREATURE.0) != 0);
+                let type_op = if effective_keep_existing {
                     TypeOperation::Add(types_set)
                 } else {
                     TypeOperation::Set(types_set)
@@ -1130,7 +1136,7 @@ pub(crate) fn lower_object_mutation(
         v2::ObjectMutation::RemoveCounters { kind, count, all } => {
             require_instant_duration(duration, "v2:remove-counters-unexpected-duration")?;
             let explicit_player_kind = match kind {
-                v2::CounterKind::Any => None,
+                v2::CounterKind::Any | v2::CounterKind::ReferencedByObject => None,
                 other => {
                     let ek = atoms::lower_counter_kind(other)?;
                     ek.is_player_counter().then_some(ek)
@@ -1287,6 +1293,64 @@ pub(crate) fn lower_object_mutation(
             let (source, selection) = lower_mutation_source_and_selection(subject, acc, ctx)?;
             let engine_kind = match kind {
                 v2::CounterKind::Any => None,
+                v2::CounterKind::ReferencedByObject => {
+                    acc.instructions.iter().rev().find_map(|ins| match ins {
+                        Instruction::MutateObject(m) => match &m.op {
+                            EngineObjectMutation::Counters(
+                                CounterOp::Add { kind, .. }
+                                | CounterOp::Remove {
+                                    kind: Some(kind), ..
+                                }
+                                | CounterOp::RemoveExact {
+                                    kind: Some(kind), ..
+                                }
+                                | CounterOp::Clear { kind: Some(kind) },
+                            ) => Some(*kind),
+                            _ => None,
+                        },
+                        Instruction::BranchCondition { condition, .. } => {
+                            fn find_cond_counter_kind(
+                                cond: &EngineConditionExpr,
+                            ) -> Option<EngineCounterKind> {
+                                match cond {
+                                    EngineConditionExpr::Compare { left, right, .. } => {
+                                        for e in [left.as_ref(), right.as_ref()] {
+                                            if let EngineValueExpr::CounterCount {
+                                                kind: Some(k),
+                                                ..
+                                            } = e
+                                            {
+                                                return Some(*k);
+                                            }
+                                        }
+                                        None
+                                    }
+                                    EngineConditionExpr::Resolution(rc) => {
+                                        for e in [&rc.left, &rc.right] {
+                                            if let EngineValueExpr::CounterCount {
+                                                kind: Some(k),
+                                                ..
+                                            } = e
+                                            {
+                                                return Some(*k);
+                                            }
+                                        }
+                                        None
+                                    }
+                                    EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => {
+                                        cs.iter().find_map(find_cond_counter_kind)
+                                    }
+                                    EngineConditionExpr::Not(inner) => {
+                                        find_cond_counter_kind(inner)
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            find_cond_counter_kind(condition)
+                        }
+                        _ => None,
+                    })
+                }
                 other => Some(atoms::lower_counter_kind(other)?),
             };
             ctx.last_counter_removed_in_body = true;
@@ -1325,10 +1389,93 @@ pub(crate) fn lower_object_mutation(
             to,
             kind,
             count,
+            any_number,
         } => {
             require_instant_duration(duration, "v2:move-counters-unexpected-duration")?;
+            // CR 122.8: In a triggered ability with an object subject ("Whenever a creature you
+            // control leaves the battlefield, if it had counters on it, put those counters on ~"),
+            // `put those counters on <dest>` duplicates the departed permanent's LKI counters onto
+            // `<dest>` without clearing them from the departed object (e.g. The Ozolith).
+            if ctx.in_trigger
+                && ctx.trigger_has_object_subject
+                && !ctx.last_counter_removed_in_body
+                && matches!(from.as_ref(), v2::SubjectRef::SelfObject)
+                && *kind == v2::CounterKind::Any
+                && matches!(
+                    count,
+                    Some(v2::ValueExpr::PriorActionCount(
+                        v2::PriorActionKind::ThatMany
+                    ))
+                )
+            {
+                let to_q = lower_mutation_subject_query(to, acc, ctx)?;
+                return emit_object_mutation(
+                    to_q,
+                    EngineObjectMutation::Counters(CounterOp::TransferFromTriggeringLki),
+                    acc,
+                    ctx,
+                );
+            }
             let engine_kind = match kind {
                 v2::CounterKind::Any => None,
+                v2::CounterKind::ReferencedByObject => {
+                    acc.instructions.iter().rev().find_map(|ins| match ins {
+                        Instruction::MutateObject(m) => match &m.op {
+                            EngineObjectMutation::Counters(
+                                CounterOp::Add { kind, .. }
+                                | CounterOp::Remove {
+                                    kind: Some(kind), ..
+                                }
+                                | CounterOp::RemoveExact {
+                                    kind: Some(kind), ..
+                                }
+                                | CounterOp::Clear { kind: Some(kind) },
+                            ) => Some(*kind),
+                            _ => None,
+                        },
+                        Instruction::BranchCondition { condition, .. } => {
+                            fn find_cond_counter_kind(
+                                cond: &EngineConditionExpr,
+                            ) -> Option<EngineCounterKind> {
+                                match cond {
+                                    EngineConditionExpr::Compare { left, right, .. } => {
+                                        for e in [left.as_ref(), right.as_ref()] {
+                                            if let EngineValueExpr::CounterCount {
+                                                kind: Some(k),
+                                                ..
+                                            } = e
+                                            {
+                                                return Some(*k);
+                                            }
+                                        }
+                                        None
+                                    }
+                                    EngineConditionExpr::Resolution(rc) => {
+                                        for e in [&rc.left, &rc.right] {
+                                            if let EngineValueExpr::CounterCount {
+                                                kind: Some(k),
+                                                ..
+                                            } = e
+                                            {
+                                                return Some(*k);
+                                            }
+                                        }
+                                        None
+                                    }
+                                    EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => {
+                                        cs.iter().find_map(find_cond_counter_kind)
+                                    }
+                                    EngineConditionExpr::Not(inner) => {
+                                        find_cond_counter_kind(inner)
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            find_cond_counter_kind(condition)
+                        }
+                        _ => None,
+                    })
+                }
                 other => Some(atoms::lower_counter_kind(other)?),
             };
             let amount = match count {
@@ -1398,6 +1545,118 @@ pub(crate) fn lower_object_mutation(
             }
             let from_q = lower_mutation_subject_query(from, acc, ctx)?;
             let to_q = lower_mutation_subject_query(to, acc, ctx)?;
+            if *any_number
+                && amount.is_none()
+                && let Some(ck) = engine_kind
+                && matches!(
+                    to.as_ref(),
+                    v2::SubjectRef::Group(_) | v2::SubjectRef::Counted { .. }
+                )
+            {
+                let counter_subject = match from_q {
+                    ObjectQuery::Source => {
+                        Some(spellwake_engine::program::CounterSubjectRef::AbilitySource)
+                    }
+                    ObjectQuery::Targets => {
+                        Some(spellwake_engine::program::CounterSubjectRef::TargetObject)
+                    }
+                    _ => None,
+                };
+                if let Some(c_subj) = counter_subject {
+                    let keep_going = ctx.alloc_binding()?;
+                    let dest_slot = ctx.alloc_binding()?;
+                    let amt_slot = ctx.alloc_binding()?;
+                    let remaining_counters = EngineValueExpr::CounterCount {
+                        subject: c_subj,
+                        kind: Some(ck),
+                    };
+                    acc.push(Instruction::BindEnv {
+                        binding: keep_going,
+                        value: Box::new(spellwake_engine::toolbox::ExecValue::Bool(true)),
+                    });
+                    let mut move_spec = MutateObjectSpec::all(
+                        from_q.clone(),
+                        EngineObjectMutation::Counters(CounterOp::Move {
+                            to: ObjectQuery::Bound(dest_slot),
+                            kind: Some(ck),
+                            amount: Some(EngineValueExpr::BoundInt(amt_slot)),
+                        }),
+                    );
+                    move_spec.bind_succeeded = Some(keep_going);
+                    let loop_instructions = vec![
+                        Instruction::PromptChoice(Box::new(
+                            spellwake_engine::toolbox::PromptChoiceSpec {
+                                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                                domain: spellwake_engine::toolbox::PromptDomain::Objects {
+                                    query: to_q.clone(),
+                                    min: Box::new(EngineValueExpr::literal(0)),
+                                    max: Box::new(EngineValueExpr::literal(1)),
+                                    constraint: None,
+                                    max_total_power: None,
+                                    min_total_power: None,
+                                    hidden: false,
+                                    append_bindings: false,
+                                },
+                                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                                bind_to: dest_slot,
+                                bind_unchosen: None,
+                                tag_partition: None,
+                                auto_resolve_trivial: false,
+                                option_branches: Vec::new(),
+                            },
+                        )),
+                        Instruction::BranchCondition {
+                            condition: Box::new(EngineConditionExpr::AnyMatch {
+                                query: Box::new(ObjectQuery::Bound(dest_slot)),
+                                filter: Box::new(EngineObjectFilter::any()),
+                            }),
+                            destination: 4,
+                        },
+                        Instruction::PromptChoice(Box::new(
+                            spellwake_engine::toolbox::PromptChoiceSpec {
+                                chooser: PlayerSelector::Resolving(ResolvingPlayer::Controller),
+                                domain: spellwake_engine::toolbox::PromptDomain::Number {
+                                    min: Box::new(EngineValueExpr::literal(1)),
+                                    max: Box::new(remaining_counters.clone()),
+                                },
+                                category: spellwake_engine::toolbox::ChoiceCategory::Generic,
+                                bind_to: amt_slot,
+                                bind_unchosen: None,
+                                tag_partition: None,
+                                auto_resolve_trivial: false,
+                                option_branches: Vec::new(),
+                            },
+                        )),
+                        Instruction::MutateObject(Box::new(move_spec)),
+                    ];
+                    acc.push(Instruction::RepeatLoop(Box::new(
+                        spellwake_engine::program::RepeatLoopSpec {
+                            body: ExecutableBody::new(BodyTarget::None, loop_instructions),
+                            count: None,
+                            continue_if: Some(EngineConditionExpr::And(vec![
+                                EngineConditionExpr::BoundBool(keep_going),
+                                EngineConditionExpr::Compare {
+                                    left: Box::new(remaining_counters),
+                                    op: Comparison::GreaterOrEqual,
+                                    right: Box::new(EngineValueExpr::literal(1)),
+                                },
+                                EngineConditionExpr::AnyMatch {
+                                    query: Box::new(to_q),
+                                    filter: Box::new(EngineObjectFilter::any()),
+                                },
+                            ])),
+                            check_before_first: true,
+                            optional_repeat_by: None,
+                            reset_continue_slot: Some(keep_going),
+                            player_rebind: None,
+                            max_iterations: 256,
+                            completed_iterations: 0,
+                        },
+                    )));
+                    ctx.bindings.second_permanent_binding = Some(dest_slot);
+                    return Ok(());
+                }
+            }
             if matches!(
                 to.as_ref(),
                 v2::SubjectRef::Group(_) | v2::SubjectRef::Counted { .. }
@@ -1773,7 +2032,7 @@ pub(crate) fn lower_object_mutation(
                         subtypes: SubtypeOperation::Set(InstructionSubtypeOperand::Chosen(slot)),
                     })
                 }
-                v2::CharacteristicKind::CardType => {
+                v2::CharacteristicKind::CardType | v2::CharacteristicKind::CardTypeFrom(_) => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-card-type"));
                 }
                 v2::CharacteristicKind::CardName | v2::CharacteristicKind::NonlandCardName => {
@@ -1801,7 +2060,7 @@ pub(crate) fn lower_object_mutation(
                 v2::CharacteristicKind::BinaryMode => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-binary-mode"));
                 }
-                v2::CharacteristicKind::Number => {
+                v2::CharacteristicKind::Number | v2::CharacteristicKind::NumberRange { .. } => {
                     return Err(LoweringError::Unsupported("v2:become-chosen-number"));
                 }
                 v2::CharacteristicKind::CreatureCardName => {
@@ -1911,6 +2170,7 @@ pub(crate) fn lower_object_mutation(
                         spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
                             controller: ctrl_sel,
                             scope,
+                            extra_turn_after: false,
                         },
                     ),
                 ))));
@@ -2957,14 +3217,14 @@ pub(crate) fn lower_object_mutation(
             let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
             let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
             for raw in subtypes {
-                if let Some(ct) = ctx.lookup_creature_type(raw) {
-                    creature_subs.insert(ct);
-                } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
+                if let Some(lt) = LowerCtx::lookup_land_type(raw) {
                     land_subs.insert(lt);
                 } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
                     artifact_subs.insert(at);
                 } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
                     enchantment_subs.insert(et);
+                } else if let Some(ct) = ctx.lookup_creature_type(raw) {
+                    creature_subs.insert(ct);
                 } else {
                     return Err(LoweringError::Unsupported(
                         "v2:remove-subtypes-unknown-subtype",
@@ -4793,6 +5053,7 @@ fn lower_player_mutation_inner(
                                                     alt_cost: spellwake_engine::characteristics::CastPermissionAltCost::None,
                                                     enters_with_counter: None,
                                                     exile_on_gy: true,
+                                                    exile_on_leave_battlefield: false,
                                                     any_type: false,
                                                     bound_zone_owner: false,
                                 any_zone_owner: false,
@@ -5216,7 +5477,7 @@ fn lower_player_mutation_inner(
                     random: false,
                     append_to: None,
                 },
-                category: ChoiceCategory::Generic,
+                category: ChoiceCategory::LifeRedistribution,
                 bind_to,
                 bind_unchosen: None,
                 tag_partition: None,
@@ -5339,6 +5600,7 @@ fn lower_player_mutation_inner(
                     spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
                         controller: ctrl_sel,
                         scope,
+                        extra_turn_after: false,
                     },
                 ),
             ))));
@@ -6455,6 +6717,7 @@ pub(crate) fn lower_grant_play_permission(
                 face_down_creature: false,
                 bonus_max_modes: 0,
                 allow_multiple: false,
+                required_mana_value: None,
             },
         ))));
         return Ok(());
@@ -6545,6 +6808,7 @@ pub(crate) fn lower_grant_play_permission(
                 face_down_creature: false,
                 bonus_max_modes: 0,
                 allow_multiple: false,
+                required_mana_value: None,
             })));
         acc.push(Instruction::ForEach {
             query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6579,6 +6843,7 @@ pub(crate) fn lower_grant_play_permission(
                     face_down_creature: false,
                     bonus_max_modes: 0,
                     allow_multiple: false,
+                    required_mana_value: None,
                 },
             ))));
         } else {
@@ -6623,6 +6888,7 @@ pub(crate) fn lower_grant_play_permission(
                     face_down_creature: false,
                     bonus_max_modes: 0,
                     allow_multiple: false,
+                    required_mana_value: None,
                 })));
             acc.push(Instruction::ForEach {
                 query: Box::new(ObjectQuery::Bound(chosen_slot)),
@@ -6657,6 +6923,23 @@ pub(crate) fn lower_grant_play_permission(
             return Err(LoweringError::Unsupported("v2:subject:one-of-them"));
         };
         (pool_q, Some(limit))
+    } else if matches!(duration, v2::Duration::ForAsLongAsExiled)
+        && !ctx.has_object_target
+        && ctx.in_loop_object.is_none()
+        && matches!(
+            subject,
+            v2::SubjectRef::Anaphora(
+                v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::Them
+                    | v2::AnaphoraRef::ThoseCards
+                    | v2::AnaphoraRef::ExiledObject
+            )
+        )
+        && let Some(pool) = ctx.last_exiled_pool_binding
+    {
+        (ObjectQuery::Bound(pool), None)
     } else {
         (lower_grant_play_subject_query(subject, acc, ctx)?, None)
     };
@@ -6683,17 +6966,27 @@ pub(crate) fn lower_grant_play_permission(
                 }
                 _ => None,
             }
-            && matches!(
-                &acc.instructions[acc.instructions.len() - 2],
-                Instruction::ZoneOp(z)
-                    if matches!(z.destination, EngineZoneDest::Exile { .. })
-                        || matches!(&z.source, ObjectQuery::LinkedExile { .. })
-                        || matches!(
-                            &z.source,
-                            ObjectQuery::Filtered { source, .. }
-                                if matches!(source.as_ref(), ObjectQuery::LinkedExile { .. })
-                        )
-            )
+            && {
+                let mut prev_idx = acc.instructions.len() - 2;
+                if matches!(
+                    &acc.instructions[prev_idx],
+                    Instruction::BranchCondition { .. }
+                ) && prev_idx > 0
+                {
+                    prev_idx -= 1;
+                }
+                matches!(
+                    &acc.instructions[prev_idx],
+                    Instruction::ZoneOp(z)
+                        if matches!(z.destination, EngineZoneDest::Exile { .. })
+                            || matches!(&z.source, ObjectQuery::LinkedExile { .. })
+                            || matches!(
+                                &z.source,
+                                ObjectQuery::Filtered { source, .. }
+                                    if matches!(source.as_ref(), ObjectQuery::LinkedExile { .. })
+                            )
+                )
+            }
         {
             acc.instructions.pop();
             cast_query = copy_source;
@@ -6706,7 +6999,17 @@ pub(crate) fn lower_grant_play_permission(
         let allow_multiple = matches!(
             subject,
             v2::SubjectRef::Counted { count, .. } if count.any_number
-        ) || matches!(subject, v2::SubjectRef::All(_));
+        ) || matches!(
+            subject,
+            v2::SubjectRef::All(_)
+                | v2::SubjectRef::Anaphora(
+                    v2::AnaphoraRef::OtherPile
+                        | v2::AnaphoraRef::TheRest
+                        | v2::AnaphoraRef::Them
+                        | v2::AnaphoraRef::ThoseCards
+                        | v2::AnaphoraRef::TheCopies
+                )
+        );
         for q in cast_queries {
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
                 ImmediateCastSpec {
@@ -6727,6 +7030,7 @@ pub(crate) fn lower_grant_play_permission(
                     face_down_creature: false,
                     bonus_max_modes: 0,
                     allow_multiple,
+                    required_mana_value: None,
                 },
             ))));
         }
@@ -6737,10 +7041,30 @@ pub(crate) fn lower_grant_play_permission(
         return Ok(());
     }
     let impulse = atoms::lower_impulse_duration_with_ctx(duration, ctx)?;
+    let owner_only = matches!(
+        player,
+        v2::PlayerRef::EachPlayer
+            | v2::PlayerRef::AnyPlayer
+            | v2::PlayerRef::EachOpponent
+            | v2::PlayerRef::EachOtherPlayer
+            | v2::PlayerRef::EachOtherOpponent
+            | v2::PlayerRef::AnyOpponent
+    ) && matches!(
+        subject,
+        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Each(f)
+            if matches!(
+                f.owner,
+                Some(
+                    ast::ControllerRelation::ThatPlayer
+                        | ast::ControllerRelation::OwnerThatPlayer
+                )
+            ) || f.flags.contains(v2::FilterFlags::EXILED_BY_ACTING_PLAYER)
+    );
     let spec = ApplyContinuousSpec::impulse_play_permission(
         query, ps, impulse, cast_only, free, any_color,
     )
-    .with_any_type(any_type);
+    .with_any_type(any_type)
+    .with_owner_only(owner_only);
     acc.push(Instruction::ApplyContinuous(Box::new(spec)));
     Ok(())
 }
@@ -6883,29 +7207,62 @@ fn lower_grant_play_subject_query(
     {
         let mut cleaned = (**f).clone();
         let mut from_prior = false;
-        cleaned.predicates.retain(|p| match p {
-            v2::FilterPredicate::AmongPriorCards => {
-                from_prior = true;
-                false
-            }
-            v2::FilterPredicate::AffectedByPriorAction(
-                v2::PriorActionKind::ExiledThisWay
-                | v2::PriorActionKind::RevealedThisWay
-                | v2::PriorActionKind::MilledThisWay
-                | v2::PriorActionKind::DiscardedThisWay
-                | v2::PriorActionKind::SacrificedThisWay
-                | v2::PriorActionKind::ReturnedThisWay
-                | v2::PriorActionKind::SearchedThisWay,
-            ) => {
-                from_prior = true;
-                false
-            }
-            _ => true,
-        });
+        let mut from_exiled_this_way = false;
+        fn strip_prior_preds(
+            flt: &mut v2::ObjectFilter,
+            from_prior: &mut bool,
+            from_exiled_this_way: &mut bool,
+        ) {
+            flt.predicates.retain_mut(|p| match p {
+                v2::FilterPredicate::AmongPriorCards => {
+                    *from_prior = true;
+                    false
+                }
+                v2::FilterPredicate::AffectedByPriorAction(kind) => match kind {
+                    v2::PriorActionKind::ExiledThisWay => {
+                        *from_prior = true;
+                        *from_exiled_this_way = true;
+                        false
+                    }
+                    v2::PriorActionKind::RevealedThisWay
+                    | v2::PriorActionKind::MilledThisWay
+                    | v2::PriorActionKind::DiscardedThisWay
+                    | v2::PriorActionKind::SacrificedThisWay
+                    | v2::PriorActionKind::ReturnedThisWay
+                    | v2::PriorActionKind::SearchedThisWay => {
+                        *from_prior = true;
+                        false
+                    }
+                    _ => true,
+                },
+                v2::FilterPredicate::AnyOf(branches) => {
+                    for b in branches.iter_mut() {
+                        strip_prior_preds(b, from_prior, from_exiled_this_way);
+                    }
+                    true
+                }
+                _ => true,
+            });
+        }
+        strip_prior_preds(&mut cleaned, &mut from_prior, &mut from_exiled_this_way);
         if from_prior && cleaned.zones.is_empty() {
             effect::register_filter_player_targets(&cleaned, acc, ctx)?;
             let ef = filter::lower_object_filter(&cleaned, ctx)?;
-            if let Some(binding) = ctx.last_moved_binding {
+            // When casting "from among the <filtered> cards exiled this way" after an
+            // exile-until-reveal (e.g. Etali exiling a Land // Adventure card like
+            // Lindblum // Mage Siege), query the full exiled pool (`last_scanned_binding`)
+            // so `execute_immediate_cast` can evaluate castable Adventure/Split faces
+            // against `ef` (CR 601.3e + 715.3a) instead of only the off-stack matched subset.
+            let chosen_binding = if from_exiled_this_way
+                && ctx.last_scanned_in_exile
+                && ef != EngineObjectFilter::any()
+                && let Some(scanned) = ctx.last_scanned_binding
+            {
+                Some(scanned)
+            } else {
+                ctx.last_moved_binding
+            };
+            if let Some(binding) = chosen_binding {
                 return Ok(if ef == EngineObjectFilter::any() {
                     ObjectQuery::Bound(binding)
                 } else {
@@ -7253,8 +7610,11 @@ fn lower_become_types(
     let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
     let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
 
+    let prefer_creature =
+        (add_types.0 & (ast::CardTypeMask::CREATURE.0 | ast::CardTypeMask::KINDRED.0)) != 0
+            && (add_types.0 & ast::CardTypeMask::LAND.0) == 0;
     for raw in subtypes {
-        if let Some(ct) = ctx.lookup_creature_type(raw) {
+        if prefer_creature && let Some(ct) = ctx.lookup_creature_type(raw) {
             creature_subs.insert(ct);
         } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
             land_subs.insert(lt);
@@ -7262,6 +7622,8 @@ fn lower_become_types(
             artifact_subs.insert(at);
         } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
             enchantment_subs.insert(et);
+        } else if let Some(ct) = ctx.lookup_creature_type(raw) {
+            creature_subs.insert(ct);
         } else {
             return Err(LoweringError::Unsupported(
                 "v2:become-types-unknown-subtype",
@@ -7269,18 +7631,33 @@ fn lower_become_types(
         }
     }
 
+    // CR 205.1b: "Some effects state that an object becomes an 'artifact creature';
+    // these effects also allow the object to retain all of its prior card types and subtypes."
+    let effective_keep_existing = keep_existing_types
+        || ((add_types.0 & ast::CardTypeMask::ARTIFACT.0) != 0
+            && (add_types.0 & ast::CardTypeMask::CREATURE.0) != 0);
+
     let types_op = if add_types.is_empty() {
         TypeOperation::Keep
     } else {
         let set = atoms::lower_card_type_set(add_types);
-        if keep_existing_types {
+        if effective_keep_existing {
             TypeOperation::Add(set)
         } else {
             TypeOperation::Set(set)
         }
     };
     let creature_op = if creature_subs.is_empty() {
-        SubtypeOperation::Keep
+        if !effective_keep_existing
+            && add_types.is_empty()
+            && land_subs.is_empty()
+            && artifact_subs.is_empty()
+            && enchantment_subs.is_empty()
+        {
+            SubtypeOperation::Set(InstructionSubtypeOperand::Literal(BTreeSet::new()))
+        } else {
+            SubtypeOperation::Keep
+        }
     } else if keep_existing_types {
         SubtypeOperation::Add(InstructionSubtypeOperand::Literal(creature_subs))
     } else {
@@ -7288,7 +7665,7 @@ fn lower_become_types(
     };
     let land_op = if land_subs.is_empty() {
         SubtypeOperation::Keep
-    } else if keep_existing_types {
+    } else if effective_keep_existing {
         SubtypeOperation::Add(land_subs)
     } else {
         SubtypeOperation::Set(land_subs)
@@ -7307,14 +7684,14 @@ fn lower_become_types(
     } else {
         let art_op = if artifact_subs.is_empty() {
             SubtypeOperation::Keep
-        } else if keep_existing_types {
+        } else if effective_keep_existing {
             SubtypeOperation::Add(artifact_subs)
         } else {
             SubtypeOperation::Set(artifact_subs)
         };
         let ench_op = if enchantment_subs.is_empty() {
             SubtypeOperation::Keep
-        } else if keep_existing_types {
+        } else if effective_keep_existing {
             SubtypeOperation::Add(enchantment_subs)
         } else {
             SubtypeOperation::Set(enchantment_subs)
@@ -9661,6 +10038,110 @@ fn lower_player_action(
             ))));
             Ok(())
         }
+        v2::PlayerActionKind::TimeTravel => {
+            // CR 701.54a: For each suspended card the player owns in exile and each permanent
+            // the player controls with a time counter on it, independently choose to put a
+            // time counter on it (pile 0), remove a time counter from it (pile 1), or leave
+            // it unchanged (pile 2).
+            require_instant_duration(duration, "v2:time-travel-duration")?;
+            let ps = atoms::lower_player_ref(player, acc, ctx)?;
+            let ctrl_rel = match player {
+                v2::PlayerRef::You => Some(ast::ControllerRelation::You),
+                v2::PlayerRef::TargetPlayer => Some(ast::ControllerRelation::TargetPlayer),
+                v2::PlayerRef::TargetOpponent => Some(ast::ControllerRelation::TargetOpponent),
+                v2::PlayerRef::ActivePlayer => Some(ast::ControllerRelation::ActivePlayer),
+                v2::PlayerRef::DefendingPlayer => Some(ast::ControllerRelation::DefendingPlayer),
+                v2::PlayerRef::ThatPlayer => Some(ast::ControllerRelation::ThatPlayer),
+                _ => return Err(LoweringError::Unsupported("v2:time-travel-player")),
+            };
+            let bf_filter = filter::lower_object_filter(
+                &v2::ObjectFilter {
+                    controller: ctrl_rel,
+                    predicates: vec![v2::FilterPredicate::HasCounterKind(v2::CounterKind::Time)],
+                    ..Default::default()
+                },
+                ctx,
+            )?;
+            let exile_filter = filter::lower_object_filter(
+                &v2::ObjectFilter {
+                    flags: v2::FilterFlags::SUSPENDED,
+                    ..Default::default()
+                },
+                ctx,
+            )?;
+            let candidates = ObjectQuery::Union(vec![
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::Battlefield,
+                    filter: Box::new(bf_filter),
+                    slice: QuerySlice::All,
+                },
+                ObjectQuery::ZoneScan {
+                    zone: QueryZone::ExileOwnedBy(Box::new(ps.clone())),
+                    filter: Box::new(exile_filter),
+                    slice: QuerySlice::All,
+                },
+            ]);
+            let slot = ctx.alloc_binding()?;
+            let part_tag = spellwake_engine::toolbox::TagKey::ResolvingInstance(format!(
+                "v2:time-travel:{}",
+                slot.0
+            ));
+            acc.push(Instruction::PromptChoice(Box::new(PromptChoiceSpec {
+                chooser: ps,
+                domain: PromptDomain::Partition {
+                    query: candidates,
+                    pile_count: 3,
+                    min_per_pile: 0,
+                },
+                category: ChoiceCategory::Generic,
+                bind_to: slot,
+                bind_unchosen: None,
+                tag_partition: Some(part_tag.clone()),
+                auto_resolve_trivial: true,
+                option_branches: Vec::new(),
+            })));
+            let add_query = ObjectQuery::Tagged {
+                key: part_tag.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Int(
+                    spellwake_contracts::RulesInteger::from(0),
+                )),
+                zone: None,
+                filter: None,
+            };
+            let remove_query = ObjectQuery::Tagged {
+                key: part_tag.clone(),
+                value: Some(spellwake_engine::toolbox::TagValue::Int(
+                    spellwake_contracts::RulesInteger::from(1),
+                )),
+                zone: None,
+                filter: None,
+            };
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                add_query,
+                EngineObjectMutation::Counters(CounterOp::Add {
+                    kind: EngineCounterKind::Time,
+                    amount: EngineValueExpr::literal(1),
+                }),
+            ))));
+            acc.push(Instruction::MutateObject(Box::new(MutateObjectSpec::all(
+                remove_query,
+                EngineObjectMutation::Counters(CounterOp::Remove {
+                    kind: Some(EngineCounterKind::Time),
+                    amount: EngineValueExpr::literal(1),
+                }),
+            ))));
+            acc.push(Instruction::SetObjectTag {
+                query: Box::new(ObjectQuery::Tagged {
+                    key: part_tag.clone(),
+                    value: None,
+                    zone: None,
+                    filter: None,
+                }),
+                key: part_tag,
+                value: None,
+            });
+            Ok(())
+        }
         v2::PlayerActionKind::Populate => {
             require_instant_duration(duration, "v2:populate-duration")?;
             let ps = atoms::lower_player_ref(player, acc, ctx)?;
@@ -11010,7 +11491,7 @@ fn lower_inline_pay_cost(
             let mut spec = ZoneOpSpec::move_all(
                 ObjectQuery::zone(QueryZone::Hand(Box::new(ps)), EngineObjectFilter::any()),
                 EngineZoneDest::Graveyard {
-                    semantics: GraveyardSemantics::Discard,
+                    semantics: GraveyardSemantics::DiscardCost,
                 },
             );
             let ok = ctx.alloc_binding()?;
@@ -11290,7 +11771,7 @@ fn lower_inline_pay_cost(
                 source,
                 selection,
                 EngineZoneDest::Graveyard {
-                    semantics: GraveyardSemantics::Discard,
+                    semantics: GraveyardSemantics::DiscardCost,
                 },
                 acc,
                 ctx,
@@ -11530,6 +12011,64 @@ fn lower_inline_pay_cost(
             };
             let engine_kind = match kind {
                 v2::CounterKind::Any => None,
+                v2::CounterKind::ReferencedByObject => {
+                    acc.instructions.iter().rev().find_map(|ins| match ins {
+                        Instruction::MutateObject(m) => match &m.op {
+                            EngineObjectMutation::Counters(
+                                CounterOp::Add { kind, .. }
+                                | CounterOp::Remove {
+                                    kind: Some(kind), ..
+                                }
+                                | CounterOp::RemoveExact {
+                                    kind: Some(kind), ..
+                                }
+                                | CounterOp::Clear { kind: Some(kind) },
+                            ) => Some(*kind),
+                            _ => None,
+                        },
+                        Instruction::BranchCondition { condition, .. } => {
+                            fn find_cond_counter_kind(
+                                cond: &EngineConditionExpr,
+                            ) -> Option<EngineCounterKind> {
+                                match cond {
+                                    EngineConditionExpr::Compare { left, right, .. } => {
+                                        for e in [left.as_ref(), right.as_ref()] {
+                                            if let EngineValueExpr::CounterCount {
+                                                kind: Some(k),
+                                                ..
+                                            } = e
+                                            {
+                                                return Some(*k);
+                                            }
+                                        }
+                                        None
+                                    }
+                                    EngineConditionExpr::Resolution(rc) => {
+                                        for e in [&rc.left, &rc.right] {
+                                            if let EngineValueExpr::CounterCount {
+                                                kind: Some(k),
+                                                ..
+                                            } = e
+                                            {
+                                                return Some(*k);
+                                            }
+                                        }
+                                        None
+                                    }
+                                    EngineConditionExpr::And(cs) | EngineConditionExpr::Or(cs) => {
+                                        cs.iter().find_map(find_cond_counter_kind)
+                                    }
+                                    EngineConditionExpr::Not(inner) => {
+                                        find_cond_counter_kind(inner)
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            find_cond_counter_kind(condition)
+                        }
+                        _ => None,
+                    })
+                }
                 other => Some(atoms::lower_counter_kind(other)?),
             };
             let op = if *all {
@@ -11680,7 +12219,7 @@ fn lower_inline_pay_cost(
             let mut spec = ZoneOpSpec::move_all(
                 ObjectQuery::Source,
                 EngineZoneDest::Graveyard {
-                    semantics: GraveyardSemantics::Discard,
+                    semantics: GraveyardSemantics::DiscardCost,
                 },
             );
             spec.bind_moved = Some(moved);
@@ -12674,6 +13213,7 @@ fn temporary_static_allowed_with_source(ability: &StaticContinuousAbility) -> bo
             rule,
             StaticModifierRule::DoubleCreatedTokens
                 | StaticModifierRule::DoublePlacedCounters
+                | StaticModifierRule::DoubleActorPlacedCounters
                 | StaticModifierRule::OthersEnterWithCounters { .. }
                 | StaticModifierRule::OthersEnterWithCountersExpr { .. }
                 | StaticModifierRule::ModifyCounters { .. }
@@ -12947,7 +13487,20 @@ fn lower_granted_static_continuous(
             }
         }
         other if matches!(query, ObjectQuery::Source) && !ctx.is_spell_body => {
-            if temporary_static_allowed_with_source(&other) {
+            if matches!(&other, StaticContinuousAbility::Battlefield { .. })
+                && super::static_ability::is_grantable_static_ability(&other)
+            {
+                let bf_static = StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: PermanentSelector::default(),
+                    parts: StaticParts(vec![StaticPart::GrantStatic(Box::new(other))]),
+                };
+                Ok(ApplyContinuousSpec::static_rule(
+                    Some(resolved_parts_query(query.clone(), acc)),
+                    bf_static,
+                    dur,
+                ))
+            } else if temporary_static_allowed_with_source(&other) {
                 Ok(ApplyContinuousSpec::temporary_rule(
                     TemporaryRuleKind::temporary_static(other),
                     source_effective_dur,
@@ -14383,6 +14936,8 @@ fn try_lower_mana_spend_rider_kind(
                         as_shields: false,
                         with_counter: None,
                         attached_to: None,
+                        blocking: None,
+                        attacking_defender: None,
                     },
             },
         ] if abilities.is_empty()
@@ -15848,6 +16403,12 @@ pub(super) fn lower_effect_restriction_note(
             )));
             Ok(())
         }
+        v2::EffectRestrictionNote::DoThisOnlyOnceEachTurn => {
+            // Standalone inline "Do this only once each turn." inside nested sub-bodies
+            // (e.g., delayed triggers or modal branches) is guarded at the enclosing trigger/ability
+            // boundary; wrap the preceding optional/action when encountered inline.
+            Ok(())
+        }
         _ => Err(LoweringError::Unsupported(
             "v2:stage4c:effect-restriction-note",
         )),
@@ -16530,14 +17091,45 @@ pub(super) fn lower_activate_loyalty_twice(
 pub(super) fn is_graveyard_to_exile_replacement(repl: &v2::Replacement) -> bool {
     match repl {
         v2::Replacement::EventInstead { event, instead } => {
-            let is_gy_event = matches!(
-                event,
+            // Only fuse spell-scoped "if that spell / a spell cast this way would be put into
+            // a graveyard, exile it instead" onto the preceding cast permission. Broad turn-wide
+            // graveyard replacements like "If a card would be put into your graveyard from
+            // anywhere this turn, exile that card instead" (Yawgmoth's Will / Gaea's Will) must
+            // remain standalone turn-scoped zone replacements.
+            let is_scoped_cast_gy_event = match event {
                 v2::TriggerEvent::ZoneChange {
+                    subject,
                     to: Some(v2::ZoneKind::Graveyard),
                     ..
-                } | v2::TriggerEvent::Dies { .. }
-            );
-            is_gy_event
+                }
+                | v2::TriggerEvent::Dies { subject } => {
+                    matches!(
+                        subject,
+                        v2::SubjectRef::Anaphora(
+                            v2::AnaphoraRef::It
+                                | v2::AnaphoraRef::ThatSpell
+                                | v2::AnaphoraRef::ThatCard
+                                | v2::AnaphoraRef::ThatObject
+                                | v2::AnaphoraRef::TheCopy
+                        )
+                    ) || matches!(
+                        subject,
+                        v2::SubjectRef::Group(f) | v2::SubjectRef::All(f)
+                            if (f.any_spell || !(f.any_types.is_empty() && f.all_types.is_empty()))
+                                && f.predicates.iter().any(|p| {
+                                    matches!(
+                                        p,
+                                        v2::FilterPredicate::FromOutsideHand
+                                            | v2::FilterPredicate::AffectedByPriorAction(
+                                                v2::PriorActionKind::CastThisWay
+                                            )
+                                    )
+                                })
+                    )
+                }
+                _ => false,
+            };
+            is_scoped_cast_gy_event
                 && matches!(
                     instead.as_slice(),
                     [v2::Effect::ZoneOp {
@@ -16983,6 +17575,9 @@ pub(super) fn lower_prevent_damage_source(
         None => Ok((None, false, false, None)),
         Some(v2::SubjectRef::SelfObject) => {
             Ok((Some(EngineObjectFilter::self_object()), false, false, None))
+        }
+        Some(v2::SubjectRef::GrantingSource) => {
+            Ok((None, true, false, Some(ObjectQuery::GrantingSource)))
         }
         Some(v2::SubjectRef::Each(f) | v2::SubjectRef::All(f) | v2::SubjectRef::Group(f)) => {
             effect::register_filter_player_targets(f, acc, ctx)?;

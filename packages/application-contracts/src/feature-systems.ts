@@ -81,6 +81,19 @@ export type MatchEntropyReveal = z.infer<typeof matchEntropyRevealSchema>;
 // ---------------------------------------------------------------------------
 // 4. Collection Event Calendar, Blind Limited Pods, Swiss & Trophies
 // ---------------------------------------------------------------------------
+export const collectionCalendarPackMixEntrySchema = z.strictObject({
+  sealedProductId: identifierSchema,
+  setCode: z.string().min(1),
+  setName: z.string().nullable().optional(),
+  title: z.string().min(1),
+  quantity: z.number().int().positive(),
+  productLine: z.string().nullable().optional(),
+  ownedPacks: z.number().int().nonnegative().optional(),
+});
+export type CollectionCalendarPackMixEntry = z.infer<
+  typeof collectionCalendarPackMixEntrySchema
+>;
+
 export const collectionCalendarOccurrenceSchema = z.strictObject({
   id: identifierSchema,
   idempotencyKey: z.string().min(1),
@@ -90,6 +103,7 @@ export const collectionCalendarOccurrenceSchema = z.strictObject({
   setCode: z.string().nullable(),
   setName: z.string().nullable().optional(),
   spoilerPackMix: z.array(z.string()).nullable().optional(),
+  packMix: z.array(collectionCalendarPackMixEntrySchema).nullable().optional(),
   flightLabel: z.string().nullable().optional(),
   commanderBracket: z.number().int().min(1).max(5).nullable().optional(),
   entryCoins: z.number().int().nonnegative().optional(),

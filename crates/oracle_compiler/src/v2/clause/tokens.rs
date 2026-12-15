@@ -37,18 +37,19 @@ fn finalize_token_count(
 }
 
 fn parse_token_combat_mods(ts: &mut TokenStream<'_>, mods: &mut EntryModifiers) {
-    let eat_atk_target = |s: &mut TokenStream<'_>| {
-        let _ = s.eat_any_phrase(&[
-            &["that", "opponent"],
-            &["that", "player"],
-            &["the", "defending", "player"],
-            &["defending", "player"],
-            &["them"],
-        ]);
-        let _ = s.eat_any_phrase(&[
+    let eat_atk_target = |s: &mut TokenStream<'_>| -> Option<(crate::v2::ir::PlayerRef, bool)> {
+        let player = if s.eat_any_phrase(&[&["that", "opponent"], &["that", "player"], &["them"]]) {
+            Some(crate::v2::ir::PlayerRef::ThatPlayer)
+        } else if s.eat_any_phrase(&[&["the", "defending", "player"], &["defending", "player"]]) {
+            Some(crate::v2::ir::PlayerRef::DefendingPlayer)
+        } else {
+            None
+        };
+        let or_pw = s.eat_any_phrase(&[
             &["or", "a", "planeswalker", "they", "control"],
             &["or", "a", "planeswalker", "that", "player", "controls"],
         ]);
+        player.map(|p| (p, or_pw))
     };
     let cm_cp = ts.checkpoint();
     let _ = ts.eat_comma();
@@ -61,21 +62,23 @@ fn parse_token_combat_mods(ts: &mut TokenStream<'_>, mods: &mut EntryModifiers) 
     ]) {
         mods.tapped = true;
         mods.attacking = true;
-        eat_atk_target(ts);
+        mods.attacking_defender = eat_atk_target(ts);
     } else if ts.eat_any_phrase(&[
         &["and", "that's", "blocking"],
         &["and", "that", "are", "blocking"],
         &["that's", "blocking"],
         &["blocking"],
     ]) {
-        let _ = crate::v2::parser::try_parse(ts, parse_subject_ref);
+        if let Ok(attacker) = crate::v2::parser::try_parse(ts, parse_subject_ref) {
+            mods.blocking = Some(Box::new(attacker));
+        }
     } else if ts.eat_any_phrase(&[
         &["that's", "attacking"],
         &["that", "are", "attacking"],
         &["attacking"],
     ]) {
         mods.attacking = true;
-        eat_atk_target(ts);
+        mods.attacking_defender = eat_atk_target(ts);
     } else if ts.eat_any_phrase(&[
         &["that's", "tapped"],
         &["that", "are", "tapped"],

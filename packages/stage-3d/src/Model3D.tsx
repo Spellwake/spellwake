@@ -43,6 +43,8 @@ export type Model3DProps = {
   readonly maxTiltX?: number;
   /** Enable interactive pointer-drag orbit rotation. Defaults to `false`. */
   readonly orbit?: boolean;
+  /** Keep a subject with its own animation and input running without camera orbit. */
+  readonly continuous?: boolean;
   /** Enable wheel zoom (multiplier around base camera distance). Defaults to `false`. */
   readonly zoom?: boolean;
   /** Minimum zoom distance multiplier when `zoom` is enabled. Defaults to `0.65`. */
@@ -81,6 +83,7 @@ export function Model3D({
   maxTiltY = 0.26,
   maxTiltX = 0.18,
   orbit = false,
+  continuous = false,
   zoom = false,
   autoRotate = false,
   minZoom = 0.65,
@@ -102,7 +105,7 @@ export function Model3D({
 
   const [failed, setFailed] = useState(false);
 
-  const isContinuous = orbit || autoRotate;
+  const isContinuous = continuous || orbit || autoRotate;
   const stillCacheKey = `${subjectKey}:${lighting}:${stillWidth}x${stillHeight}`;
 
   // Mutable interaction state read by the shared studio RAF loop without React re-renders.
@@ -356,8 +359,9 @@ export function Model3D({
     }
 
     // 2. Register with the single shared WebGL studio loop (sleeps at 0% GPU when idle).
+    const liveId = `${entryId}:${subjectKey}`;
     const unregister = sharedWebGLStudio.registerLive({
-      id: `${entryId}:${subjectKey}`,
+      id: liveId,
       isActive: () => {
         if (cancelled) return false;
         if (st.needsLiveBuild && !subject && !buildingLive) {
@@ -405,7 +409,7 @@ export function Model3D({
           dtSec,
         );
 
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const dpr = sharedWebGLStudio.previewDpr(st.dragging);
         sharedWebGLStudio.renderAndBlit(
           scene,
           camera,
@@ -475,6 +479,7 @@ export function Model3D({
     const onPointerDown = (e: PointerEvent): void => {
       if (!orbit || !e.isPrimary || e.button !== 0) return;
       st.dragging = true;
+      sharedWebGLStudio.setInteracting(liveId, true);
       st.lastClientX = e.clientX;
       st.lastClientY = e.clientY;
       try {
@@ -488,6 +493,7 @@ export function Model3D({
     const onPointerUp = (e: PointerEvent): void => {
       if (!st.dragging) return;
       st.dragging = false;
+      sharedWebGLStudio.setInteracting(liveId, false);
       try {
         canvas.releasePointerCapture(e.pointerId);
       } catch {
@@ -527,6 +533,7 @@ export function Model3D({
       visibilityObserver?.disconnect();
       visibilityObserver = null;
       stillAbort.abort();
+      sharedWebGLStudio.setInteracting(liveId, false);
       unregister();
       ro?.disconnect();
       canvas.removeEventListener("pointerenter", onPointerEnter);

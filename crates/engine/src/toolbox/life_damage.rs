@@ -776,9 +776,13 @@ pub enum TurnFlowOp {
     /// Grant an additional loyalty ability activation this turn specifically for the resolving ability's source planeswalker.
     AdditionalLoyaltyActivationForSource,
     /// CR 718: `controller` controls the target player(s) during their next turn or combat phase.
+    /// When `extra_turn_after` is true (CR 500.7, e.g. Emrakul, the Promised End), an extra turn
+    /// for the controlled player is added directly after the controlled turn without using a
+    /// delayed triggered ability (so it cannot be countered and still occurs if the turn ends early).
     ControlPlayerTurn {
         controller: PlayerSelector,
         scope: TurnControlScope,
+        extra_turn_after: bool,
     },
     /// CR 500.8: Schedule `count` additional steps (or additional beginning phases when `is_beginning_phase` is true).
     AdditionalStep {
@@ -813,8 +817,11 @@ pub enum PlayerDesignationOp {
         floor: u8,
     },
     SetDayNight(DayNight),
-    /// Take the initiative and venture into Undercity (CR 725).
+    /// Take the initiative and queue the CR 726.2 venture-into-Undercity trigger.
     TakeInitiative,
+    /// CR 309.6 / CR 704.5t: Complete and remove a player's active dungeon after its bottommost
+    /// room trigger finishes resolving.
+    CompleteDungeon(crate::characteristics::DungeonId),
     /// Claim the active Commander Bounty (`Wanted!`), resetting reward level to 1 and marking
     /// the bounty as claimed this turn.
     ClaimBounty,
@@ -1730,11 +1737,15 @@ impl MutatePlayerSpec {
         matches!(
             self.op,
             PlayerMutation::Designation(
-                PlayerDesignationOp::TakeInitiative | PlayerDesignationOp::RingTemptsYou
+                PlayerDesignationOp::TakeInitiative
+                    | PlayerDesignationOp::CompleteDungeon(_)
+                    | PlayerDesignationOp::RingTemptsYou
             ) | PlayerMutation::VentureIntoDungeon { .. }
                 | PlayerMutation::ChooseOneLastMoved
                 | PlayerMutation::Behold { .. }
-                | PlayerMutation::LibraryTop(LibraryTopAction::ManifestDread)
+                | PlayerMutation::LibraryTop(
+                    LibraryTopAction::ManifestDread | LibraryTopAction::ManifestTop(_),
+                )
                 | PlayerMutation::Vote { .. }
                 | PlayerMutation::KeywordAction(
                     PlayerKeywordAction::Incubate { .. }

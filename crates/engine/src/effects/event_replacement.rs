@@ -14,6 +14,16 @@ use crate::{
     token::TokenRecipients,
 };
 
+type TokenReplacementCandidate<'a> = (
+    Option<ObjectId>,
+    StaticAbilityId,
+    SeatId,
+    Option<crate::program::ObjectFilter>,
+    &'a StaticReplacementAction,
+    Option<Program>,
+    String,
+);
+
 fn is_supported_inline_player_selector(sel: &crate::toolbox::PlayerSelector) -> bool {
     matches!(
         sel,
@@ -536,6 +546,27 @@ pub(super) enum ReplacementEventKind {
 }
 
 /// Candidate optional `ReplaceTokensWith` replacement paused for player choice (CR 614.1, 614.5).
+/// One materialized token group `(owner_creator, entering_controller, count, program, enters_tapped, preset_host)`.
+pub(super) type TokenGroupEntry = (SeatId, SeatId, usize, Program, bool, Option<TargetRef>);
+
+/// One applicable `ReplaceableEvent::CreateTokens` candidate offered for CR 616.1e ordering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TokenReplacementOrderCandidate {
+    pub(super) source: Option<ObjectId>,
+    pub(super) ability: StaticAbilityId,
+    pub(super) label: String,
+}
+
+/// Suspended multi-candidate token-creation replacement ordering (CR 616.1e/f).
+#[derive(Debug, Clone)]
+pub(super) struct TokenReplacementOrder {
+    pub(super) chooser: SeatId,
+    pub(super) candidates: Vec<TokenReplacementOrderCandidate>,
+    pub(super) current_tokens: Vec<(Program, usize)>,
+    pub(super) applied_keys: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
+}
+
+/// Suspended optional token-creation replacement (`ReplaceTokensWith` or `ReplaceTokensWithCopyOf`).
 #[derive(Debug, Clone)]
 pub(super) struct OptionalTokenReplacement {
     pub(super) source: Option<ObjectId>,
@@ -543,6 +574,7 @@ pub(super) struct OptionalTokenReplacement {
     pub(super) filter: Option<crate::program::ObjectFilter>,
     pub(super) chooser: SeatId,
     pub(super) definitions: Vec<crate::token::TokenDefinition>,
+    pub(super) copy_donor_program: Option<Program>,
     pub(super) current_tokens: Vec<(Program, usize)>,
     pub(super) applied_keys: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
 }
@@ -554,27 +586,33 @@ pub(super) enum TokenCreationReplacementOutcome {
     Tokens(Vec<(Program, usize)>),
     /// Replace the entire token creation event with an inline body (or skip when `None`).
     ReplacedByBody(Option<Box<EventBodyReplacement>>),
-    /// Pause for an optional `StaticReplacementAction::ReplaceTokensWith` player choice (CR 614.1, 614.5).
+    /// Pause for an optional token-creation replacement player choice (CR 614.1, 614.5).
     OptionalReplace(Box<OptionalTokenReplacement>),
+    /// Pause for CR 616.1e affected-player ordering when two or more distinct token replacements apply.
+    ChooseOrder(Box<TokenReplacementOrder>),
 }
 
-/// Suspended optional token-creation replacement awaiting `DecisionReply::OptionalEffect`.
+/// Suspended token-creation replacement awaiting either `DecisionReply::OptionalEffect`
+/// or `DecisionReply::PromptChoice` (CR 616.1e ordering).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PendingTokenReplacement {
     pub(super) attach_after_creation: Option<ObjectId>,
     pub(super) mobilize: bool,
-    pub(super) replaced_groups: Vec<(SeatId, usize, Program, bool, Option<TargetRef>)>,
+    pub(super) replaced_groups: Vec<TokenGroupEntry>,
     pub(super) body_replacements: Vec<EventBodyReplacement>,
-    pub(super) current_creator: SeatId,
+    pub(super) current_owner_creator: SeatId,
+    pub(super) current_entering_controller: SeatId,
     pub(super) current_tokens: Vec<(Program, usize)>,
     pub(super) current_enters_tapped: bool,
     pub(super) current_preset_host: Option<TargetRef>,
-    pub(super) remaining_groups: Vec<(SeatId, usize, Program, bool, Option<TargetRef>)>,
+    pub(super) remaining_groups: Vec<TokenGroupEntry>,
     pub(super) candidate_source: Option<ObjectId>,
     pub(super) candidate_ability: StaticAbilityId,
     pub(super) candidate_filter: Option<crate::program::ObjectFilter>,
     pub(super) chooser: SeatId,
     pub(super) definitions: Vec<crate::token::TokenDefinition>,
+    pub(super) copy_donor_program: Option<Program>,
+    pub(super) order_candidates: Vec<TokenReplacementOrderCandidate>,
     pub(super) applied_or_declined: BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
 }
 
@@ -619,21 +657,23 @@ pub(super) struct LifeReplacementOutcome {
 
 impl EffectWindow {
     /// Check active `ReplaceableEvent::EnterBattlefield` controller-override replacements
-    /// (e.g. Gather Specimens, CR 614.1c) for a permanent just placed on the battlefield.
-    pub(super) fn entry_controller_override(
+    /// (e.g. Gather Specimens, CR 614.1c / 616.1b) for an object about to enter the battlefield
+    /// under `entering_ctrl`, evaluating filters against its prospective battlefield view (CR 614.12).
+    pub(super) fn entry_controller_override_for(
         &self,
+        evaluated: &EvaluatedCharacteristics,
         object: ObjectId,
+        entering_ctrl: SeatId,
     ) -> Result<Option<SeatId>, EffectError> {
-        let evaluated = self.evaluated_characteristics()?;
-        let Some(view) = evaluated.get(object) else {
+        let Some(base_view) = evaluated.get(object) else {
             return Ok(None);
         };
-        let Some(current_ctrl) = view.controller else {
-            return Ok(None);
-        };
+        let mut prospective_view = base_view.clone();
+        prospective_view.zone = ObjectZone::Battlefield;
+        prospective_view.controller = Some(entering_ctrl);
         let excluded = BTreeSet::new();
         for active in &self.temporary_rules {
-            let Some(ab) = self.active_temporary_static(active, &evaluated) else {
+            let Some(ab) = self.active_temporary_static(active, evaluated) else {
                 continue;
             };
             if let StaticContinuousAbility::EventReplacement {
@@ -647,33 +687,46 @@ impl EffectWindow {
                 ..
             } = ab
             {
-                if *opponents_only && current_ctrl == active.controller {
+                if *opponents_only && entering_ctrl == active.controller {
                     continue;
                 }
                 if let Some(cond) = condition
                     && !self.eval_static_source_condition_at(
-                        &evaluated,
+                        evaluated,
                         cond.as_ref(),
                         active.source_object,
                         active.controller,
-                        Some(current_ctrl),
+                        Some(entering_ctrl),
                     )
                 {
                     continue;
                 }
                 if self.matches_object_filter(
                     *filter,
-                    view,
+                    &prospective_view,
                     active.controller,
                     active.source_object,
                     &excluded,
-                    &evaluated,
+                    evaluated,
                 ) {
                     return Ok(Some(active.controller));
                 }
             }
         }
         Ok(None)
+    }
+
+    /// Check active `ReplaceableEvent::EnterBattlefield` controller-override replacements
+    /// (e.g. Gather Specimens, CR 614.1c) for a permanent just placed on the battlefield.
+    pub(super) fn entry_controller_override(
+        &self,
+        object: ObjectId,
+    ) -> Result<Option<SeatId>, EffectError> {
+        let evaluated = self.evaluated_characteristics()?;
+        let Some(current_ctrl) = evaluated.get(object).and_then(|v| v.controller) else {
+            return Ok(None);
+        };
+        self.entry_controller_override_for(&evaluated, object, current_ctrl)
     }
 
     /// Check active one-shot `ReplaceableEvent::DestroyPermanent` replacements (e.g. Pyramids).
@@ -1358,12 +1411,135 @@ impl EffectWindow {
         )
     }
 
-    /// Pending optional decision for a suspended token-creation replacement, if any.
+    /// Pending decision for a suspended token-creation replacement (either CR 616.1e
+    /// ordering prompt or an optional replacement choice), if any.
     pub(super) fn pending_token_replacement_decision(&self) -> Option<EffectDecision> {
         let work = self.pending_token_replacement.as_ref()?;
+        if !work.order_candidates.is_empty() {
+            let (entry, instruction) = self
+                .resolution_cursor()
+                .map(|c| (c.entry, c.instruction))
+                .or_else(|| self.window.resolving().map(|e| (e.id(), 0)))?;
+            return Some(EffectDecision::PromptChoice(
+                crate::toolbox::PromptChoiceFrame {
+                    revision: self.revision,
+                    entry,
+                    instruction,
+                    chooser: work.chooser,
+                    category: crate::toolbox::ChoiceCategory::Generic,
+                    domain: crate::toolbox::ResolvedPromptDomain::Options {
+                        labels: work
+                            .order_candidates
+                            .iter()
+                            .map(|c| c.label.clone())
+                            .collect(),
+                        min: 1,
+                        max: 1,
+                        allow_repeat: false,
+                    },
+                },
+            ));
+        }
         Some(EffectDecision::OptionalEffect(
             OptionalEffectFrame::event_replacement(self.revision, work.chooser),
         ))
+    }
+
+    /// Resume a suspended CR 616.1e token-creation replacement ordering prompt.
+    pub(super) fn resume_token_replacement_order(
+        &self,
+        expected: u64,
+        frame: &crate::toolbox::PromptChoiceFrame,
+        actor: SeatId,
+        reply: DecisionReply,
+    ) -> Result<RuleProgress, EffectError> {
+        let revision = self.next_revision(expected)?;
+        if self.pending_token_replacement_decision().as_ref()
+            != Some(&EffectDecision::PromptChoice(frame.clone()))
+        {
+            return Err(EffectError::WrongResolutionFrame);
+        }
+        if actor != frame.chooser() {
+            return Err(EffectError::WrongChooser);
+        }
+        let DecisionReply::PromptChoice(crate::toolbox::PromptChoiceReply::Options(indices)) =
+            reply
+        else {
+            return Err(EffectError::WrongDecisionKind);
+        };
+        if indices.len() != 1 {
+            return Err(EffectError::IllegalTarget);
+        }
+        let chosen_idx = usize::from(indices[0]);
+        let mut next = self.clone();
+        next.revision = revision;
+        let Some(mut work) = next.pending_token_replacement.take() else {
+            return Err(EffectError::WrongResolutionFrame);
+        };
+        let Some(chosen) = work.order_candidates.get(chosen_idx).cloned() else {
+            return Err(EffectError::IllegalTarget);
+        };
+        work.order_candidates.clear();
+        let current = next.evaluated_characteristics()?;
+        match next.apply_token_creation_replacements_with_forced(
+            &current,
+            work.current_entering_controller,
+            std::mem::take(&mut work.current_tokens),
+            &work.applied_or_declined,
+            true,
+            Some((chosen.source, chosen.ability)),
+        )? {
+            TokenCreationReplacementOutcome::Tokens(items) => {
+                work.current_tokens = items;
+                work.applied_or_declined
+                    .insert((chosen.source, chosen.ability));
+                next.continue_token_entries_after_optional_replacement(*work)?;
+            }
+            TokenCreationReplacementOutcome::ReplacedByBody(body_opt) => {
+                if let Some(body_rep) = body_opt {
+                    work.body_replacements.push(*body_rep);
+                }
+                work.current_tokens.clear();
+                work.applied_or_declined
+                    .insert((chosen.source, chosen.ability));
+                next.continue_token_entries_after_optional_replacement(*work)?;
+            }
+            TokenCreationReplacementOutcome::OptionalReplace(opt) => {
+                let OptionalTokenReplacement {
+                    source,
+                    ability,
+                    filter,
+                    chooser,
+                    definitions,
+                    copy_donor_program,
+                    current_tokens,
+                    applied_keys,
+                } = *opt;
+                work.current_tokens = current_tokens;
+                work.candidate_source = source;
+                work.candidate_ability = ability;
+                work.candidate_filter = filter;
+                work.chooser = chooser;
+                work.definitions = definitions;
+                work.copy_donor_program = copy_donor_program;
+                work.applied_or_declined = applied_keys;
+                next.pending_token_replacement = Some(work);
+            }
+            TokenCreationReplacementOutcome::ChooseOrder(ord) => {
+                work.current_tokens = ord.current_tokens;
+                work.chooser = ord.chooser;
+                work.order_candidates = ord.candidates;
+                work.applied_or_declined = ord.applied_keys;
+                next.pending_token_replacement = Some(work);
+            }
+        }
+        next.progress_rules(
+            DamageJournal::default(),
+            vec![],
+            vec![],
+            DrawJournal::default(),
+            RulesJournal::default(),
+        )
     }
 
     /// Resume a suspended optional token-creation replacement after `DecisionReply::OptionalEffect`.
@@ -1407,11 +1583,15 @@ impl EffectWindow {
                         .candidate_filter
                         .is_none_or(|f| Self::token_program_matches_filter(&prog, f))
                 {
-                    for def in &work.definitions {
-                        let materialized = def
-                            .materialize(&next.creature_vocabulary)
-                            .unwrap_or_else(|_| def.program().clone());
-                        next_tokens.push((materialized, count));
+                    if let Some(donor_prog) = &work.copy_donor_program {
+                        next_tokens.push((donor_prog.clone(), count));
+                    } else {
+                        for def in &work.definitions {
+                            let materialized = def
+                                .materialize(&next.creature_vocabulary)
+                                .unwrap_or_else(|_| def.program().clone());
+                            next_tokens.push((materialized, count));
+                        }
                     }
                 } else if count > 0 {
                     next_tokens.push((prog, count));
@@ -1438,9 +1618,7 @@ impl EffectWindow {
         player: SeatId,
         excluded: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
     ) -> Result<Option<EventBodyReplacement>, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let draws_so_far = self
             .cards_drawn_this_turn
             .get(&player)
@@ -1906,9 +2084,7 @@ impl EffectWindow {
         cause: EventCause,
         append: &mut RulesJournal,
     ) -> Result<bool, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -2172,23 +2348,41 @@ impl EffectWindow {
 
     /// Evaluate active `ReplaceableEvent::CreateTokens` replacement rules against a batch of
     /// `(program, count)` token pairs, skipping any `(source, ability)` keys in `excluded`
-    /// (already applied or declined per CR 614.5). When `allow_optional` is `true`, an optional
-    /// `ReplaceTokensWith` yields `TokenCreationReplacementOutcome::OptionalReplace`.
+    /// (already applied or declined per CR 614.5). When `allow_optional` is `true`, multiple
+    /// distinct applicable rules pause for CR 616.1e affected-player ordering, and optional
+    /// replacements pause for `OptionalEffect`.
     pub(super) fn apply_token_creation_replacements_with_excluded(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        creator: SeatId,
+        current_tokens: Vec<(Program, usize)>,
+        excluded: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
+        allow_optional: bool,
+    ) -> Result<TokenCreationReplacementOutcome, EffectError> {
+        self.apply_token_creation_replacements_with_forced(
+            evaluated,
+            creator,
+            current_tokens,
+            excluded,
+            allow_optional,
+            None,
+        )
+    }
+
+    fn apply_token_creation_replacements_with_forced(
         &self,
         evaluated: &EvaluatedCharacteristics,
         creator: SeatId,
         mut current_tokens: Vec<(Program, usize)>,
         excluded: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
         allow_optional: bool,
+        mut forced_next: Option<(Option<ObjectId>, StaticAbilityId)>,
     ) -> Result<TokenCreationReplacementOutcome, EffectError> {
         current_tokens.retain(|(_, count)| *count > 0);
         if current_tokens.is_empty() {
             return Ok(TokenCreationReplacementOutcome::Tokens(Vec::new()));
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), creator)?;
+        let opponents = self.opponents_of(creator)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => creator == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -2206,45 +2400,244 @@ impl EffectWindow {
         };
         let mut applied_keys: BTreeSet<(Option<ObjectId>, StaticAbilityId)> = excluded.clone();
 
-        let mut check_ability = |src: Option<ObjectId>,
-                                 ctrl: SeatId,
-                                 ab: &StaticContinuousAbility|
-         -> Result<
-            Option<TokenCreationReplacementOutcome>,
-            EffectError,
-        > {
-            let StaticContinuousAbility::EventReplacement {
-                id,
-                event:
-                    ReplaceableEvent::CreateTokens {
-                        player: rel,
-                        filter,
-                    },
-                condition,
-                action,
-            } = ab
-            else {
-                return Ok(None);
-            };
-            let key = (src, *id);
-            if self.active_event_replacements.contains(&key)
-                || applied_keys.contains(&key)
-                || !relation_applies(*rel, ctrl)
+        loop {
+            current_tokens.retain(|(_, count)| *count > 0);
+            if current_tokens.is_empty() {
+                return Ok(TokenCreationReplacementOutcome::Tokens(Vec::new()));
+            }
+            let mut candidates: Vec<TokenReplacementCandidate<'_>> = Vec::new();
+
+            for perm in evaluated
+                .objects
+                .values()
+                .filter(|p| p.zone == ObjectZone::Battlefield)
             {
-                return Ok(None);
+                let Some(ctrl) = perm.controller else {
+                    continue;
+                };
+                let src = Some(perm.object);
+                for ab in perm.active_battlefield_rules() {
+                    let StaticContinuousAbility::EventReplacement {
+                        id,
+                        event:
+                            ReplaceableEvent::CreateTokens {
+                                player: rel,
+                                filter,
+                            },
+                        condition,
+                        action,
+                    } = ab
+                    else {
+                        continue;
+                    };
+                    let key = (src, *id);
+                    if self.active_event_replacements.contains(&key)
+                        || applied_keys.contains(&key)
+                        || !relation_applies(*rel, ctrl)
+                    {
+                        continue;
+                    }
+                    if !condition.as_deref().is_none_or(|cond| {
+                        self.eval_static_source_condition_at(
+                            evaluated,
+                            cond,
+                            src,
+                            ctrl,
+                            Some(creator),
+                        )
+                    }) {
+                        continue;
+                    }
+                    let any_matches = current_tokens.iter().any(|(prog, count)| {
+                        *count > 0
+                            && filter.is_none_or(|f| Self::token_program_matches_filter(prog, f))
+                    });
+                    if !any_matches {
+                        continue;
+                    }
+                    let donor_prog = match action {
+                        StaticReplacementAction::Skip
+                        | StaticReplacementAction::ModifyAmount { .. } => None,
+                        StaticReplacementAction::ReplaceTokensWith { optional, .. } => {
+                            if *optional && !allow_optional {
+                                continue;
+                            }
+                            None
+                        }
+                        StaticReplacementAction::ReplaceTokensWithCopyOf { donor, optional } => {
+                            if *optional && !allow_optional {
+                                continue;
+                            }
+                            let rep = EventBodyReplacement {
+                                source: src,
+                                ability: *id,
+                                controller: ctrl,
+                                affected_player: creator,
+                                optional: *optional,
+                                body: ExecutableBody::new(
+                                    crate::program::BodyTarget::None,
+                                    Vec::new(),
+                                ),
+                            };
+                            let empty_env = InlineReplacementEnv::default();
+                            let found =
+                                self.eval_inline_object_query(donor, &rep, None, &empty_env)?;
+                            let Some(&donor_id) = found.first() else {
+                                continue;
+                            };
+                            let Some(dp) = self.copiable_program(donor_id).cloned() else {
+                                continue;
+                            };
+                            Some(dp)
+                        }
+                        StaticReplacementAction::ReplaceWithBody { optional, body } => {
+                            if *optional || !is_inline_replacement_body_supported(body) {
+                                continue;
+                            }
+                            None
+                        }
+                        _ => continue,
+                    };
+                    let label = perm
+                        .current_names
+                        .iter()
+                        .next()
+                        .map(|n| n.as_str().to_owned())
+                        .unwrap_or_else(|| format!("Replacement #{}", id.0));
+                    candidates.push((src, *id, ctrl, *filter, action, donor_prog, label));
+                }
             }
-            let cond_ok = condition.as_deref().is_none_or(|cond| {
-                self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(creator))
-            });
-            if !cond_ok {
-                return Ok(None);
+            for active in &self.temporary_rules {
+                let Some(ab) = self.active_temporary_static(active, evaluated) else {
+                    continue;
+                };
+                let StaticContinuousAbility::EventReplacement {
+                    id,
+                    event:
+                        ReplaceableEvent::CreateTokens {
+                            player: rel,
+                            filter,
+                        },
+                    condition,
+                    action,
+                } = ab
+                else {
+                    continue;
+                };
+                let src = active.source_object;
+                let ctrl = active.controller;
+                let key = (src, *id);
+                if self.active_event_replacements.contains(&key)
+                    || applied_keys.contains(&key)
+                    || !relation_applies(*rel, ctrl)
+                {
+                    continue;
+                }
+                if !condition.as_deref().is_none_or(|cond| {
+                    self.eval_static_source_condition_at(evaluated, cond, src, ctrl, Some(creator))
+                }) {
+                    continue;
+                }
+                let any_matches = current_tokens.iter().any(|(prog, count)| {
+                    *count > 0 && filter.is_none_or(|f| Self::token_program_matches_filter(prog, f))
+                });
+                if !any_matches {
+                    continue;
+                }
+                let donor_prog = match action {
+                    StaticReplacementAction::Skip
+                    | StaticReplacementAction::ModifyAmount { .. } => None,
+                    StaticReplacementAction::ReplaceTokensWith { optional, .. } => {
+                        if *optional && !allow_optional {
+                            continue;
+                        }
+                        None
+                    }
+                    StaticReplacementAction::ReplaceTokensWithCopyOf { donor, optional } => {
+                        if *optional && !allow_optional {
+                            continue;
+                        }
+                        let rep = EventBodyReplacement {
+                            source: src,
+                            ability: *id,
+                            controller: ctrl,
+                            affected_player: creator,
+                            optional: *optional,
+                            body: ExecutableBody::new(crate::program::BodyTarget::None, Vec::new()),
+                        };
+                        let empty_env = InlineReplacementEnv::default();
+                        let found = self.eval_inline_object_query(donor, &rep, None, &empty_env)?;
+                        let Some(&donor_id) = found.first() else {
+                            continue;
+                        };
+                        let Some(dp) = self.copiable_program(donor_id).cloned() else {
+                            continue;
+                        };
+                        Some(dp)
+                    }
+                    StaticReplacementAction::ReplaceWithBody { optional, body } => {
+                        if *optional || !is_inline_replacement_body_supported(body) {
+                            continue;
+                        }
+                        None
+                    }
+                    _ => continue,
+                };
+                let label = src
+                    .and_then(|oid| evaluated.get(oid))
+                    .and_then(|p| p.current_names.iter().next())
+                    .map(|n| n.as_str().to_owned())
+                    .unwrap_or_else(|| format!("Replacement #{}", id.0));
+                candidates.push((src, *id, ctrl, *filter, action, donor_prog, label));
             }
-            let any_matches = current_tokens.iter().any(|(prog, count)| {
-                *count > 0 && filter.is_none_or(|f| Self::token_program_matches_filter(prog, f))
-            });
-            if !any_matches {
-                return Ok(None);
+
+            if candidates.is_empty() {
+                return Ok(TokenCreationReplacementOutcome::Tokens(current_tokens));
             }
+
+            let chosen_idx = if let Some(forced_key) = forced_next.take() {
+                if let Some(pos) = candidates
+                    .iter()
+                    .position(|(src, id, ..)| (*src, *id) == forced_key)
+                {
+                    pos
+                } else {
+                    return Ok(TokenCreationReplacementOutcome::Tokens(current_tokens));
+                }
+            } else if candidates.len() >= 2 && allow_optional {
+                let first_action = candidates[0].4;
+                let first_filter = candidates[0].3;
+                let all_identical = candidates
+                    .iter()
+                    .all(|(_, _, _, f, a, _, _)| *f == first_filter && *a == first_action);
+                if !all_identical {
+                    let order_candidates = candidates
+                        .into_iter()
+                        .map(|(source, ability, _, _, _, _, label)| {
+                            TokenReplacementOrderCandidate {
+                                source,
+                                ability,
+                                label,
+                            }
+                        })
+                        .collect();
+                    return Ok(TokenCreationReplacementOutcome::ChooseOrder(Box::new(
+                        TokenReplacementOrder {
+                            chooser: creator,
+                            candidates: order_candidates,
+                            current_tokens,
+                            applied_keys,
+                        },
+                    )));
+                }
+                0
+            } else {
+                0
+            };
+
+            let (src, id, ctrl, filter, action, donor_prog, _label) =
+                candidates.swap_remove(chosen_idx);
+            let key = (src, id);
             applied_keys.insert(key);
             match action {
                 StaticReplacementAction::Skip => {
@@ -2255,7 +2648,7 @@ impl EffectWindow {
                     }
                     current_tokens.retain(|(_, c)| *c > 0);
                     if current_tokens.is_empty() {
-                        return Ok(Some(TokenCreationReplacementOutcome::ReplacedByBody(None)));
+                        return Ok(TokenCreationReplacementOutcome::ReplacedByBody(None));
                     }
                 }
                 StaticReplacementAction::ModifyAmount { add, multiply } => {
@@ -2304,19 +2697,20 @@ impl EffectWindow {
                     if *optional {
                         if allow_optional {
                             applied_keys.remove(&key);
-                            return Ok(Some(TokenCreationReplacementOutcome::OptionalReplace(
-                                Box::new(OptionalTokenReplacement {
+                            return Ok(TokenCreationReplacementOutcome::OptionalReplace(Box::new(
+                                OptionalTokenReplacement {
                                     source: src,
-                                    ability: *id,
-                                    filter: *filter,
+                                    ability: id,
+                                    filter,
                                     chooser: creator,
                                     definitions: definitions.clone(),
-                                    current_tokens: std::mem::take(&mut current_tokens),
-                                    applied_keys: std::mem::take(&mut applied_keys),
-                                }),
+                                    copy_donor_program: None,
+                                    current_tokens,
+                                    applied_keys,
+                                },
                             )));
                         }
-                        return Ok(None);
+                        continue;
                     }
                     let mut next_tokens = Vec::with_capacity(current_tokens.len());
                     for (prog, count) in std::mem::take(&mut current_tokens) {
@@ -2335,21 +2729,26 @@ impl EffectWindow {
                     }
                     current_tokens = next_tokens;
                 }
-                StaticReplacementAction::ReplaceTokensWithCopyOf { donor, optional: _ } => {
-                    let rep = EventBodyReplacement {
-                        source: src,
-                        ability: *id,
-                        controller: ctrl,
-                        affected_player: creator,
-                        optional: false,
-                        body: ExecutableBody::new(crate::program::BodyTarget::None, Vec::new()),
-                    };
-                    let empty_env = InlineReplacementEnv::default();
-                    let candidates =
-                        self.eval_inline_object_query(donor, &rep, None, &empty_env)?;
-                    if let Some(&donor_id) = candidates.first()
-                        && let Some(donor_prog) = self.copiable_program(donor_id).cloned()
-                    {
+                StaticReplacementAction::ReplaceTokensWithCopyOf { optional, .. } => {
+                    if let Some(donor_prog) = donor_prog {
+                        if *optional {
+                            if allow_optional {
+                                applied_keys.remove(&key);
+                                return Ok(TokenCreationReplacementOutcome::OptionalReplace(
+                                    Box::new(OptionalTokenReplacement {
+                                        source: src,
+                                        ability: id,
+                                        filter,
+                                        chooser: creator,
+                                        definitions: Vec::new(),
+                                        copy_donor_program: Some(donor_prog),
+                                        current_tokens,
+                                        applied_keys,
+                                    }),
+                                ));
+                            }
+                            continue;
+                        }
                         let mut next_tokens = Vec::with_capacity(current_tokens.len());
                         for (prog, count) in std::mem::take(&mut current_tokens) {
                             if count > 0
@@ -2364,71 +2763,23 @@ impl EffectWindow {
                         current_tokens = next_tokens;
                     }
                 }
-                StaticReplacementAction::ReplaceWithBody { optional, body } => {
-                    if !*optional && is_inline_replacement_body_supported(body) {
-                        return Ok(Some(TokenCreationReplacementOutcome::ReplacedByBody(Some(
-                            Box::new(EventBodyReplacement {
-                                source: src,
-                                ability: *id,
-                                controller: ctrl,
-                                affected_player: creator,
-                                optional: false,
-                                body: (**body).clone(),
-                            }),
-                        ))));
-                    }
+                StaticReplacementAction::ReplaceWithBody { optional, body }
+                    if !*optional && is_inline_replacement_body_supported(body) =>
+                {
+                    return Ok(TokenCreationReplacementOutcome::ReplacedByBody(Some(
+                        Box::new(EventBodyReplacement {
+                            source: src,
+                            ability: id,
+                            controller: ctrl,
+                            affected_player: creator,
+                            optional: false,
+                            body: (**body).clone(),
+                        }),
+                    )));
                 }
-                StaticReplacementAction::RollExtraDieIgnoreLowest
-                | StaticReplacementAction::RollExtraDieIgnoreHighest
-                | StaticReplacementAction::RollExtraDieIgnoreChosen
-                | StaticReplacementAction::PlaneswalkLookReorder { .. }
-                | StaticReplacementAction::ExchangeDieResultWithSourceBaseStat
-                | StaticReplacementAction::ModifyDieRollResult { .. }
-                | StaticReplacementAction::RerollDieResult { .. }
-                | StaticReplacementAction::RollMultipleDiceTakeTotal { .. }
-                | StaticReplacementAction::EnterUnderRuleController
-                | StaticReplacementAction::EnterThenSacrificeExcess { .. }
-                | StaticReplacementAction::RemoveAllMarkedDamage
-                | StaticReplacementAction::ExileAndPlayWithoutPaying
-                | StaticReplacementAction::FlipTwoCoinsIgnoreOne
-                | StaticReplacementAction::ForceCoinFlipWin { .. }
-                | StaticReplacementAction::CapPerTurn { .. }
-                | StaticReplacementAction::ExileTopInstead
-                | StaticReplacementAction::SearchTopN(_)
-                | StaticReplacementAction::ControlSearch
-                | StaticReplacementAction::NoteStatOnZoneChange { .. }
-                | StaticReplacementAction::ExileSearchedCards { .. }
-                | StaticReplacementAction::InvertToLifeLoss { .. }
-                | StaticReplacementAction::RemoveAllCountersInstead(_)
-                | StaticReplacementAction::PutCountersInstead { .. } => {}
-            }
-            Ok(None)
-        };
-
-        for perm in evaluated
-            .objects
-            .values()
-            .filter(|p| p.zone == ObjectZone::Battlefield)
-        {
-            let Some(ctrl) = perm.controller else {
-                continue;
-            };
-            for ab in perm.active_battlefield_rules() {
-                if let Some(outcome) = check_ability(Some(perm.object), ctrl, ab)? {
-                    return Ok(outcome);
-                }
+                _ => {}
             }
         }
-        for active in &self.temporary_rules {
-            let Some(ab) = self.active_temporary_static(active, evaluated) else {
-                continue;
-            };
-            if let Some(outcome) = check_ability(active.source_object, active.controller, ab)? {
-                return Ok(outcome);
-            }
-        }
-
-        Ok(TokenCreationReplacementOutcome::Tokens(current_tokens))
     }
 
     /// Adjust or skip counter placement via active `ReplaceableEvent::PutCounters` rules.
@@ -2504,9 +2855,7 @@ impl EffectWindow {
         if !base.is_positive() {
             return Ok(Some(0.into()));
         }
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), affected_player)?;
+        let opponents = self.opponents_of(affected_player)?;
         let putting_actor = explicit_actor
             .or_else(|| match cause {
                 EventCause::Instruction { entry, .. } => self
@@ -2518,17 +2867,29 @@ impl EffectWindow {
                 _ => None,
             })
             .unwrap_or(affected_player);
-        let actor_opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), putting_actor)?;
+        let actor_opponents = self.opponents_of(putting_actor)?;
         let excluded_subtypes = BTreeSet::new();
         let mut amount = base.clone();
+        let mut double_actor_count: usize = 0;
         let mut halve_count: usize = 0;
         let mut skip = false;
         let mut cap_per_turn: Option<(Option<ObjectId>, u8)> = None;
         let mut body_rep: Option<EventBodyReplacement> = None;
 
         let mut inspect = |src: Option<ObjectId>, ctrl: SeatId, ab: &StaticContinuousAbility| {
+            if target_object.is_none()
+                && matches!(
+                    ab,
+                    StaticContinuousAbility::Modifier {
+                        rule: crate::characteristics::StaticModifierRule::DoubleActorPlacedCounters,
+                        ..
+                    }
+                )
+                && putting_actor == ctrl
+            {
+                double_actor_count += 1;
+                return;
+            }
             if target_object.is_none()
                 && matches!(
                     ab,
@@ -2731,6 +3092,9 @@ impl EffectWindow {
                 append,
             )?;
             return Ok(None);
+        }
+        for _ in 0..double_actor_count {
+            amount = amount.plus(&amount);
         }
         for _ in 0..halve_count {
             amount = amount.nonnegative_half_rounded_down();
@@ -3329,9 +3693,7 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
         player: SeatId,
     ) -> Result<Option<EventBodyReplacement>, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -3453,9 +3815,7 @@ impl EffectWindow {
         player: SeatId,
         declined: &BTreeSet<(Option<ObjectId>, StaticAbilityId)>,
     ) -> Result<Option<EventBodyReplacement>, EffectError> {
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let relation_applies = |rel: AffectedPlayers, ctrl: SeatId| match rel {
             AffectedPlayers::One(ResolvingPlayer::Controller) => player == ctrl,
             AffectedPlayers::EachOpponent | AffectedPlayers::EachOtherPlayer => {
@@ -3958,6 +4318,7 @@ impl EffectWindow {
             one_shot_group: None,
             alt_cost: None,
             exile_if_would_go_to_graveyard: false,
+            cost_reduction: None,
         });
         self.free_exiled_cards.insert((object, player));
     }
@@ -4254,6 +4615,33 @@ impl EffectWindow {
             ValueExpr::EventValue(EventValueKind::LastActionSucceeded) => Ok(RulesInteger::from(
                 i64::from(inline_env.last_action_count.is_some_and(|c| c > 0)),
             )),
+            ValueExpr::Count { filter, .. } if filter.requires_in_last_moved() => {
+                let evaluated = self.evaluated_characteristics()?;
+                let stripped = filter.map_clauses(|mut c| {
+                    c.flags = c
+                        .flags
+                        .without(crate::program::ObjectFilterFlags::IN_LAST_MOVED);
+                    c
+                });
+                let excluded = BTreeSet::new();
+                let count = inline_env
+                    .last_moved
+                    .iter()
+                    .filter(|&&id| {
+                        evaluated.get(id).is_some_and(|obj| {
+                            self.matches_object_filter(
+                                stripped,
+                                obj,
+                                rep.controller,
+                                rep.source,
+                                &excluded,
+                                &evaluated,
+                            )
+                        })
+                    })
+                    .count();
+                Ok(RulesInteger::from_usize(count))
+            }
             ValueExpr::ObjectMatches {
                 subject:
                     subject @ (MatchObjectRef::RevealedTop
@@ -6308,7 +6696,11 @@ impl EffectWindow {
                                 if card
                                     .card_id()
                                     .and_then(|cid| self.programs.get(&cid))
-                                    .is_some_and(|p| p.back_face().is_some())
+                                    .is_some_and(|p| {
+                                        p.reverse_face().is_some()
+                                            || p.modal_back.is_some()
+                                            || p.meld_partner.is_some()
+                                    })
                                 {
                                     continue;
                                 }
@@ -6507,7 +6899,7 @@ impl EffectWindow {
                                             .name_stickers
                                             .entry(id)
                                             .or_default()
-                                            .push(name.clone());
+                                            .push((name.clone(), None));
                                     }
                                     self.object_tags.set(
                                         id,
@@ -6762,6 +7154,8 @@ impl EffectWindow {
                             any_type,
                             impulse_duration,
                             exile_if_would_go_to_graveyard,
+                            cost_reduction,
+                            owner_only,
                         } => {
                             let grantee = self
                                 .resolve_inline_players(player, rep)?
@@ -6805,6 +7199,12 @@ impl EffectWindow {
                                 if card.card_id().is_none() {
                                     continue;
                                 }
+                                if *owner_only
+                                    && self.face_down_exile_viewer(obj).unwrap_or(card.owner())
+                                        != grantee
+                                {
+                                    continue;
+                                }
                                 let zone = match card.zone() {
                                     ObjectZone::Exile => CardPlayZone::Exile,
                                     ObjectZone::Graveyard(_) => CardPlayZone::Graveyard,
@@ -6846,6 +7246,7 @@ impl EffectWindow {
                                         alt_cost: None,
                                         exile_if_would_go_to_graveyard:
                                             *exile_if_would_go_to_graveyard,
+                                        cost_reduction: cost_reduction.clone(),
                                     });
                                     if *free && zone == CardPlayZone::Exile {
                                         self.free_exiled_cards.insert(permission);
@@ -6864,6 +7265,7 @@ impl EffectWindow {
                                         alt_cost: None,
                                         exile_if_would_go_to_graveyard:
                                             *exile_if_would_go_to_graveyard,
+                                        cost_reduction: cost_reduction.clone(),
                                     });
                                     if *free && zone == CardPlayZone::Exile {
                                         self.free_exiled_cards.insert(permission);
@@ -7540,8 +7942,6 @@ impl EffectWindow {
                                     if *tapped {
                                         self.window.enter_tapped(moved)?;
                                     }
-                                    self.characteristics
-                                        .register_battlefield_entries(&[moved])?;
                                     self.apply_entry_counters(
                                         &before_entry,
                                         moved,
@@ -7673,8 +8073,11 @@ impl EffectWindow {
                                 semantics,
                                 crate::toolbox::GraveyardSemantics::Destroy { .. }
                             );
-                            let is_discard =
-                                matches!(semantics, crate::toolbox::GraveyardSemantics::Discard);
+                            let is_discard = matches!(
+                                semantics,
+                                crate::toolbox::GraveyardSemantics::Discard
+                                    | crate::toolbox::GraveyardSemantics::DiscardCost
+                            );
                             let mut moved_ids = Vec::with_capacity(targets.len());
                             let mut random_discarders = BTreeSet::new();
                             for id in targets {
@@ -7726,7 +8129,8 @@ impl EffectWindow {
                                             player: rep.controller,
                                         }
                                     }
-                                    crate::toolbox::GraveyardSemantics::Discard => {
+                                    crate::toolbox::GraveyardSemantics::Discard
+                                    | crate::toolbox::GraveyardSemantics::DiscardCost => {
                                         ZoneReason::Discard {
                                             player: discard_owner.unwrap_or(rep.affected_player),
                                         }
@@ -8101,6 +8505,12 @@ impl EffectWindow {
             return Ok(None);
         };
         let moved_id = movement.after.id();
+        if movement.after.zone() == ObjectZone::Battlefield
+            && movement.before.zone() != ObjectZone::Battlefield
+        {
+            self.characteristics
+                .register_battlefield_entries(&[moved_id])?;
+        }
         self.emit_from(cause, &before, None, append, |old, new, controllers| {
             Ok(vec![zone_occurrence_at(
                 old,
@@ -8974,9 +9384,7 @@ impl EffectWindow {
                 TokenRecipients::Controller => vec![rep.controller],
                 TokenRecipients::EachPlayer => self.window.apnap_players()?.collect(),
                 TokenRecipients::EachOpponent => {
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), rep.controller)?;
+                    let opponents = self.opponents_of(rep.controller)?;
                     self.window
                         .apnap_players()?
                         .filter(|s| opponents.contains(s))
@@ -9069,7 +9477,8 @@ impl EffectWindow {
                         self.execute_inline_replacement_body(&body_rep, cause.clone(), append)?;
                     }
                     TokenCreationReplacementOutcome::ReplacedByBody(None)
-                    | TokenCreationReplacementOutcome::OptionalReplace(_) => {}
+                    | TokenCreationReplacementOutcome::OptionalReplace(_)
+                    | TokenCreationReplacementOutcome::ChooseOrder(_) => {}
                     TokenCreationReplacementOutcome::Tokens(groups) => {
                         for (tok_prog, tok_count) in groups {
                             let adjusted = self.adjusted_token_count(

@@ -18,13 +18,17 @@ use std::time::Instant;
 
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
-use spellwake_card_programs::catalog_support::SUPPORT_COMPILER_REVISION;
-use spellwake_card_programs::v2_lowering::compile_v2_with_reason;
+use spellwake_card_programs::catalog_support::{
+    SUPPORT_COMPILER_REVISION, compile_card_program_for_audit,
+};
 use spellwake_content::refresh::card_semantic_sha256;
 use spellwake_content::{BulkMetadata, InventoryCard, Legality, inventory as build_inventory};
 use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
 use spellwake_contracts::creature_types::CreatureTypeVocabulary;
-use spellwake_engine::program::{Program, ProgramKind, TriggerGrouping};
+use spellwake_engine::program::{
+    AttackTriggerMode, Instruction, PlayerRelation, Program, ProgramKind, TriggerEvent,
+    TriggerGrouping,
+};
 
 const TRACKED_FORMATS: &[&str] = &[
     "standard",
@@ -498,7 +502,12 @@ fn has_additional_cast_cost_ir(program: &Program) -> bool {
         || program.conditional_cost.is_some()
 }
 
-fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Vec<LintHit> {
+fn run_static_ir_lints(
+    card: &InventoryCard,
+    program: &Program,
+    dbg: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Vec<LintHit> {
     let mut hits = Vec::new();
     let oracle_raw = combined_oracle_text(card);
     let oracle_lower = oracle_raw.to_ascii_lowercase();
@@ -509,15 +518,21 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
     // Lint 1 (Galvanic Relay class): retired in v31 (toolbox_exec uses impulse_duration directly;
     // verified by stage3_wave1_e2e_audit and wave4_batch_07).
 
-    // Lint 2 (Ambitious Augmenter class): Counters(Move) using EventValue(ChosenX) without an X mana cost.
+    // Lint 2 (Ambitious Augmenter class): Counters(Move) using EventValue(ChosenX) without an X binder
+    // (spell `{X}` cost, activated `SourceCost::GenericX`, variable `ManaPayment`, or `BindResolutionX`).
     let has_x_mana_cost = card
         .faces
         .iter()
         .filter_map(|f| f.mana_cost.as_deref())
         .any(|mc| mc.contains("{X}"));
+    let has_activated_x_cost = dbg.contains("GenericX {");
+    let has_variable_mana_payment_x =
+        dbg.contains("ManaPayment {") && dbg.contains("extra_generic: EventValue(ChosenX)");
     if dbg.contains("Move {")
         && dbg.contains("EventValue(ChosenX)")
         && !has_x_mana_cost
+        && !has_activated_x_cost
+        && !has_variable_mana_payment_x
         && !dbg.contains("BindResolutionX")
     {
         hits.push(LintHit {
@@ -559,12 +574,23 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
     }
 
     // Lint 5 (Fang, Fearless l'Cie class): LeavesGraveyard uses AnyParticipant when Oracle says "your graveyard".
-    // Inspect each TriggeredAbility individually so AnyParticipant on an unrelated arm (e.g. Syr Konrad)
-    // does not false-positive against a properly scoped LeavesGraveyard { player: Controller }.
-    let has_unscoped_leaves_gy = program.triggered.iter().any(|tr| {
-        let tr_dbg = format!("{:?}", tr.condition.event);
-        tr_dbg.contains("LeavesGraveyard") && tr_dbg.contains("player: AnyParticipant")
-    });
+    // Inspect each TriggerEvent structurally (unwrapping AnyOf) so AnyParticipant on an unrelated
+    // sibling arm (e.g. Syr Konrad's PutIntoGraveyard arm) does not false-positive against a
+    // properly scoped LeavesGraveyard { player: Controller }.
+    fn event_has_unscoped_leaves_gy(ev: &TriggerEvent) -> bool {
+        match ev {
+            TriggerEvent::LeavesGraveyard {
+                player: PlayerRelation::AnyParticipant,
+                ..
+            } => true,
+            TriggerEvent::AnyOf(events) => events.iter().any(event_has_unscoped_leaves_gy),
+            _ => false,
+        }
+    }
+    let has_unscoped_leaves_gy = program
+        .triggered
+        .iter()
+        .any(|tr| event_has_unscoped_leaves_gy(&tr.condition.event));
     if has_unscoped_leaves_gy
         && (oracle_lower.contains("leave your graveyard")
             || oracle_lower.contains("leaves your graveyard"))
@@ -604,28 +630,106 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
     }
 
     // Lint 10 (CR 603.2c): "Whenever one or more ..." trigger lowered without batched grouping.
-    // Self-object CountersChanged triggers already emit a single occurrence per placement batch.
+    // Walk front face, attached sub-face programs, and delayed event triggers; accept batched
+    // TriggerGrouping, CountersChanged, CR 603.8 StateThreshold, and batched AttackTriggerMode.
+    fn event_is_inherently_batched(ev: &TriggerEvent) -> bool {
+        match ev {
+            TriggerEvent::CountersChanged { .. } | TriggerEvent::StateThreshold(_) => true,
+            TriggerEvent::Attacks { mode, .. } => matches!(
+                mode,
+                AttackTriggerMode::GroupSubtype(_)
+                    | AttackTriggerMode::GroupTotalPowerAtLeast(_)
+                    | AttackTriggerMode::OpponentsAtController { .. }
+                    | AttackTriggerMode::AtOpponentOrPlaneswalker
+                    | AttackTriggerMode::EquippedAtPlayer
+                    | AttackTriggerMode::GroupAtLeast(_)
+                    | AttackTriggerMode::GroupAtLeastAtPlayer(_)
+                    | AttackTriggerMode::GroupAtLeastAtController(_)
+            ),
+            TriggerEvent::AnyOf(events) => events.iter().any(event_is_inherently_batched),
+            _ => false,
+        }
+    }
+    fn instructions_have_batched_delayed_trigger(insns: &[Instruction]) -> bool {
+        insns.iter().any(|ins| match ins {
+            Instruction::ScheduleDelayedEventTrigger {
+                trigger,
+                extra_triggers,
+                grouping,
+                ..
+            } => {
+                matches!(
+                    grouping,
+                    TriggerGrouping::OneOrMoreTogether
+                        | TriggerGrouping::OneOrMoreOnceEachTurn
+                        | TriggerGrouping::OneOrMoreByPlayer
+                ) || event_is_inherently_batched(&trigger.event)
+                    || extra_triggers
+                        .iter()
+                        .any(|t| event_is_inherently_batched(&t.event))
+            }
+            Instruction::ForEach { body, .. } | Instruction::ForEachPlayerQuery { body, .. } => {
+                instructions_have_batched_delayed_trigger(&body.instructions)
+            }
+            Instruction::RepeatLoop(spec) => {
+                instructions_have_batched_delayed_trigger(&spec.body.instructions)
+            }
+            _ => false,
+        })
+    }
+    fn collect_sub_programs<'a>(prog: &'a Program, out: &mut Vec<&'a Program>) {
+        out.push(prog);
+        for sub in [
+            prog.transform_back.as_deref(),
+            prog.nightbound_back.as_deref(),
+            prog.modal_back.as_deref(),
+            prog.flip_back.as_deref(),
+            prog.auxiliary_back.as_deref(),
+            prog.siege_back.as_deref(),
+            prog.disturb.as_deref().map(|d| &d.back),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            collect_sub_programs(sub, out);
+        }
+    }
     let has_one_or_more_trigger_text = oracle_clean_lower.lines().any(|line| {
         let l = line.trim();
         l.starts_with("whenever one or more ")
             || l.contains(", whenever one or more ")
             || l.contains("\u{2014} whenever one or more ")
     });
-    if has_one_or_more_trigger_text && !program.triggered.is_empty() {
-        let any_batched_or_single_batch_counter = program.triggered.iter().any(|tr| {
-            matches!(
-                tr.grouping,
-                TriggerGrouping::OneOrMoreTogether
-                    | TriggerGrouping::OneOrMoreOnceEachTurn
-                    | TriggerGrouping::OneOrMoreByPlayer
-            ) || format!("{:?}", tr.condition.event).contains("CountersChanged {")
-        });
-        if !any_batched_or_single_batch_counter {
-            hits.push(LintHit {
-                bug_tag: "one_or_more_trigger_not_batched",
-                summary: "Oracle text has a 'Whenever one or more ...' trigger, but every lowered TriggeredAbility uses unbatched grouping (EachOccurrence).".to_owned(),
-                ir_clue: "Program.triggered has no OneOrMoreTogether/OneOrMoreByPlayer grouping".to_owned(),
-            });
+    if has_one_or_more_trigger_text {
+        let mut all_progs = Vec::new();
+        collect_sub_programs(program, &mut all_progs);
+        let any_triggered_present = all_progs.iter().any(|p| !p.triggered.is_empty());
+        if any_triggered_present {
+            let any_batched = all_progs.iter().any(|p| {
+                p.triggered.iter().any(|tr| {
+                    matches!(
+                        tr.grouping,
+                        TriggerGrouping::OneOrMoreTogether
+                            | TriggerGrouping::OneOrMoreOnceEachTurn
+                            | TriggerGrouping::OneOrMoreByPlayer
+                    ) || event_is_inherently_batched(&tr.condition.event)
+                        || instructions_have_batched_delayed_trigger(&tr.body.instructions)
+                }) || p
+                    .activated
+                    .iter()
+                    .any(|ab| instructions_have_batched_delayed_trigger(&ab.body.instructions))
+                    || matches!(&p.kind, ProgramKind::Spell(sp) if instructions_have_batched_delayed_trigger(&sp.body.instructions))
+            }) || dbg.contains("ScheduleDelayedEventTrigger")
+                && (dbg.contains("grouping: OneOrMoreTogether")
+                    || dbg.contains("grouping: OneOrMoreByPlayer")
+                    || dbg.contains("grouping: OneOrMoreOnceEachTurn"));
+            if !any_batched {
+                hits.push(LintHit {
+                    bug_tag: "one_or_more_trigger_not_batched",
+                    summary: "Oracle text has a 'Whenever one or more ...' trigger, but every lowered TriggeredAbility uses unbatched grouping (EachOccurrence).".to_owned(),
+                    ir_clue: "Program.triggered has no OneOrMoreTogether/OneOrMoreByPlayer grouping".to_owned(),
+                });
+            }
         }
     }
 
@@ -773,8 +877,14 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         || oracle_clean_lower.contains("cast this spell from your graveyard")
         || oracle_clean_lower.contains(&format!("cast {card_name_lower} from your graveyard"))
         || oracle_clean_lower.contains("play this card from your graveyard");
+    let has_sticker_graveyard_self_cast = program.sticker_sheet.as_deref().is_some_and(|s| {
+        s.ability_rows
+            .iter()
+            .any(|r| r.graveyard_self_cast.is_some())
+    });
     if mentions_self_graveyard_cast
         && program.graveyard_self_cast.is_none()
+        && !has_sticker_graveyard_self_cast
         && program.flashback.is_none()
         && program.disturb.is_none()
         && !dbg.contains("GraveyardSelfCast")
@@ -886,7 +996,1151 @@ fn run_static_ir_lints(card: &InventoryCard, program: &Program, dbg: &str) -> Ve
         });
     }
 
+    // Lint 27 (Ratchet: Unexpanded tilde self-reference in TokenCopySpec.override_name):
+    // Catches copy-override names like "~'s Warform" that forgot to expand `~` to the card's face name.
+    if dbg.contains("override_name: Some(\"~")
+        || dbg.contains("override_name: Some(EnglishCardName(\"~")
+    {
+        hits.push(LintHit {
+            bug_tag: "token_copy_unexpanded_tilde_name",
+            summary: "TokenCopySpec.override_name contains an unexpanded '~' self-reference instead of the card's face name.".to_owned(),
+            ir_clue: "TokenCopySpec { override_name: Some(\"~...\") }".to_owned(),
+        });
+    }
+
+    // Lint 28 (Ratchet: Triggered modal ability with unconditional "at random" dropped `random: true`):
+    // Catches triggered "choose one at random" abilities (e.g. Cult of Skaro) where lowering
+    // hardcoded `TriggeredModes { random: false }`. Skips conditional overrides like
+    // "choose one at random. If ..., you choose one instead." (e.g. Typhoid Mary, Fractured).
+    if (oracle_lower.contains("choose one at random")
+        || oracle_lower.contains("choose two at random")
+        || oracle_lower.contains("chosen at random"))
+        && !oracle_lower.contains("choose one instead")
+        && !oracle_lower.contains("choose two instead")
+        && dbg.contains("TriggeredModes {")
+        && program
+            .triggered
+            .iter()
+            .any(|t| t.body.triggered_modes().is_some_and(|m| !m.random))
+    {
+        hits.push(LintHit {
+            bug_tag: "random_modal_trigger_flag_lost",
+            summary: "Triggered modal ability says 'at random' in Oracle text, but TriggeredModes.random is false.".to_owned(),
+            ir_clue: "TriggeredModes { random: false }".to_owned(),
+        });
+    }
+
+    // Lint 29 (Ratchet: "enchanted/equipped <type>" activation-cost modifier inverted to ATTACHED_TO_SOURCE):
+    // Catches Aura/Equipment cost modifiers (e.g. Strong Back) that used ATTACHED_TO_SOURCE
+    // (checking p.attached_to == src) instead of SourceRelation::AttachedToSelf.
+    if (oracle_lower.contains("targeting enchanted creature")
+        || oracle_lower.contains("enchanted creature's activated abilities")
+        || oracle_lower.contains("equipped creature's activated abilities"))
+        && dbg.contains("ActivationCostModifier")
+        && dbg.contains("ATTACHED_TO_SOURCE")
+    {
+        hits.push(LintHit {
+            bug_tag: "enchanted_host_filter_inverted",
+            summary: "Aura/Equipment activation-cost modifier targets/scopes enchanted/equipped host, but lowered with ATTACHED_TO_SOURCE instead of SourceRelation::AttachedToSelf.".to_owned(),
+            ir_clue: "ActivationCostModifier with ATTACHED_TO_SOURCE".to_owned(),
+        });
+    }
+
+    // Lint 30 (Ratchet: CR 106.1b "mana of any type" lowered with include_colorless: false):
+    // Catches mana abilities/effects saying "mana of any type that ..." (e.g. Horizon of Progress)
+    // that accidentally erased colorless mana support.
+    if oracle_lower.contains("mana of any type that") && dbg.contains("include_colorless: false") {
+        hits.push(LintHit {
+            bug_tag: "any_type_mana_dropped_colorless",
+            summary: "Oracle text specifies 'mana of any type that ...' (CR 106.1b includes colorless), but compiled IR has include_colorless: false.".to_owned(),
+            ir_clue: "ProducibleByFilter/FilterProducible { include_colorless: false }".to_owned(),
+        });
+    }
+
+    let mut all_programs = Vec::new();
+    collect_sub_programs(program, &mut all_programs);
+
+    // Lint 31 (Ratchet: "put into your graveyard" destination owner dropped -> AnyParticipant):
+    if oracle_lower.contains("put into your graveyard")
+        && !oracle_lower.contains("into a graveyard")
+        && !oracle_lower.contains("into an opponent's graveyard")
+        && !oracle_lower.contains("into a player's graveyard")
+        && !oracle_lower.contains("into any graveyard")
+        && dbg.contains("PutIntoGraveyard {")
+        && dbg.contains("player: AnyParticipant")
+    {
+        let has_unscoped = all_programs.iter().any(|prog| {
+            prog.triggered.iter().any(|trig| {
+                matches!(
+                    trig.condition.event,
+                    spellwake_engine::program::TriggerEvent::PutIntoGraveyard {
+                        subject,
+                        player: spellwake_engine::program::PlayerRelation::AnyParticipant,
+                        ..
+                    } if subject != spellwake_engine::program::ObjectFilter::self_object()
+                )
+            })
+        });
+        if has_unscoped {
+            hits.push(LintHit {
+                bug_tag: "put_into_your_graveyard_wrong_player_scope",
+                summary: "Oracle text scopes trigger to 'put into your graveyard', but compiled PutIntoGraveyard trigger uses PlayerRelation::AnyParticipant.".to_owned(),
+                ir_clue: "TriggerEvent::PutIntoGraveyard { player: AnyParticipant }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 32 (Ratchet: multi-face / linked-exile reader with zero link_to_source: true writes):
+    if dbg.contains("LinkedExile {")
+        && dbg.contains("link_to_source: false")
+        && !dbg.contains("link_to_source: true")
+        && !dbg.contains("link_group: Some(")
+    {
+        hits.push(LintHit {
+            bug_tag: "linked_exile_reader_missing_linked_write",
+            summary: "Program reads ObjectQuery::LinkedExile across one of its faces, yet all Exile ZoneOps have link_to_source: false.".to_owned(),
+            ir_clue: "LinkedExile with only link_to_source: false".to_owned(),
+        });
+    }
+
+    // Lint 33 (Ratchet: OpeningHandAction::RevealAndExecute delayed event trigger expires turn 1):
+    if let spellwake_engine::program::OpeningHandAction::RevealAndExecute(insns) =
+        &program.opening_hand_action
+        && !oracle_lower.contains("this turn")
+        && !oracle_lower.contains("until end of turn")
+        && insns.iter().any(|ins| {
+            matches!(
+                ins,
+                spellwake_engine::program::Instruction::ScheduleDelayedEventTrigger {
+                    expires: spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn,
+                    ..
+                }
+            )
+        })
+    {
+        hits.push(LintHit {
+            bug_tag: "opening_hand_delayed_event_trigger_expires_eot",
+            summary: "Opening-hand RevealAndExecute delayed event trigger expires UntilEndOfTurn even though Oracle text specifies no end-of-turn duration.".to_owned(),
+            ir_clue: "OpeningHandAction::RevealAndExecute { expires: UntilEndOfTurn }".to_owned(),
+        });
+    }
+
+    // Lint 34 (Ratchet: CR 700.4 SelfObject dies trigger forced to DiesTriggerMode::Creature):
+    if all_programs.iter().any(|prog| {
+        prog.triggered.iter().any(|trig| {
+            matches!(
+                trig.condition.event,
+                spellwake_engine::program::TriggerEvent::Dies {
+                    subject,
+                    mode: spellwake_engine::program::DiesTriggerMode::Creature,
+                } if subject == spellwake_engine::program::ObjectFilter::self_object()
+            )
+        })
+    }) {
+        hits.push(LintHit {
+            bug_tag: "self_dies_trigger_forces_creature_mode",
+            summary: "SelfObject dies trigger lowered with DiesTriggerMode::Creature instead of DiesTriggerMode::Permanent (CR 700.4).".to_owned(),
+            ir_clue: "TriggerEvent::Dies { subject: SelfObject, mode: Creature }".to_owned(),
+        });
+    }
+
+    // Lint 35 (Ratchet: multiplayer "during their turn" trigger lowered as Not(IsYourTurn)):
+    if (oracle_lower.contains("during their turn")
+        || oracle_lower.contains("during each of their turns"))
+        && !oracle_lower.contains("during an opponent's turn")
+        && !oracle_lower.contains("during each opponent's turn")
+        && !oracle_lower.contains("during opponents' turns")
+        && dbg.contains("Not(PlayerIsActivePlayer(Controller))")
+    {
+        hits.push(LintHit {
+            bug_tag: "during_their_turn_trigger_uses_not_your_turn",
+            summary: "Trigger specifies 'during their turn', but compiled IR checks Not(PlayerIsActivePlayer(Controller)) instead of PlayerIsActivePlayer(UniqueRelatedPlayer).".to_owned(),
+            ir_clue: "Not(PlayerIsActivePlayer(Controller))".to_owned(),
+        });
+    }
+
+    // Lint 36 (Ratchet: inline "you may pay <cost> any number of times" dropped RepeatLoop):
+    if oracle_clean_lower.contains("you may pay ")
+        && oracle_clean_lower.contains(" any number of times")
+        && !oracle_clean_lower.contains("as an additional cost")
+        && !dbg.contains("RepeatLoop(")
+    {
+        hits.push(LintHit {
+            bug_tag: "pay_any_number_of_times_not_in_repeat_loop",
+            summary: "Oracle text has 'you may pay <cost> any number of times', but compiled IR contains no RepeatLoop.".to_owned(),
+            ir_clue: "Missing RepeatLoop for repeated inline cost payment".to_owned(),
+        });
+    }
+
+    // Lint 37 (Ratchet: CR 603.7c delayed-step state tracks must be instance-scoped):
+    if (dbg.contains("v2:delayed_x:") || dbg.contains("v2:delayed-ctrl:"))
+        && !dbg.contains("ResolvingInstance {")
+    {
+        hits.push(LintHit {
+            bug_tag: "delayed_step_track_not_instance_scoped",
+            summary: "Delayed step trigger uses a v2:delayed_x/v2:delayed-ctrl state track without StateTrackScope::ResolvingInstance (CR 603.7c cross-instance overwrite risk).".to_owned(),
+            ir_clue: "v2:delayed_x / v2:delayed-ctrl without ResolvingInstance".to_owned(),
+        });
+    }
+
+    // Lint 38 (Ratchet: CR 701.54a Time Travel must lower to a 3-pile Partition prompt):
+    if (oracle_clean_lower.contains("time travel.")
+        || oracle_clean_lower.contains("time travel,")
+        || oracle_clean_lower.contains("time travel ")
+        || oracle_clean_lower.ends_with("time travel"))
+        && !oracle_clean_lower.contains("whenever you time travel")
+        && !oracle_clean_lower.contains("if you would time travel")
+        && !dbg.contains("pile_count: 3")
+    {
+        hits.push(LintHit {
+            bug_tag: "time_travel_not_partition_prompt",
+            summary: "Card performs Time Travel (CR 701.54a) without emitting a 3-pile PromptDomain::Partition across battlefield permanents and suspended exiled cards.".to_owned(),
+            ir_clue: "Missing pile_count: 3 Partition for TimeTravel".to_owned(),
+        });
+    }
+
+    // Lint 39 (Ratchet: atomic CR 701.10 life-with-P/T exchange must emit ExchangeWithStat):
+    if (oracle_clean_lower.contains("exchange your life total with")
+        || oracle_clean_lower.contains("exchange target opponent's life total with"))
+        && (oracle_clean_lower.contains("'s toughness") || oracle_clean_lower.contains("'s power"))
+        && !dbg.contains("ExchangeWithStat")
+    {
+        hits.push(LintHit {
+            bug_tag: "exchange_life_with_stat_not_atomic",
+            summary: "Card exchanges a player's life total with a creature's power/toughness without atomic LifeOp::ExchangeWithStat (CR 701.10).".to_owned(),
+            ir_clue: "Missing ExchangeWithStat".to_owned(),
+        });
+    }
+
+    // Lint 40 (Ratchet: "target triggered ability" must set triggered_only: true on SpellFilter):
+    if oracle_clean_lower.contains("target triggered ability")
+        && !oracle_clean_lower.contains("activated or triggered ability")
+        && !oracle_clean_lower.contains("triggered or activated ability")
+        && !dbg.contains("triggered_only: true")
+    {
+        hits.push(LintHit {
+            bug_tag: "triggered_ability_target_missing_triggered_only",
+            summary: "Card targets a triggered ability specifically, but compiled IR lacks triggered_only: true on SpellFilter.".to_owned(),
+            ir_clue: "Missing triggered_only: true".to_owned(),
+        });
+    }
+
+    // Lint 41 (Ratchet: InheritZoneAbilities with EXILED_WITH_SELF must scan LinkedExile, not AnyBattlefield):
+    let has_exiled_inherit_on_battlefield = program
+        .continuous
+        .iter()
+        .chain(program.additional_battlefield_abilities.iter())
+        .any(|ab| {
+            let spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                parts,
+                ..
+            } = ab
+            else {
+                return false;
+            };
+            parts.0.iter().any(|part| {
+                matches!(
+                    part,
+                    spellwake_engine::characteristics::StaticPart::InheritZoneAbilities {
+                        zone: spellwake_engine::characteristics::StaticZone::AnyBattlefield,
+                        filter,
+                        ..
+                    } if filter.has_flag(spellwake_engine::program::ObjectFilterFlags::EXILED_WITH_SELF)
+                )
+            })
+        });
+    if has_exiled_inherit_on_battlefield {
+        hits.push(LintHit {
+            bug_tag: "inherit_exiled_with_self_wrong_zone",
+            summary: "Static InheritZoneAbilities with EXILED_WITH_SELF scans AnyBattlefield instead of StaticZone::LinkedExile.".to_owned(),
+            ir_clue: "InheritZoneAbilities { zone: AnyBattlefield, filter: EXILED_WITH_SELF }".to_owned(),
+        });
+    }
+
+    // Lint 42 (Ratchet: CR 603.12 "When <flt> is/are exiled this way, ..." must lower to EmitReflexiveTrigger):
+    if (oracle_clean_lower.contains("is exiled this way,")
+        || oracle_clean_lower.contains("are exiled this way,"))
+        && oracle_clean_lower.contains("when ")
+        && dbg.contains("ScheduleDelayedEventTrigger { trigger: TriggerSpec { event: Exiled")
+        && !dbg.contains("EmitReflexiveTrigger")
+    {
+        hits.push(LintHit {
+            bug_tag: "exiled_this_way_delayed_after_exile",
+            summary: "CR 603.12 'When ... is/are exiled this way' reflexive trigger lowered to post-exile ScheduleDelayedEventTrigger instead of EmitReflexiveTrigger.".to_owned(),
+            ir_clue: "ScheduleDelayedEventTrigger(Exiled) without EmitReflexiveTrigger".to_owned(),
+        });
+    }
+
+    // Lint 43 (Ratchet: "untap this creature, then transform it" must transform Source, not a prior Bound moved card):
+    if oracle_clean_lower.contains("untap this creature, then transform it")
+        && dbg.contains("op: Orientation(Transform)")
+        && dbg.contains("source: Bound(")
+        && !dbg.contains("source: Source, selection: All, op: Orientation(Transform)")
+    {
+        hits.push(LintHit {
+            bug_tag: "self_mutate_then_transform_it_bound_card",
+            summary: "Follow-up 'then transform it' after 'untap this creature' bound to a prior moved card instead of ObjectQuery::Source.".to_owned(),
+            ir_clue: "Orientation(Transform) targeting Bound instead of Source".to_owned(),
+        });
+    }
+
+    // Collect every executable instruction slice across all sub-programs for body-scoped lints.
+    let mut body_slices: Vec<&[Instruction]> = Vec::new();
+    for prog in &all_programs {
+        if let ProgramKind::Spell(sp) = &prog.kind {
+            body_slices.push(&sp.body.instructions);
+            if let Some(modes) = &sp.modes {
+                if let Some(prefix) = &modes.prefix {
+                    body_slices.push(&prefix.instructions);
+                }
+                for body in &modes.additional {
+                    body_slices.push(&body.instructions);
+                }
+                if let Some(suffix) = &modes.suffix {
+                    body_slices.push(&suffix.instructions);
+                }
+            }
+        }
+        for ab in &prog.activated {
+            body_slices.push(&ab.body.instructions);
+        }
+        for tr in &prog.triggered {
+            body_slices.push(&tr.body.instructions);
+        }
+    }
+
+    // Lint 44 (Ratchet: "loses all other card types" without "abilities" must not remove abilities):
+    // Catches type-overwriting continuous effects (e.g. Swift Reconfiguration) that accidentally
+    // emitted AbilityRemoval::All or NonMana when Oracle text only strips card types, not abilities.
+    if (oracle_clean_lower.contains("loses all other card types")
+        || oracle_clean_lower.contains("lose all other card types"))
+        && !oracle_clean_lower.contains("types and abilities")
+        && !oracle_clean_lower.contains("loses all abilities")
+        && !oracle_clean_lower.contains("lose all abilities")
+        && !oracle_clean_lower.contains("loses all other abilities")
+        && !oracle_clean_lower.contains("lose all other abilities")
+        && !oracle_clean_lower.contains("with no abilities")
+        && (dbg.contains("ability_removal: Some(All)")
+            || dbg.contains("ability_removal: Some(NonMana)"))
+    {
+        hits.push(LintHit {
+            bug_tag: "loses_other_types_drops_abilities",
+            summary: "Oracle text says 'loses all other card types' without removing abilities, yet compiled IR emits AbilityRemoval::All or NonMana.".to_owned(),
+            ir_clue: "ability_removal: Some(All|NonMana) on type-only removal card".to_owned(),
+        });
+    }
+
+    // Lint 45 (Ratchet: BoundStat(Power|Toughness) must not read a DrawCards.bind_drawn binding):
+    // Catches cards like Momentous Fall / Life's Legacy where DrawCards overwrote the last-moved
+    // binding so a subsequent toughness/power read inspected the drawn cards instead of the creature.
+    let reads_drawn_as_pt = body_slices.iter().any(|insns| {
+        let drawn_ids: Vec<u16> = insns
+            .iter()
+            .filter_map(|ins| match ins {
+                Instruction::DrawCards(spec) => spec.bind_drawn.map(|b| b.0),
+                _ => None,
+            })
+            .collect();
+        if drawn_ids.is_empty() {
+            return false;
+        }
+        let body_dbg = format!("{insns:?}");
+        drawn_ids.iter().any(|id| {
+            let prefix = format!("BoundStat {{ binding: BindingId({id}), stat: ");
+            body_dbg.contains(&format!("{prefix}Power"))
+                || body_dbg.contains(&format!("{prefix}Toughness"))
+                || body_dbg.contains(&format!("{prefix}BasePower"))
+                || body_dbg.contains(&format!("{prefix}BaseToughness"))
+        })
+    });
+    if reads_drawn_as_pt {
+        hits.push(LintHit {
+            bug_tag: "bound_stat_reads_drawn_binding",
+            summary: "Body reads Power/Toughness via BoundStat from a BindingId produced by DrawCards.bind_drawn instead of the referenced creature.".to_owned(),
+            ir_clue: "BoundStat { binding: <DrawCards.bind_drawn>, stat: Power|Toughness }".to_owned(),
+        });
+    }
+
+    // Lint 46 (Ratchet: ImmediateCast with bind_succeeded: None followed by BoundBool BranchCondition):
+    // Catches "You may cast that card. If you don't, ..." (e.g. Chandra, Torch of Defiance) where
+    // ImmediateCast failed to bind its cast outcome so the branch checked an earlier Exile binding.
+    // Scans forward across pre-init ZoneOp(ZoneDest::None) instructions emitted by lower_if_previous.
+    let stale_cast_branch = body_slices.iter().any(|insns| {
+        insns.iter().enumerate().any(|(idx, ins)| {
+            let is_unbound_immediate_cast = matches!(
+                ins,
+                Instruction::StackOp(spec)
+                    if matches!(
+                        &spec.op,
+                        spellwake_engine::toolbox::StackOpKind::ImmediateCast(imm)
+                            if imm.bind_succeeded.is_none() && imm.bind_cast_as_spell.is_none()
+                    )
+            );
+            if !is_unbound_immediate_cast {
+                return false;
+            }
+            for next_ins in &insns[idx + 1..] {
+                match next_ins {
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::None
+                        ) =>
+                    {
+                        continue;
+                    }
+                    Instruction::BranchCondition { condition, .. } => {
+                        let cond_dbg = format!("{condition:?}");
+                        return cond_dbg.contains("BoundBool");
+                    }
+                    _ => return false,
+                }
+            }
+            false
+        })
+    });
+    if stale_cast_branch {
+        hits.push(LintHit {
+            bug_tag: "immediate_cast_branch_uses_stale_bool",
+            summary: "StackOp(ImmediateCast) leaves bind_succeeded: None before a BranchCondition testing BoundBool, causing the branch to test a prior instruction instead of whether the cast happened.".to_owned(),
+            ir_clue: "ImmediateCast { bind_succeeded: None } followed by BranchCondition(BoundBool)".to_owned(),
+        });
+    }
+
+    // Lint 47 (Ratchet: "from among those cards" after LookOnly/RevealOnly + Sacrifice/Destroy):
+    // Catches Birthing Ritual-style bodies where PromptChoice(BoundFiltered) references the
+    // sacrificed permanent's binding instead of the earlier LookOnly/RevealOnly card pool.
+    if oracle_clean_lower.contains("from among those cards")
+        || oracle_clean_lower.contains("from among them")
+    {
+        let binds_sac_instead_of_look = body_slices.iter().any(|insns| {
+            let mut look_ids: Vec<u16> = Vec::new();
+            let mut sac_ids: Vec<u16> = Vec::new();
+            for ins in *insns {
+                if let Instruction::ZoneOp(spec) = ins
+                    && let Some(b) = spec.bind_moved
+                {
+                    match &spec.destination {
+                        spellwake_engine::toolbox::ZoneDest::LookOnly { .. }
+                        | spellwake_engine::toolbox::ZoneDest::RevealOnly => {
+                            look_ids.push(b.0);
+                        }
+                        spellwake_engine::toolbox::ZoneDest::Graveyard {
+                            semantics:
+                                spellwake_engine::toolbox::GraveyardSemantics::Sacrifice
+                                | spellwake_engine::toolbox::GraveyardSemantics::Destroy { .. },
+                        } => {
+                            sac_ids.push(b.0);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if look_ids.is_empty() || sac_ids.is_empty() {
+                return false;
+            }
+            let body_dbg = format!("{insns:?}");
+            sac_ids.iter().any(|sid| {
+                !look_ids.contains(sid)
+                    && body_dbg.contains(&format!("BoundFiltered {{ binding: BindingId({sid})"))
+            })
+        });
+        if binds_sac_instead_of_look {
+            hits.push(LintHit {
+                bug_tag: "among_those_cards_bound_to_sacrifice_instead_of_look",
+                summary: "PromptChoice(BoundFiltered) for 'from among those cards' binds a Sacrifice/Destroy binding instead of the earlier LookOnly/RevealOnly card pool.".to_owned(),
+                ir_clue: "BoundFiltered referencing Sacrifice/Destroy bind_moved while LookOnly/RevealOnly exists".to_owned(),
+            });
+        }
+    }
+
+    // Lint 48 (Ratchet: canonical non-creature subtype shadowed by playtest/Un-set creature vocab):
+    // Catches unqualified subtype references like "for each Locus you control" (Trenchpost,
+    // Cloudpost, Glimmerpost) lowering to a CreatureTypeId when the same token exists in
+    // EXTRA_CREATURE_SUBTYPES (e.g. Swarm of Locus).
+    let face_type_tokens: Vec<Vec<String>> = card
+        .faces
+        .iter()
+        .filter_map(|f| f.type_line.as_deref())
+        .map(|tl| {
+            tl.to_ascii_lowercase()
+                .split(|c: char| !c.is_ascii_alphanumeric() && c != '-' && c != '\'')
+                .filter(|w| !w.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .collect();
+    let shadowed_noncreature_subtype =
+        vocabulary
+            .members()
+            .iter()
+            .enumerate()
+            .find_map(|(ord, label)| {
+                let lower = label.to_ascii_lowercase();
+                let is_canonical_noncreature = matches!(
+                    lower.as_str(),
+                    "plains"
+                        | "island"
+                        | "swamp"
+                        | "mountain"
+                        | "forest"
+                        | "desert"
+                        | "dimension"
+                        | "gate"
+                        | "lair"
+                        | "locus"
+                        | "mine"
+                        | "power-plant"
+                        | "sphere"
+                        | "tower"
+                        | "urza's"
+                        | "cave"
+                        | "town"
+                        | "planet"
+                        | "attraction"
+                        | "blood"
+                        | "bobblehead"
+                        | "book"
+                        | "clue"
+                        | "communicator"
+                        | "contraption"
+                        | "equipment"
+                        | "food"
+                        | "fortification"
+                        | "gold"
+                        | "incubator"
+                        | "junk"
+                        | "lander"
+                        | "map"
+                        | "mutagen"
+                        | "powerstone"
+                        | "shard"
+                        | "spacecraft"
+                        | "treasure"
+                        | "vehicle"
+                        | "aura"
+                        | "background"
+                        | "plan"
+                        | "cartouche"
+                        | "case"
+                        | "class"
+                        | "curse"
+                        | "role"
+                        | "room"
+                        | "rune"
+                        | "saga"
+                        | "shrine"
+                        | "adventure"
+                        | "arcane"
+                        | "lesson"
+                        | "trap"
+                        | "omen"
+                )
+                    || spellwake_engine::program::PlaneswalkerSubtype::ALL
+                        .iter()
+                        .any(|pw| pw.label().eq_ignore_ascii_case(&lower));
+                if !is_canonical_noncreature {
+                    return None;
+                }
+                // Skip genuine playtest/Un-set creatures that intentionally carry that creature subtype
+                // on the same face (e.g. Swarm of Locus: "Creature — Insect Locus") or explicitly say
+                // "<sub_lower> creature".
+                let is_creature_face_with_sub = face_type_tokens.iter().any(|tokens| {
+                    tokens.iter().any(|t| t == "creature" || t == "kindred")
+                        && tokens.iter().any(|t| t == &lower)
+                });
+                let mentions_as_creature = oracle_clean_lower
+                    .contains(&format!("{lower} creature"))
+                    || oracle_clean_lower.contains(&format!("{lower} creatures"));
+                if is_creature_face_with_sub || mentions_as_creature {
+                    return None;
+                }
+                let needle = format!("CreatureTypeId {{ ordinal: {ord} }}");
+                if dbg.contains(&needle) {
+                    Some((label.as_str(), ord))
+                } else {
+                    None
+                }
+            });
+    if let Some((label, ord)) = shadowed_noncreature_subtype {
+        hits.push(LintHit {
+            bug_tag: "noncreature_subtype_shadowed_by_creature_vocab",
+            summary: format!(
+                "Canonical non-creature subtype '{label}' lowered as CreatureTypeId {{ ordinal: {ord} }} instead of its non-creature subtype."
+            ),
+            ir_clue: format!("CreatureTypeId {{ ordinal: {ord} }} for '{label}'"),
+        });
+    }
+
+    // Lint 49 (Ratchet: Beseech the Mirror class — ImmediateCast followed by WasCast):
+    // When a spell/ability lets you optionally cast a card via `ImmediateCast` and then tests
+    // "If you don't cast it this way" / "If that card isn't cast", testing `WasCast`
+    // checks whether the resolving spell itself was cast rather than whether `ImmediateCast`
+    // actually cast the inner card.
+    let cast_followed_by_source_was_cast = body_slices.iter().any(|insns| {
+        insns.windows(2).any(|w| {
+            matches!(
+                &w[0],
+                Instruction::StackOp(spec)
+                    if matches!(
+                        spec.op,
+                        spellwake_engine::toolbox::StackOpKind::ImmediateCast(_)
+                    )
+            ) && matches!(
+                &w[1],
+                Instruction::BranchCondition { condition, .. }
+                    if format!("{condition:?}").contains("WasCast")
+            )
+        })
+    });
+    if cast_followed_by_source_was_cast {
+        hits.push(LintHit {
+            bug_tag: "immediate_cast_followed_by_source_was_cast",
+            summary: "StackOp(ImmediateCast) is immediately followed by a BranchCondition testing WasCast instead of the ImmediateCast's bind_succeeded binding.".to_owned(),
+            ir_clue: "ImmediateCast followed by BranchCondition(WasCast)".to_owned(),
+        });
+    }
+
+    // Lint 50 (Ratchet: Yawgmoth's Will / Gaea's Will class — OptionalSequence wrapping PlayPermission):
+    // A duration-scoped `PlayPermission` is already permissive ("you may play ..."); wrapping it
+    // in `OptionalSequence { instructions: 1 }` forces an unnecessary yes/no prompt on resolution.
+    let optional_wraps_play_perm = body_slices.iter().any(|insns| {
+        insns.windows(2).any(|w| {
+            matches!(
+                &w[0],
+                Instruction::OptionalSequence {
+                    instructions: 1,
+                    ..
+                }
+            ) && matches!(
+                &w[1],
+                Instruction::ApplyContinuous(spec)
+                    if matches!(
+                        spec.payload,
+                        spellwake_engine::toolbox::ContinuousPayload::PlayPermission { .. }
+                    )
+            )
+        })
+    });
+    if optional_wraps_play_perm {
+        hits.push(LintHit {
+            bug_tag: "optional_sequence_wrapping_play_permission",
+            summary: "OptionalSequence { instructions: 1 } wraps a duration-scoped PlayPermission, forcing a redundant yes/no prompt on resolution.".to_owned(),
+            ir_clue: "OptionalSequence { instructions: 1 } before ApplyContinuous(PlayPermission)".to_owned(),
+        });
+    }
+
+    // Lint 51 (Ratchet: Valgavoth class — "play/cast cards exiled with ~" missing linked_to_source):
+    // Cards granting static permission to play/cast cards exiled with self must set
+    // `linked_to_source: true` so unrelated cards in exile are not playable.
+    if (oracle_clean_lower.contains("may play cards exiled with")
+        || oracle_clean_lower.contains("may cast spells from among cards exiled with")
+        || oracle_clean_lower
+            .contains("may play lands and cast spells from among cards exiled with"))
+        && !oracle_clean_lower.contains("counter on it")
+        && !oracle_clean_lower.contains("counters on them")
+    {
+        let exile_perm_unlinked = program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                matches!(
+                    ab,
+                    spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                        permission:
+                            spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec),
+                        ..
+                    } if spec
+                        .zones
+                        .contains(&spellwake_engine::characteristics::CastPermissionZone::Exile)
+                        && !spec.linked_to_source
+                )
+            });
+        if exile_perm_unlinked {
+            hits.push(LintHit {
+                bug_tag: "exiled_with_self_missing_linked_to_source",
+                summary: "Static exile cast/play permission for 'cards exiled with ~' has linked_to_source: false, allowing unrelated cards in exile to be played.".to_owned(),
+                ir_clue: "ZoneCastExt { zones: [Exile], linked_to_source: false }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 52 (Ratchet: The Darkness Crystal class — targeting "card exiled with ~" in wrong zone):
+    // Targeting a card exiled with self must use `TargetZone::Exile`, never Battlefield or Graveyard.
+    if oracle_clean_lower.contains("target creature card exiled with")
+        || oracle_clean_lower.contains("target card exiled with")
+        || oracle_clean_lower.contains("target nonland card exiled with")
+        || oracle_clean_lower.contains("target permanent card exiled with")
+    {
+        let all_bodies = program
+            .activated
+            .iter()
+            .map(|a| &a.body)
+            .chain(program.triggered.iter().map(|t| &t.body))
+            .chain(match &program.kind {
+                spellwake_engine::program::ProgramKind::Spell(s) => Some(&s.body),
+                _ => None,
+            });
+        let wrong_exile_target = all_bodies.into_iter().any(|body| {
+            let tdbg = format!("{:?}", body.target);
+            (tdbg.contains("EXILED_WITH_SELF") || tdbg.contains("LinkedExile"))
+                && !tdbg.contains("zone: Exile")
+                && (tdbg.contains("zone: Battlefield") || tdbg.contains("Graveyard"))
+        });
+        if wrong_exile_target {
+            hits.push(LintHit {
+                bug_tag: "exiled_with_self_target_wrong_zone",
+                summary: "Target for 'card exiled with ~' lowered to Battlefield/Graveyard instead of TargetZone::Exile.".to_owned(),
+                ir_clue: "BodyTarget with EXILED_WITH_SELF/LinkedExile in non-Exile zone".to_owned(),
+            });
+        }
+    }
+
+    // Lint 53 (Ratchet: Leyline of the Void / Dauthi Voidwalker / Valgavoth class):
+    // "If a card would be put into ... graveyard from anywhere, exile it instead" applies only to
+    // cards (`ZoneObjectKind::Card`), NOT tokens (`Either`), so creature tokens still trigger dies.
+    if (oracle_clean_lower.contains("if a card would be put into")
+        || oracle_clean_lower.contains("if a card you don't own would be put into")
+        || oracle_clean_lower.contains("if a card an opponent owns would be put into"))
+        && oracle_clean_lower.contains("graveyard")
+        && oracle_clean_lower.contains("exile it instead")
+        && !oracle_clean_lower.contains("card or token")
+    {
+        let card_gy_uses_either = program.zone_replacements.iter().any(|zr| {
+            zr.destination == spellwake_engine::program::PublicZoneDestination::Graveyard
+                && zr.replace_with == spellwake_engine::program::PublicZoneDestination::Exile
+                && zr.objects == spellwake_engine::program::ZoneObjectKind::Either
+        });
+        if card_gy_uses_either {
+            hits.push(LintHit {
+                bug_tag: "zone_replacement_card_uses_either",
+                summary: "Graveyard-to-exile replacement says 'If a card would be put into a graveyard' but lowered with objects: Either instead of Card (incorrectly exiling tokens).".to_owned(),
+                ir_clue: "ZoneReplacementAbility { objects: Either } for 'if a card'".to_owned(),
+            });
+        }
+    }
+
+    // Lint 54 (Ratchet: Lathril, Blade of the Elves class — `{T}, Tap N untapped <X>` missing exclude_source):
+    // When an activated ability requires both `{T}` and tapping N untapped permanents, tapping the
+    // source itself must not double-count toward the N permanents (`exclude_source: true`).
+    let tap_self_and_others_missing_exclude = program.activated.iter().any(|ab| {
+        matches!(
+            ab.source_cost,
+            spellwake_engine::activated::SourceCost::TapPermanents {
+                tap_source: true,
+                exclude_source: false,
+                ..
+            }
+        )
+    });
+    if tap_self_and_others_missing_exclude {
+        hits.push(LintHit {
+            bug_tag: "tap_permanents_tap_source_missing_exclude_source",
+            summary: "Activated ability costs both {T} and TapPermanents, but TapPermanents has exclude_source: false (allowing the source to double-count for both).".to_owned(),
+            ir_clue: "cost.tap: true with SourceCost::TapPermanents { exclude_source: false }".to_owned(),
+        });
+    }
+
+    // Lint 55 (Ratchet: Utopia Sprawl class — Aura "Whenever enchanted <X> is tapped for mana" missing attached_host):
+    let is_aura = card
+        .faces
+        .iter()
+        .filter_map(|f| f.type_line.as_deref())
+        .any(|tl| tl.to_ascii_lowercase().contains("aura"));
+    if is_aura
+        && oracle_clean_lower.contains("whenever enchanted ")
+        && oracle_clean_lower.contains("is tapped for mana")
+    {
+        let bad_aura_mana_trig = program.triggered.iter().any(|t| match &t.condition.event {
+            spellwake_engine::program::TriggerEvent::PlayerAction {
+                action:
+                    spellwake_engine::program::PlayerTriggerAction::PermanentTappedForMana(filter),
+                ..
+            }
+            | spellwake_engine::program::TriggerEvent::ScopedPlayerAction {
+                action:
+                    spellwake_engine::program::PlayerTriggerAction::PermanentTappedForMana(filter),
+                ..
+            } => {
+                let fdbg = format!("{filter:?}");
+                !fdbg.contains("AttachedToSelf")
+                    && !fdbg.contains("AttachedToSource")
+                    && !fdbg.contains("attached_host: Some(")
+            }
+            _ => false,
+        });
+        if bad_aura_mana_trig {
+            hits.push(LintHit {
+                bug_tag: "permanent_tapped_for_mana_aura_missing_attached",
+                summary: "Aura trigger 'Whenever enchanted <X> is tapped for mana' lowered PermanentTappedForMana without an attached_host / AttachedToSelf filter.".to_owned(),
+                ir_clue: "PermanentTappedForMana missing AttachedToSelf on Aura".to_owned(),
+            });
+        }
+    }
+
+    // Lint 56 (Ratchet: Valgavoth class — Ward multi-permanent sacrifice missing require_exact_min):
+    if oracle_clean_lower.contains("ward—sacrifice ")
+        && !oracle_clean_lower.contains("ward—sacrifice a ")
+        && !oracle_clean_lower.contains("ward—sacrifice an ")
+        && !oracle_clean_lower.contains("ward—sacrifice one ")
+        && dbg.contains("require_exact_min: false")
+    {
+        let ward_bad_sac = program.triggered.iter().any(|t| {
+            let ev_dbg = format!("{:?}", t.condition.event);
+            let body_dbg = format!("{:?}", t.body.instructions);
+            ev_dbg.contains("BecomesTarget")
+                && body_dbg.contains("require_exact_min: false")
+                && body_dbg.contains("semantics: Sacrifice")
+        });
+        if ward_bad_sac {
+            hits.push(LintHit {
+                bug_tag: "ward_multi_sacrifice_missing_require_exact_min",
+                summary: "Ward with multi-permanent sacrifice lowered with require_exact_min: false, allowing opponents to pay Ward by sacrificing fewer permanents than required.".to_owned(),
+                ir_clue: "Ward sacrifice prompt with require_exact_min: false".to_owned(),
+            });
+        }
+    }
+
+    // Lint 57 (Ratchet: Terrasymbiosis / Exemplar of Light class):
+    // "Whenever you put one or more ... counters on" must set `by_controller_only: true`.
+    if (oracle_clean_lower.contains("whenever you put one or more")
+        || oracle_clean_lower.contains("whenever you put a "))
+        && oracle_clean_lower.contains("counter")
+    {
+        let bad_counter_trig = program.triggered.iter().any(|t| {
+            matches!(
+                &t.condition.event,
+                spellwake_engine::program::TriggerEvent::CountersChanged {
+                    kind: spellwake_engine::program::CounterTriggerKind::PlusOnePlaced {
+                        by_controller_only: false,
+                    },
+                    ..
+                }
+            )
+        });
+        if bad_counter_trig {
+            hits.push(LintHit {
+                bug_tag: "counters_changed_you_put_missing_by_controller_only",
+                summary: "Trigger says 'Whenever you put ... counter(s)' but lowered CountersChanged with by_controller_only: false.".to_owned(),
+                ir_clue: "CountersChanged { kind: PlusOnePlaced { by_controller_only: false } }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 58 (Ratchet: Six class — "nonland permanent cards" in graveyard/exile with empty any_types):
+    if oracle_clean_lower.contains("nonland permanent cards") {
+        let nonland_perm_allows_instants = program
+            .continuous
+            .iter()
+            .chain(program.additional_battlefield_abilities.iter())
+            .any(|ab| {
+                let spellwake_engine::characteristics::StaticContinuousAbility::CastPermission {
+                    permission,
+                    ..
+                } = ab
+                else {
+                    return false;
+                };
+                let sel = match permission {
+                    spellwake_engine::characteristics::CastPermissionRule::ZoneCastExt(spec) => {
+                        &spec.filter
+                    }
+                    spellwake_engine::characteristics::CastPermissionRule::GraveyardMatching {
+                        filter,
+                        ..
+                    } => filter,
+                    _ => return false,
+                };
+                let clause_is_untyped_nonland = |c: &spellwake_engine::program::ObjectClause| {
+                    c.any_types == spellwake_engine::program::CardTypeMask::EMPTY
+                        && c.required_types == spellwake_engine::program::CardTypeMask::EMPTY
+                        && c.forbidden_types
+                            .intersects(spellwake_engine::program::CardTypeMask::LAND)
+                };
+                match sel.as_ref() {
+                    spellwake_engine::program::ObjectFilter::Clause(c) => {
+                        clause_is_untyped_nonland(c)
+                    }
+                    spellwake_engine::program::ObjectFilter::Either(a, b) => {
+                        clause_is_untyped_nonland(a) || clause_is_untyped_nonland(b)
+                    }
+                    spellwake_engine::program::ObjectFilter::AnyOf { clauses, len } => clauses
+                        .iter()
+                        .take(usize::from(*len))
+                        .any(clause_is_untyped_nonland),
+                }
+            });
+        if nonland_perm_allows_instants {
+            hits.push(LintHit {
+                bug_tag: "nonland_permanent_selector_empty_any_types",
+                summary: "Non-battlefield 'nonland permanent cards' cast permission lowered with empty any_types and forbidden Land, erroneously allowing instants and sorceries.".to_owned(),
+                ir_clue: "CastPermission PermanentSelector { any_types: {}, forbidden_types: {Land} }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 59 (Ratchet: Karn / Tezzeret CR 205.1b class — "becomes an artifact creature" drops prior types):
+    if oracle_clean_lower.contains("becomes an artifact creature")
+        && !oracle_clean_lower.contains("loses all other card types")
+        && !oracle_clean_lower.contains("and is no longer")
+    {
+        let bad_cr205_1b = body_slices.iter().any(|insns| {
+            insns.iter().any(|ins| {
+                if let Instruction::ApplyContinuous(spec) = ins
+                    && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) =
+                        &spec.payload
+                {
+                    parts.0.iter().any(|p| {
+                        let base = match p {
+                            spellwake_engine::characteristics::ResolvedPartSpec::Type(t)
+                            | spellwake_engine::characteristics::ResolvedPartSpec::TypeWithSubtypes {
+                                base: t,
+                                ..
+                            } => t,
+                            _ => return false,
+                        };
+                        matches!(
+                            &base.types,
+                            spellwake_engine::characteristics::TypeOperation::Set(types)
+                                if types.contains(&spellwake_engine::program::CardType::Artifact)
+                                    && types.contains(&spellwake_engine::program::CardType::Creature)
+                        )
+                    })
+                } else {
+                    false
+                }
+            })
+        });
+        if bad_cr205_1b {
+            hits.push(LintHit {
+                bug_tag: "artifact_creature_set_type_violates_cr205_1b",
+                summary: "'becomes an artifact creature' lowered with TypeOperation::Set({Artifact, Creature}), violating CR 205.1b (artifact creatures retain prior types and subtypes like Land).".to_owned(),
+                ir_clue: "TypeOperation::Set({Artifact, Creature}) on 'becomes an artifact creature'".to_owned(),
+            });
+        }
+    }
+
+    // Lint 60 (Ratchet: Necropotence class — face-down exile leaks viewer: Some(Controller) without look/play text):
+    if oracle_clean_lower.contains("exile")
+        && oracle_clean_lower.contains("face down")
+        && !oracle_clean_lower.contains("look at")
+        && !oracle_clean_lower.contains("may look")
+        && !oracle_clean_lower.contains("you may play")
+        && !oracle_clean_lower.contains("you may cast")
+        && !oracle_clean_lower.contains("plot")
+        && !oracle_clean_lower.contains("foretell")
+        && !oracle_clean_lower.contains("hideaway")
+    {
+        let leaked_viewer = body_slices.iter().any(|insns| {
+            insns.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::Exile {
+                                face_down: true,
+                                viewer: Some(
+                                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                                        spellwake_engine::program::ResolvingPlayer::Controller
+                                    )
+                                ),
+                                ..
+                            }
+                        )
+                )
+            })
+        });
+        if leaked_viewer {
+            hits.push(LintHit {
+                bug_tag: "face_down_exile_viewer_without_look_permission",
+                summary: "Face-down exile sets viewer: Some(Resolving(Controller)) despite Oracle text granting no permission to look at or play the exiled card.".to_owned(),
+                ir_clue: "ZoneDest::Exile { face_down: true, viewer: Some(Resolving(Controller)) }".to_owned(),
+            });
+        }
+    }
+
+    // Lint 61 (Ratchet: Oko, Thief of Crowns CR 611.2a class — "loses all abilities and becomes" without duration lowered as UntilEndOfTurn):
+    if oracle_clean_lower.contains("loses all abilities and becomes")
+        && !oracle_clean_lower.contains("until end of turn")
+        && !oracle_clean_lower.contains("until your next turn")
+        && !oracle_clean_lower.contains("for as long as")
+        && !oracle_clean_lower.contains("this turn")
+    {
+        let wrong_eot = body_slices.iter().any(|insns| {
+            insns.iter().any(|ins| {
+                if let Instruction::ApplyContinuous(spec) = ins
+                    && matches!(
+                        spec.duration,
+                        spellwake_engine::characteristics::ResolvedDuration::UntilEndOfTurn
+                    )
+                    && let spellwake_engine::toolbox::ContinuousPayload::ResolvedParts(parts) =
+                        &spec.payload
+                {
+                    parts.0.iter().any(|p| {
+                        matches!(
+                            p,
+                            spellwake_engine::characteristics::ResolvedPartSpec::Abilities(
+                                spellwake_engine::characteristics::AbilityChange {
+                                    removal: Some(
+                                        spellwake_engine::characteristics::AbilityRemoval::All
+                                    ),
+                                    ..
+                                }
+                            )
+                        )
+                    })
+                } else {
+                    false
+                }
+            })
+        });
+        if wrong_eot {
+            hits.push(LintHit {
+                bug_tag: "loses_all_abilities_without_eot_has_eot_duration",
+                summary: "'loses all abilities and becomes' with no stated duration lowered with UntilEndOfTurn instead of CR 611.2a Permanent/NoStatedDuration.".to_owned(),
+                ir_clue: "AbilityRemoval::All with ResolvedDuration::UntilEndOfTurn without duration text".to_owned(),
+            });
+        }
+    }
+
+    // Lint 62 (Ratchet: Emrakul, the Promised End CR 500.7 class — ControlPlayerTurn + delayed EndStep TakeExtraTurn):
+    let emrakul_delayed_extra_turn = body_slices.iter().any(|insns| {
+        let mut has_ctrl_no_extra = false;
+        let mut has_delayed_extra = false;
+        for ins in *insns {
+            if let Instruction::MutatePlayer(spec) = ins
+                && matches!(
+                    spec.op,
+                    spellwake_engine::toolbox::PlayerMutation::TurnFlow(
+                        spellwake_engine::toolbox::TurnFlowOp::ControlPlayerTurn {
+                            scope: spellwake_engine::toolbox::TurnControlScope::NextTurn,
+                            extra_turn_after: false,
+                            ..
+                        }
+                    )
+                )
+            {
+                has_ctrl_no_extra = true;
+            }
+            if let Instruction::ScheduleDelayedStepTrigger { body, .. } = ins
+                && format!("{:?}", body.instructions).contains("TakeExtraTurn")
+            {
+                has_delayed_extra = true;
+            }
+        }
+        has_ctrl_no_extra && has_delayed_extra
+    });
+    if emrakul_delayed_extra_turn {
+        hits.push(LintHit {
+            bug_tag: "control_next_turn_extra_turn_uses_delayed_trigger",
+            summary: "ControlPlayerTurn(NextTurn) followed by ScheduleDelayedStepTrigger(TakeExtraTurn) instead of extra_turn_after: true (CR 500.7).".to_owned(),
+            ir_clue: "ControlPlayerTurn { extra_turn_after: false } + ScheduleDelayedStepTrigger(TakeExtraTurn)".to_owned(),
+        });
+    }
+
+    // Lint 63 (Ratchet: CR 702.176a Impending class — noncreature static & end-step time-counter
+    // removal must check SourceStateExpr::ImpendingPaid, not merely time counters >= 1):
+    let impending_missing_guard = all_programs.iter().any(|p| {
+        if !matches!(
+            p.conditional_cost,
+            Some(spellwake_engine::program::ConditionalCastCost::Impending { .. })
+        ) {
+            return false;
+        }
+        fn cond_checks_impending_paid(cond: &spellwake_engine::toolbox::ConditionExpr) -> bool {
+            use spellwake_engine::program::{SourceStateExpr, ValueExpr};
+            use spellwake_engine::toolbox::ConditionExpr;
+            match cond {
+                ConditionExpr::And(items) | ConditionExpr::Or(items) => {
+                    items.iter().any(cond_checks_impending_paid)
+                }
+                ConditionExpr::Not(inner) => cond_checks_impending_paid(inner),
+                ConditionExpr::Compare { left, right, .. } => {
+                    matches!(
+                        left.as_ref(),
+                        ValueExpr::SourceState(SourceStateExpr::ImpendingPaid)
+                    ) || matches!(
+                        right.as_ref(),
+                        ValueExpr::SourceState(SourceStateExpr::ImpendingPaid)
+                    )
+                }
+                _ => false,
+            }
+        }
+        let has_guarded_static = p
+            .continuous
+            .iter()
+            .chain(p.additional_battlefield_abilities.iter())
+            .any(|sa| {
+                matches!(
+                    sa,
+                    spellwake_engine::characteristics::StaticContinuousAbility::Battlefield {
+                        selector,
+                        ..
+                    } if selector
+                        .source_condition
+                        .as_ref()
+                        .is_some_and(cond_checks_impending_paid)
+                )
+            });
+        let has_guarded_trigger = p.triggered.iter().any(|tr| {
+            tr.condition
+                .intervening_if
+                .as_ref()
+                .is_some_and(cond_checks_impending_paid)
+        });
+        !has_guarded_static || !has_guarded_trigger
+    });
+    if impending_missing_guard {
+        hits.push(LintHit {
+            bug_tag: "impending_missing_paid_guard",
+            summary: "Impending permanent static or end-step trigger omits SourceStateExpr::ImpendingPaid (CR 702.176a).".to_owned(),
+            ir_clue: "ConditionalCastCost::Impending without SourceStateExpr::ImpendingPaid guard".to_owned(),
+        });
+    }
+
+    // Lint 64 (Ratchet: CR 119.7 Reverse the Sands class — LifeOp::RedistributeTotals must pair
+    // with ChoiceCategory::LifeRedistribution so forbidden life gains/losses are rejected):
+    let unguarded_redistribution = body_slices.iter().any(|insns| {
+        insns.iter().any(|ins| {
+            if let Instruction::AdjustLife(spec) = ins
+                && let spellwake_engine::toolbox::LifeOp::RedistributeTotals { assignment } =
+                    spec.op
+            {
+                !insns.iter().any(|other| {
+                    matches!(
+                        other,
+                        Instruction::PromptChoice(p)
+                            if p.bind_to == assignment
+                                && p.category == spellwake_engine::toolbox::ChoiceCategory::LifeRedistribution
+                    )
+                })
+            } else {
+                false
+            }
+        })
+    });
+    if unguarded_redistribution {
+        hits.push(LintHit {
+            bug_tag: "redistribute_life_totals_missing_category",
+            summary: "LifeOp::RedistributeTotals paired with non-LifeRedistribution PromptChoice (CR 119.7).".to_owned(),
+            ir_clue: "LifeOp::RedistributeTotals without ChoiceCategory::LifeRedistribution".to_owned(),
+        });
+    }
+
     hits
+}
+
+#[derive(Serialize)]
+struct IrDumpEntry {
+    oracle_id: String,
+    name: String,
+    tier: ComplexityTier,
+    formats: Vec<String>,
+    faces: Vec<ManifestFace>,
+    ir_debug: String,
 }
 
 fn run_triage(
@@ -894,6 +2148,7 @@ fn run_triage(
     vocab_path: &Path,
     out_dir: &Path,
     filter: BucketFilter,
+    dump_ir: bool,
 ) -> Result<ExitCode, String> {
     let started = Instant::now();
     let vocabulary = load_creature_vocabulary(vocab_path)?;
@@ -996,6 +2251,7 @@ fn run_triage(
     let manifest_path = out_dir.join("manifest.jsonl");
     let static_bugs_path = out_dir.join("static-bugs.jsonl");
     let summary_path = out_dir.join("triage-summary.json");
+    let ir_dump_path = out_dir.join("ir-dump.jsonl");
 
     let mut manifest_writer = BufWriter::new(
         File::create(&manifest_path)
@@ -1005,6 +2261,13 @@ fn run_triage(
         File::create(&static_bugs_path)
             .map_err(|e| format!("failed to create {}: {e}", static_bugs_path.display()))?,
     );
+    let mut ir_dump_writer = if dump_ir {
+        Some(BufWriter::new(File::create(&ir_dump_path).map_err(
+            |e| format!("failed to create {}: {e}", ir_dump_path.display()),
+        )?))
+    } else {
+        None
+    };
 
     let mut summary = TriageSummary {
         compiler_revision: SUPPORT_COMPILER_REVISION.to_owned(),
@@ -1012,6 +2275,8 @@ fn run_triage(
         total_unique_selected: inventory.cards.len(),
         ..TriageSummary::default()
     };
+
+    let mut nonland_names = None;
 
     for (idx, card) in inventory.cards.iter().enumerate() {
         let oracle_id = card_oracle_key(card);
@@ -1022,22 +2287,20 @@ fn run_triage(
             *summary.by_format.entry(fmt.clone()).or_insert(0) += 1;
         }
 
-        let compile_res: Result<Program, String> = compile_v2_with_reason(card, &vocabulary)
-            .map_err(|e| format!("{e:?}"))
-            .and_then(|program| {
-                program
-                    .validate(&vocabulary)
-                    .map(|()| program)
-                    .map_err(|e| format!("validate: {e:?}"))
-            });
+        let compile_res: Result<Box<Program>, String> =
+            compile_card_program_for_audit(card, &inventory, &vocabulary, &mut nonland_names);
 
         let mut static_lints: BTreeSet<String> = BTreeSet::new();
+        let mut ir_dbg_for_dump: Option<String> = None;
         let (stage2_ok, stage2_error, tier, lint_hits) = match compile_res {
             Ok(program) => {
                 summary.stage2_ok += 1;
                 let dbg = format!("{program:?}");
                 let tier = classify_complexity(card, Some(&dbg));
-                let hits = run_static_ir_lints(card, &program, &dbg);
+                let hits = run_static_ir_lints(card, &program, &dbg, &vocabulary);
+                if dump_ir {
+                    ir_dbg_for_dump = Some(dbg);
+                }
                 (true, None, tier, hits)
             }
             Err(err_str) => {
@@ -1092,6 +2355,33 @@ fn run_triage(
                 .map_err(|e| format!("failed to write newline: {e}"))?;
         }
 
+        let manifest_faces: Vec<ManifestFace> = card
+            .faces
+            .iter()
+            .map(|f| ManifestFace {
+                name: f.name.clone(),
+                mana_cost: f.mana_cost.clone(),
+                type_line: f.type_line.clone(),
+                power: f.power.clone(),
+                toughness: f.toughness.clone(),
+                oracle_text: f.oracle_text.clone(),
+            })
+            .collect();
+        if let (Some(writer), Some(ir_debug)) = (&mut ir_dump_writer, ir_dbg_for_dump) {
+            let dump_rec = IrDumpEntry {
+                oracle_id: oracle_id.clone(),
+                name: card.name.clone(),
+                tier,
+                formats: formats.clone(),
+                faces: manifest_faces.clone(),
+                ir_debug,
+            };
+            serde_json::to_writer(&mut *writer, &dump_rec)
+                .map_err(|e| format!("failed to write ir dump entry: {e}"))?;
+            writer
+                .write_all(b"\n")
+                .map_err(|e| format!("failed to write newline: {e}"))?;
+        }
         let entry = ManifestEntry {
             oracle_id,
             name: card.name.clone(),
@@ -1103,18 +2393,7 @@ fn run_triage(
             stage2_ok,
             stage2_error,
             static_lints: static_lints.into_iter().collect(),
-            faces: card
-                .faces
-                .iter()
-                .map(|f| ManifestFace {
-                    name: f.name.clone(),
-                    mana_cost: f.mana_cost.clone(),
-                    type_line: f.type_line.clone(),
-                    power: f.power.clone(),
-                    toughness: f.toughness.clone(),
-                    oracle_text: f.oracle_text.clone(),
-                })
-                .collect(),
+            faces: manifest_faces,
         };
         serde_json::to_writer(&mut manifest_writer, &entry)
             .map_err(|e| format!("failed to write manifest entry: {e}"))?;
@@ -1129,6 +2408,11 @@ fn run_triage(
     static_bugs_writer
         .flush()
         .map_err(|e| format!("failed to flush static bugs: {e}"))?;
+    if let Some(writer) = &mut ir_dump_writer {
+        writer
+            .flush()
+            .map_err(|e| format!("failed to flush ir dump: {e}"))?;
+    }
 
     summary.elapsed_secs = started.elapsed().as_secs_f64();
     let summary_json = serde_json::to_string_pretty(&summary)
@@ -1140,11 +2424,12 @@ fn run_triage(
     Ok(ExitCode::SUCCESS)
 }
 
-fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter), String> {
+fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter, bool), String> {
     let mut snapshot: Option<PathBuf> = None;
     let mut vocab: Option<PathBuf> = None;
     let mut out_dir = PathBuf::from("work/stage3-audit");
     let mut filter = BucketFilter::CollectibleOnly;
+    let mut dump_ir = false;
 
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -1182,9 +2467,12 @@ fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter), String> {
                     }
                 };
             }
+            "--dump-ir" => {
+                dump_ir = true;
+            }
             "-h" | "--help" => {
                 eprintln!(
-                    "Usage: spellwake-stage3-triage --snapshot <cards.jsonl[.gz]> --vocab <vocab.json> [--out-dir work/stage3-audit] [--bucket collectible|engine|in-game-only]"
+                    "Usage: spellwake-stage3-triage --snapshot <cards.jsonl[.gz]> --vocab <vocab.json> [--out-dir work/stage3-audit] [--bucket collectible|engine|in-game-only] [--dump-ir]"
                 );
                 std::process::exit(0);
             }
@@ -1194,11 +2482,11 @@ fn parse_args() -> Result<(PathBuf, PathBuf, PathBuf, BucketFilter), String> {
 
     let snapshot = snapshot.ok_or_else(|| "--snapshot is required".to_owned())?;
     let vocab = vocab.ok_or_else(|| "--vocab is required".to_owned())?;
-    Ok((snapshot, vocab, out_dir, filter))
+    Ok((snapshot, vocab, out_dir, filter, dump_ir))
 }
 
 fn main() -> ExitCode {
-    let (snapshot, vocab, out_dir, filter) = match parse_args() {
+    let (snapshot, vocab, out_dir, filter, dump_ir) = match parse_args() {
         Ok(parsed) => parsed,
         Err(err) => {
             eprintln!("error: {err}");
@@ -1211,7 +2499,7 @@ fn main() -> ExitCode {
     let handle = std::thread::Builder::new()
         .name("stage3-triage".to_owned())
         .stack_size(64 * 1024 * 1024)
-        .spawn(move || run_triage(&snapshot, &vocab, &out_dir, filter));
+        .spawn(move || run_triage(&snapshot, &vocab, &out_dir, filter, dump_ir));
 
     match handle {
         Ok(join) => match join.join() {

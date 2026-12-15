@@ -14,7 +14,7 @@ import {
   type SealedProductModelKind,
   type SealedProductSkin,
 } from "@spellwake/sealed-products";
-import { inferPackTier } from "@spellwake/booster-pack";
+import { inferPackTier, localPrintFonts } from "@spellwake/booster-pack";
 import { useAccount } from "../../auth/AccountProvider";
 import { ownerBearer } from "../../data/account";
 import { stripLeadingSetName } from "../../data/sealed-product-name";
@@ -47,6 +47,7 @@ export function buildSealedProductSkin(options: {
   artUrl?: string | null;
   secondaryArtUrl?: string | null;
   commanderCardUrl?: string | null;
+  revealedCardUrls?: readonly string[];
   dropCardUrls?: readonly string[];
   packCount?: number | null;
   hideInnerBoosterPacks?: boolean;
@@ -67,8 +68,10 @@ export function buildSealedProductSkin(options: {
     diceId,
   } = options;
   const palette = paletteFor(setName);
-  const packTier = inferPackTier(title);
   const cleanProductLabel = stripLeadingSetName(setName, title).trim();
+  const packTier = setCode.toLowerCase() === "3ed"
+    ? "vintage"
+    : inferPackTier(cleanProductLabel || productLine.replaceAll("_", " "));
   const retailBadge =
     cleanProductLabel.length > 0 && cleanProductLabel.toLowerCase() !== setName.trim().toLowerCase()
       ? cleanProductLabel.toUpperCase()
@@ -85,6 +88,7 @@ export function buildSealedProductSkin(options: {
     ...(commanderCardUrl ? { commanderCardUrl } : {}),
     ...(dropCardUrls && dropCardUrls.length > 0 ? { dropCardUrls } : {}),
     symbolUrl,
+    ...(options.revealedCardUrls?.length ? { revealedCardUrls: options.revealedCardUrls } : {}),
     packTier,
     ...(productLine.includes("booster")
       ? { packThickness: defaultPackThicknessForProductLine(productLine) }
@@ -97,7 +101,7 @@ export function buildSealedProductSkin(options: {
 }
 
 /**
- * Glitch-free, viewport-lazy 3D still renderer for all 11 sealed Magic product-line
+ * Glitch-free, viewport-lazy 3D still renderer for all 16 sealed Magic product-line
  * models. Only renders once the card nears the viewport, uses each set's unique
  * palette + real Scryfall key art, and yields between WebGL jobs so the UI stays 60fps.
  */
@@ -169,10 +173,11 @@ export function SealedProductStill({
   // Closed-box grid stills (`openProgress = 0`) never show interior dice, so
   // omit user-equipped `diceId` to maximize shared server cache hits.
   const stillKey = [
-    "sealed-product-still-v7",
+    "sealed-product-still-v8-press",
+    localPrintFonts ? "study" : "release",
     modelKind,
     productLine,
-    setCode.toUpperCase(),
+    resolvedCode.toUpperCase(),
     setName,
     title,
     resolvedArtUrl ?? null,
@@ -197,7 +202,7 @@ export function SealedProductStill({
       const cachedBitmap = await readPersistedSealedStill(persistedKey, signal);
       if (cachedBitmap) return cachedBitmap;
 
-      const stillKeyHex = apiOrigin
+      const stillKeyHex = apiOrigin && !localPrintFonts
         ? await hashStillSignatureHex(persistedKey)
         : null;
       if (apiOrigin && stillKeyHex) {
@@ -218,7 +223,7 @@ export function SealedProductStill({
       const rendered = await renderSealedProductStill(
         modelKind,
         buildSealedProductSkin({
-          setCode,
+          setCode: resolvedCode,
           setName,
           title,
           productLine,

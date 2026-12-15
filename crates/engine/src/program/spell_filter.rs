@@ -291,7 +291,7 @@ pub enum SpellTargetShape {
     TargetingOnlySource,
     /// Targets at least one object matching [`SpellTargetObjectFilter`].
     TargetingObject(SpellTargetObjectFilter),
-    /// Targets only objects matching [`SpellTargetObjectFilter`] (and at least one target).
+    /// Targets only a single object matching [`SpellTargetObjectFilter`] (CR 115.9b, e.g. Precursor Golem).
     TargetingOnlyObject(SpellTargetObjectFilter),
     /// Targets a player matching `player` or an object matching `object` (optionally requiring a single target).
     TargetingPlayerOrObject {
@@ -331,6 +331,12 @@ pub struct SpellFilter {
     pub target_shape: SpellTargetShape,
     pub ordinal_this_turn: Option<NonZeroU32>,
     pub special: SpellSpecialFilter,
+    /// CR 707.12: Matches only physical cards cast as spells ("casts a card"),
+    /// excluding cast copies of cards (`StackKind::SpellCopy`).
+    pub card_only: bool,
+    /// When `include_abilities` is true on a spell-or-ability target (e.g. "target triggered
+    /// ability or colorless spell"), restrict ability targets to triggered abilities only.
+    pub triggered_only: bool,
 }
 
 impl SpellFilter {
@@ -343,6 +349,8 @@ impl SpellFilter {
             target_shape: SpellTargetShape::Any,
             ordinal_this_turn: None,
             special: SpellSpecialFilter::None,
+            card_only: false,
+            triggered_only: false,
         }
     }
 

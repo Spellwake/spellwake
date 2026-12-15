@@ -13,3 +13,7 @@ export {
 } from "./baked-pack";
 export { light, studioEnvironment } from "./pack-model";
 export type { PackPalette, PackPrint, PackTier } from "./pack-print";
+export { strike, pressPlates, disposeDie, dress, type Stock } from "./imprint";
+export { loadGrain } from "./baked-pack";
+export { loadPrintFonts, defaultCount } from "./wrapper";
+export { resolveAssetUrl, printEdition, type PrintEdition } from "./editions";

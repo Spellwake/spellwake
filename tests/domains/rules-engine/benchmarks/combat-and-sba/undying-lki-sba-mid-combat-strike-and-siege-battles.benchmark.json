@@ -3,8 +3,12 @@
   "id": "combat-and-sba/undying-lki-sba-mid-combat-strike-and-siege-battles",
   "title": "Undying LKI during simultaneous 0-toughness and counter-annihilation SBAs, mid-combat first/double strike removal and granting, and Siege battle trample non-overflow with Stifled defeat trigger",
   "category": "combat-and-sba",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

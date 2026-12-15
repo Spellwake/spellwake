@@ -16,13 +16,14 @@ import {
   ActionMenu,
   EmptyState,
   SelectMenu,
+  isLongOptionList,
   TextField,
 } from "@spellwake/ui";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
 import { Portrait } from "../../account/Portrait";
 import { usePublicPlayerIdentity } from "../../account/player-portrait";
 import { StageEmpty } from "../../components/StageEmpty";
-import { isLimitedFormat } from "../../data/formats";
+import { formatOption, isLimitedFormat } from "../../data/formats";
 import {
   formatMatchHistoryCsv,
   formatMatchHistoryJson,
@@ -539,10 +540,11 @@ export function HistoryPage({
       <div className={standingsCss.compactBar}>
         <SelectMenu
           label="Format"
+          searchable
           value={selectedFormat}
           options={[
             { value: "all", label: "All formats" },
-            ...formats.map((f) => ({ value: f.name, label: f.name })),
+            ...formats.map((f) => formatOption(f.name)),
           ]}
           onValueChange={setSelectedFormat}
         />
@@ -598,6 +600,7 @@ export function HistoryPage({
               <div className={h.selectWrap}>
                 <SelectMenu
                   label="Season"
+                  searchable={isLongOptionList(seasons.length)}
                   variant="toolbar"
                   value={selectedSeason}
                   options={[

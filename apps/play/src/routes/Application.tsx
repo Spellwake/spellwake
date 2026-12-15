@@ -1,4 +1,4 @@
-import { Suspense, lazy, type ReactElement } from "react";
+import { Suspense, lazy, useSyncExternalStore, type ReactElement } from "react";
 import {
   createBrowserRouter,
   Navigate,
@@ -97,6 +97,12 @@ const OnboardingRoute = lazy(() =>
 );
 const PatreonReturnRoute = lazy(() =>
   routeLoaders.patreonReturn().then((m) => ({ default: m.PatreonReturnRoute })),
+);
+const ModerationPage = lazy(() =>
+  routeLoaders.moderation().then((m) => ({ default: m.ModerationPage })),
+);
+const CrucibleFormatPage = lazy(() =>
+  routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
 );
 
 /** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
@@ -248,6 +254,7 @@ const router = createBrowserRouter(
         },
         { path: "league/standings", element: gated(<StandingsRoute />) },
         { path: "league/history", element: gated(<HistoryRoute />) },
+        { path: "moderation", element: gated(<ModerationPage />) },
         {
           path: "league/history/:matchId",
           handle: immersive,
@@ -261,6 +268,11 @@ const router = createBrowserRouter(
           path: "decks/:deckId",
           handle: entry,
           element: gated(<DeckBuilderRoute />),
+        },
+        {
+          path: "crucible",
+          handle: immersive,
+          element: lazyRoute(<CrucibleFormatPage />),
         },
         {
           path: "sign-in",
@@ -338,14 +350,22 @@ const router = createBrowserRouter(
  * Routes for the shared browser and Tauri application. The account provider
  * owns the one query cache, so a change of sign-in clears every owner's data.
  */
+function inTable() {
+  return /^\/(match|spectate|probe\/table)(\/|$)/.test(router.state.location.pathname);
+}
+
 export function Application(): ReactElement {
+  const table = useSyncExternalStore(router.subscribe, inTable);
   return (
     <AccountProvider>
       <DeletionRecovery />
       <NuqsAdapter>
         <RouterProvider router={router} />
       </NuqsAdapter>
-      <Toaster />
+      <Toaster
+        position={table ? "top-center" : "bottom-right"}
+        {...(table && { offset: { top: 96 }, mobileOffset: { top: 144 } })}
+      />
     </AccountProvider>
   );
 }

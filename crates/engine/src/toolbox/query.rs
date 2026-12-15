@@ -521,6 +521,10 @@ pub enum ObjectQuery {
     GrantingSource,
     /// Triggering subject object(s) of the resolving triggered ability.
     TriggerSubject,
+    /// Object targets of the spell whose cast caused the resolving `SpellCast` trigger
+    /// (e.g., Orvar: "Whenever you cast an instant or sorcery spell, if it targets one or more
+    /// other permanents you control, create a token that's a copy of one of those permanents").
+    TriggeringSpellTargets { filter: Option<Box<ObjectFilter>> },
     /// Permanent or player-attached host of the resolving source.
     AttachedHost,
     /// Objects moved by the preceding instruction in this resolution.
@@ -656,6 +660,7 @@ impl ObjectQuery {
             | Self::Source
             | Self::GrantingSource
             | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
             | Self::AttachedHost
             | Self::LastMoved
             | Self::LastFought
@@ -694,8 +699,9 @@ impl ObjectQuery {
                 zone.as_ref().is_some_and(QueryZone::uses_target)
                     || filter.as_deref().is_some_and(filter_uses_target)
             }
-            Self::StateTrackObjects { key, .. } => match &key.scope {
-                crate::toolbox::StateTrackScope::Global => false,
+            Self::StateTrackObjects { key, .. } => match key.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => false,
                 crate::toolbox::StateTrackScope::Player(sel) => sel.uses_target(),
                 crate::toolbox::StateTrackScope::Object(q) => q.uses_target(),
             },
@@ -788,6 +794,7 @@ impl ObjectQuery {
             | Self::Source
             | Self::GrantingSource
             | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
             | Self::AttachedHost
             | Self::LastMoved
             | Self::LastFought
@@ -849,8 +856,9 @@ impl ObjectQuery {
                 }
                 Ok(())
             }
-            Self::StateTrackObjects { key, .. } => match &key.scope {
-                crate::toolbox::StateTrackScope::Global => Ok(()),
+            Self::StateTrackObjects { key, .. } => match key.scope.unwrap_inner() {
+                crate::toolbox::StateTrackScope::Global
+                | crate::toolbox::StateTrackScope::ResolvingInstance { .. } => Ok(()),
                 crate::toolbox::StateTrackScope::Player(sel) => sel.validate_vocabulary(vocabulary),
                 crate::toolbox::StateTrackScope::Object(q) => q.validate_vocabulary(vocabulary),
             },
@@ -946,6 +954,7 @@ impl ObjectQuery {
             | Self::Source
             | Self::GrantingSource
             | Self::TriggerSubject
+            | Self::TriggeringSpellTargets { .. }
             | Self::AttachedHost
             | Self::LastMoved
             | Self::LastFought

@@ -79,7 +79,10 @@ pub enum ManaColorDomain {
     Among(Box<ObjectFilter>),
     ExiledWithSelf,
     OpponentsLandCouldProduce,
-    ProducedBySubject(Box<SubjectRef>),
+    ProducedBySubject {
+        subject: Box<SubjectRef>,
+        include_colorless: bool,
+    },
     /// Un-set (`The Big Top`): any color that appears on `player`'s specified garment.
     OnPlayerClothing {
         player: PlayerRef,
@@ -729,8 +732,11 @@ pub enum ObjectMutation {
         from: Box<SubjectRef>,
         to: Box<SubjectRef>,
         kind: CounterKind,
-        /// Number of counters to move, or `None` to move all matching counters.
+        /// Number of counters to move, or `None` to move all matching counters (or any number when `any_number` is true).
         count: Option<ValueExpr>,
+        /// True for "move any number of [kind] counters from X onto Y" (e.g. Forgotten Ancient, Bioshift).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        any_number: bool,
     },
     DistributeCounters {
         kind: CounterKind,
@@ -884,6 +890,9 @@ pub enum ObjectMutation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlayerActionKind {
     Proliferate,
+    /// CR 701.54a: For each suspended card you own and each permanent you control with
+    /// a time counter on it, add a time counter, remove a time counter, or leave unchanged.
+    TimeTravel,
     Populate,
     Manifest,
     ManifestDread,
@@ -1251,6 +1260,7 @@ pub enum ChoiceCount {
 pub enum CharacteristicKind {
     CreatureType,
     CardType,
+    CardTypeFrom(crate::ast::CardTypeMask),
     Color,
     CardName,
     NonlandCardName,
@@ -1284,6 +1294,14 @@ pub enum CharacteristicKind {
     },
     NumberAtLeast(u8),
     NumberAtMost(u8),
+    /// Inclusive integer range, optionally chosen at random (e.g. Tibalt's Trickery:
+    /// "Choose 1, 2, or 3 at random").
+    NumberRange {
+        min: i32,
+        max: i32,
+        #[serde(default)]
+        random: bool,
+    },
     Artist,
     Watermark,
     Rarity,
@@ -2126,6 +2144,13 @@ pub enum Effect {
     ExchangeLifeTotals {
         player_a: PlayerRef,
         player_b: PlayerRef,
+    },
+    /// CR 701.10a / 119.5 (`Tree of Perdition`, `Tree of Redemption`, `Evra, Halcyon Witness`):
+    /// atomic exchange of `player`'s life total with `subject`'s `stat` (Power or Toughness).
+    ExchangeLifeWithStat {
+        player: PlayerRef,
+        subject: SubjectRef,
+        stat: crate::ast::StatKind,
     },
     /// Unglued (`Gerrymandering`): randomly redistribute the exiled cards back to each player equal to the number of `prior_controlled` they controlled.
     RedistributeExiledCardsRandomlyByPriorController {
@@ -3030,6 +3055,8 @@ pub enum EffectRestrictionNote {
     DamageCantBePreventedOrRedirected(SubjectRef),
     LandManaAbilitiesOnlyForChosenCard,
     TriggerOnceEachTurn,
+    /// CR 603.2h: `"Do this only once each turn."` limits performing the action (not triggering).
+    DoThisOnlyOnceEachTurn,
     PreventDamageInsteadThisWay {
         amount: ValueExpr,
     },
@@ -3443,6 +3470,8 @@ pub enum SubjectStaticRule {
     CanBlockOrBeBlockedOnlyBy(Box<ObjectFilter>),
     /// Unstable (`Yet Another Aether Vortex`): object is also on the battlefield under its owner's control.
     AlsoOnBattlefieldUnderOwnersControl,
+    /// This creature must block if able. AllMustBlock instead attracts blockers to an attacker.
+    MustBlockEachCombatIfAble,
 }
 
 /// Scope of attachments retained by a `"This effect doesn't remove ..."` clause.
@@ -4811,6 +4840,10 @@ pub enum Replacement {
         kind: Option<CounterKind>,
         add: i16,
         factor: u8,
+        /// CR 609.1 / 614.16: `true` when the clause restricts to `"If an effect would put..."`
+        /// (e.g., Doubling Season), so non-effect turn-based actions and costs are only modified
+        /// if another effect has already modified the event.
+        effect_only: bool,
     },
     /// Playtest (`Halving Season`): if `actor` would put one or more counters on a permanent (or player), put half that many instead.
     HalveCounters {
@@ -5270,6 +5303,8 @@ pub enum TriggerEvent {
     PermanentSacrificed {
         player: PlayerRef,
         subject: SubjectRef,
+        #[serde(default)]
+        one_or_more: bool,
     },
     LifeChanged {
         player: PlayerRef,
@@ -5282,6 +5317,8 @@ pub enum TriggerEvent {
     CounterPlaced {
         subject: SubjectRef,
         kind: Option<CounterKind>,
+        #[serde(default)]
+        by_controller_only: bool,
     },
     CounterEvent {
         subject: SubjectRef,

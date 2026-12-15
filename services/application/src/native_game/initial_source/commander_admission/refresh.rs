@@ -44,41 +44,62 @@ impl CommanderRelease {
         if programs.len() > 50_000 || self.cards.keys().any(|id| !programs.contains_key(id)) {
             return Err("commander_program_loss");
         }
-        if self.cards.len() == programs.len()
-            && self
-                .cards
-                .iter()
-                .all(|(id, card)| programs.get(id) == Some(&card.program))
-        {
-            return Ok(());
-        }
+        let latest_legality: Option<Uuid> = backend
+            .rpc("latest_commander_legality_revision", &json!({}))
+            .ok()
+            .flatten();
+        let target_legality = latest_legality
+            .filter(|id| !id.is_nil())
+            .unwrap_or(self.legality_revision_id);
+        let legality_changed = target_legality != self.legality_revision_id;
         let additions: Vec<_> = programs
             .keys()
             .filter(|id| !self.cards.contains_key(id))
             .copied()
             .collect();
+        let mut resolved_additions: BTreeMap<Uuid, Addition> = BTreeMap::new();
         for chunk in additions.chunks(500) {
             let matches: BTreeMap<Uuid, Addition> = backend
                 .rpc("dynamic_commander_additions", &json!({"p_oracles":chunk}))
                 .map_err(|_| "commander_additions_unavailable")?;
             for id in chunk {
-                let binding = matches.get(id).ok_or("commander_definition_unpublished")?;
-                self.cards.insert(
-                    *id,
-                    CardApproval {
-                        definition_revision_id: binding.definition_revision_id,
-                        printing_id: binding.printing_id,
-                        program: programs.get(id).ok_or("missing_program")?.clone(),
-                    },
-                );
+                if let Some(binding) = matches.get(id) {
+                    resolved_additions.insert(
+                        *id,
+                        Addition {
+                            definition_revision_id: binding.definition_revision_id,
+                            printing_id: binding.printing_id,
+                        },
+                    );
+                }
             }
         }
-        for (id, proof) in programs {
-            self.cards.get_mut(&id).ok_or("missing_approval")?.program = proof;
+        let programs_changed = !resolved_additions.is_empty()
+            || self
+                .cards
+                .iter()
+                .any(|(id, card)| programs.get(id) != Some(&card.program));
+        if !programs_changed && !legality_changed {
+            return Ok(());
         }
+        for (id, binding) in resolved_additions {
+            self.cards.insert(
+                id,
+                CardApproval {
+                    definition_revision_id: binding.definition_revision_id,
+                    printing_id: binding.printing_id,
+                    program: programs.get(&id).ok_or("missing_program")?.clone(),
+                },
+            );
+        }
+        for (id, card) in &mut self.cards {
+            card.program = programs.get(id).ok_or("missing_approval")?.clone();
+        }
+        self.legality_revision_id = target_legality;
         let seed = Sha256::digest(format!(
-            "dynamic-commander-v1/{parent}/{evidence}/{}",
-            source.identity().as_str()
+            "dynamic-commander-v1/{parent}/{evidence}/{}/{}",
+            source.identity().as_str(),
+            self.legality_revision_id
         ));
         let mut id = [0; 16];
         id.copy_from_slice(&seed[..16]);

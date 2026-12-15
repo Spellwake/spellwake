@@ -555,7 +555,7 @@ await withPlayE2eRuntime(
               .click();
             await page.waitForURL(/\/decks\/new(?:\?|$)/);
             await page.getByRole("combobox", { name: "Format" }).click();
-            await page.getByRole("option", { name: "Modern" }).click();
+            await page.getByRole("option", { name: /^(Standard|Modern)$/, selected: false }).first().click();
             await page.getByRole("button", { name: "Save", exact: true }).click();
             await page.waitForURL(
               /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,
@@ -603,6 +603,36 @@ await withPlayE2eRuntime(
                 decks.size === before + 1,
               "Expected exactly one deck import and one disposition recovery",
             );
+          },
+        );
+        await runtime.runCheck(
+          "deck import: parses Forge .dck metadata name, pipe set hints, and sections",
+          async () => {
+            await page.goto(`${runtime.origin}/collection/decks`);
+            await page.getByRole("heading", { name: "Goblins" }).waitFor();
+            await page.getByRole("button", { name: "Import deck" }).click();
+            const dialog = page.getByRole("dialog", { name: "Import deck" });
+            await dialog
+              .getByRole("textbox", { name: "Deck list" })
+              .fill(
+                [
+                  "[metadata]",
+                  "Name=Forge Burn Deck",
+                  "[Main]",
+                  "3 Lightning Bolt|MSC|[806]",
+                  "[Sideboard]",
+                  "1 Goblin Guide|ZEN",
+                ].join("\n"),
+              );
+            await dialog
+              .getByRole("button", { name: "Import deck", exact: true })
+              .click();
+            await page.waitForURL(
+              /\/decks\/00000000-0000-4000-8000-0000000001\d\d$/,
+            );
+            await page.getByRole("heading", { name: "Forge Burn Deck" }).waitFor();
+            await page.getByRole("tab", { name: /^Main\s*3$/ }).waitFor();
+            await page.getByRole("tab", { name: /^Sideboard\s*1$/ }).waitFor();
           },
         );
       },

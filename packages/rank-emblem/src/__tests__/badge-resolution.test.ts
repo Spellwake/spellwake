@@ -138,6 +138,15 @@ describe("27-seal badge resolution policy", () => {
       expect(attachment!.group.children.length).toBeGreaterThan(0);
       attachment!.update(0.5);
       attachment!.dispose();
+
+      const tabletopAttachment = buildSealGemOverlays(id, { fastTabletop: true });
+      expect(tabletopAttachment).not.toBeNull();
+      tabletopAttachment!.group.traverse((obj) => {
+        if ("material" in obj && obj.material && "transmission" in (obj.material as Record<string, unknown>)) {
+          expect((obj.material as { transmission: number }).transmission).toBe(0);
+        }
+      });
+      tabletopAttachment!.dispose();
     }
   });
 });

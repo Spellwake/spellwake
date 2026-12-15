@@ -1,11 +1,12 @@
 import { useId, useMemo, useState, type ReactElement } from "react";
-import { motion } from "motion/react";
 import { Plus } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
   QuantityControl,
+  RadioGroup,
   SelectMenu,
+  isLongOptionList,
   SettingSwitch,
   TabBar,
 } from "@spellwake/ui";
@@ -15,14 +16,7 @@ import { toArtCropUrl } from "../../data/scryfall-images";
 import { caseStatus, draftCase, draftTabs } from "./cube-case.css";
 import * as s from "./cube-draft-rules.css";
 
-const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 const WILDCARD_TAG = "__any__";
-
-const SPRING_PLATE = {
-  type: "spring" as const,
-  stiffness: 480,
-  damping: 36,
-};
 
 type RulesTab = "rules" | "slots";
 type CollationSlot = NonNullable<CubeRules["collationSlots"]>[number];
@@ -121,9 +115,6 @@ export function CubeDraftRulesDialog({
 }: CubeDraftRulesDialogProps): ReactElement {
   const [tab, setTab] = useState<RulesTab>("rules");
   const tabPlateId = useId();
-  const formatPlateId = useId();
-  const methodPlateId = useId();
-  const collationPlateId = useId();
 
   const poolPerPlayer = rules.packCount * rules.packSize;
   const supportedSeats =
@@ -220,7 +211,7 @@ export function CubeDraftRulesDialog({
             <CubeBox
               name={cubeName || "Untitled Cube"}
               faceArt={showcaseFaceArt}
-              modelUrl={CUBE_MODEL_URL}
+              assetBaseUrl={import.meta.env.BASE_URL}
               className={`${s.cubeBoxCanvas} ${draftCase}`}
               stageClassName={s.cubeBoxCanvas}
               statusClassName={caseStatus}
@@ -284,83 +275,52 @@ export function CubeDraftRulesDialog({
                       Sets default pack size, picks, deck minimum, and life
                     </span>
                   </div>
-                  <div className={s.pillGroup} role="group" aria-label="Cube format">
-                    {(
-                      [
-                        [false, "Standard"],
-                        [true, "Commander"],
-                      ] as const
-                    ).map(([isCmd, label]) => {
-                      const active = rules.isCommanderCube === isCmd;
-                      return (
-                        <button
-                          key={label}
-                          type="button"
-                          aria-pressed={active}
-                          className={s.inlinePillTab}
-                          onClick={() => {
-                            const nextPackSize = isCmd ? 20 : 15;
-                            const nextPicks = isCmd ? 2 : 1;
-                            onChange({
-                              ...rules,
-                              isCommanderCube: isCmd,
-                              packSize: nextPackSize,
-                              picksPerPass: nextPicks,
-                              burnsPerPass: Math.min(
-                                rules.burnsPerPass,
-                                nextPackSize - nextPicks,
-                              ),
-                              minDeckSize: isCmd ? 60 : 40,
-                              startingLife: isCmd ? 40 : 20,
-                            });
-                          }}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId={`cube-format-${formatPlateId}`}
-                              className={s.pillPlate}
-                              transition={SPRING_PLATE}
-                            />
-                          )}
-                          <span className={s.pillLabel}>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <RadioGroup
+                    treatment="segmented"
+                    segmentSize="compact"
+                    label="Cube format"
+                    value={rules.isCommanderCube ? "commander" : "standard"}
+                    options={[
+                      { value: "standard", label: "Standard" },
+                      { value: "commander", label: "Commander" },
+                    ]}
+                    onValueChange={(format) => {
+                      const isCmd = format === "commander";
+                      const nextPackSize = isCmd ? 20 : 15;
+                      const nextPicks = isCmd ? 2 : 1;
+                      onChange({
+                        ...rules,
+                        isCommanderCube: isCmd,
+                        packSize: nextPackSize,
+                        picksPerPass: nextPicks,
+                        burnsPerPass: Math.min(
+                          rules.burnsPerPass,
+                          nextPackSize - nextPicks,
+                        ),
+                        minDeckSize: isCmd ? 60 : 40,
+                        startingLife: isCmd ? 40 : 20,
+                      });
+                    }}
+                  />
                 </div>
 
                 <div className={s.settingRow}>
                   <div className={s.rowMeta}>
                     <span className={s.rowLabel}>Draft method</span>
                   </div>
-                  <div className={s.pillGroup} role="group" aria-label="Draft method">
-                    {(
-                      [
-                        ["booster_draft", "Booster Draft"],
-                        ["sealed", "Sealed"],
-                      ] as const
-                    ).map(([method, label]) => {
-                      const active = rules.draftMethod === method;
-                      return (
-                        <button
-                          key={method}
-                          type="button"
-                          aria-pressed={active}
-                          className={s.inlinePillTab}
-                          onClick={() => onChange({ ...rules, draftMethod: method })}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId={`cube-method-${methodPlateId}`}
-                              className={s.pillPlate}
-                              transition={SPRING_PLATE}
-                            />
-                          )}
-                          <span className={s.pillLabel}>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <RadioGroup
+                    treatment="segmented"
+                    segmentSize="compact"
+                    label="Draft method"
+                    value={rules.draftMethod}
+                    options={[
+                      { value: "booster_draft", label: "Booster Draft" },
+                      { value: "sealed", label: "Sealed" },
+                    ]}
+                    onValueChange={(draftMethod) =>
+                      onChange({ ...rules, draftMethod })
+                    }
+                  />
                 </div>
 
                 <div className={s.settingRow}>
@@ -466,62 +426,45 @@ export function CubeDraftRulesDialog({
                       Seed specific card tags into every booster pack
                     </span>
                   </div>
-                  <div className={s.pillGroup} role="group" aria-label="Pack collation">
-                    {(
-                      [
-                        ["random", "Random"],
-                        ["tagged_slots", "Tagged slots"],
-                      ] as const
-                    ).map(([mode, label]) => {
-                      const active = rules.collationMode === mode;
-                      return (
-                        <button
-                          key={mode}
-                          type="button"
-                          aria-pressed={active}
-                          className={s.inlinePillTab}
-                          onClick={() => {
-                            if (mode === "random") {
-                              onChange({
-                                ...rules,
-                                collationMode: "random",
-                                collationSlots: null,
-                              });
-                            } else {
-                              const firstTag = availableTags[0] ?? null;
-                              const seeded: CollationSlot[] =
-                                rules.collationSlots &&
-                                rules.collationSlots.length > 0
-                                  ? [...rules.collationSlots]
-                                  : firstTag
-                                    ? [
-                                        { tag: firstTag, count: 1 },
-                                        {
-                                          tag: null,
-                                          count: Math.max(1, rules.packSize - 1),
-                                        },
-                                      ]
-                                    : [{ tag: null, count: rules.packSize }];
-                              onChange({
-                                ...rules,
-                                collationMode: "tagged_slots",
-                                collationSlots: seeded,
-                              });
-                            }
-                          }}
-                        >
-                          {active && (
-                            <motion.span
-                              layoutId={`cube-collation-${collationPlateId}`}
-                              className={s.pillPlate}
-                              transition={SPRING_PLATE}
-                            />
-                          )}
-                          <span className={s.pillLabel}>{label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                  <RadioGroup
+                    treatment="segmented"
+                    segmentSize="compact"
+                    label="Pack collation"
+                    value={rules.collationMode}
+                    options={[
+                      { value: "random", label: "Random" },
+                      { value: "tagged_slots", label: "Tagged slots" },
+                    ]}
+                    onValueChange={(mode) => {
+                      if (mode === "random") {
+                        onChange({
+                          ...rules,
+                          collationMode: "random",
+                          collationSlots: null,
+                        });
+                      } else {
+                        const firstTag = availableTags[0] ?? null;
+                        const seeded: CollationSlot[] =
+                          rules.collationSlots &&
+                          rules.collationSlots.length > 0
+                            ? [...rules.collationSlots]
+                            : firstTag
+                              ? [
+                                  { tag: firstTag, count: 1 },
+                                  {
+                                    tag: null,
+                                    count: Math.max(1, rules.packSize - 1),
+                                  },
+                                ]
+                              : [{ tag: null, count: rules.packSize }];
+                        onChange({
+                          ...rules,
+                          collationMode: "tagged_slots",
+                          collationSlots: seeded,
+                        });
+                      }
+                    }}
+                  />
                 </div>
 
                 {rules.collationMode === "tagged_slots" && (
@@ -557,6 +500,9 @@ export function CubeDraftRulesDialog({
                               label={`Slot ${index + 1} tag`}
                               value={currentKey}
                               options={rowOptions}
+                              searchable={isLongOptionList(
+                                rowOptions.filter((opt) => opt.value !== WILDCARD_TAG).length,
+                              )}
                               onValueChange={(value) => {
                                 const nextTag =
                                   value === WILDCARD_TAG ? null : value;

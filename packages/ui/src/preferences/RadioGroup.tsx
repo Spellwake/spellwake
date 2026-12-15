@@ -1,55 +1,96 @@
 import { useId, type ReactNode } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import { hidden } from "../controls.css";
 import * as s from "./preferences.css";
 
-export interface RadioOption {
-  value: string;
+export interface RadioOption<Value extends string = string> {
+  value: Value;
   label: string;
   decoration?: ReactNode;
   /** Optional rich face for a chip. The label still names the native input. */
   chipContent?: ReactNode;
+  /** Decorative leading icon in a segmented control. */
+  icon?: ReactNode;
   disabled?: boolean;
 }
-export interface RadioGroupProps {
+export interface RadioGroupProps<Value extends string = string> {
   label: string;
-  value: string;
-  options: readonly RadioOption[];
-  onValueChange: (value: string) => void;
+  value: Value;
+  options: readonly RadioOption<Value>[];
+  onValueChange: (value: Value) => void;
   name?: string;
-  treatment?: "rows" | "chips";
+  treatment?: "rows" | "chips" | "segmented";
+  /** Compact segments fit their labels. Regular segments share the available width. */
+  segmentSize?: "regular" | "compact";
   disabled?: boolean;
 }
+
+const treatments = {
+  rows: { group: s.options, option: s.optionLabel, input: s.radio },
+  chips: { group: s.chips, option: s.chipLabel, input: hidden },
+  segmented: {
+    group: s.segmentTrack,
+    option: s.segmentOption,
+    input: s.segmentInput,
+  },
+};
+
 /** One choice among the supplied options. The caller owns eligibility and saving. */
-export function RadioGroup({
+export function RadioGroup<const Value extends string>({
   label,
   value,
   options,
   onValueChange,
   name,
   treatment = "rows",
+  segmentSize = "regular",
   disabled,
-}: RadioGroupProps) {
+}: RadioGroupProps<Value>) {
   const uniqueName = useId();
+  const reducedMotion = useReducedMotion();
+  const styles = treatments[treatment];
   const chips = treatment === "chips";
+  const segmented = treatment === "segmented";
   return (
-    <fieldset className={chips ? s.chips : s.options} disabled={disabled}>
+    <fieldset
+      className={styles.group}
+      data-size={segmented ? segmentSize : undefined}
+      role={segmented ? "radiogroup" : undefined}
+      disabled={disabled}
+    >
       <legend className={hidden}>{label}</legend>
       {options.map((option) => (
-        <label
-          className={chips ? s.chipLabel : s.optionLabel}
-          key={option.value}
-        >
+        <label className={styles.option} key={option.value}>
           <input
             type="radio"
-            aria-label={chips ? option.label : undefined}
-            className={chips ? hidden : s.radio}
+            aria-label={chips || segmented ? option.label : undefined}
+            className={styles.input}
             name={name ?? uniqueName}
             value={option.value}
             checked={value === option.value}
             disabled={option.disabled}
-            onChange={(event) => onValueChange(event.currentTarget.value)}
+            onChange={() => onValueChange(option.value)}
           />
-          {chips ? (
+          {segmented ? (
+            <>
+              {value === option.value && (
+                <motion.span
+                  aria-hidden="true"
+                  className={s.segmentPlate}
+                  layoutId={`segment-${uniqueName}`}
+                  transition={
+                    reducedMotion
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 480, damping: 36 }
+                  }
+                />
+              )}
+              <span aria-hidden="true" className={s.segmentContent}>
+                {option.icon}
+                <span data-segment-label="">{option.label}</span>
+              </span>
+            </>
+          ) : chips ? (
             <span className={s.chip} aria-hidden>
               {option.chipContent ?? option.label}
             </span>

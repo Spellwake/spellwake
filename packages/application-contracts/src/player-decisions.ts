@@ -117,12 +117,14 @@ const playerSecondaryTargetsSchema = z.strictObject({
 const rawDomain = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("trigger-modes"),
+    source: playerHandleSchema.optional(),
     minimum: z.number().int().min(0).max(255),
     maximum: z.number().int().min(0).max(255),
     distinctTargets: z.boolean(),
     allowRepeat: z.boolean().optional(),
     modes: z.array(z.strictObject({
       index: z.number().int().min(0).max(255),
+      label: playerDisplayTextSchema(1024).refine(text => text.trim().length > 0).optional(),
       targetRequired: z.boolean(),
       multiple: z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]).optional(),
       targets,
@@ -295,7 +297,8 @@ const manaAmount = (
 function validDomain(v: RawDomain): boolean {
   switch (v.kind) {
     case "trigger-modes":
-      return v.minimum <= v.maximum && v.maximum <= v.modes.length
+      return v.minimum <= v.maximum
+        && (v.maximum <= v.modes.length || (v.allowRepeat === true && v.modes.length > 0))
         && uniquePlayerValues(v.modes, (mode) => String(mode.index))
         && v.modes.every((mode) => {
           if (!mode.multiple) return mode.targetRequired === (mode.targets.length > 0);
@@ -796,6 +799,7 @@ function allows(
           if (mode.multiple) {
             const [minimum, maximum] = mode.multiple;
             return choice.target === null && selected.length >= minimum && selected.length <= maximum
+              && uniquePlayerValues(selected, playerTargetKey)
               && selected.every((value) => hasTarget(mode.targets, value));
           }
           return selected.length === 0 && (choice.target === null ? !mode.targetRequired : mode.targetRequired && hasTarget(mode.targets, choice.target));
@@ -1184,7 +1188,8 @@ export function playerDecisionReferences(
     case "counter-removal":
       return objects.has(d.domain.permanent);
     case "trigger-modes":
-      return d.domain.modes.every((mode) => mode.targets.every(target));
+      return (d.domain.source === undefined || objects.has(d.domain.source)) &&
+        d.domain.modes.every((mode) => mode.targets.every(target));
     case "impulse-cast": return objects.has(d.domain.spell) && d.domain.targets.every(target) && (d.domain.fixedTargets?.every(values=>values.every(target)) ?? true) && (d.domain.modes?.modes.every(mode=>mode.targets.every(target)) ?? true) && (d.domain.permanentTargets?.targets.every(target) ?? true) && (d.domain.targetSlots?.every(slot=>(slot.perPlayerSeatId===undefined || roster.includes(slot.perPlayerSeatId)) && slot.targets.every(target)) ?? true);
     case "madness-cast":
     case "cascade-cast":
@@ -1246,12 +1251,7 @@ export function playerDecisionReferences(
           return d.domain.prompt.seats.every((s) => roster.includes(s));
         case "targets":
           return d.domain.prompt.candidates.every(target);
-        case "options":
-        case "number":
-        case "card-name":
-        case "text":
-        case "artist":
-        case "artist-excluding":
+        default:
           return true;
       }
     default:

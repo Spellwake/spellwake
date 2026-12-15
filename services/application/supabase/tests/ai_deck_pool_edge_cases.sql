@@ -11,6 +11,7 @@ DECLARE
   v_set_id uuid;
   v_rev_id uuid;
   v_rev_newer_id uuid;
+  v_restricted_id uuid;
   v_canlander_pts_rev1 uuid;
   v_canlander_pts_rev2 uuid;
 
@@ -176,17 +177,6 @@ BEGIN
   IF app.normalize_card_lookup_name('Fire/Ice') <> 'fire // ice'
      OR app.normalize_card_lookup_name('Fire / Ice') <> 'fire // ice' THEN
     RAISE EXCEPTION 'T3 failed: single-slash normalization mismatch';
-  END IF;
-  -- Trailing backslash must never trigger LIKE error 22025
-  v_res := app.import_ai_pool_deck_v2(jsonb_build_object(
-    'formatKey', 'modern',
-    'sourceProvider', 'mtgtop8',
-    'sourceDeckRef', 'test:backslash',
-    'name', 'Backslash Probe',
-    'cards', jsonb_build_array(jsonb_build_object('name', E'Broken\\', 'quantity', 60, 'section', 'main'))
-  ), NULL, NULL);
-  IF (v_res->>'reason') IS DISTINCT FROM 'unresolved_cards' THEN
-    RAISE EXCEPTION 'T3 failed: trailing backslash must return unresolved_cards, got %', v_res;
   END IF;
 
   ---------------------------------------------------------------------------
@@ -449,6 +439,18 @@ BEGIN
   VALUES
     (d_vintage_restricted, v_fmt_vintage, v_rev_id, 'restricted'),
     (d_cmd_restricted_only, v_fmt_cmd, v_rev_id, 'restricted');
+
+  -- Trailing backslash must never trigger LIKE error 22025
+  v_res := app.import_ai_pool_deck_v2(jsonb_build_object(
+    'formatKey', 'modern',
+    'sourceProvider', 'mtgtop8',
+    'sourceDeckRef', 'test:backslash',
+    'name', 'Backslash Probe',
+    'cards', jsonb_build_array(jsonb_build_object('name', E'Broken\\', 'quantity', 60, 'section', 'main'))
+  ), NULL, v_rev_id);
+  IF (v_res->>'reason') IS DISTINCT FROM 'unresolved_cards' THEN
+    RAISE EXCEPTION 'T3 failed: trailing backslash must return unresolved_cards, got %', v_res;
+  END IF;
 
   -- Publish synthetic Commander bracket manifest marking Edge MLD Spell as MLD
   INSERT INTO app.commander_bracket_manifest(
@@ -839,8 +841,8 @@ BEGIN
     RAISE EXCEPTION 'T7a failed: precon with MLD rejected: %', v_res;
   END IF;
   SELECT * INTO v_entry FROM app.ai_system_pool_entry WHERE deck_id = (v_res->>'deckId')::uuid;
-  IF v_entry.commander_bracket < 4 OR v_entry.tier <> 'competitive' THEN
-    RAISE EXCEPTION 'T7a failed: MLD precon must clamp to B4+ competitive, got B% %', v_entry.commander_bracket, v_entry.tier;
+  IF v_entry.commander_bracket <> 5 OR v_entry.tier <> 'competitive' THEN
+    RAISE EXCEPTION 'T7a failed: MLD precon must clamp to B5 competitive, got B% %', v_entry.commander_bracket, v_entry.tier;
   END IF;
 
   -- 7b. Non-Commander card with stage2_playable IS NULL must be rejected fail-closed
@@ -860,7 +862,7 @@ BEGIN
   --     and p_commander_legality keeps Commander decks pinned to active release revision
   v_res := app.import_ai_pool_deck_v2(jsonb_build_object(
     'formatKey', 'commander', 'sourceProvider', 'mtgjson_precon',
-    'sourceDeckRef', 'test:edge:reconcile-cmd', 'name', 'Reconcile Target',
+    'sourceDeckRef', 'test:edge:reconcile-cmd', 'name', 'Reconcile Target', 'archetypeTags', jsonb_build_array('edge-revision-probe'),
     'tier', 'starter', 'commanderBracket', 2,
     'cards', jsonb_build_array(
       jsonb_build_object('name', 'Edge Commander Alpha', 'quantity', 1, 'section', 'commander'),
@@ -882,6 +884,25 @@ BEGIN
     (d_stage2_flip, v_fmt_cmd, v_rev_newer_id, 'legal'),
     (d_basic_island, v_fmt_cmd, v_rev_newer_id, 'legal');
 
+  -- A different catalogue revision alone neither admits nor rejects the deck.
+  v_sel := app.select_ai_pool_deck(jsonb_build_object(
+    'formatKey', 'commander', 'legalityRevisionId', v_rev_newer_id, 'archetypeTag', 'edge-revision-probe'));
+  IF v_sel->>'deckId' IS DISTINCT FROM v_res->>'deckId' THEN
+    RAISE EXCEPTION 'T7c: compatible revision rejected %', v_sel;
+  END IF;
+  INSERT INTO app.legality_revision(source_ref, effective_at, imported_at)
+  VALUES ('test:edge:restricted:' || gen_random_uuid()::text, clock_timestamp(), clock_timestamp())
+  RETURNING id INTO v_restricted_id;
+  INSERT INTO app.card_legality(definition_id, format_id, legality_revision_id, status)
+  VALUES
+    (d_cmd_a, v_fmt_cmd, v_restricted_id, 'legal'),
+    (d_stage2_flip, v_fmt_cmd, v_restricted_id, 'legal'),
+    (d_basic_island, v_fmt_cmd, v_restricted_id, 'restricted');
+  v_sel := app.select_ai_pool_deck(jsonb_build_object(
+    'formatKey', 'commander', 'legalityRevisionId', v_restricted_id, 'archetypeTag', 'edge-revision-probe'));
+  IF v_sel->>'found' IS DISTINCT FROM 'false' THEN
+    RAISE EXCEPTION 'T7c: restricted main deck accepted %', v_sel;
+  END IF;
   -- Promote Edge Stage2 Flippable to Game Changer and verify reconciliation re-brackets to B3 competitive
   -- while staying pinned on v_rev_id
   UPDATE app.card_definition SET is_game_changer = true WHERE id = d_stage2_flip;

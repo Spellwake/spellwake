@@ -691,32 +691,6 @@ export const advancedToggle = style({
   selectors: { "&:focus-visible": focus },
 });
 export const advancedBody = style({ padding: "0 22px 6px" });
-export const toggle = style({
-  display: "grid",
-  gridTemplateColumns: "1fr 1fr",
-  padding: "3px",
-  border: `1px solid ${t.color.formEdge}`,
-  borderRadius: "22px",
-  background: "#0b1016",
-});
-export const toggleOption = style({
-  appearance: "none",
-  height: "38px",
-  border: 0,
-  borderRadius: "19px",
-  background: "none",
-  color: shellTokens.ink,
-  font: `22px/1 ${shellTokens.serif}`,
-  cursor: "pointer",
-  selectors: {
-    "&:focus-visible": focus,
-    '&[aria-checked="true"]': {
-      background: "linear-gradient(180deg,#5a4d35,#3b3223)",
-      boxShadow: `inset 0 0 0 1px ${champagne}`,
-    },
-  },
-  "@media": { [touch]: { minHeight: TOUCH_TARGET } },
-});
 export const drawerFoot = style({
   display: "grid",
   gridTemplateColumns: "1fr 1fr",

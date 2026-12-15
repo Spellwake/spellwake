@@ -1,9 +1,10 @@
 import { keyframes, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
 import { standardMotion } from "../control-motion";
 
 const shimmer = keyframes({
-  "0%": { backgroundPosition: "200% 0" },
-  "100%": { backgroundPosition: "-200% 0" },
+  "0%": { transform: "translateX(-100%)" },
+  "100%": { transform: "translateX(100%)" },
 });
 
 export const status = style({ position: "relative" });
@@ -19,23 +20,26 @@ export const srOnly = style({
 });
 
 export const shape = style({
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
   boxSizing: "border-box",
   display: "block",
   flex: "none",
   borderRadius: 8,
   border: "1px solid rgba(255, 244, 214, 0.08)",
-  background:
-    "linear-gradient(110deg, rgba(18, 24, 35, 0.86) 28%, rgba(232, 206, 152, 0.14) 48%, rgba(248, 234, 204, 0.20) 52%, rgba(232, 206, 152, 0.14) 56%, rgba(18, 24, 35, 0.86) 74%)",
-  backgroundSize: "240% 100%",
-  backdropFilter: "blur(12px)",
-  WebkitBackdropFilter: "blur(12px)",
+  background: t.glass.panel,
   boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.08)",
-  "@media": {
-    [standardMotion]: {
-      animation: `${shimmer} 1.45s ease-in-out infinite`,
-    },
-  },
   selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background:
+        "linear-gradient(110deg, transparent 22%, rgba(232, 206, 152, 0.14) 46%, rgba(248, 234, 204, 0.20) 50%, rgba(232, 206, 152, 0.14) 54%, transparent 78%)",
+      transform: "translateX(-100%)",
+      pointerEvents: "none",
+    },
     '&[data-tone="bright"]': {
       background:
         "linear-gradient(110deg, rgba(215, 183, 124, 0.22), rgba(244, 223, 166, 0.14) 55%, rgba(215, 183, 124, 0.22))",
@@ -54,6 +58,15 @@ export const shape = style({
       clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)",
       background:
         "linear-gradient(135deg, rgba(215, 183, 124, 0.32), rgba(22, 28, 40, 0.65) 55%, rgba(215, 183, 124, 0.22))",
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      selectors: {
+        "&::after": {
+          animation: `${shimmer} 1.45s ease-in-out infinite`,
+        },
+      },
     },
   },
 });

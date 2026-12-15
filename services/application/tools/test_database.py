@@ -15,6 +15,7 @@ CONTAINER = 'spellwake-application-db'
 # The UUID-named acl_probe function fixture is deliberately ordinary: it neither
 # replaces an existing function nor changes locks on an application relation.
 SHARED_STATE_TESTS = (
+    'event_lifecycle_integrity::scheduled_commander_bracket_event_opens_enforces_bracket_and_fills_to_minimum',
     'native_opening_context::late_finalization_failure_rolls_back_context_artifacts_receipt_and_clocks',
     'retirement::retirement_rejects_stale_isolation_and_rolls_back_all_effects_on_late_failure',
     'patreon_intake::shared_evidence_scan_rediscovers_late_objects_and_preserves_stripe_nonwebhook_rules',
@@ -22,8 +23,11 @@ SHARED_STATE_TESTS = (
     'native_foundation::transition_sources::transition_upgrade_preserves_unmarked_originals_and_classifies_a_mixed_prefix',
     'native_foundation::transition_sources::upgrade_recovers_unmarked_human_controller_and_system_originals_after_host_fencing',
     'native_foundation::clock_opening::forward_migration_preserves_legacy_native_bo3_originals_and_exact_recovery',
+    # Other fixtures add free cosmetics, changing deterministic bot selections.
+    'native_foundation::presentation::bot_random_cosmetics_cover_all_store_kinds_and_exclude_patreon_and_unpriced',
+    'native_foundation::presentation::presentation_pool_ai_uses_sponsor_entitlements_not_the_viewing_human',
     'native_foundation::presentation::presentation_keeps_original_match_across_authenticated_mode_format_and_cosmetic_edits',
-    'zero_upkeep_automation::v5_seven_slot_supply_ballot_and_quarterly_sweep_execute_cleanly',
+    'zero_upkeep_automation::v6_five_slot_supply_ballot_and_quarterly_sweep_execute_cleanly',
     'zero_upkeep_automation::weekly_limited_calendar_assigns_distinct_sets_per_slot',
 )
 
@@ -40,20 +44,23 @@ PRIVATE_DATABASE_TESTS = SHARED_STATE_TESTS + LOCK_SCHEDULE_TESTS
 
 def execute(arguments: list[str], data: str | None = None) -> None:
     """Fail visibly without interpolating command text into a shell."""
-    subprocess.run(arguments, input=data, text=True, check=True)
+    # Keep reviewed SQL body hashes identical on Windows and Linux.
+    subprocess.run(arguments, input=data.encode("utf-8") if data is not None else None, check=True)
 
 
 @contextmanager
-def owned_database(docker: list[str]):
+def owned_database(docker: list[str], template: str | None = None):
     """Drop only a successfully created UUID realm, including setup failures."""
     database = 'spellwake_application_test_' + uuid.uuid4().hex
-    execute(docker + ['createdb', '-U', 'postgres', database])
+    source = ['--template', template] if template else []
+    execute(docker + ['createdb', '-U', 'postgres', *source, database])
     primary_error = None
     try:
         psql = docker + ['psql', '-U', 'postgres', '-d', database, '-v', 'ON_ERROR_STOP=1', '--quiet']
-        execute(psql, (ROOT / 'tests/bootstrap.sql').read_text())
-        for migration in sorted((ROOT / 'supabase/migrations').glob('*.sql')):
-            execute(psql, migration.read_text())
+        if template is None:
+            execute(psql, (ROOT / 'tests/bootstrap.sql').read_text(encoding='utf-8'))
+            for migration in sorted((ROOT / 'supabase/migrations').glob('*.sql')):
+                execute(psql, migration.read_text(encoding='utf-8'))
         yield database, psql
     except BaseException as error:
         primary_error = error
@@ -123,7 +130,12 @@ def main() -> None:
             parser.error('Filter must be a literal Rust test-name substring')
         selections.append((selected, matches))
     docker = ['docker', 'exec', '-i', CONTAINER]
-    with owned_database(docker) as (primary, primary_psql):
+    # Migrate once, then clone the untouched database for each test realm.
+    # No test connects to the template or inherits another test's writes.
+    with (
+        owned_database(docker) as (template, _),
+        owned_database(docker, template) as (primary, primary_psql),
+    ):
         companion = {'version': 1, 'primaryDatabase': primary, 'isolatedRealms': []}
         output = options.row_contracts_output
         def save_companion() -> None:
@@ -148,7 +160,7 @@ def main() -> None:
             for name in matches:
                 if name not in PRIVATE_DATABASE_TESTS:
                     continue
-                with owned_database(docker) as (private, private_psql):
+                with owned_database(docker, template) as (private, private_psql):
                     print(f'Database selection {occurrence}: isolated fixture {name}', flush=True)
                     run(private, name, True)
                     if output is not None:

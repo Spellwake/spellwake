@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE app.ranked_matchmaking_policy FORCE ROW LEVEL SECURITY;
+ALTER TABLE app.opening_throw FORCE ROW LEVEL SECURITY;
+
+COMMIT;

@@ -1,17 +1,9 @@
+import { bindFoilMotion, loadFoilMotion } from "./foil-motion";
 import * as THREE from "three";
 import { cleanThreeTextureCorners } from "@spellwake/stage-3d";
 import { sharedWebGLStudio } from "@spellwake/stage-3d";
 import { createBakedPackInstance } from "./baked-pack";
-import {
-  CARD,
-  PACK,
-  cardGeometry,
-  restShape,
-  tearLine,
-  thickness,
-  type Deform,
-  type Side,
-} from "./pack-geometry";
+import { CARD, PACK, cardGeometry, thickness } from "./pack-geometry";
 import { colour, light } from "./pack-model";
 import { raySprite, softSprite, type PackPrint } from "./pack-print";
 import {
@@ -150,7 +142,6 @@ export async function mountPackStage(
   canvas.style.width = "100%";
   canvas.style.height = "100%";
   canvas.style.pointerEvents = "none";
-  host.append(canvas);
 
   const scene = new THREE.Scene();
   light(scene, renderer);
@@ -164,6 +155,8 @@ export async function mountPackStage(
   };
 
   // ─── The wrapper (baked booster_openable.glb + dynamic 2K Scryfall atlas) ─
+  const motion = await loadFoilMotion();
+  options.signal?.throwIfAborted();
   const bakedPack = await createBakedPackInstance(options.print, {
     anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     resolution: detail === "full" ? 2048 : 1024,
@@ -175,6 +168,7 @@ export async function mountPackStage(
     options.signal.throwIfAborted();
   }
   track(bakedPack);
+  const film = track(bindFoilMotion(bakedPack, motion));
   const palette = {
     hue: colour(options.print.palette.hue).color,
     glow: colour(options.print.palette.glow).color,
@@ -216,51 +210,8 @@ export async function mountPackStage(
 
   // The torn edges glow where the magic leaks out.
   const warm = new THREE.Color(0xffe2a8);
-  const rimMaterial = track(
-    new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      toneMapped: false,
-    }),
-  );
-  const RIM_COLUMNS = 120;
-  type Rim = {
-    geometry: THREE.BufferGeometry;
-    side: Side;
-    region: "body" | "strip";
-  };
-  const rims: Rim[] = [];
-  for (const region of ["body", "strip"] as const) {
-    for (const side of [1, -1] as const) {
-      const geometry = track(new THREE.BufferGeometry());
-      const count = (RIM_COLUMNS + 1) * 2;
-      geometry.setAttribute(
-        "position",
-        new THREE.BufferAttribute(new Float32Array(count * 3), 3),
-      );
-      geometry.setAttribute(
-        "color",
-        new THREE.BufferAttribute(new Float32Array(count * 4), 4),
-      );
-      const indices: number[] = [];
-      for (let column = 0; column < RIM_COLUMNS; column += 1) {
-        const a = column * 2;
-        indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
-      }
-      geometry.setIndex(indices);
-      const mesh = new THREE.Mesh(geometry, rimMaterial);
-      mesh.renderOrder = 2;
-      mesh.frustumCulled = false;
-      if (region === "strip") {
-        mesh.position.y = -PACK.tearY;
-        strip.add(mesh);
-      } else rig.add(mesh);
-      rims.push({ geometry, side, region });
-    }
-  }
-
+  const tearLight = new THREE.PointLight(0xffeac5, 0, 1.1, 1.45);
+  rig.add(tearLight);
   // Light pouring out of the mouth.
   const mouthLight = new THREE.PointLight(0xffd391, 0, 3.2, 1.6);
   mouthLight.position.set(0, PACK.tearY + 0.05, 0.12);
@@ -516,9 +467,8 @@ export async function mountPackStage(
   let landed: Promise<void> | null = null;
   const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
   let idle = 1;
-  let tear = { progress: 0, mouth: 0, charge: 0 };
-  let tearDirty = true;
-  let rimDirty = true;
+  let tearProgress = 0;
+
   let lastSpawnX = -1;
   let animation = 0;
   let previous = performance.now();
@@ -554,100 +504,25 @@ export async function mountPackStage(
   observer.observe(host);
   resize();
 
-  const tornAt = (x: number): number => {
-    const reach = 0.34;
-    const front = mix(
-      -PACK.width / 2 - 0.08,
-      PACK.width / 2 + reach,
-      tear.progress,
-    );
-    return smoothstep(0, 1, (front - x) / reach);
+  let crush = 0;
+  const updateWrapper = () => {
+    const p = tearProgress;
+    bakedPack.setContactProgress(p);
+    film.setPose(p, crush);
+    const front = p * 1.16 - 0.51;
+    tearLight.position.set(front, bakedPack.tearY + 0.035, 0.17);
+    tearLight.intensity = 0.068 * Math.sin(Math.PI * p);
+    mouthLight.position.y = bakedPack.tearY - 0.04;
+    mouthGlow.position.y = bakedPack.tearY - 0.04;
+    mouthGlow.position.z = 0.02;
+    rayGroup.position.y = bakedPack.tearY - 0.06;
   };
-
-  /** The strip peels back about the tear line and lifts away from it. */
-  const stripShape: Deform = (x, y, side, out) => {
-    restShape(x, y, side, out);
-    const amount = tornAt(x);
-    if (amount <= 0) return out;
-    const line = tearLine(x);
-    const dy = y - line;
-    const angle = -amount * (0.75 + 4.5 * dy);
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    const z = out.z;
-    out.y = line + dy * cos + z * sin + amount * 0.045;
-    out.z = -dy * sin + z * cos + amount * 0.02;
-    out.x = x + amount * 0.02;
-    return out;
-  };
-  /** The body gapes open where it has torn. */
-  const bodyShape: Deform = (x, y, side, out) => {
-    restShape(x, y, side, out);
-    if (tear.mouth <= 0) return out;
-    const u = (2 * x) / PACK.width;
-    const line = tearLine(x);
-    const near = smoothstep(line - 0.34, line, y);
-    out.z +=
-      side * tear.mouth * PACK.mouth * near * near * (1 - u * u) * tornAt(x);
-    return out;
-  };
-
-  const scratch = new THREE.Vector3();
-  const updateRims = (): void => {
-    for (const rim of rims) {
-      const positions = rim.geometry.getAttribute(
-        "position",
-      ) as THREE.BufferAttribute;
-      const colors = rim.geometry.getAttribute(
-        "color",
-      ) as THREE.BufferAttribute;
-      const shape = rim.region === "body" ? bodyShape : stripShape;
-      const inward = rim.region === "body" ? -1 : 1;
-      for (let column = 0; column <= RIM_COLUMNS; column += 1) {
-        const x = (column / RIM_COLUMNS - 0.5) * PACK.width * 0.995;
-        const line = tearLine(x);
-        const torn = tornAt(x);
-        const glow = Math.max(torn, tear.charge * (1 - tear.progress));
-        const fade = 1 - smoothstep(0.42, 0.5, Math.abs(x));
-        for (let edge = 0; edge < 2; edge += 1) {
-          const y = line + inward * edge * (0.006 + 0.01 * torn);
-          shape(x, y, rim.side, scratch);
-          scratch.z += rim.side * 0.0012;
-          const index = column * 2 + edge;
-          positions.setXYZ(index, scratch.x, scratch.y, scratch.z);
-          const alpha = glow * fade * (edge === 0 ? 1 : 0.15);
-          colors.setXYZW(index, warm.r, warm.g, warm.b, alpha);
-        }
-      }
-      positions.needsUpdate = true;
-      colors.needsUpdate = true;
-    }
-  };
-
-  const updateWrapper = (): void => {
-    if (tearDirty) {
-      tearDirty = false;
-      rimDirty = true;
-      // Progressive left-to-right foil peel on the baked TearCap and mouth flare on Body.
-      const peel = clamp01(tear.progress);
-      bakedPack.capGroup.position.set(peel * 0.14, peel * 0.08, peel * 0.05);
-      bakedPack.capGroup.rotation.set(-peel * 0.18, peel * 0.12, -peel * 0.24);
-      bakedPack.bodyMesh.scale.z = 1 + clamp01(tear.mouth) * 0.34;
-    }
-    if (rimDirty) {
-      rimDirty = false;
-      updateRims();
-    }
-  };
-
   const spawnFlecks = (time: number): void => {
-    const reach = 0.34;
-    const front =
-      mix(-PACK.width / 2 - 0.08, PACK.width / 2 + reach, tear.progress) -
-      reach * 0.5;
+    const reach = 0.12;
+    const front = Math.min(0.5, mix(-0.51, 0.65, tearProgress) - reach * 0.5);
     if (front < -PACK.width / 2 || front > PACK.width / 2) return;
     while (lastSpawnX < front) {
-      lastSpawnX += 0.012;
+      lastSpawnX += 0.026;
       if (flecks.length >= FLECKS) break;
       const r = Math.sin(lastSpawnX * 912.3) * 0.5 + 0.5;
       const side = r > 0.5 ? 1 : -1;
@@ -656,7 +531,7 @@ export async function mountPackStage(
         life: 0.9 + r * 0.7,
         position: new THREE.Vector3(
           lastSpawnX,
-          tearLine(lastSpawnX),
+          bakedPack.tearY,
           side * thickness(lastSpawnX, PACK.tearY),
         ),
         velocity: new THREE.Vector3(
@@ -666,7 +541,7 @@ export async function mountPackStage(
         ),
         spin: new THREE.Vector3(8 + r * 14, 5 + r * 9, 3 + r * 6),
         rotation: new THREE.Euler(r * 6, r * 3, r * 2),
-        size: 0.6 + r * 1.1,
+        size: 0.37 + r * 0.8,
       });
     }
   };
@@ -857,10 +732,16 @@ export async function mountPackStage(
   const tick = (now: number): void => {
     animation = 0;
     if (disposed) return;
-    const dt = Math.min(0.05, (now - previous) / 1000);
+    const dt = Math.min(0.08, (now - previous) / 1000);
     previous = now;
     clock += dt;
     phaseTime += dt;
+    // Never start an opening from a gesture. Only scrub the visual tear
+    // after the existing controller supplies the resolved card destinations.
+    if (phase === "open" && script && pull?.active) {
+      if (now - pull.lastMove > 2200) pull = null;
+      else phaseTime = script.tear.start + script.tear.length * pull.progress;
+    }
     pointer.x += (pointer.tx - pointer.x) * (1 - Math.exp(-6 * dt));
     pointer.y += (pointer.ty - pointer.y) * (1 - Math.exp(-6 * dt));
 
@@ -895,15 +776,10 @@ export async function mountPackStage(
     let emit = 0;
 
     if (phase === "wait" || phase === "arrive") {
-      tear.charge =
-        (phase === "wait" ? smoothstep(0, 1, phaseTime) : 0) *
-        (0.28 + 0.14 * Math.sin(clock * 2.6));
-      rimDirty = true;
-      // Once the cards are known the pack steadies itself, then tears.
+      // Keep auto-opening until the player actually pulls on the seam.
       if (phase === "wait" && pendingSlots) {
-        idle = Math.max(0, idle - dt / options.beats.scene);
-        if (idle === 0 && phaseTime > options.beats.scene)
-          startOpening(pendingSlots);
+        idle = Math.max(0, idle - dt / 0.16);
+        if (idle === 0 && phaseTime > 0.09) startOpening(pendingSlots);
       }
     }
 
@@ -916,36 +792,35 @@ export async function mountPackStage(
       rigY -= 0.03 * anticipation;
       pitch -= 0.06 * anticipation;
       squash = 1 - 0.018 * anticipation;
-      const progress = ease.travel(span(time, s.tear.start, s.tear.length));
-      const mouth = ease.arrive(span(time, s.mouth.start, s.mouth.length));
-      if (progress !== tear.progress || mouth !== tear.mouth) tearDirty = true;
-      tear = { progress, mouth, charge: tear.charge * (1 - progress) };
-      rimDirty = true;
+      const progress = span(time, s.tear.start, s.tear.length);
+      const snap = Math.sin(progress * Math.PI);
+      rigY -= 0.052 * progress;
+      yaw += 0.105 * snap;
+      pitch -= 0.03 * snap;
+      tearProgress = progress;
       spawnFlecks(clock);
 
       // The strip breaks free and is thrown up and away.
-      const release = ease.depart(
-        span(time, s.release.start, s.release.length),
-      );
+      const release = span(time, s.release.start, s.release.length);
       strip.visible = release < 1;
       strip.position.set(
-        release * 0.9,
-        PACK.tearY + release * 1.35,
-        -release * 0.9,
+        0.86 * release,
+        bakedPack.tearY + 0.98 * release - 0.4 * release * release,
+        -0.42 * release,
       );
-      strip.rotation.set(-release * 1.6, release * 0.5, -release * 0.9);
-
+      strip.rotation.set(-release * 3.1, release * 0.7, -release * 1.18);
       const burst = span(time, s.burst.start, s.burst.length);
       const exit = ease.depart(span(time, s.exit.start, s.exit.length));
       light =
-        Math.pow(progress, 1.3) *
-        (1 + 0.7 * Math.sin(Math.PI * Math.min(1, burst * 1.4))) *
+        (smoothstep(0.5, 1, progress) * 0.27 +
+          0.45 * Math.sin(Math.PI * burst)) *
         (1 - exit);
-      emit = smoothstep(0.3, 1, progress) * (1 - exit);
+      emit = smoothstep(0.45, 1, progress) * (1 - exit) * 0.75;
+      crush = smoothstep(0.02, 0.7, exit);
       haloLevel = (0.32 + 0.22 * Math.sin(Math.PI * burst)) * (1 - exit);
       rigY -= exit * drop;
-      rigZ -= exit * 0.8;
-      pitch += exit * 0.22;
+      rigZ -= exit * 0.14;
+      pitch += exit * 0.1;
 
       // The cards rise out of the mouth while the wrapper falls away.
       const rise = ease.arrive(span(time, s.rise.start, s.rise.length));
@@ -961,11 +836,19 @@ export async function mountPackStage(
         const clear = smoothstep(0.35, 1, exit);
         stack.position.set(
           origin.x,
-          origin.y + rise * 0.5 * unit,
+          origin.y + rise * (0.34 - 0.25 * clear) * unit,
           origin.z + clear * 0.3 * unit,
         );
         // Tilting inside the wrapper would push the cards through its face.
-        stack.rotation.x = -0.1 * Math.sin(Math.PI * rise) * clear;
+        stack.rotation.x = -0.11 * clear;
+        stack.rotation.y = 0.12 * clear;
+        cards.forEach((card, i) => {
+          if (card.start) return;
+          const z = cards.length === 1 ? 0 : i / (cards.length - 1) - 0.5;
+          card.mesh.rotation.z = -z * 0.55 * clear;
+          card.mesh.position.x = z * 0.51 * clear;
+          card.mesh.position.y = -0.055 - z * z * 0.32 * clear;
+        });
       }
       // Deal.
       cards.forEach((card, index) => {
@@ -982,9 +865,7 @@ export async function mountPackStage(
         }
         poseCard(card, span(time, begin, s.deal.each));
       });
-      // A gentle push in on the tear, back to rest before the deal lands.
-      const push = Math.sin(Math.PI * ease.travel(span(time, 0, s.deal.start)));
-      camera.position.z = CAMERA.distance - 0.5 * push;
+
       if (time >= s.end) {
         finish();
         return;
@@ -996,18 +877,34 @@ export async function mountPackStage(
     rigY += breathe * 0.022 * Math.sin(clock * 1.3);
     yaw += breathe * (0.07 * Math.sin(clock * 0.83) + pointer.x * 0.3);
     pitch += breathe * (0.035 * Math.sin(clock * 1.07) - pointer.y * 0.18);
+    // Pull the camera back as the foil curls into the headroom.
+    const clearance = smoothstep(0.18, 0.97, tearProgress);
+    rigY -= 0.096 * clearance;
     rig.position.set(0, rigY, rigZ);
-    rig.rotation.set(pitch, yaw, breathe * 0.02 * Math.sin(clock * 0.6));
+    if (script)
+      camera.position.z =
+        CAMERA.distance +
+        0.61 *
+          clearance *
+          (1 - smoothstep(script.rise.start, script.deal.start, phaseTime));
+    rig.rotation.set(
+      pitch,
+      yaw,
+      breathe * 0.02 * Math.sin(clock * 0.6) + crush * 0.18,
+    );
     rig.scale.set(1 / squash, squash, 1);
 
     updateWrapper();
     halo.material.opacity = haloLevel * (0.85 + 0.15 * Math.sin(clock * 2.6));
-    mouthLight.intensity = light * 3.2;
+    mouthLight.intensity = light * 0.32;
     mouthGlow.material.opacity = Math.min(0.9, light * 0.8);
     mouthGlow.scale.set(0.9 + light * 0.25, 0.12 + light * 0.1, 1);
     for (const ray of rays) {
       const flicker = 0.75 + 0.25 * Math.sin(clock * 2.3 + ray.phase);
-      ray.mesh.material.opacity = Math.min(1, light * ray.base * flicker);
+      ray.mesh.material.opacity = Math.min(
+        1,
+        light * ray.base * flicker * 0.64,
+      );
       ray.mesh.rotation.y = Math.sin(clock * 0.7 + ray.phase) * 0.2;
     }
     updateFlecks(clock, dt);
@@ -1026,12 +923,70 @@ export async function mountPackStage(
     if (!document.hidden) animation = requestAnimationFrame(tick);
   };
 
+  // The stage itself is pointer-transparent. Observe only a drag beginning
+  // on the pack's top edge, without intercepting dialog or button events.
+  let pull: {
+    id: number;
+    start: number;
+    width: number;
+    initial: number;
+    progress: number;
+    active: boolean;
+    lastMove: number;
+  } | null = null;
+  const releasePull = () => {
+    pull = null;
+  };
+  const pointerDown = (event: PointerEvent) => {
+    if (
+      event.button !== 0 ||
+      !event.isPrimary ||
+      phase === "done" ||
+      tearProgress >= 1 ||
+      !pendingSlots
+    )
+      return;
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button,a,input,select,[role=button]")
+    )
+      return;
+    const rect = host.getBoundingClientRect();
+    const unit = worldPerPixel(size.height);
+    const width = frame.scale / unit;
+    const x = event.clientX - rect.left - size.width / 2 - frame.x / unit;
+    const y = size.height / 2 - event.clientY + rect.top - frame.y / unit;
+    if (Math.abs(x) > 0.54 * width || y < 0.51 * width || y > 1.02 * width)
+      return;
+    pull = {
+      id: event.pointerId,
+      start: event.clientX,
+      width,
+      initial: tearProgress,
+      progress: tearProgress,
+      active: false,
+      lastMove: performance.now(),
+    };
+  };
   const pointerMove = (event: PointerEvent): void => {
+    if (pull?.id === event.pointerId && tearProgress < 1) {
+      const dx = event.clientX - pull.start;
+      if (dx > 4 || pull.active) {
+        pull.active = true;
+        pull.lastMove = performance.now();
+        pull.progress = Math.min(
+          0.99,
+          Math.max(pull.progress, tearProgress, pull.initial + dx / pull.width),
+        );
+      }
+    }
     if (event.pointerType === "touch") return;
-    pointer.tx = clamp01(event.clientX / window.innerWidth) * 2 - 1;
-    pointer.ty = clamp01(event.clientY / window.innerHeight) * 2 - 1;
+    const box = host.getBoundingClientRect();
+    pointer.tx = clamp01((event.clientX - box.left) / box.width) * 2 - 1;
+    pointer.ty = clamp01((event.clientY - box.top) / box.height) * 2 - 1;
   };
   const visibility = (): void => {
+    if (document.hidden) releasePull();
     if (!document.hidden && !animation && phase !== "done") {
       previous = performance.now();
       animation = requestAnimationFrame(tick);
@@ -1041,6 +996,11 @@ export async function mountPackStage(
     event.preventDefault();
     finish();
   };
+  const surface = host.closest("dialog") ?? host;
+  surface.addEventListener("pointerdown", pointerDown as EventListener);
+  window.addEventListener("pointerup", releasePull);
+  window.addEventListener("pointercancel", releasePull);
+  window.addEventListener("blur", releasePull);
   window.addEventListener("pointermove", pointerMove);
   document.addEventListener("visibilitychange", visibility);
   canvas.addEventListener("webglcontextlost", contextLost);
@@ -1050,7 +1010,15 @@ export async function mountPackStage(
   // Card shadows stay hidden until the deal; show them for compiling only.
   updateWrapper();
   for (const card of cards) card.shadow.visible = true;
-  await renderer.compileAsync(scene, camera);
+  try {
+    options.signal?.throwIfAborted();
+    await renderer.compileAsync(scene, camera);
+    options.signal?.throwIfAborted();
+  } catch (error) {
+    dispose();
+    throw error;
+  }
+  host.append(canvas);
   for (const card of cards) card.shadow.visible = false;
   // Upload every texture now too, so no frame of the opening waits on one.
   scene.traverse((object) => {
@@ -1066,8 +1034,13 @@ export async function mountPackStage(
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    options.signal?.removeEventListener("abort", dispose);
     cancelAnimationFrame(animation);
     observer.disconnect();
+    surface.removeEventListener("pointerdown", pointerDown as EventListener);
+    window.removeEventListener("pointerup", releasePull);
+    window.removeEventListener("pointercancel", releasePull);
+    window.removeEventListener("blur", releasePull);
     window.removeEventListener("pointermove", pointerMove);
     document.removeEventListener("visibilitychange", visibility);
     canvas.removeEventListener("webglcontextlost", contextLost);

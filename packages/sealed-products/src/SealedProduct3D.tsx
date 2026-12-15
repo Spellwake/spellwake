@@ -6,8 +6,10 @@ import {
   type SealedProductModelKind,
   type SealedProductSkin,
 } from "./product-spec";
+import { planOpening } from "./product-opening";
 import { buildSealedProductModel } from "./product-geometry";
 import {
+  frameProduct,
   configureProductStudioLights,
   getProductStudioEnvironment,
 } from "./product-studio";
@@ -18,6 +20,8 @@ export interface SealedProduct3DProps {
   readonly openProgress?: number;
   readonly size?: number;
   readonly interactive?: boolean;
+  /** Use a planned camera only during the full opening, never for stills or inspection. */
+  readonly opening?: boolean;
   /** Pause the live WebGL render loop (e.g. while hidden behind a zoomed copy). */
   readonly paused?: boolean;
   readonly reducedMotion?: boolean;
@@ -27,7 +31,7 @@ export interface SealedProduct3DProps {
 }
 
 /**
- * Interactive 3D renderer for any of Spellwake's 11 canonical sealed Magic product-line forms.
+ * Interactive 3D renderer for any of Spellwake's 16 canonical sealed Magic product-line forms.
  */
 export function SealedProduct3D({
   kind,
@@ -35,6 +39,7 @@ export function SealedProduct3D({
   openProgress = 0,
   size = 200,
   interactive = true,
+  opening = false,
   paused = false,
   reducedMotion = false,
   className,
@@ -61,7 +66,7 @@ export function SealedProduct3D({
     artUrl = null,
     secondaryArtUrl = null,
     commanderCardUrl = null,
-    dropCardUrls,
+    dropCardUrls, revealedCardUrls,
     symbolUrl = null,
     packTier,
     packThickness,
@@ -105,47 +110,6 @@ export function SealedProduct3D({
     configureProductStudioLights(scene, sharedRenderer);
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 28);
-    const isBoosterPack = kind === "booster_pack";
-    const closedCamPos = new THREE.Vector3(
-      isBoosterPack ? 0.34 : 0.55,
-      isBoosterPack ? 0.24 : 0.45,
-      isBoosterPack ? 3.32 : 4.3,
-    );
-    const closedLookAt = new THREE.Vector3(0, 0, 0);
-    // Tall top-opening boxes (e.g. vintage tuck boxes, commander precons, starter kits)
-    // lift their lid and reveal cards above the closed silhouette; pull back and crane
-    // up gently as openProgress approaches 1 so cards and lids never clip at the top.
-    const openCamOffset =
-      kind === "vintage_deck_box" ||
-      kind === "commander_precon_box" ||
-      kind === "planeswalker_window_box" ||
-      kind === "theme_booster" ||
-      kind === "scene_box" ||
-      kind === "starter_kit_box"
-        ? { pos: new THREE.Vector3(0.08, 0.44, 1.68), lookY: 0.28 }
-        : kind === "secret_lair_sleeve" || kind === "spellbook_vault"
-          ? { pos: new THREE.Vector3(0.04, 0.26, 1.15), lookY: 0.18 }
-          : kind === "multiplayer_board_box" ||
-              kind === "booster_box" ||
-              kind === "collector_display_box" ||
-              kind === "bundle_box" ||
-              kind === "prerelease_pack" ||
-              kind === "collector_vault_box" ||
-              kind === "master_carton"
-            ? { pos: new THREE.Vector3(0.05, 0.32, 0.85), lookY: 0.22 }
-            : { pos: new THREE.Vector3(0, 0, 0), lookY: 0 };
-
-    const updateCameraForProgress = (progress: number) => {
-      const p = Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0;
-      camera.position.set(
-        closedCamPos.x + openCamOffset.pos.x * p,
-        closedCamPos.y + openCamOffset.pos.y * p,
-        closedCamPos.z + openCamOffset.pos.z * p,
-      );
-      camera.lookAt(closedLookAt.x, closedLookAt.y + openCamOffset.lookY * p, closedLookAt.z);
-    };
-    updateCameraForProgress(openProgressRef.current);
-
     const model = buildSealedProductModel(kind, {
       setCode,
       title,
@@ -156,6 +120,7 @@ export function SealedProduct3D({
       artUrl,
       secondaryArtUrl,
       commanderCardUrl,
+      ...(revealedCardUrls?.length?{revealedCardUrls}:{}),
       ...(dropCardUrls && dropCardUrls.length > 0 ? { dropCardUrls } : {}),
       symbolUrl,
       ...(packTier ? { packTier } : {}),
@@ -169,26 +134,12 @@ export function SealedProduct3D({
     });
     model.setOpenProgress(openProgressRef.current);
     modelRef.current = model;
-    applyOpenProgressRef.current = (progress: number) => {
-      model.setOpenProgress(progress);
-      updateCameraForProgress(progress);
-    };
     const pivot = new THREE.Group();
     pivot.add(model.group);
     scene.add(pivot);
 
-    const recenterModel = () => {
-      model.group.position.set(0, 0, 0);
-      model.group.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(model.group);
-      if (!box.isEmpty()) {
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-        model.group.position.set(-center.x, -center.y, -center.z);
-      }
-    };
-    recenterModel();
-
+    const cinematic = opening && !interactive && !prefersReduced && kind !== "booster_pack";
+    applyOpenProgressRef.current = model.setOpenProgress;
     const restRotX = 0.08;
     const restRotY = -0.32;
     let targetRotX = restRotX;
@@ -224,6 +175,7 @@ export function SealedProduct3D({
     let ready = false;
     const blitOnce = () => {
       if (disposed || !ready || pausedRef.current) return;
+      if (!cinematic) frameProduct(pivot, camera);
       sharedWebGLStudio.renderAndBlit(
         scene,
         camera,
@@ -280,7 +232,10 @@ export function SealedProduct3D({
 
     void model.ready.then(() => {
       if (disposed) return;
-      recenterModel();
+
+      if (cinematic) {
+        applyOpenProgressRef.current = planOpening(kind, pivot, camera, model.setOpenProgress);
+      }
       applyOpenProgressRef.current?.(openProgressRef.current);
       ready = true;
       blitOnce();
@@ -290,7 +245,7 @@ export function SealedProduct3D({
       if (!prefersReduced && settling) sharedWebGLStudio.wake();
       displayCanvas.style.opacity = "1";
       onReadyRef.current?.();
-    });
+    }).catch(error=>{if(!disposed)console.error("Sealed product failed to load",kind,error)});
 
     return () => {
       disposed = true;
@@ -321,6 +276,7 @@ export function SealedProduct3D({
     secondaryArtUrl,
     commanderCardUrl,
     dropCardUrlsKey,
+    revealedCardUrls?.join("|"),
     symbolUrl,
     packTier,
     packThickness,
@@ -332,6 +288,7 @@ export function SealedProduct3D({
     legalityScope,
     size,
     interactive,
+    opening,
     reducedMotion,
   ]);
 

@@ -157,6 +157,26 @@ pub(crate) fn lower_zone_op(
         ctx.last_player_target = Some(ResolvingPlayer::DefendingPlayer);
         ctx.bindings.that_player_selector =
             Some(PlayerSelector::Resolving(ResolvingPlayer::DefendingPlayer));
+    } else if !ctx.in_loop_player
+        && !matches!(acc.target, BodyTarget::MultiTarget(_))
+        && (acc.target_set || matches!(subject, v2::SubjectRef::TargetObject { .. }))
+    {
+        match actor {
+            v2::PlayerRef::ItsOwner => {
+                ctx.bindings.that_player_selector =
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::TargetOwner));
+            }
+            v2::PlayerRef::ItsController => {
+                ctx.bindings.that_player_selector =
+                    Some(PlayerSelector::Resolving(ResolvingPlayer::TargetController));
+            }
+            v2::PlayerRef::ThatSpellController => {
+                ctx.bindings.that_player_selector = Some(PlayerSelector::Resolving(
+                    ResolvingPlayer::TargetSpellController,
+                ));
+            }
+            _ => {}
+        }
     }
     if actor == v2::PlayerRef::AnyOpponent {
         effect::emit_choose_any_opponent(acc, ctx)?;
@@ -369,6 +389,45 @@ pub(crate) fn lower_zone_op(
     let subject = rewritten_subject_storage.as_ref().unwrap_or(subject);
     let from = rewritten_from_storage.as_deref().unwrap_or(from);
     let to = rewritten_to_storage.as_ref().or(to);
+
+    // CR 608.2f + CR 701.24: "Each player shuffles their hand, graveyard, [and permanents they
+    // own] into their library" moves all players' cards simultaneously in one zone-change event
+    // rather than sequentially per seat (so look-back triggers like CR 603.10a see every library
+    // symmetrically regardless of APNAP seat order), then shuffles each player's library.
+    if !ctx.in_loop_player
+        && actor == v2::PlayerRef::EachPlayer
+        && matches!(op, v2::ZoneOpKind::Shuffle)
+        && count.is_none()
+        && except.is_none()
+        && let Some(flat_subject) = try_flatten_each_player_shuffle(subject, from, to, modifiers)
+    {
+        reject_modifiers(modifiers, "v2:shuffle-with-modifiers")?;
+        let flat_from: Vec<v2::ZoneRef> = from
+            .iter()
+            .copied()
+            .map(|mut z| {
+                if z.owner == v2::ZoneOwner::ThatPlayer {
+                    z.owner = v2::ZoneOwner::EachPlayer;
+                }
+                z
+            })
+            .collect();
+        let group_sel = atoms::lower_player_ref(actor, acc, ctx)?;
+        let built = build_source_and_selection(
+            actor,
+            &flat_subject,
+            &flat_from,
+            None,
+            None,
+            false,
+            acc,
+            ctx,
+        )?;
+        let destination = EngineZoneDest::Library {
+            position: LibraryOrderPos::ShuffleInto,
+        };
+        return emit_zone_op_with_prior(built, destination, Some(group_sel), acc, ctx);
+    }
 
     if !ctx.in_loop_player
         && is_multi_player_ref(actor)
@@ -616,6 +675,13 @@ pub(crate) fn lower_zone_op(
         res?;
         if sub_acc.target_set {
             return Err(LoweringError::Unsupported("v2:zone-op-loop-player-target"));
+        }
+        // Accumulate moved/exiled bindings across all loop iterations so subsequent clauses
+        // ("puts all cards they exiled this way onto the battlefield") see every player's cards.
+        for ins in &mut sub_acc.instructions {
+            if let Instruction::ZoneOp(spec) = ins {
+                spec.append_bindings = true;
+            }
         }
         acc.push(Instruction::ForEachPlayerQuery {
             selector: Box::new(selector),
@@ -990,6 +1056,14 @@ fn lower_move(
         };
     }
     let mut destination = atoms::lower_zone_dest(dest_ir, mods_ref, acc, ctx)?;
+    if actor != v2::PlayerRef::You
+        && let EngineZoneDest::Library {
+            position:
+                spellwake_engine::toolbox::LibraryOrderPos::ChoiceTopOrBottom { ref mut chooser },
+        } = destination
+    {
+        **chooser = atoms::lower_player_ref(actor, acc, ctx)?;
+    }
     // CR 110.2a: If an effect instructs a player to put an object onto the battlefield,
     // that object enters the battlefield under that player's control unless the effect
     // states otherwise.
@@ -1011,6 +1085,13 @@ fn lower_move(
             && let ZoneSelection::Prompt { ref chooser, .. } = built.selection
         {
             *controller = ZoneController::Player(Box::new(chooser.clone()));
+        } else if matches!(
+            actor,
+            v2::PlayerRef::EachPlayer
+                | v2::PlayerRef::EachOpponent
+                | v2::PlayerRef::EachOtherPlayer
+        ) {
+            *controller = ZoneController::Owner;
         } else if let Ok(rp) = atoms::lower_resolving_player(actor, acc, ctx) {
             *controller = ZoneController::Player(Box::new(PlayerSelector::Resolving(rp)));
         }
@@ -1280,9 +1361,7 @@ fn lower_exile(
     };
     let destination = EngineZoneDest::Exile {
         face_down: is_face_down,
-        viewer: inherited_look_viewer.or_else(|| {
-            is_face_down.then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller))
-        }),
+        viewer: inherited_look_viewer,
         link_to_source: ctx.link_exiles_to_source,
         delayed_return: None,
         link_group: None,
@@ -1361,7 +1440,7 @@ pub(crate) fn lower_exile_until_source_leaves(
     let built = build_source_and_selection(actor, subject, from, except, count, false, acc, ctx)?;
     let destination = EngineZoneDest::Exile {
         face_down: is_face_down,
-        viewer: is_face_down.then_some(PlayerSelector::Resolving(ResolvingPlayer::Controller)),
+        viewer: None,
         link_to_source: true,
         delayed_return: Some(DelayedReturnTiming::UntilSourceLeaves),
         link_group: None,
@@ -1629,7 +1708,25 @@ fn lower_sacrifice(
     } else {
         build_source_query(subject, from, except, acc, ctx)?
     };
-    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)
+    emit_zone_op(source, ZoneSelection::All, destination, None, acc, ctx)?;
+    if actor != v2::PlayerRef::You {
+        let resolved_actor = if matches!(actor, v2::PlayerRef::ItsController) {
+            match acc.instructions.last() {
+                Some(Instruction::ZoneOp(spec)) => {
+                    Some(PlayerSelector::ControllersOf(Box::new(spec.source.clone())))
+                }
+                _ => None,
+            }
+        } else {
+            atoms::lower_player_ref(actor, acc, ctx).ok()
+        };
+        if let (Some(ps), Some(Instruction::ZoneOp(spec))) =
+            (resolved_actor, acc.instructions.last_mut())
+        {
+            spec.actor = Some(ps);
+        }
+    }
+    Ok(())
 }
 
 // Parameters mirror the orthogonal fields of `v2::Effect::ZoneOp` and lowering accumulators.
@@ -2853,7 +2950,9 @@ fn lower_reveal(
         acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
         ctx.last_moved_binding = Some(moved_id);
+        ctx.last_scanned_in_exile = false;
         ctx.last_reveal_binding = Some(moved_id);
+        ctx.last_look_or_reveal_binding = Some(moved_id);
         ctx.last_succeeded_binding = Some(ok_id);
         ctx.last_unchosen_binding = Some(rest_slot);
         return Ok(());
@@ -2989,16 +3088,16 @@ fn lower_counter_spell(
                 }
                 let selector = match subject {
                     v2::SubjectRef::TargetObject {
-                        count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
+                        count: count @ (v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1)),
                         filter: obj_filter,
-                        ..
+                        another: false,
                     } => {
                         let spell_filter = filter::lower_spell_filter(obj_filter, ctx)?;
                         let target_kind = BodyTarget::Spell {
                             filter: spell_filter,
                             include_abilities: obj_filter.is_ability,
                         };
-                        acc.register_target(target_kind, v2::TargetCount::Exact(1))?;
+                        acc.register_target(target_kind, *count)?;
                         ctx.has_object_target = true;
                         StackTargetSelector::Targeted
                     }
@@ -3728,6 +3827,7 @@ fn lower_exile_until_reveal(
     ctx.last_moved_binding = Some(matched_slot);
     if !scan_in_exile {
         ctx.last_reveal_binding = Some(matched_slot);
+        ctx.last_look_or_reveal_binding = Some(matched_slot);
     }
     ctx.last_scanned_binding = Some(scanned_slot);
     ctx.last_scanned_in_exile = scan_in_exile;
@@ -4099,9 +4199,17 @@ fn build_source_and_selection(
                     v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ChosenThisWay)
                 )
             });
+        let has_exiled_this_way = f2.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::AffectedByPriorAction(v2::PriorActionKind::ExiledThisWay)
+            )
+        });
         let (f3, prior_action_bound) = strip_prior_action_for_binding(
             &f2,
-            ctx.last_moved_binding.is_some() && (from.is_empty() || single_hand_chosen_from),
+            (ctx.last_moved_binding.is_some()
+                || (has_exiled_this_way && ctx.last_exiled_pool_binding.is_some()))
+                && (from.is_empty() || single_hand_chosen_from),
         );
         if prior_action_bound
             && let Some(cp) = chosen_player
@@ -4373,11 +4481,39 @@ fn build_source_and_selection(
             }
             effect::register_filter_player_targets(&f_clean, acc, ctx)?;
             let ef = atoms::lower_object_filter_resolving_attached_target(&f_clean, acc, ctx)?;
+            let moved_was_bf_sacrifice_or_destroy = ctx.last_moved_binding.is_some_and(|b| {
+                acc.instructions.iter().rev().any(|ins| {
+                    matches!(
+                        ins,
+                        Instruction::ZoneOp(spec)
+                            if spec.bind_moved == Some(b)
+                                && matches!(
+                                    spec.destination,
+                                    EngineZoneDest::Graveyard {
+                                        semantics: GraveyardSemantics::Sacrifice
+                                            | GraveyardSemantics::Destroy { .. }
+                                    }
+                                )
+                    )
+                })
+            });
             let prior_source_binding = if from_prior && f_clean.zones.is_empty() {
                 if f.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
                     && ctx.last_unchosen_binding.is_some()
                 {
                     ctx.last_unchosen_binding
+                } else if has_exiled_this_way && ctx.last_exiled_pool_binding.is_some() {
+                    ctx.last_exiled_pool_binding
+                } else if has_exiled_this_way
+                    && ctx.last_scanned_in_exile
+                    && ctx.last_scanned_binding.is_some()
+                {
+                    ctx.last_scanned_binding
+                } else if among_prior
+                    && moved_was_bf_sacrifice_or_destroy
+                    && ctx.last_look_or_reveal_binding.is_some()
+                {
+                    ctx.last_look_or_reveal_binding
                 } else {
                     ctx.last_moved_binding
                 }
@@ -4739,6 +4875,10 @@ fn emit_zone_op_with_prior(
 
             let dest_zone = engine_dest_zone_kind(&destination);
             let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+            let is_look_or_reveal = matches!(
+                destination,
+                EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+            );
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(chosen_slot), destination);
@@ -4759,8 +4899,12 @@ fn emit_zone_op_with_prior(
             acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
             ctx.last_moved_binding = Some(moved_id);
+            ctx.last_scanned_in_exile = false;
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
+            }
+            if is_look_or_reveal {
+                ctx.last_look_or_reveal_binding = Some(moved_id);
             }
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
@@ -4784,6 +4928,10 @@ fn emit_zone_op_with_prior(
 
             let dest_zone = engine_dest_zone_kind(&destination);
             let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+            let is_look_or_reveal = matches!(
+                destination,
+                EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+            );
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(matched_slot), destination);
@@ -4804,8 +4952,12 @@ fn emit_zone_op_with_prior(
             acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
             ctx.last_moved_binding = Some(moved_id);
+            ctx.last_scanned_in_exile = false;
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
+            }
+            if is_look_or_reveal {
+                ctx.last_look_or_reveal_binding = Some(moved_id);
             }
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
@@ -4833,6 +4985,10 @@ fn emit_zone_op_with_prior(
 
             let dest_zone = engine_dest_zone_kind(&destination);
             let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+            let is_look_or_reveal = matches!(
+                destination,
+                EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+            );
             let moved_id = ctx.alloc_binding()?;
             let ok_id = ctx.alloc_binding()?;
             let mut move_spec = ZoneOpSpec::move_all(ObjectQuery::Bound(picked_slot), destination);
@@ -4853,8 +5009,12 @@ fn emit_zone_op_with_prior(
             acc.push(Instruction::ZoneOp(Box::new(rest_spec)));
 
             ctx.last_moved_binding = Some(moved_id);
+            ctx.last_scanned_in_exile = false;
             if is_reveal_only {
                 ctx.last_reveal_binding = Some(moved_id);
+            }
+            if is_look_or_reveal {
+                ctx.last_look_or_reveal_binding = Some(moved_id);
             }
             ctx.last_succeeded_binding = Some(ok_id);
             ctx.last_unchosen_binding = Some(rest_slot);
@@ -5277,7 +5437,16 @@ fn build_source_query(
                 let patched_subj = v2::SubjectRef::Compound(patched_parts);
                 atoms::lower_subject_to_query(&patched_subj, acc, ctx)?
             }
-            other => atoms::lower_subject_to_query(other, acc, ctx)?,
+            other => {
+                let q = atoms::lower_subject_to_query(other, acc, ctx)?;
+                if matches!(q, ObjectQuery::TriggerSubject) && !from.is_empty() {
+                    let zone_q =
+                        scan_zones_with_filter(from, EngineObjectFilter::any(), acc, ctx)?;
+                    ObjectQuery::Intersect(Box::new(q), Box::new(zone_q))
+                } else {
+                    q
+                }
+            }
         }
     };
 
@@ -5341,6 +5510,10 @@ fn emit_zone_op(
 ) -> LowerResult<()> {
     let dest_zone = engine_dest_zone_kind(&destination);
     let is_reveal_only = matches!(destination, EngineZoneDest::RevealOnly);
+    let is_look_or_reveal = matches!(
+        destination,
+        EngineZoneDest::RevealOnly | EngineZoneDest::LookOnly { .. }
+    );
     let moved_id = ctx.alloc_binding()?;
     let ok_id = ctx.alloc_binding()?;
     let unchosen_id = if matches!(
@@ -5359,8 +5532,20 @@ fn emit_zone_op(
     spec.shuffle_library = shuffle_library;
 
     ctx.last_moved_binding = Some(moved_id);
+    ctx.last_scanned_in_exile = false;
+    if matches!(
+        spec.destination,
+        EngineZoneDest::Graveyard {
+            semantics: GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost,
+        }
+    ) {
+        ctx.bindings.last_discarded_binding = Some(moved_id);
+    }
     if is_reveal_only {
         ctx.last_reveal_binding = Some(moved_id);
+    }
+    if is_look_or_reveal {
+        ctx.last_look_or_reveal_binding = Some(moved_id);
     }
     if let Some(zk) = dest_zone {
         if zk == v2::ZoneKind::Hand {
@@ -7022,7 +7207,7 @@ fn lower_extended_library_search_zone_op(
                     }
                     EngineZoneDest::Exile {
                         face_down: modifiers.face_down,
-                        viewer: modifiers.face_down.then(|| searcher_sel.clone()),
+                        viewer: None,
                         link_to_source: ctx.link_exiles_to_source,
                         delayed_return: None,
                         link_group: None,
@@ -7496,6 +7681,144 @@ fn rewrite_filter_that_player_to_target(f: &mut v2::ObjectFilter, opponent_only:
     changed
 }
 
+fn filter_has_per_player_selection_predicate(preds: &[v2::FilterPredicate]) -> bool {
+    preds.iter().any(|p| match p {
+        v2::FilterPredicate::GreatestStat { .. }
+        | v2::FilterPredicate::LeastStat { .. }
+        | v2::FilterPredicate::AmongPriorCards
+        | v2::FilterPredicate::AffectedByPriorAction(_)
+        | v2::FilterPredicate::OfChosenPlayer(_)
+        | v2::FilterPredicate::OfPlayerChoice(_)
+        | v2::FilterPredicate::RevealedBy(_) => true,
+        v2::FilterPredicate::AnyOf(subs) => subs
+            .iter()
+            .any(|s| filter_has_per_player_selection_predicate(&s.predicates)),
+        _ => false,
+    })
+}
+
+/// Flatten a per-player `EachPlayer` shuffle subject (e.g., "their hand, graveyard, and all
+/// permanents they own") into an equivalent simultaneous cross-player subject so CR 608.2f moves
+/// all players' objects in one zone-change event before shuffling each player's library.
+fn try_flatten_each_player_shuffle_filter(
+    f: &v2::ObjectFilter,
+    from: &[v2::ZoneRef],
+) -> Option<v2::ObjectFilter> {
+    if strip_at_random(f).1 || strip_not_chosen_this_way(f).1 {
+        return None;
+    }
+    if f.zones
+        .iter()
+        .chain(from.iter())
+        .any(|z| z.zone == v2::ZoneKind::OutsideTheGame)
+    {
+        return None;
+    }
+    if filter_has_per_player_selection_predicate(&f.predicates) {
+        return None;
+    }
+    // Reject conjunction of controller-bound AND owner-bound `ThatPlayer` ("permanents they both
+    // own and control"): stripping both would wrongly include stolen permanents.
+    let has_ctrl_that = f.controller == Some(ast::ControllerRelation::ThatPlayer)
+        || f.zones
+            .iter()
+            .chain(from.iter())
+            .any(|z| z.zone == v2::ZoneKind::Battlefield && z.owner == v2::ZoneOwner::ThatPlayer);
+    let has_owner_that = matches!(
+        f.owner,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) || f.controller == Some(ast::ControllerRelation::OwnerThatPlayer)
+        || f.zones
+            .iter()
+            .chain(from.iter())
+            .any(|z| z.zone == v2::ZoneKind::Exile && z.owner == v2::ZoneOwner::ThatPlayer);
+    if has_ctrl_that && has_owner_that {
+        return None;
+    }
+
+    let mut cloned = f.clone();
+    if matches!(
+        cloned.controller,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) {
+        cloned.controller = None;
+    }
+    if matches!(
+        cloned.owner,
+        Some(ast::ControllerRelation::ThatPlayer | ast::ControllerRelation::OwnerThatPlayer)
+    ) {
+        cloned.owner = None;
+    }
+    for z in &mut cloned.zones {
+        if z.owner == v2::ZoneOwner::ThatPlayer {
+            z.owner = v2::ZoneOwner::EachPlayer;
+        }
+    }
+    if filter_references_player_or_that_player(&cloned, v2::PlayerRef::ThatPlayer) {
+        return None;
+    }
+    Some(cloned)
+}
+
+fn try_flatten_each_player_shuffle_subject(
+    subj: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+) -> Option<v2::SubjectRef> {
+    match subj {
+        v2::SubjectRef::HandOf(v2::PlayerRef::ThatPlayer | v2::PlayerRef::EachPlayer) => {
+            Some(v2::SubjectRef::HandOf(v2::PlayerRef::EachPlayer))
+        }
+        v2::SubjectRef::All(f) => try_flatten_each_player_shuffle_filter(f, from)
+            .map(|nf| v2::SubjectRef::All(Box::new(nf))),
+        v2::SubjectRef::Each(f) => try_flatten_each_player_shuffle_filter(f, from)
+            .map(|nf| v2::SubjectRef::Each(Box::new(nf))),
+        v2::SubjectRef::Compound(parts) => {
+            let mut out = Vec::with_capacity(parts.len());
+            for part in parts {
+                out.push(try_flatten_each_player_shuffle_subject(part, from)?);
+            }
+            Some(v2::SubjectRef::Compound(out))
+        }
+        _ => None,
+    }
+}
+
+fn try_flatten_each_player_shuffle(
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+) -> Option<v2::SubjectRef> {
+    if reject_modifiers(modifiers, "v2:shuffle-with-modifiers").is_err() {
+        return None;
+    }
+    if !to.is_none_or(|d| {
+        d.zone == v2::ZoneKind::Library
+            && matches!(
+                d.owner,
+                v2::ZoneOwner::ThatPlayer
+                    | v2::ZoneOwner::EachPlayer
+                    | v2::ZoneOwner::Default
+                    | v2::ZoneOwner::Any
+            )
+    }) {
+        return None;
+    }
+    if from.iter().any(|z| z.zone == v2::ZoneKind::OutsideTheGame) {
+        return None;
+    }
+    try_flatten_each_player_shuffle_subject(subject, from)
+}
+
+pub(crate) fn can_flatten_each_player_shuffle(
+    subject: &v2::SubjectRef,
+    from: &[v2::ZoneRef],
+    to: Option<&v2::ZoneDest>,
+    modifiers: &v2::EntryModifiers,
+) -> bool {
+    try_flatten_each_player_shuffle(subject, from, to, modifiers).is_some()
+}
+
 fn rewrite_subject_that_player_to_target(subj: &mut v2::SubjectRef, opponent_only: bool) -> bool {
     match subj {
         v2::SubjectRef::Each(f)
@@ -7750,6 +8073,7 @@ pub(crate) fn lower_exile_or_reveal_until(
     }
     if reveal_only {
         ctx.last_reveal_binding = ctx.last_moved_binding;
+        ctx.last_look_or_reveal_binding = ctx.last_moved_binding;
     }
     Ok(())
 }

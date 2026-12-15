@@ -125,7 +125,7 @@ pub enum ObjectDestination {
     AbsolutelyRemovedFromTheFreakingGameForever,
 }
 impl ObjectDestination {
-    fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
+    pub(crate) fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
         match self {
             Self::LibraryTop | Self::LibraryBottom | Self::LibraryFromTop(_) => {
                 (ObjectZone::Library(owner), None)
@@ -279,6 +279,10 @@ impl GameObject {
     pub fn is_spell_copy(&self) -> bool {
         matches!(self.origin, ObjectOrigin::SpellCopy { .. })
     }
+    /// Whether this incarnation is a permanent spell copy (CR 707.10f / 111.13).
+    pub fn is_permanent_spell_copy(&self) -> bool {
+        matches!(self.origin, ObjectOrigin::PermanentSpellCopy { .. })
+    }
     /// Front/untransformed baseline definition belonging to this origin (before copy effects).
     pub(crate) fn front_program<'a>(
         &'a self,
@@ -319,7 +323,14 @@ impl GameObject {
             }
             ObjectOrigin::PermanentSpellCopy { definition }
             | ObjectOrigin::Token { definition } => {
-                if self.transformed {
+                if let Some(half) = self.split_half
+                    && self.zone == ObjectZone::Stack
+                {
+                    definition
+                        .split
+                        .as_ref()
+                        .and_then(|split| split.try_half(half))
+                } else if self.transformed {
                     definition.back_face()
                 } else {
                     Some(definition)
@@ -336,6 +347,10 @@ impl GameObject {
     }
     pub fn controller(&self) -> Option<SeatId> {
         self.controller
+    }
+    /// Additional arrivals materialized when a combined permanent separated on this move.
+    pub(crate) fn other_arrival_ids(&self) -> &[ObjectId] {
+        self.other_arrivals.as_deref().unwrap_or(&[])
     }
     /// Selected half of a split spell on the stack (CR 709.3).
     pub(crate) fn split_half(&self) -> Option<crate::program::SplitHalf> {
@@ -580,7 +595,8 @@ impl GameObjects {
         let card = before.card_id().ok_or(ObjectIdentityError::NotCard)?;
         if !matches!(
             before.zone(),
-            ObjectZone::Graveyard(_)
+            ObjectZone::Hand(_)
+                | ObjectZone::Graveyard(_)
                 | ObjectZone::Library(_)
                 | ObjectZone::Exile
                 | ObjectZone::Command
@@ -608,10 +624,19 @@ impl GameObjects {
             cards.insert(at, before.id());
         }
         if let ObjectZone::Library(owner) = before.zone() {
-            next.ordered_zones
+            let cards = next
+                .ordered_zones
                 .entry(OrderedZone::Library(owner))
-                .or_default()
-                .insert(0, before.id());
+                .or_default();
+            let at = if graveyard_below.is_empty() {
+                0
+            } else {
+                graveyard_below
+                    .iter()
+                    .find_map(|id| cards.iter().position(|current| current == id))
+                    .unwrap_or(cards.len())
+            };
+            cards.insert(at, before.id());
         }
         Ok(next)
     }
@@ -774,7 +799,9 @@ impl GameObjects {
                 if preserved_exile.contains(&id) {
                     return None;
                 }
-                if obj.zone() == ObjectZone::Library(obj.owner()) {
+                if obj.zone() == ObjectZone::Library(obj.owner())
+                    || obj.zone() == ObjectZone::Command
+                {
                     return None;
                 }
                 Some((id, ObjectDestination::LibraryBottom))
@@ -799,6 +826,21 @@ impl GameObjects {
             .retain(|_, object| !players.contains(&object.owner()));
         self.phased_out
             .retain(|id, _| self.current.contains_key(id));
+        // CR 800.4a: Control-changing effects giving a departed player control end immediately,
+        // even for permanents that are currently phased out (CR 702.26n keeps the phased_out slot).
+        for (id, object) in &mut self.current {
+            if self.phased_out.contains_key(id)
+                && object
+                    .controller
+                    .is_some_and(|seat| players.contains(&seat))
+            {
+                let reverted = object
+                    .default_controller
+                    .filter(|seat| !players.contains(seat))
+                    .unwrap_or(object.owner);
+                object.controller = Some(reverted);
+            }
+        }
         self.by_card.retain(|_, id| self.current.contains_key(id));
         self.ordered_zones.retain(|zone, _| {
             let owner = match zone {
@@ -883,6 +925,27 @@ impl GameObjects {
     /// All currently phased-out permanent object ids.
     pub(crate) fn phased_out_ids(&self) -> Vec<ObjectId> {
         self.phased_out.keys().copied().collect()
+    }
+
+    /// CR 702.26g: Reassign phasing-in untap seats for surviving phased-out permanents whose
+    /// indirect-phasing host belonged to a departing player.
+    pub(crate) fn reassign_phased_out_under(
+        &mut self,
+        updates: &BTreeMap<ObjectId, SeatId>,
+    ) -> Result<(), ObjectIdentityError> {
+        let mut changed = false;
+        for (&id, &seat) in updates {
+            if let Some(slot) = self.phased_out.get_mut(&id)
+                && *slot != seat
+            {
+                *slot = seat;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = self.next_revision(self.revision)?;
+        }
+        Ok(())
     }
 
     /// Phase in specific phased-out objects immediately (e.g. when a phasing-out source leaves).
@@ -1255,6 +1318,8 @@ impl GameObjects {
         &mut self,
         owner: SeatId,
         definition: Program,
+        split_half: Option<crate::program::SplitHalf>,
+        prototype: bool,
     ) -> Result<ObjectId, ObjectIdentityError> {
         if definition.permanent().is_none() {
             return Err(ObjectIdentityError::InvalidTokenDefinition(
@@ -1283,8 +1348,8 @@ impl GameObjects {
                 corpse_return: false,
                 unearthed: false,
                 adventure: false,
-                prototype: false,
-                split_half: None,
+                prototype,
+                split_half,
                 transformed: false,
                 last_transformed_at: None,
                 face_down: None,
@@ -1338,6 +1403,50 @@ impl GameObjects {
         self.next_identity = next;
         Ok(id)
     }
+    /// Create a non-permanent spell copy in Exile (CR 722.3c Preparation exile copy).
+    pub(crate) fn insert_exile_spell_copy(
+        &mut self,
+        owner: SeatId,
+        definition: Program,
+    ) -> Result<ObjectId, ObjectIdentityError> {
+        if definition.permanent().is_some() {
+            return Err(ObjectIdentityError::InvalidTokenDefinition(
+                DefinitionError::InvalidInstruction,
+            ));
+        }
+        let revision = self.next_revision(self.revision)?;
+        let (id, next) = self.allocate_identity()?;
+        self.current.insert(
+            id,
+            GameObject {
+                id,
+                #[cfg(debug_assertions)]
+                developer_printing: None,
+                combined: None,
+                other_arrivals: None,
+                origin: ObjectOrigin::SpellCopy {
+                    definition: Box::new(definition),
+                },
+                owner,
+                zone: ObjectZone::Exile,
+                controller: None,
+                default_controller: None,
+                tapped: None,
+                control_history: None,
+                corpse_return: false,
+                unearthed: false,
+                adventure: false,
+                prototype: false,
+                split_half: None,
+                transformed: false,
+                last_transformed_at: None,
+                face_down: None,
+            },
+        );
+        self.revision = revision;
+        self.next_identity = next;
+        Ok(id)
+    }
     pub(crate) fn cease_departed_permanent_copy(
         &mut self,
         id: ObjectId,
@@ -1349,7 +1458,12 @@ impl GameObjects {
             return Err(ObjectIdentityError::UnknownObject);
         }
         let revision = self.next_revision(self.revision)?;
-        self.current.remove(&id);
+        if let Some(removed) = self.current.remove(&id)
+            && let Some(zone) = OrderedZone::from_zone(removed.zone)
+            && let Some(pile) = self.ordered_zones.get_mut(&zone)
+        {
+            pile.retain(|&oid| oid != id);
+        }
         self.revision = revision;
         Ok(())
     }
@@ -1517,6 +1631,25 @@ impl GameObjects {
             && object.zone() != ObjectZone::Battlefield
             && !self.persistent_token_owners.contains(&object.owner()))
             || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
+            || (object.is_permanent_spell_copy() && object.zone() != ObjectZone::Stack)
+    }
+    /// Move a combined permanent with CR 903.9c commander separation: commander components go
+    /// to `Command` while non-commander components go to `original_destination`.
+    pub(crate) fn apply_zone_move_commander_split(
+        &self,
+        expected: u64,
+        object: ObjectId,
+        original_destination: ObjectDestination,
+        commanders: &BTreeSet<CardId>,
+    ) -> Result<ZoneMoveResult, ObjectIdentityError> {
+        let mut next = self.clone();
+        let outcome = next.apply_zone_move_with_split(
+            expected,
+            object,
+            original_destination,
+            Some(commanders),
+        )?;
+        Ok(ZoneMoveResult { next, outcome })
     }
     fn apply_zone_move_in_place(
         &mut self,
@@ -1524,11 +1657,23 @@ impl GameObjects {
         object: ObjectId,
         destination: ObjectDestination,
     ) -> Result<ZoneMoveOutcome, ObjectIdentityError> {
+        self.apply_zone_move_with_split(expected, object, destination, None)
+    }
+    fn apply_zone_move_with_split(
+        &mut self,
+        expected: u64,
+        object: ObjectId,
+        destination: ObjectDestination,
+        commander_split: Option<&BTreeSet<CardId>>,
+    ) -> Result<ZoneMoveOutcome, ObjectIdentityError> {
         if expected != self.revision {
             return Err(ObjectIdentityError::StaleRevision);
         }
         if let Some(object) = self.get(object)
             && self.is_departed_token_or_copy(object)
+            && !((object.is_spell_copy()
+                || matches!(object.origin(), ObjectOrigin::PermanentSpellCopy { .. }))
+                && matches!(destination, ObjectDestination::Stack { .. }))
         {
             return Ok(ZoneMoveOutcome::Unchanged {
                 object: object.clone(),
@@ -1540,7 +1685,14 @@ impl GameObjects {
             .get(object)
             .ok_or(ObjectIdentityError::UnknownObject)?
             .clone();
-        let (zone, controller) = destination.placement(before.owner);
+        let top_destination = if let Some(commanders) = commander_split
+            && before.card_id().is_some_and(|c| commanders.contains(&c))
+        {
+            ObjectDestination::Command
+        } else {
+            destination
+        };
+        let (zone, controller) = top_destination.placement(before.owner);
         if zone == before.zone && !matches!(zone, ObjectZone::Exile | ObjectZone::Command) {
             return Err(ObjectIdentityError::SameZone);
         }
@@ -1626,11 +1778,14 @@ impl GameObjects {
         self.current.insert(id, after.clone());
         if let Some(card) = before.card_id() {
             self.by_card.insert(card, id);
-            self.insert_ordered_zone(id, before.owner, destination);
-        } else if before.is_token() && self.persistent_token_owners.contains(&before.owner) {
-            self.insert_ordered_zone(id, before.owner, destination);
+            self.insert_ordered_zone(id, before.owner, top_destination);
+        } else if (before.is_token() && self.persistent_token_owners.contains(&before.owner))
+            || matches!(before.origin, ObjectOrigin::PermanentSpellCopy { .. })
+        {
+            self.insert_ordered_zone(id, before.owner, top_destination);
         }
-        let other_arrivals = self.separate_components(&before, &after, destination)?;
+        let other_arrivals =
+            self.separate_components(&before, &after, destination, commander_split)?;
         let after = if other_arrivals.is_empty() {
             after
         } else {
@@ -1986,6 +2141,35 @@ impl GameObjects {
             next = change.next;
         }
         Ok((next, changes))
+    }
+    /// CR 702.26d / 702.26f / 514.2: Reconcile `controller` (and `control_history`) on phased-out
+    /// battlefield permanents when Layer 2 control-changing effects expire (without altering the
+    /// `phased_out` phasing-in controller used by CR 702.26a).
+    pub(crate) fn reconcile_phased_out_controllers(
+        &self,
+        expected: u64,
+        updates: &BTreeMap<ObjectId, SeatId>,
+    ) -> Result<Self, ObjectIdentityError> {
+        let revision = self.next_revision(expected)?;
+        let mut next = self.clone();
+        let mut changed = false;
+        for (&object, &controller) in updates {
+            if !next.phased_out.contains_key(&object) {
+                continue;
+            }
+            if let Some(card) = next.current.get_mut(&object)
+                && card.zone == ObjectZone::Battlefield
+                && card.controller != Some(controller)
+            {
+                card.controller = Some(controller);
+                card.control_history = Some(ControlHistory::new(revision));
+                changed = true;
+            }
+        }
+        if changed {
+            next.revision = revision;
+        }
+        Ok(next)
     }
     fn update_controller(
         &self,

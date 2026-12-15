@@ -14,6 +14,7 @@ use spellwake_contracts::{
 };
 use spellwake_engine::{
     activated::{ActivatedAbility, ActivatedAbilityId, SourceCost},
+    characteristics::KeywordAbility,
     combat::CombatRules,
     effects::{Program, SeedCard},
     game::{GameContext, GameId, GameState},
@@ -26,6 +27,7 @@ use spellwake_engine::{
     setup::GameSeed,
     stack_window::StackEntry,
     token::TokenEntryPreview,
+    turn::Step,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -74,6 +76,14 @@ fn main_phase_state_with_commanders(
     cards: Vec<SeedCard>,
     commanders: Vec<(SeatId, CardId)>,
 ) -> GameState {
+    scheduled_state(cards, commanders, Step::PrecombatMain)
+}
+
+fn scheduled_state(
+    cards: Vec<SeedCard>,
+    commanders: Vec<(SeatId, CardId)>,
+    step: Step,
+) -> GameState {
     let vocab = test_vocab();
     let order = cards
         .iter()
@@ -96,12 +106,9 @@ fn main_phase_state_with_commanders(
         GameId(99),
         ctx,
         seed,
-        spellwake_engine::turn::TurnStart {
-            number: 1,
-            step: spellwake_engine::turn::Step::PrecombatMain,
-        },
+        spellwake_engine::turn::TurnStart { number: 1, step },
     )
-    .expect("init scheduled precombat main")
+    .expect("init scheduled game")
     .into_state();
     if !commanders.is_empty() {
         let designated: BTreeSet<CardId> = commanders.into_iter().map(|(_, cid)| cid).collect();
@@ -317,6 +324,8 @@ fn empty_snapshot_with_pool(pool: BTreeMap<ManaColor, u32>) -> PlayerSnapshot {
         stack: vec![],
         decisions: vec![],
         cast_offers: None,
+        land_play_offers: None,
+        has_priority_action: None,
         through_event_sequence: 1u64.into(),
     }
 }
@@ -945,6 +954,165 @@ fn choose_color_any_color_land_proves_spell_castable_in_both_surface_and_cast_of
     assert!(surface.has_any_legal_non_pass);
     assert_eq!(surface.castable_spells.len(), 1);
     assert_eq!(projected.snapshot().cast_offers.as_ref().unwrap().len(), 1);
+    assert_eq!(projected.snapshot().has_priority_action, Some(true));
+}
+
+#[test]
+fn spell_probing_keeps_target_dependent_flash_after_zone_and_timing_refusals() {
+    use spellwake_engine::program::{ObjectFilter, SelfFlashPermission};
+    let mut spell = named(
+        Program::sorcery(
+            ManaCost::one(ManaType::Red),
+            ExecutableBody::new(
+                BodyTarget::SINGLE_CREATURE_OR_PLAYER,
+                vec![Instruction::DealDamage(Box::new(
+                    spellwake_engine::toolbox::DealDamageSpec {
+                        source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
+                        recipients: spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                        amount: spellwake_engine::program::DamageAmountSpec::Expr(
+                            spellwake_engine::program::ValueExpr::literal(1),
+                        ),
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
+                    },
+                ))],
+            ),
+        ),
+        "Conditional Burn",
+    );
+    let ordinary = named(spell.clone(), "Ordinary Burn");
+    spell.conditional_flash = Some(SelfFlashPermission::IfTargets(Box::new(
+        ObjectFilter::creature(),
+    )));
+    let state = scheduled_state(
+        vec![
+            seed_card(1, SEAT_A, ObjectDestination::Graveyard, spell.clone()),
+            seed_card(2, SEAT_A, ObjectDestination::Hand, ordinary),
+            seed_card(3, SEAT_A, ObjectDestination::Hand, spell),
+            seed_card(
+                4,
+                SEAT_A,
+                ObjectDestination::Battlefield { controller: SEAT_A },
+                named(
+                    Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
+                    "Mountain",
+                ),
+            ),
+            seed_card(
+                5,
+                SEAT_B,
+                ObjectDestination::Battlefield { controller: SEAT_B },
+                named(
+                    Program::creature(Some(ManaCost::free()), 1.into(), 2.into(), BTreeSet::new()),
+                    "Target",
+                ),
+            ),
+        ],
+        vec![],
+        Step::Upkeep,
+    );
+    let display = TestDisplay::new(&state)
+        .with_card("Conditional Burn", "{R}", "")
+        .with_card("Ordinary Burn", "{R}", "")
+        .with_card("Mountain", "", "")
+        .with_card("Target", "{0}", "");
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let surface = projected.legal_surface().unwrap();
+    assert_eq!(surface.castable_spells.len(), 1);
+    let spell = &surface.castable_spells[0];
+    assert!(spell.zone == PlayerZoneKind::Hand);
+    assert_eq!(spell.taps.len(), 1);
+    assert!(matches!(
+        spell.legal_targets.as_slice(),
+        [PlayerTarget::Object { .. }]
+    ));
+}
+
+#[test]
+fn upkeep_land_timing_preserves_flash_and_nonactive_instant_responses() {
+    let ordinary = named(
+        Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        "Forest",
+    );
+    let mut flash = named(Program::land(BTreeSet::new(), vec![]), "Flash Land");
+    flash.printed_keywords.insert(KeywordAbility::Flash);
+    let instant = named(
+        Program::instant(ManaCost::free(), gain_life_body()),
+        "Response",
+    );
+    let state = scheduled_state(
+        vec![
+            seed_card(1, SEAT_A, ObjectDestination::Hand, ordinary),
+            seed_card(2, SEAT_A, ObjectDestination::Hand, flash.clone()),
+            seed_card(3, SEAT_B, ObjectDestination::Hand, flash),
+            seed_card(4, SEAT_B, ObjectDestination::Hand, instant),
+        ],
+        vec![],
+        Step::Upkeep,
+    );
+    let display = TestDisplay::new(&state)
+        .with_card("Forest", "", "")
+        .with_card("Flash Land", "", "Flash")
+        .with_card("Response", "{0}", "You gain 1 life.");
+    let mut active = scope_for(&state, viewer_a());
+    let projected = active
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let surface = projected.legal_surface().unwrap();
+    assert_eq!(surface.land_plays.len(), 1);
+    assert!(surface.has_any_legal_non_pass);
+    assert!(propose_single(&active, &surface.land_plays[0].action).is_ok());
+
+    let passed = state
+        .advance(GameInput {
+            basis: state.basis().clone(),
+            actor: SEAT_A,
+            command: GameCommand::Pass,
+        })
+        .unwrap()
+        .into_state();
+    let mut opponent = scope_for(&passed, viewer_b());
+    let projected = opponent
+        .project_with_facts(&live_metadata(&passed), &display)
+        .unwrap();
+    let surface = projected.legal_surface().unwrap();
+    assert!(surface.land_plays.is_empty());
+    assert_eq!(surface.castable_hand.len(), 1);
+    assert!(surface.has_any_legal_non_pass);
+}
+
+#[test]
+fn land_play_allowance_is_rechecked_after_a_main_phase_land() {
+    let forest = named(
+        Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        "Forest",
+    );
+    let state = main_phase_state(vec![
+        seed_card(1, SEAT_A, ObjectDestination::Hand, forest.clone()),
+        seed_card(2, SEAT_A, ObjectDestination::Hand, forest),
+    ]);
+    let display = TestDisplay::new(&state).with_card("Forest", "", "");
+    let mut scope = scope_for(&state, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&state), &display)
+        .unwrap();
+    let surface = projected.legal_surface().unwrap();
+    assert_eq!(surface.land_plays.len(), 2);
+    let after = propose_single(&scope, &surface.land_plays[0].action)
+        .unwrap()
+        .into_parts()
+        .3
+        .into_state();
+    let mut scope = scope_for(&after, viewer_a());
+    let projected = scope
+        .project_with_facts(&live_metadata(&after), &display)
+        .unwrap();
+    let surface = projected.legal_surface().unwrap();
+    assert!(surface.land_plays.is_empty());
+    assert!(!surface.mana_sources.is_empty());
+    assert!(!surface.has_any_legal_non_pass);
 }
 
 #[test]
@@ -965,6 +1133,7 @@ fn empty_hand_with_only_untapped_land_has_no_legal_non_pass_play() {
         .expect("project");
     let surface = projected.legal_surface().expect("legal_surface");
     assert!(!surface.has_any_legal_non_pass);
+    assert_eq!(projected.snapshot().has_priority_action, Some(false));
     assert!(surface.castable_spells.is_empty());
     assert!(surface.activatable_abilities.is_empty());
     assert!(surface.land_plays.is_empty());

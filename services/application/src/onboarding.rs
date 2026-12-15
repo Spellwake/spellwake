@@ -1,6 +1,6 @@
 //! Collection Play onboarding, maturity gating (`7d + 25 real matchmade PvP games`),
-//! Pick-2-of-5 Standard-legal *Foundations* (`FDN`) Welcome Half-Decks, and Day-1 Buy-Only
-//! Marketplace price-band validation.
+//! Pick-2-of-5 Standard (*Foundations* `FDN`) and Crucible (*Magic 2012* `M12`) Welcome
+//! Half-Decks, and Day-1 Buy-Only Marketplace price-band validation.
 
 use serde::{Deserialize, Serialize};
 
@@ -367,6 +367,267 @@ pub const fn foundations_welcome_half_deck(
     }
 }
 
+/// Canonical 17 non-land bulk intro cards for each 30-card *Magic 2012* (`M12`) Crucible
+/// Welcome half-deck (paired with 13 unlimited basic lands -> 30 cards per half, 60 cards
+/// when picking any 2). Mirrors `app.claim_starter_welcome_decks`.
+#[must_use]
+pub const fn crucible_m12_welcome_half_deck(
+    color: FoundationsHalfDeckColor,
+) -> (&'static str, &'static [WelcomeDeckLine]) {
+    match color {
+        FoundationsHalfDeckColor::White => (
+            "Plains",
+            &[
+                WelcomeDeckLine {
+                    card_name: "Gideon's Lawkeeper",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Elite Vanguard",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Stormfront Pegasus",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Alabaster Mage",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Griffin Sentinel",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Serra Angel",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Pacifism",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Oblivion Ring",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Aegis Angel",
+                    set_code: "m12",
+                    quantity: 1,
+                },
+            ],
+        ),
+        FoundationsHalfDeckColor::Blue => (
+            "Island",
+            &[
+                WelcomeDeckLine {
+                    card_name: "Unsummon",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Phantasmal Bear",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Merfolk Looter",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Negate",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Aether Adept",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Skywinder Drake",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Frost Breath",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Aven Fleetwing",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Sphinx of Uthuun",
+                    set_code: "m12",
+                    quantity: 1,
+                },
+            ],
+        ),
+        FoundationsHalfDeckColor::Black => (
+            "Swamp",
+            &[
+                WelcomeDeckLine {
+                    card_name: "Tormented Soul",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Child of Night",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Reassembling Skeleton",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Doom Blade",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Sorin's Thirst",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Bloodrage Vampire",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Gravedigger",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Sengir Vampire",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Rune-Scarred Demon",
+                    set_code: "m12",
+                    quantity: 1,
+                },
+            ],
+        ),
+        FoundationsHalfDeckColor::Red => (
+            "Mountain",
+            &[
+                WelcomeDeckLine {
+                    card_name: "Shock",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Goblin Arsonist",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Incinerate",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Stormblood Berserker",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Crimson Mage",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Blood Ogre",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Chandra's Outrage",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Volcanic Dragon",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Flameblast Dragon",
+                    set_code: "m12",
+                    quantity: 1,
+                },
+            ],
+        ),
+        FoundationsHalfDeckColor::Green => (
+            "Forest",
+            &[
+                WelcomeDeckLine {
+                    card_name: "Llanowar Elves",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Garruk's Companion",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Rampant Growth",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Titanic Growth",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Sacred Wolf",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Giant Spider",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Acidic Slime",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Stampeding Rhino",
+                    set_code: "m12",
+                    quantity: 2,
+                },
+                WelcomeDeckLine {
+                    card_name: "Garruk's Horde",
+                    set_code: "m12",
+                    quantity: 1,
+                },
+            ],
+        ),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -393,6 +654,32 @@ mod tests {
             let (_, lines) = foundations_welcome_half_deck(color);
             let nonland_count: u32 = lines.iter().map(|l| u32::from(l.quantity)).sum();
             assert_eq!(nonland_count, 17);
+        }
+    }
+
+    #[test]
+    fn crucible_m12_welcome_half_decks_each_have_17_unique_m12_nonlands() {
+        use std::collections::HashSet;
+        for color in [
+            FoundationsHalfDeckColor::White,
+            FoundationsHalfDeckColor::Blue,
+            FoundationsHalfDeckColor::Black,
+            FoundationsHalfDeckColor::Red,
+            FoundationsHalfDeckColor::Green,
+        ] {
+            let (_, lines) = crucible_m12_welcome_half_deck(color);
+            let nonland_count: u32 = lines.iter().map(|l| u32::from(l.quantity)).sum();
+            assert_eq!(nonland_count, 17);
+            let mut seen = HashSet::new();
+            for line in lines {
+                assert_eq!(line.set_code, "m12");
+                assert!(
+                    seen.insert(line.card_name),
+                    "duplicate card {} in {:?}",
+                    line.card_name,
+                    color
+                );
+            }
         }
     }
 

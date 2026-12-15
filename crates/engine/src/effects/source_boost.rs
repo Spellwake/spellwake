@@ -409,19 +409,82 @@ impl EffectWindow {
                     .iter()
                     .find_map(crate::occurrence::TriggerCauseMember::subject_object_id)
             });
-        let mut effect =
+        // CR 113.11: If an effect states that an object "can't gain" an ability (e.g. Archetype of
+        // Courage), any keyword-granting part of a resolving spell or ability cannot grant that
+        // keyword to that object and must not retroactively apply if the suppression later leaves.
+        let has_keyword_grants = parts.0.iter().any(|part| {
+            matches!(
+                part,
+                crate::characteristics::ResolvedPart::Abilities(change)
+                    if !change.granted_keywords.is_empty()
+            )
+        });
+        let grouped: Vec<(BTreeSet<ObjectId>, ResolvedParts)> = if has_keyword_grants {
+            let evaluated = self.evaluated_characteristics()?;
+            let mut per_parts: Vec<(BTreeSet<ObjectId>, ResolvedParts)> = Vec::new();
+            for obj in affected {
+                let suppressed = evaluated.get(obj).map(|v| &v.suppressed_keywords);
+                let mut filtered_parts = Vec::with_capacity(parts.0.len());
+                for part in &parts.0 {
+                    match part {
+                        crate::characteristics::ResolvedPart::Abilities(change)
+                            if !change.granted_keywords.is_empty()
+                                && suppressed.is_some_and(|s| {
+                                    change.granted_keywords.iter().any(|kw| s.contains(kw))
+                                }) =>
+                        {
+                            let mut next_change = change.clone();
+                            if let Some(s) = suppressed {
+                                next_change.granted_keywords.retain(|kw| !s.contains(kw));
+                            }
+                            if next_change != crate::characteristics::AbilityChange::default() {
+                                filtered_parts.push(
+                                    crate::characteristics::ResolvedPart::Abilities(next_change),
+                                );
+                            }
+                        }
+                        other => filtered_parts.push(other.clone()),
+                    }
+                }
+                if filtered_parts.is_empty() {
+                    continue;
+                }
+                let candidate = ResolvedParts(filtered_parts);
+                if let Some((objs, _)) = per_parts.iter_mut().find(|(_, p)| *p == candidate) {
+                    objs.insert(obj);
+                } else {
+                    let mut objs = BTreeSet::new();
+                    objs.insert(obj);
+                    per_parts.push((objs, candidate));
+                }
+            }
+            per_parts
+        } else {
+            vec![(affected, parts)]
+        };
+        if grouped.is_empty() {
+            return Ok(());
+        }
+        let mut created_effects = Vec::with_capacity(grouped.len());
+        for (objs, eff_parts) in grouped {
+            let mut effect = self.characteristics.add_effect_for_objects(
+                entry.id(),
+                objs,
+                eff_parts,
+                duration.clone(),
+            )?;
             self.characteristics
-                .add_effect_for_objects(entry.id(), affected, parts, duration)?;
-        self.characteristics
-            .set_effect_creator_controller(effect.id, entry.controller());
-        if related_player.is_some() || trigger_subject.is_some() {
-            self.characteristics.set_effect_trigger_context(
-                effect.id,
-                related_player,
-                trigger_subject,
-            );
-            effect.related_player = related_player;
-            effect.trigger_subject = trigger_subject;
+                .set_effect_creator_controller(effect.id, entry.controller());
+            if related_player.is_some() || trigger_subject.is_some() {
+                self.characteristics.set_effect_trigger_context(
+                    effect.id,
+                    related_player,
+                    trigger_subject,
+                );
+                effect.related_player = related_player;
+                effect.trigger_subject = trigger_subject;
+            }
+            created_effects.push(effect);
         }
         self.emit_from(
             EventCause::Instruction {
@@ -432,15 +495,19 @@ impl EffectWindow {
             None,
             append,
             |previous, current, _| {
-                let appearances = occurrence_flow::characteristic_appearance_changes(
-                    previous,
-                    current,
-                    effect.affected.iter().copied(),
-                )?;
-                Ok(vec![RulesOccurrence::ContinuousEffectCreated {
-                    effect,
-                    appearances,
-                }])
+                let mut out = Vec::with_capacity(created_effects.len());
+                for effect in &created_effects {
+                    let appearances = occurrence_flow::characteristic_appearance_changes(
+                        previous,
+                        current,
+                        effect.affected.iter().copied(),
+                    )?;
+                    out.push(RulesOccurrence::ContinuousEffectCreated {
+                        effect: effect.clone(),
+                        appearances,
+                    });
+                }
+                Ok(out)
             },
         )
     }

@@ -108,9 +108,9 @@ The component specifications below document the archived implementation and serv
 
 The approved hybrid joins Moonlit Atelier main-content controls with Astral Vault top and side navigation. Dark illustrated surroundings supply atmosphere; quiet, readable control surfaces sit above them. This describes the implemented component workshop, not a reconstruction of every object in the reference composition.
 
-The user selected `assets/reference/hybrid-ui/reference.png` on October 31, 2026 and authorized replacing the earlier control appearance. That decision supersedes older palette and low-fidelity constraints in PRODUCT.md. The reference establishes visual character, but its generated lettering cannot establish an exact font identity.
+The hybrid direction establishes the visual character for the component workshop; specific font identities are defined in the token table above rather than inferred from reference artwork.
 
-The people-rail inbox has a scoped reference variant selected on November 2, 2026: `assets/ui-study/social-inbox-directions-2026-11-02/04-thread-with-people-rail-v4-invitations.png`. Its warmer conversation materials and serif roles apply to that surface. The surrounding application retains the hybrid controls above.
+The people-rail inbox uses warmer conversation materials and serif roles scoped to that surface, while the surrounding application retains the hybrid controls above.
 
 **Key Characteristics:**
 

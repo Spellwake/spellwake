@@ -11,6 +11,7 @@ import {
   type PlayProps,
 } from "../routes/collection/DeckShelfPage";
 import { PlayDialog } from "../routes/collection/PlayDialog";
+import { useRankedMotion } from "../routes/collection/ranked-motion";
 import {
   useConnectedDeckBuilder,
   useConnectedDeckShelf,
@@ -21,41 +22,41 @@ const LazyDeckBuilderPage = lazy(() =>
   routeLoaders.deckBuilder().then((m) => ({ default: m.DeckBuilderPage })),
 );
 
-const lobbyPathForMode = (mode: PlayMode): string =>
-  mode === "open" ? "/open-play/lobby" : "/collection/lobby";
-
-function AccountPlay({
-  mode,
+function CollectionPlay({
   deck,
-  onFriends,
+  onCreateTable,
   onClose,
-}: PlayProps & { mode: PlayMode }): ReactElement {
+}: PlayProps): ReactElement {
   const navigate = useNavigate();
   const identity = useConnectedIdentity();
+  const motion = useRankedMotion();
   const find = useConnectedFindMatch(
-    mode,
+    "collection",
     deck,
     (found) =>
       // A seat that could not be readied is shown its room, where it can be.
       void navigate(
         found.to === "table"
           ? `/match?room=${found.roomId}`
-          : `${lobbyPathForMode(mode)}?room=${found.roomId}`,
+          : `/collection/lobby?room=${found.roomId}`,
+        { viewTransition: motion && found.to === "table" },
       ),
   );
+  const format = find.recoveredDeck?.format;
   return (
     <PlayDialog
       deck={deck}
-      mode={mode}
       find={find}
       player={{
         portrait: identity.portrait,
-        equippedSealId: identity.sealId,
         formatRankSealId:
-          identity.formatRankSeals?.[deck.format.toLowerCase()] ??
+          identity.formatRankSeals?.[format?.id ?? deck.formatId] ??
+          identity.formatRankSeals?.[
+            (format?.name ?? deck.format).toLowerCase()
+          ] ??
           DEFAULT_UNBADGED_SEAL_ID,
       }}
-      onFriends={onFriends}
+      onCreateTable={onCreateTable}
       onClose={onClose}
     />
   );
@@ -67,20 +68,14 @@ function AccountCollectionShelf(): ReactElement {
     <DeckShelfPage
       mode="collection"
       source={useConnectedDeckShelf("collection")}
-      play={(props) => <AccountPlay mode="collection" {...props} />}
+      play={(props) => <CollectionPlay {...props} />}
       quests={collectionQuests}
     />
   );
 }
 
 function AccountOpenShelf(): ReactElement {
-  return (
-    <DeckShelfPage
-      mode="open"
-      source={useConnectedDeckShelf("open")}
-      play={(props) => <AccountPlay mode="open" {...props} />}
-    />
-  );
+  return <DeckShelfPage mode="open" source={useConnectedDeckShelf("open")} />;
 }
 
 export function DeckShelfRoute({ mode }: { mode: PlayMode }): ReactElement {

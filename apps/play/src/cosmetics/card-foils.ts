@@ -2,6 +2,7 @@ import type {
   CardBorderColor,
   FoilFinishId,
   NeonInkColor,
+  OriginalFoilFrame,
   PatternFoilKind,
 } from "@spellwake/booster-pack";
 import { resolveMtgjsonCardFinish } from "@spellwake/sealed-products";
@@ -236,7 +237,37 @@ export const FOIL_ONLY_FINISHES: readonly Exclude<FoilFinishId, "nonfoil">[] = [
   "silver_scroll",
 ];
 
+// Original booster foils from Urza's Legacy through Scourge. Modern retro
+// reprints can share the artwork and border but have different foil plates.
+const ORIGINAL_FOIL_SETS = new Set([
+  "ulg", "uds", "mmq", "nem", "pcy", "inv", "pls", "7ed", "apc",
+  "ody", "tor", "jud", "ons", "lgn", "scg",
+]);
+
+export function originalFoilFrame(
+  finish: FoilFinishId,
+  setCode?: string | null,
+  layout?: string | null,
+  collectorNumber?: string | null,
+): OriginalFoilFrame {
+  if (finish !== "traditional" || !setCode) return null;
+  const code = setCode.trim().toLowerCase();
+  if (!ORIGINAL_FOIL_SETS.has(code)) return null;
+  // Invasion and Apocalypse include split cards without the portrait windows.
+  if (!layout && (code === "inv" || code === "apc")) return null;
+  if (layout && layout.toLowerCase() !== "normal") return null;
+  // Dagger variants include a modern-frame Odyssey test print. Seventh
+  // Edition and star-numbered alternates have dedicated foil scans.
+  if (collectorNumber?.endsWith("\u2020")) return null;
+  return code === "7ed" || collectorNumber?.endsWith("\u2605")
+    ? "printed-star"
+    : "add-star";
+}
+
+export const ORIGINAL_FRAME_FOIL = "Original Frame Foil";
+
 export type ParsedCardTreatment = {
+  originalFrame?: OriginalFoilFrame;
   finish: FoilFinishId;
   neonColor?: NeonInkColor;
   patternKind?: PatternFoilKind;
@@ -257,6 +288,9 @@ export function parseCardTreatment(
   const cleanSerial = serialNumber?.trim() || null;
   if (cleanSerial) {
     return { finish: "double_rainbow", serialNumber: cleanSerial };
+  }
+  if (normFinish === ORIGINAL_FRAME_FOIL.toLowerCase()) {
+    return { finish: "traditional", originalFrame: "custom-star" };
   }
   const explicitNonfoil =
     normFinish === "nonfoil" || normFinish === "non-foil";

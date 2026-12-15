@@ -38,10 +38,10 @@ export async function mountCubeBoxMotion(
   return renderer.mountCubeBoxMotion(...parameters);
 }
 
-/** Eagerly downloads and prepares the shared 3D Fat Pack Cube Box GLB model. */
-export async function preloadCubeBoxModel(modelUrl: string): Promise<void> {
+/** Preload the leather maps and crest used by the procedural Cube case. */
+export async function preloadCubeBoxAssets(assetBaseUrl: string): Promise<void> {
   const renderer = await import("./cube-box-motion");
-  await renderer.preloadCubeBoxModel(modelUrl);
+  await renderer.preloadCubeBoxAssets(assetBaseUrl);
 }
 export {
   readBoxView,

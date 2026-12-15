@@ -21,7 +21,9 @@ pub(super) mod commander_admission;
 mod constructed_policy;
 mod release_candidate;
 pub use constructed_policy::inspect_constructed_room;
-pub use release_candidate::{inspect_limited_deck, inspect_release_candidate};
+pub use release_candidate::{
+    export_local_standard_admission, inspect_limited_deck, inspect_release_candidate,
+};
 mod printed;
 pub use printed::NativePrintedCard;
 mod overlay;
@@ -371,7 +373,7 @@ impl NativeProgramSource {
         if encoded.len() > MAX_PROGRAM_IDENTITY_BYTES {
             return Err(NativeInitialError::Size);
         }
-        let printed_index = printed::PrintedCardIndex::build(&catalogue, &registry, &meld_results);
+        let printed_index = printed::PrintedCardIndex::build(&catalogue, &registry, &native)?;
         Ok(Self {
             registry,
             commander_inventory,

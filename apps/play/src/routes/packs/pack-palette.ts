@@ -100,10 +100,11 @@ export function packPrint(
   setCode?: string | null,
 ): PackPrint {
   const kind = productKind(setName, product);
-  const tier = inferPackTier(kind);
+  const tier = setCode?.toLowerCase() === "3ed" ? "vintage" : inferPackTier(kind);
   return {
     setName,
     kind,
+    ...(setCode ? { setCode } : {}),
     tier,
     palette: paletteFor(setName),
     symbolUrl,

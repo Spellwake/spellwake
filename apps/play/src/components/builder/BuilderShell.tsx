@@ -54,6 +54,8 @@ export type BuilderShellProps = {
   isNew: boolean;
   /** Back link label ("Decks" | "Cubes"). */
   backLabel: string;
+  /** Embedded builders close back to the parent without leaving its route. */
+  onBack?: () => void;
   /** Fallback route when leaving directly without browser history. */
   shelfPath: string;
   /** Current title (editable when `onRename` is provided). */
@@ -117,6 +119,7 @@ export function BuilderShell({
   kind,
   isNew,
   backLabel,
+  onBack,
   shelfPath,
   name,
   onRename,
@@ -263,7 +266,7 @@ export function BuilderShell({
       }}
     >
       <TaskHeader
-        back={{ label: backLabel, onActivate: leave }}
+        back={{ label: backLabel, onActivate: onBack ?? leave }}
         title={name}
         {...(onRename ? { onRename } : {})}
       >

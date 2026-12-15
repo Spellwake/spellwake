@@ -35,31 +35,6 @@ export function botPortraitForTier(aiTier?: string | null): PortraitData {
   return isAdvancedBotTier(aiTier) ? ADVANCED_BOT_PORTRAIT : BOT_PORTRAIT;
 }
 
-/** Small 4-point silver astral star rendered beside an Advanced Bot's name. */
-export function AdvancedBotPip({
-  size = 12,
-}: {
-  size?: number;
-}): ReactElement {
-  return (
-    <span
-      className={s.advancedBotPip}
-      title="Advanced Bot"
-      aria-label="Advanced Bot"
-    >
-      <svg
-        width={size}
-        height={size}
-        viewBox="0 0 16 16"
-        fill="currentColor"
-        aria-hidden="true"
-      >
-        <path d="M8 1L9.9 6.1L15 8L9.9 9.9L8 15L6.1 9.9L1 8L6.1 6.1Z" />
-      </svg>
-    </span>
-  );
-}
-
 /**
  * Renders a real player `<Portrait>` (resolved via `usePublicPlayerIdentity`)
  * or the official Spellwake emblem medallion for system-scheduled events.

@@ -3647,7 +3647,8 @@ fn lower_as_enters(
                     v2::ChoiceKind::ChooseCharacteristic(ch) => match ch {
                         v2::CharacteristicKind::Color => EntryTap::ChooseColor,
                         v2::CharacteristicKind::CreatureType => EntryTap::ChooseCreatureType,
-                        v2::CharacteristicKind::CardType => EntryTap::ChooseCardType,
+                        v2::CharacteristicKind::CardType
+                        | v2::CharacteristicKind::CardTypeFrom(_) => EntryTap::ChooseCardType,
                         v2::CharacteristicKind::CardName => EntryTap::ChooseCardName,
                         v2::CharacteristicKind::NonlandCardName => EntryTap::ChooseNonlandCardName,
                         v2::CharacteristicKind::BasicLandType => EntryTap::ChooseBasicLandType,
@@ -3764,6 +3765,10 @@ fn lower_as_enters(
                             ctx.has_entry_chosen_number = true;
                             EntryTap::ChooseOptions(&["1", "2", "3"])
                         }
+                        v2::CharacteristicKind::NumberRange { min: 2, max: 4, .. } => {
+                            ctx.has_entry_chosen_number = true;
+                            EntryTap::ChooseOptions(&["2", "3", "4"])
+                        }
                         v2::CharacteristicKind::BasicLandTypes(2) => EntryTap::ChooseOptions(
                             &spellwake_engine::land::BASIC_LAND_TYPE_PAIR_LABELS,
                         ),
@@ -3778,6 +3783,7 @@ fn lower_as_enters(
                         | v2::CharacteristicKind::LandCardName
                         | v2::CharacteristicKind::NonartifactNonlandCardName
                         | v2::CharacteristicKind::NumberInRange { .. }
+                        | v2::CharacteristicKind::NumberRange { .. }
                         | v2::CharacteristicKind::NumberAtLeast(_)
                         | v2::CharacteristicKind::NumberAtMost(_) => {
                             if try_lower_as_enters_body(&effects[i..], program, ctx)? {
@@ -4639,6 +4645,9 @@ fn try_lower_as_enters_body(
                 end -= 1;
             }
         }
+        while end >= 2 && is_self_put_onto_battlefield_body(&effects[end - 1..end]) {
+            end -= 1;
+        }
         &effects[..end]
     };
 
@@ -4740,10 +4749,7 @@ pub(super) fn append_as_enters_instructions(
             "v2:replacement-as-enters-effect",
         ));
     };
-    if let Some(existing) = perm.as_enters_body.as_mut()
-        && existing.require_condition.is_none()
-        && existing.fallback_dest.is_none()
-    {
+    if let Some(existing) = perm.as_enters_body.as_mut() {
         existing.body.instructions.extend(instructions);
         return Ok(());
     }
@@ -5471,16 +5477,21 @@ fn lower_become_creature_types_resolved_parts(
     let mut artifact_subs: BTreeSet<ArtifactSubtype> = BTreeSet::new();
     let mut enchantment_subs: BTreeSet<EnchantmentSubtype> = BTreeSet::new();
 
+    let prefer_creature =
+        (add_types.0 & (AstCardTypeMask::CREATURE.0 | AstCardTypeMask::KINDRED.0)) != 0
+            && (add_types.0 & AstCardTypeMask::LAND.0) == 0;
     for raw in subtypes {
-        if let Some(ct) = ctx.lookup_creature_type(raw) {
+        if prefer_creature && let Some(ct) = ctx.lookup_creature_type(raw) {
             creature_subs.insert(ct);
         } else if let Some(lt) = LowerCtx::lookup_land_type(raw) {
             land_subs.insert(lt);
         } else if let Some(at) = LowerCtx::lookup_artifact_subtype(raw) {
             artifact_subs.insert(at);
-        } else {
-            let et = LowerCtx::lookup_enchantment_subtype(raw)?;
+        } else if let Some(et) = LowerCtx::lookup_enchantment_subtype(raw) {
             enchantment_subs.insert(et);
+        } else {
+            let ct = ctx.lookup_creature_type(raw)?;
+            creature_subs.insert(ct);
         }
     }
 
@@ -6123,7 +6134,6 @@ fn lower_enter_as_copy(
                 let parts = crate::v2_lowering::keywords::lower_granted_keywords(kws, ctx)?;
                 if parts.ability_change.granted_exalted > 0
                     || parts.ability_change.granted_toxic.is_some()
-                    || !parts.ability_change.granted_combat_keywords.is_empty()
                     || !parts.ability_change.granted_triggers.is_empty()
                     || parts.ability_change.granted_attachment.is_some()
                     || parts.extra_activated.iter().any(|(_, r)| r.is_some())
@@ -6134,6 +6144,14 @@ fn lower_enter_as_copy(
                 spec.extra_keywords
                     .extend(parts.ability_change.granted_keywords);
                 spec.extra_triggered.extend(parts.extra_triggers);
+                for kw in parts.ability_change.granted_combat_keywords {
+                    spec.extra_triggered.push(
+                        spellwake_engine::program::TriggeredAbility::combat_keyword(
+                            ctx.alloc_triggered_id(),
+                            kw,
+                        ),
+                    );
+                }
                 spec.extra_activated
                     .extend(parts.extra_activated.into_iter().map(|(ab, _)| ab));
             }
@@ -6839,6 +6857,7 @@ fn lower_replacement_to_static_ability_inner(
             kind,
             add,
             factor,
+            effect_only,
         } => {
             let multiply = if *factor == 0 { 1 } else { *factor };
             if *add == 0 && multiply == 1 {
@@ -6859,7 +6878,7 @@ fn lower_replacement_to_static_ability_inner(
                 {
                     return Ok(StaticContinuousAbility::Modifier {
                         id: ctx.alloc_static_id(),
-                        rule: StaticModifierRule::DoublePlacedCounters,
+                        rule: StaticModifierRule::DoubleActorPlacedCounters,
                     });
                 }
                 let players = match filter.controller {
@@ -6954,6 +6973,7 @@ fn lower_replacement_to_static_ability_inner(
                     counter_kind,
                     add: add_u8,
                     multiply,
+                    effect_only: *effect_only,
                 },
             })
         }
@@ -7088,6 +7108,7 @@ fn lower_replacement_to_static_ability_inner(
                     counter_kind,
                     add: 1,
                     multiply: 1,
+                    effect_only: false,
                 },
             })
         }
@@ -11285,6 +11306,15 @@ fn try_lower_zone_replacement(
                     None
                 };
                 let base_f = cleaned_f.as_ref().unwrap_or(f);
+                if objects == ZoneObjectKind::Either
+                    && base_f.any_card
+                    && !base_f.any_card_or_token
+                    && !base_f.any_permanent
+                    && !base_f.any_spell
+                    && base_f.token.is_none()
+                {
+                    objects = ZoneObjectKind::Card;
+                }
                 if base_f.flags.contains(v2::FilterFlags::NOT_ON_BATTLEFIELD)
                     && exclude_from_zone.is_none()
                 {
@@ -11363,6 +11393,31 @@ fn try_lower_zone_replacement(
             "v2:zone-replacement-nonpermanent-scope",
         ));
     }
+    // Opponent-controlled spell/ability discard replacements (Obstinate Baloth, Loxodon Smiter,
+    // Nullhide Ferox, Nephalia Academy) trigger on both effect discards and resolution-time
+    // discard costs (CR 118.12, e.g. Ward — Discard a card, Painful Quandary), whereas
+    // "If an effect causes you to discard" (Library of Leng) stays EffectDiscard-only.
+    let actions = if matches!(
+        z_subject,
+        ZoneReplacementSubject::SourceSelfDiscardByOpponent
+            | ZoneReplacementSubject::ControllerDiscardByOpponent
+    ) && actions
+        == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]))
+    {
+        ZoneActionPredicate::OneOf(BTreeSet::from([
+            ZoneActionKind::EffectDiscard,
+            ZoneActionKind::DiscardCost,
+        ]))
+    } else {
+        actions
+    };
+    let is_discard_actions = actions
+        == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]))
+        || actions
+            == ZoneActionPredicate::OneOf(BTreeSet::from([
+                ZoneActionKind::EffectDiscard,
+                ZoneActionKind::DiscardCost,
+            ]));
     let optional_self_library_any = actions == ZoneActionPredicate::Any
         && choice == ZoneReplacementChoice::OptionalAffectedPlayer
         && z_subject == ZoneReplacementSubject::SourceSelf
@@ -11378,7 +11433,7 @@ fn try_lower_zone_replacement(
     }
     let optional_discard_to_library = choice == ZoneReplacementChoice::OptionalAffectedPlayer
         && orig_dest == PublicZoneDestination::Graveyard
-        && actions == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard]));
+        && is_discard_actions;
     if replace_with == PublicZoneDestination::Library
         && !(matches!(
             orig_dest,
@@ -11397,8 +11452,7 @@ fn try_lower_zone_replacement(
             ZoneReplacementSubject::SourceSelf
                 | ZoneReplacementSubject::SourceSelfDiscardByOpponent
         ) && orig_dest == PublicZoneDestination::Graveyard
-            && actions
-                == ZoneActionPredicate::OneOf(BTreeSet::from([ZoneActionKind::EffectDiscard])))
+            && is_discard_actions)
     {
         return Err(LoweringError::Unsupported(
             "v2:zone-replacement-battlefield-scope",
@@ -11581,7 +11635,7 @@ fn try_lower_event_replacement_static(
                 Some(f) => Some(lower_object_filter(f, ctx)?),
             },
         },
-        v2::TriggerEvent::CounterPlaced { subject, kind } => {
+        v2::TriggerEvent::CounterPlaced { subject, kind, .. } => {
             let ek = match kind {
                 None | Some(v2::CounterKind::Any) => None,
                 Some(k) => Some(lower_counter_kind(k)?),
@@ -11750,15 +11804,28 @@ fn try_lower_event_replacement_static(
         body_slice
     };
 
-    // Mill amount modification: "If <player> would mill one or more cards, they mill that many
-    // cards plus <N> instead" (e.g. The Water Crystal). Lower to ModifyAmount so the engine's
-    // mill replacement scaling applies cleanly to the affected player without prompting in
-    // multiplayer.
+    // Mill / Draw amount modification: "If <player> would mill/draw one or more cards, they
+    // mill/draw that many cards plus <N> instead" (e.g. The Water Crystal, Quantum Riddler).
+    // Lower to ModifyAmount so the engine's replacement scaling & CR 616.1 ordering apply cleanly.
     if !optional
-        && matches!(replaceable, ReplaceableEvent::Mill { .. })
+        && ((matches!(replaceable, ReplaceableEvent::Mill { .. })
+            && matches!(
+                body_slice,
+                [v2::Effect::ZoneOp {
+                    op: v2::ZoneOpKind::Mill,
+                    ..
+                }]
+            ))
+            || (matches!(replaceable, ReplaceableEvent::Draw { .. })
+                && matches!(
+                    body_slice,
+                    [v2::Effect::ZoneOp {
+                        op: v2::ZoneOpKind::Draw,
+                        ..
+                    }]
+                )))
         && let [
             v2::Effect::ZoneOp {
-                op: v2::ZoneOpKind::Mill,
                 count:
                     Some(v2::CountSpec {
                         count: v2::ValueExpr::Add(lhs, rhs),

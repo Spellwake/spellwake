@@ -360,6 +360,7 @@ pub(crate) fn enqueue_failure(errors: &BTreeMap<String, String>) -> bool {
             errors.iter().next().map(|(k, v)| (k.as_str(), v.as_str())),
             Some(
                 ("account", "unavailable")
+                    | ("match", "already in an active match")
                     | ("intent", "invalid envelope")
                     | ("alternatives", "distinct bounded decks required")
                     | ("alternative", "invalid shape")
@@ -371,6 +372,11 @@ pub(crate) fn enqueue_failure(errors: &BTreeMap<String, String>) -> bool {
                     | ("deck", "owned sealed revision required")
             )
         )
+        || (errors.len() == 1
+            && (errors.get("cooldown").is_some_and(|v| !v.trim().is_empty())
+                || errors
+                    .get("restriction")
+                    .is_some_and(|v| !v.trim().is_empty())))
 }
 pub(crate) fn cancel_failure(errors: &BTreeMap<String, String>) -> bool {
     errors.len() == 1

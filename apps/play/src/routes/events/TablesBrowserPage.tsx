@@ -1,3 +1,4 @@
+import { formatOption } from "../../data/formats";
 import {
   memo,
   useCallback,
@@ -15,6 +16,7 @@ import {
   Dialog,
   EmptyState,
   SelectMenu,
+  isLongOptionList,
   TextField,
   type SelectOption,
 } from "@spellwake/ui";
@@ -23,8 +25,7 @@ import { StageEmpty } from "../../components/StageEmpty";
 import { InspectorStage, stageStyles } from "../../components/stage";
 import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useShellLayout } from "../../lib/display-scale";
-import { isAdvancedBotTier } from "../../lib/bot-names";
-import { AdvancedBotPip, TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
+import { TableHostAvatar, TableSeatAvatar } from "./TableAvatar";
 import { PrizeSummaryInline } from "./PrizeBreakdown";
 import { useTableBackdropArt } from "./table-backdrop";
 import {
@@ -329,7 +330,6 @@ function TableInspectorContent({
   if (table.isRanked) optionTags.push("Ranked");
   if (table.allowCustomCards) optionTags.push("Custom Cards");
   if (table.shareHostDecks) optionTags.push("Shared Decks");
-  if (table.allowAiBots) optionTags.push("AI Bots");
 
   const packRequirement =
     isLimited && table.packMixLabel
@@ -399,10 +399,6 @@ function TableInspectorContent({
                     data-self={slot.isSelf ? "true" : undefined}
                   >
                     {slot.isSelf ? "You" : slot.username}
-                    {slot.controllerKind === "ai" &&
-                      isAdvancedBotTier(slot.aiTier) && (
-                        <AdvancedBotPip size={11} />
-                      )}
                   </span>
                 </>
               ) : (
@@ -563,7 +559,7 @@ export function TablesBrowserPage({
       { value: "all", label: "All formats" },
       ...Array.from(seen.entries())
         .sort((a, b) => a[1].localeCompare(b[1]))
-        .map(([value, label]) => ({ value, label })),
+        .map(([value, label]) => formatOption(label, value)),
     ];
   }, [tables, formatNameById]);
 
@@ -704,6 +700,7 @@ export function TablesBrowserPage({
         <div className={s.filterSelect}>
           <SelectMenu
             label="Format"
+            searchable={isLongOptionList(formatOptions.length - 1)}
             value={query.format}
             options={formatOptions}
             onValueChange={(value) => void setQuery({ format: value })}
@@ -728,12 +725,12 @@ export function TablesBrowserPage({
           disabled={hostDisabled}
           title={
             hostDisabled
-              ? "Leave your active lobby before hosting another table"
+              ? "Leave your active lobby before creating another table"
               : undefined
           }
           onClick={onOpenHostDialog}
         >
-          {hostDisabled ? "In active lobby" : "Host table"}
+          {hostDisabled ? "In active lobby" : "Create table"}
         </ActionButton>
       </div>
 
@@ -902,7 +899,7 @@ export function TablesBrowserPage({
                         icon={<Plus size={16} />}
                         onClick={onOpenHostDialog}
                       >
-                        Host table
+                        Create table
                       </ActionButton>
                     ),
                   }

@@ -3451,8 +3451,9 @@ fn blue_loyal_raptor_copies_each_counter_kind_on_entering_dinosaur() {
         ALICE,
         GameCommand::CastWithResources {
             spell: spell_id,
-            target: Some(spellwake_engine::targets::TargetRef::Object(blue_id)),
+            target: None,
             payment: CastingPayment {
+                slot_targets: vec![vec![spellwake_engine::targets::TargetRef::Object(blue_id)]; 2],
                 mana: pay_mana(&[(ManaType::Green, 1)]),
                 ..CastingPayment::default()
             },
@@ -22512,6 +22513,21 @@ fn sticker_put_kind_filtering_triggers_only_matching_sticker_kind() {
                         ),
                     );
                 }
+                RuleFrame::PromptChoice(f)
+                    if matches!(
+                        &f.domain,
+                        spellwake_engine::toolbox::ResolvedPromptDomain::Text { .. }
+                    ) =>
+                {
+                    g = reply(
+                        &g,
+                        DecisionReply::PromptChoice(
+                            spellwake_engine::toolbox::PromptChoiceReply::Text(
+                                "Mind Goblin".to_owned(),
+                            ),
+                        ),
+                    );
+                }
                 other => panic!("unexpected decision after name sticker: {other:?}"),
             }
         } else {
@@ -25049,12 +25065,10 @@ fn wicker_picker_sticker_kicker_adds_cost_gives_ticket_puts_sticker_and_fails_cl
                 RuleFrame::OptionIndex(_) => {
                     game = reply(&game, DecisionReply::OptionIndex(0));
                 }
-                RuleFrame::PromptChoice(f) => {
-                    if let spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
-                        candidates,
-                        ..
-                    } = &f.domain
-                    {
+                RuleFrame::PromptChoice(f) => match &f.domain {
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                        candidates, ..
+                    } => {
                         game = reply(
                             &game,
                             DecisionReply::PromptChoice(
@@ -25063,10 +25077,19 @@ fn wicker_picker_sticker_kicker_adds_cost_gives_ticket_puts_sticker_and_fails_cl
                                 ),
                             ),
                         );
-                    } else {
-                        panic!("unexpected prompt domain: {:?}", f.domain);
                     }
-                }
+                    spellwake_engine::toolbox::ResolvedPromptDomain::Text { .. } => {
+                        game = reply(
+                            &game,
+                            DecisionReply::PromptChoice(
+                                spellwake_engine::toolbox::PromptChoiceReply::Text(
+                                    "Mind Goblin".to_owned(),
+                                ),
+                            ),
+                        );
+                    }
+                    other => panic!("unexpected prompt domain: {other:?}"),
+                },
                 _ => {
                     game = pass(&game);
                 }
@@ -31091,7 +31114,7 @@ fn vorinclex_halve_counters_lowers_and_halves_opponent_permanent_and_player_coun
         "Opponent putting 3 poison counters on Vorinclex's controller must be halved to 1"
     );
 
-    // Alice (Vorinclex's controller) targets BOB with 3 poison counters -> NOT halved (Bob 1 -> 4)!
+    // Alice controls Vorinclex, so the three counters she puts on Bob double to six.
     let alice_poisons_bob = object(&g, 9).id();
     g = advance(
         &g,
@@ -31111,8 +31134,8 @@ fn vorinclex_halve_counters_lowers_and_halves_opponent_permanent_and_player_coun
     }
     assert_eq!(
         g.execution().poison_counters(BOB),
-        4.into(),
-        "Vorinclex's controller putting 3 poison counters on opponent must NOT be halved"
+        7.into(),
+        "Vorinclex doubles the counters its controller puts on an opponent"
     );
 }
 
@@ -31478,6 +31501,7 @@ fn imprison_this_insolent_wretch_chosen_player_selector_lowers_and_enforces() {
                                     counter_kind: None,
                                     add: 1,
                                     multiply: 1,
+                                    effect_only: false,
                                 },
                             },
                         ),

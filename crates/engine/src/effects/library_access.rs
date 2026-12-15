@@ -33,6 +33,17 @@ impl EffectWindow {
         filter.any_clause(|&c| clause_allows_land(c))
     }
 
+    fn card_or_modal_back_is_land(
+        &self,
+        card: &crate::characteristics::ObjectCharacteristics,
+    ) -> bool {
+        card.has_type(CardType::Land)
+            || self
+                .copiable_program(card.object)
+                .and_then(|p| p.modal_back.as_deref())
+                .is_some_and(|back| back.has_type(CardType::Land))
+    }
+
     fn matches_zone_play_filter(
         &self,
         lands_allowed: bool,
@@ -43,25 +54,28 @@ impl EffectWindow {
         evaluated: &EvaluatedCharacteristics,
     ) -> bool {
         let excluded = BTreeSet::new();
-        if card.has_type(CardType::Land) {
+        if self.card_or_modal_back_is_land(card) {
             lands_allowed
                 && (!Self::filter_allows_land_type(filter)
-                    || self.matches_object_filter(
-                        filter, card, controller, source, &excluded, evaluated,
-                    ))
+                    || card.has_type(CardType::Land)
+                        && self.matches_object_filter(
+                            filter, card, controller, source, &excluded, evaluated,
+                        )
+                    || !card.has_type(CardType::Land))
         } else {
             self.matches_object_filter(filter, card, controller, source, &excluded, evaluated)
         }
     }
 
     fn matches_library_top_permission(
+        &self,
         matching: LibraryTopPermission,
         card: &crate::characteristics::ObjectCharacteristics,
         entry_creature_type: Option<spellwake_contracts::creature_types::CreatureTypeId>,
     ) -> bool {
         match matching {
             LibraryTopPermission::All => true,
-            LibraryTopPermission::Land => card.has_type(CardType::Land),
+            LibraryTopPermission::Land => self.card_or_modal_back_is_land(card),
             LibraryTopPermission::Creature => card.is_creature(),
             LibraryTopPermission::Artifact => card.has_type(CardType::Artifact),
             LibraryTopPermission::Nonland => !card.has_type(CardType::Land),
@@ -175,7 +189,7 @@ impl EffectWindow {
                     ..
                 } if ctrl == Some(owner) && viewer == owner => {
                     access.playable |=
-                        Self::matches_library_top_permission(*matching, card, entry_type);
+                        self.matches_library_top_permission(*matching, card, entry_type);
                 }
                 crate::characteristics::StaticContinuousAbility::CastPermission {
                     permission:
@@ -383,7 +397,7 @@ impl EffectWindow {
                         ..
                     } if source_controlled
                         && own_library
-                        && Self::matches_library_top_permission(
+                        && self.matches_library_top_permission(
                             *matching,
                             card,
                             source.entry_creature_type,
@@ -498,7 +512,7 @@ impl EffectWindow {
                     ..
                 } if emblem_controlled
                     && own_library
-                    && Self::matches_library_top_permission(*matching, card, None) =>
+                    && self.matches_library_top_permission(*matching, card, None) =>
                 {
                     return None;
                 }
@@ -593,7 +607,7 @@ impl EffectWindow {
                     ..
                 } if temp_controlled
                     && own_library
-                    && Self::matches_library_top_permission(*matching, card, None) =>
+                    && self.matches_library_top_permission(*matching, card, None) =>
                 {
                     return None;
                 }
@@ -989,10 +1003,13 @@ impl EffectWindow {
             return Ok(true);
         }
         let evaluated = self.evaluated_characteristics()?;
-        let Some(view) = evaluated
-            .get(id)
-            .filter(|view| view.has_type(CardType::Land))
-        else {
+        let Some(view) = evaluated.get(id).filter(|view| {
+            view.has_type(CardType::Land)
+                || self
+                    .copiable_program(id)
+                    .and_then(|p| p.modal_back.as_deref())
+                    .is_some_and(|back| back.has_type(CardType::Land))
+        }) else {
             return Ok(false);
         };
         if self.temporary_rules.iter().any(|active| {
@@ -1709,10 +1726,13 @@ impl EffectWindow {
             return Ok(false);
         }
         let evaluated = self.evaluated_characteristics()?;
-        let Some(view) = evaluated
-            .get(id)
-            .filter(|view| view.has_type(CardType::Land))
-        else {
+        let Some(view) = evaluated.get(id).filter(|view| {
+            view.has_type(CardType::Land)
+                || self
+                    .copiable_program(id)
+                    .and_then(|p| p.modal_back.as_deref())
+                    .is_some_and(|back| back.has_type(CardType::Land))
+        }) else {
             return Ok(false);
         };
         if self.card_play_permissions.iter().any(|grant| {

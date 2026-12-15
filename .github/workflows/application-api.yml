@@ -50,7 +50,7 @@ jobs:
     name: Application Rust and PostgreSQL
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.deploy_image != '') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -73,6 +73,9 @@ jobs:
       - run: cargo clippy --locked --manifest-path services/application/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path services/application/Cargo.toml --workspace
         env:
+          # Keep the engine, card programs and API test binaries from competing
+          # for memory during code generation on hosted Linux runners.
+          CARGO_BUILD_JOBS: "1"
           RUST_MIN_STACK: "67108864"
       - name: Start an isolated PostgreSQL test container
         shell: bash

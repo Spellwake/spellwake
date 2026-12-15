@@ -88,6 +88,11 @@ export const CUSTOM_CARD_FRAME_STYLES = [
   "showcase",
   "full_art",
 ] as const;
+export const CUSTOM_CARD_SHOWCASE_FAMILIES = [
+  "memory", "fable", "ring", "dragon", "stronghold", "elemental", "panel", "archive", "invocation",
+] as const;
+export type CustomCardShowcaseFamily = (typeof CUSTOM_CARD_SHOWCASE_FAMILIES)[number];
+
 export const customCardFrameStyleSchema = z.enum(CUSTOM_CARD_FRAME_STYLES);
 export type CustomCardFrameStyle = z.infer<typeof customCardFrameStyleSchema>;
 
@@ -145,6 +150,8 @@ export const CUSTOM_CARD_WATERMARKS = [
   "rakdos",
   "selesnya",
   "simic",
+  "firenation",
+  "kolaghan",
   "snowflake",
   "sphere",
 ] as const;
@@ -428,10 +435,15 @@ export const customCardFileV1Schema = z
     layout: customCardLayoutSchema,
     rarity: customCardRaritySchema,
     collectorNote: safeDisplayText(120).nullable(),
+    finish: safeDisplayText(48).optional(),
     frameStyle: customCardFrameStyleSchema.optional(),
+    showcaseFamily: z.enum(CUSTOM_CARD_SHOWCASE_FAMILIES).nullable().optional(),
     borderColor: customCardBorderColorSchema.optional(),
     frameEffects: z
-      .array(customCardFrameEffectSchema)
+      .array(z.preprocess(
+        (value) => value === "enchantment" ? "nyxtouched" : value,
+        customCardFrameEffectSchema,
+      ))
       .max(8)
       .refine((xs) => new Set(xs).size === xs.length)
       .optional(),
@@ -540,6 +552,11 @@ export const customCardSaveArtItemSchema = z
   );
 export type CustomCardSaveArtItem = z.infer<typeof customCardSaveArtItemSchema>;
 
+const primaryPrintingSchema = z.strictObject({
+  frameStyle: customCardFrameStyleSchema,
+  finish: safeDisplayText(48),
+});
+
 export const saveCustomCardRequestSchema = z
   .strictObject({
     requestId: identifierSchema,
@@ -547,6 +564,7 @@ export const saveCustomCardRequestSchema = z
     layout: customCardLayoutSchema,
     rarity: customCardRaritySchema,
     faces: z.array(customCardFaceRulesSchema).min(1).max(2),
+    primaryPrinting: primaryPrintingSchema.optional(),
     visualFrameAccents: z.array(customCardFrameAccentSchema).max(2).default([]),
     flavorTexts: z.array(safeDisplayText(512).nullable()).max(2).default([]),
     collectorNote: safeDisplayText(120).nullable().default(null),
@@ -590,6 +608,7 @@ export const customCardRevisionViewSchema = z.strictObject({
   layout: customCardLayoutSchema,
   rarity: customCardRaritySchema,
   faces: z.array(customCardFaceRulesSchema).min(1).max(2),
+  primaryPrinting: primaryPrintingSchema.nullish(),
   visualFrameAccents: z.array(customCardFrameAccentSchema).max(2),
   flavorTexts: z.array(z.string().max(512).nullable()).max(2),
   collectorNote: z.string().max(120).nullable(),

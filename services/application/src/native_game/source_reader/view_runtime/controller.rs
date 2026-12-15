@@ -3,7 +3,6 @@ use super::*;
 use crate::{
     ai_runtime::{PriorityAffordances, SeatKnowledgeView},
     controller_possession::{ControllerSecretStore, PossessedController},
-    native_game::NativeCastBatchError,
     player_wire::{PlayerAction, PlayerCommand, PlayerCommandAck, PlayerSnapshot},
 };
 
@@ -83,7 +82,98 @@ fn probe_rejection_reason(error: &NativeBridgeError) -> String {
     error.to_string()
 }
 
+/// Cheap cached check of which seat (if any) currently holds priority or a required
+/// decision, so the AI driver avoids projecting full views for idle bot seats.
+pub enum NativeActingSeat {
+    Terminal,
+    Seat(Uuid),
+    Blocked,
+    Unavailable,
+}
+
+/// A single-use observation, never a grant. The driver can transfer this cut
+/// to one view request but cannot inspect, clone or publish its private state.
+pub(crate) struct ActingViewSource<T = RecoveredNativeGame> {
+    seat: Uuid,
+    cut: Box<T>,
+}
+
+/// A changed grant must not redirect an observed cut to a different seat.
+/// Both paths enter the same source and binding checks before projection.
+fn with_controller_source<T>(
+    viewer: Uuid,
+    observed: Option<ActingViewSource<T>>,
+    recover: impl FnOnce() -> Result<Option<T>, NativeSourceError>,
+    issue: impl FnOnce(&T) -> Result<NativeControllerViewOutcome, NativeSourceError>,
+) -> Result<NativeControllerViewOutcome, NativeSourceError> {
+    if let Some(source) = observed {
+        if source.seat != viewer {
+            return Ok(NativeControllerViewOutcome::Stale);
+        }
+        return issue(&source.cut);
+    }
+    match recover()? {
+        Some(cut) => issue(&cut),
+        None => Ok(NativeControllerViewOutcome::Unavailable),
+    }
+}
+
 impl NativeGameRuntime {
+    /// Inspect the cached checkpoint for `game_id` to identify the single seat (if any)
+    /// that currently needs to act, without projecting views or writing Storage artifacts.
+    pub fn acting_seat(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+    ) -> Result<NativeActingSeat, NativeSourceError> {
+        self.acting_seat_for_step(repository, game_id)
+            .map(|(seat, _)| seat)
+    }
+
+    /// Keep the verified cut only for the seat identified by this driver step.
+    pub(crate) fn acting_seat_for_step(
+        &self,
+        repository: &NativeSourceRepository,
+        game_id: Uuid,
+    ) -> Result<(NativeActingSeat, Option<ActingViewSource>), NativeSourceError> {
+        let Some(recovered) = repository.recover_cached(
+            game_id,
+            &self.store,
+            &self.programs,
+            self.recovery.clone(),
+            &self.checkpoints,
+        )?
+        else {
+            return Ok((NativeActingSeat::Unavailable, None));
+        };
+        let checkpoint = recovered.checkpoint();
+        let Some((first_seat, _, _)) = recovered.source().controllers().next() else {
+            return Ok((NativeActingSeat::Unavailable, None));
+        };
+        let binding = checkpoint
+            .binding(first_seat)
+            .map_err(|error| NativeSourceError(Failure::Checkpoint(error)))?;
+        match crate::native_game::clocks::waiting(checkpoint.state(), &binding) {
+            Ok(crate::native_game::clocks::Waiting::Terminal) => {
+                Ok((NativeActingSeat::Terminal, None))
+            }
+            Ok(
+                crate::native_game::clocks::Waiting::Decision(seat)
+                | crate::native_game::clocks::Waiting::Priority(seat),
+            ) => Ok((
+                NativeActingSeat::Seat(seat),
+                Some(ActingViewSource {
+                    seat,
+                    cut: Box::new(recovered),
+                }),
+            )),
+            Ok(crate::native_game::clocks::Waiting::Blocked) => {
+                Ok((NativeActingSeat::Blocked, None))
+            }
+            Err(_) => Ok((NativeActingSeat::Unavailable, None)),
+        }
+    }
+
     /// Compose a seat-filtered live player View using actual local possession and the
     /// shared verified checkpoint cache.
     /// Current SQL authority/source are refreshed after all recovery, issuance
@@ -98,7 +188,7 @@ impl NativeGameRuntime {
         proof: &PossessedController,
         request: &PlayerViewRequest,
     ) -> Result<NativeViewOutcome, NativeSourceError> {
-        match self.controller_view_inner(repository, secrets, proof, request, false)? {
+        match self.controller_view_inner(repository, secrets, proof, request, false, None)? {
             NativeControllerViewOutcome::Snapshot(view) => {
                 Ok(NativeViewOutcome::Snapshot(view.snapshot))
             }
@@ -119,7 +209,20 @@ impl NativeGameRuntime {
         proof: &PossessedController,
         request: &PlayerViewRequest,
     ) -> Result<NativeControllerViewOutcome, NativeSourceError> {
-        self.controller_view_inner(repository, secrets, proof, request, true)
+        self.controller_view_for_step(repository, secrets, proof, request, None)
+    }
+
+    /// Consume the acting-seat observation once. Possession and SQL authority
+    /// are still checked both before issuance and before returning the view.
+    pub(crate) fn controller_view_for_step(
+        &self,
+        repository: &NativeSourceRepository,
+        secrets: &ControllerSecretStore,
+        proof: &PossessedController,
+        request: &PlayerViewRequest,
+        observed: Option<ActingViewSource>,
+    ) -> Result<NativeControllerViewOutcome, NativeSourceError> {
+        self.controller_view_inner(repository, secrets, proof, request, true, observed)
     }
 
     fn controller_view_inner(
@@ -129,6 +232,7 @@ impl NativeGameRuntime {
         proof: &PossessedController,
         request: &PlayerViewRequest,
         include_basic_actions: bool,
+        observed: Option<ActingViewSource>,
     ) -> Result<NativeControllerViewOutcome, NativeSourceError> {
         request.validate().map_err(|_| invalid())?;
         let access = match repository.controller_access(
@@ -142,18 +246,8 @@ impl NativeGameRuntime {
                 return Ok(NativeControllerViewOutcome::Unavailable);
             }
         };
-        let composed = (|| {
-            let Some(recovered) = repository.recover_cached(
-                request.game_id,
-                &self.store,
-                &self.programs,
-                self.recovery.clone(),
-                &self.checkpoints,
-            )?
-            else {
-                return Ok(NativeControllerViewOutcome::Unavailable);
-            };
-            if !access.matches_source(&recovered) {
+        let issue = |recovered: &RecoveredNativeGame| {
+            if !access.matches_source(recovered) {
                 return Ok(NativeControllerViewOutcome::Stale);
             }
             let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
@@ -165,14 +259,15 @@ impl NativeGameRuntime {
                 disclosure: NativeDisclosure::LiveParticipant,
             };
             #[cfg(test)]
-            self.observe_delivery(TestDeliveryStage::Issue, repository, &recovered);
-            let issued = repository.issue_controller_view(
+            self.observe_delivery(TestDeliveryStage::Issue, repository, recovered);
+            let issued = repository.issue_controller_view_cached(
                 &self.store,
                 &access,
                 proof,
-                &recovered,
+                recovered,
                 &metadata,
                 &display,
+                Some((&self.views, self.programs.identity().hex())),
             )?;
             // Reuse the authoritative LegalActionSurface already computed during view
             // projection (`populate_cast_offers`) — zero duplicate probing on the same scope.
@@ -194,7 +289,7 @@ impl NativeGameRuntime {
             let basic_actions = affordances.basic_actions.clone();
             let snapshot = issued.into_snapshot();
             #[cfg(test)]
-            self.observe_delivery(TestDeliveryStage::Refresh, repository, &recovered);
+            self.observe_delivery(TestDeliveryStage::Refresh, repository, recovered);
             Ok(NativeControllerViewOutcome::Snapshot(
                 NativeControllerSnapshot {
                     snapshot: Box::new(snapshot),
@@ -203,7 +298,21 @@ impl NativeGameRuntime {
                     knowledge: Box::new(knowledge),
                 },
             ))
-        })();
+        };
+        let composed = with_controller_source(
+            access.viewer_seat_id(),
+            observed,
+            || {
+                repository.recover_cached(
+                    request.game_id,
+                    &self.store,
+                    &self.programs,
+                    self.recovery.clone(),
+                    &self.checkpoints,
+                )
+            },
+            issue,
+        );
         match repository.controller_access(secrets, proof, request.game_id, request.context_id)? {
             NativeControllerAccessOutcome::Unavailable => {
                 Ok(NativeControllerViewOutcome::Unavailable)
@@ -263,6 +372,7 @@ impl NativeGameRuntime {
             super::super::command::NativePlayerAuthority::Controller(secrets, proof, &access),
             owner,
             original,
+            None,
         )
     }
 
@@ -303,87 +413,12 @@ impl NativeGameRuntime {
                 });
             }
         };
-        let Some(recovered) = repository.recover_owned_history_cached(
-            first.basis.game_id,
-            &self.store,
-            &self.programs,
-            self.recovery.clone(),
+        self.player_cast_batch(
+            repository,
+            super::super::command::NativePlayerAuthority::Controller(secrets, proof, &access),
             owner,
-            &self.checkpoints,
-        )?
-        else {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([(
-                    "game".to_owned(),
-                    "unavailable".to_owned(),
-                )]),
-            });
-        };
-        if !access.matches_source(&recovered) {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("basis".to_owned(), "stale".to_owned())]),
-            });
-        }
-        let provenance = recovered.checkpoint().provenance().ok_or_else(invalid)?;
-        let display = NativeImmutableDisplay::new(&self.programs, provenance)
-            .map_err(|error| NativeSourceError(Failure::Initial(error)))?;
-        let metadata = NativeProjectionMetadata {
-            through_event_sequence: recovered.source().last_event_sequence().clone(),
-            deadline_at: None,
-            disclosure: NativeDisclosure::LiveParticipant,
-        };
-        let issued = repository.issue_controller_view(
-            &self.store,
-            &access,
-            proof,
-            &recovered,
-            &metadata,
-            &display,
-        )?;
-        // Atomic pre-validation: if any mana tap or the final cast fails, commit nothing.
-        if let Err(error) = issued.view().scope().prepare_cast_batch(originals) {
-            let detail = match &error {
-                NativeCastBatchError::InvalidShape => "invalid mana-and-cast batch".to_owned(),
-                NativeCastBatchError::Boundary { step } => {
-                    format!("batch step {step} crosses a required player boundary")
-                }
-                NativeCastBatchError::Bridge { step, .. } => {
-                    format!("batch step {step} was rejected by game rules")
-                }
-                NativeCastBatchError::Codec { step, .. } => {
-                    format!("batch step {step} could not be recorded")
-                }
-                NativeCastBatchError::ReplayMismatch { step } => {
-                    format!("batch step {step} failed reconstruction")
-                }
-            };
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("batch".to_owned(), detail)]),
-            });
-        }
-
-        // All steps validated cleanly on the exact current state; commit them sequentially
-        // with freshly updated bases while holding the verified checkpoint cache warm.
-        let mut basis = first.basis.clone();
-        let mut last_ack: Option<ApiResponse<PlayerCommandAck>> = None;
-        for step_cmd in originals {
-            let mut command = step_cmd.clone();
-            command.basis = basis.clone();
-            let resp = self.controller_command(repository, secrets, proof, owner, &command)?;
-            match &resp {
-                ApiResponse::Success { data } => {
-                    basis = data.basis.clone();
-                    last_ack = Some(resp);
-                }
-                ApiResponse::Fail { .. } | ApiResponse::Error { .. } => return Ok(resp),
-            }
-        }
-        Ok(last_ack.unwrap_or_else(|| ApiResponse::Fail {
-            data: std::collections::BTreeMap::from([(
-                "batch".to_owned(),
-                "empty cast batch".to_owned(),
-            )]),
-        }))
+            originals,
+        )
     }
 
     /// Strictly read-only dry-run probe of candidate `PlayerAction`s for an AI seat
@@ -526,5 +561,51 @@ impl NativeGameRuntime {
             snapshot: Box::new(snapshot),
             knowledge: Box::new(knowledge),
         })
+    }
+}
+
+#[cfg(test)]
+mod step_tests {
+    use super::*;
+
+    #[test]
+    fn observed_view_skips_second_recovery_but_the_next_view_reads_again() {
+        // Count source reads independently of Storage and SQL latency. The
+        // revision stands for a cut, not a qualified engine checkpoint.
+        let seat = Uuid::from_u128(1);
+        let mut reads = 0;
+        let mut read = || {
+            reads += 1;
+            Ok(Some(reads))
+        };
+        let mut observed = Some(ActingViewSource {
+            seat,
+            cut: Box::new(read().unwrap().unwrap()),
+        });
+        for expected in [1, 2] {
+            let outcome = with_controller_source(seat, observed.take(), &mut read, |revision| {
+                assert_eq!(*revision, expected);
+                Ok(NativeControllerViewOutcome::Stale)
+            })
+            .unwrap();
+            assert!(matches!(outcome, NativeControllerViewOutcome::Stale));
+        }
+        assert_eq!(reads, 2);
+    }
+
+    #[test]
+    fn a_rebound_controller_cannot_issue_a_different_seats_observation() {
+        let observed = ActingViewSource {
+            seat: Uuid::from_u128(1),
+            cut: Box::new(1),
+        };
+        let result = with_controller_source(
+            Uuid::from_u128(2),
+            Some(observed),
+            || panic!("must restart the step"),
+            |_| panic!("must not issue"),
+        )
+        .unwrap();
+        assert!(matches!(result, NativeControllerViewOutcome::Stale));
     }
 }

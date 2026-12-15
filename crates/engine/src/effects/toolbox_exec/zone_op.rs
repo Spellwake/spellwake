@@ -133,12 +133,17 @@ impl EffectWindow {
                         before_snap.appearance(mv.before.id()),
                         after_snap.appearance(mv.after.id()),
                     ) {
+                        let effective_reason = if mv.after.zone() == ObjectZone::Command {
+                            ZoneReason::CommanderReturn
+                        } else {
+                            reason
+                        };
                         occs.push(RulesOccurrence::ZoneChange(Box::new(ZoneOccurrence {
                             additional_arrivals: Vec::new(),
                             madness: false,
                             before: b,
                             after: a,
-                            reason,
+                            reason: effective_reason,
                         })));
                     }
                 }
@@ -151,83 +156,129 @@ impl EffectWindow {
         &mut self,
         to_move: &[(ObjectId, ObjectDestination)],
     ) -> Result<Vec<crate::object_identity::ObjectMovement>, EffectError> {
-        // CR 111.8 / CR 707.10a: a token that has left the battlefield (or a spell copy that has
-        // left the stack) cannot move to another zone and remains in its current zone instead.
+        // CR 111.8 / CR 707.10a / CR 101.2 / CR 614.6:
+        // - A token/spell-copy that has left the battlefield/stack cannot move again.
+        // - A move prevented by a prohibition or zone replacement that leaves the object in its
+        //   current zone (e.g. Grafdigger's Cage keeping a creature card in graveyard/library) is
+        //   a clean no-op rather than an ObjectIdentityError::SameZone fault.
         let filtered: Vec<(ObjectId, ObjectDestination)> = to_move
             .iter()
             .copied()
-            .filter(|(id, _)| {
-                !self
-                    .window
-                    .cards()
-                    .get(*id)
-                    .is_some_and(|obj| self.window.cards().is_departed_token_or_copy(obj))
+            .filter(|(id, dest)| {
+                self.window.cards().get(*id).is_some_and(|obj| {
+                    if self.window.cards().is_departed_token_or_copy(obj) {
+                        return false;
+                    }
+                    let (target_zone, _) = dest.placement(obj.owner());
+                    target_zone != obj.zone()
+                        || matches!(target_zone, ObjectZone::Exile | ObjectZone::Command)
+                })
             })
             .collect();
         if filtered.is_empty() {
             return Ok(Vec::new());
         }
         let to_move = filtered.as_slice();
+        let pre_move_donors: Vec<(ObjectId, (crate::program::Program, bool))> = to_move
+            .iter()
+            .filter_map(|&(id, _)| {
+                self.window
+                    .cards()
+                    .get(id)
+                    .filter(|o| o.zone() == ObjectZone::Battlefield)
+                    .and_then(|_| self.token_copy_donor(id).map(|donor| (id, donor)))
+            })
+            .collect();
         let has_stack_card = to_move.iter().any(|(id, _)| {
             self.window
                 .cards()
                 .get(*id)
                 .is_some_and(|card| card.zone() == ObjectZone::Stack)
         });
-        if !has_stack_card {
+        let movements = if !has_stack_card {
             let (window, movements) = self.window.record_linked_return_moves(to_move)?;
             self.window = window;
-            return Ok(movements);
-        }
-        let mut stack_moves = Vec::new();
-        let mut non_stack_moves = Vec::new();
-        for &(id, dest) in to_move {
-            if self
-                .window
-                .cards()
-                .get(id)
-                .is_some_and(|card| card.zone() == ObjectZone::Stack)
-            {
-                stack_moves.push((id, dest));
-            } else {
-                non_stack_moves.push((id, dest));
-            }
-        }
-        let removed_entries: Vec<(crate::stack_window::StackEntryId, SeatId)> = stack_moves
-            .iter()
-            .filter_map(|(id, _)| {
-                self.window.entries().iter().find_map(|e| match e.kind() {
-                    StackKind::CardSpell(obj) if *obj == *id => Some((e.id(), e.controller())),
-                    _ => None,
-                })
-            })
-            .collect();
-        let mut movements = Vec::with_capacity(to_move.len());
-        for (id, dest) in stack_moves {
-            let (window, exit) =
-                self.window
-                    .resolution_move_with_exit(self.window.revision(), id, dest)?;
-            self.window = window;
-            if let crate::stack_window::StackExit::Object(movement) = exit {
-                movements.push(movement);
-            }
-        }
-        for (entry_id, spell_ctrl) in removed_entries {
-            let spliced = match self.payloads.remove(&entry_id) {
-                Some(StackPayload::Instructions(payload)) => payload.spliced_cards,
-                _ => Vec::new(),
-            };
-            if let Some(cur) = self.resolution_cursor_mut() {
-                cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
-                if !spliced.is_empty() {
-                    cur.results.countered_spell_spliced_cards = spliced;
+            movements
+        } else {
+            let mut stack_moves = Vec::new();
+            let mut non_stack_moves = Vec::new();
+            for &(id, dest) in to_move {
+                if self
+                    .window
+                    .cards()
+                    .get(id)
+                    .is_some_and(|card| card.zone() == ObjectZone::Stack)
+                {
+                    stack_moves.push((id, dest));
+                } else {
+                    non_stack_moves.push((id, dest));
                 }
             }
-        }
-        if !non_stack_moves.is_empty() {
-            let (window, rest) = self.window.record_linked_return_moves(&non_stack_moves)?;
-            self.window = window;
-            movements.extend(rest);
+            let removed_entries: Vec<(
+                crate::stack_window::StackEntryId,
+                SeatId,
+                Option<RulesInteger>,
+            )> = stack_moves
+                .iter()
+                .filter_map(|(id, _)| {
+                    self.window.entries().iter().find_map(|e| match e.kind() {
+                        StackKind::CardSpell(obj) if *obj == *id => {
+                            Some((e.id(), e.controller(), self.entry_spell_mana_value(e.id())))
+                        }
+                        _ => None,
+                    })
+                })
+                .collect();
+            let mut movements = Vec::with_capacity(to_move.len());
+            for (id, dest) in stack_moves {
+                let (window, exit) =
+                    self.window
+                        .resolution_move_with_exit(self.window.revision(), id, dest)?;
+                self.window = window;
+                if let crate::stack_window::StackExit::Object(movement) = exit {
+                    movements.push(movement);
+                }
+            }
+            for (entry_id, spell_ctrl, spell_mv) in removed_entries {
+                let spliced = match self.payloads.remove(&entry_id) {
+                    Some(StackPayload::Instructions(payload)) => payload.spliced_cards,
+                    _ => Vec::new(),
+                };
+                if let Some(cur) = self.resolution_cursor_mut() {
+                    cur.results.countered_spell_controller = Some((entry_id, spell_ctrl));
+                    cur.results.counter_target_entry = Some(entry_id);
+                    if let Some(mv) = spell_mv {
+                        cur.results.counter_target_mana_value = Some(mv);
+                    }
+                    if !spliced.is_empty() {
+                        cur.results.countered_spell_spliced_cards = spliced;
+                    }
+                }
+            }
+            if !non_stack_moves.is_empty() {
+                let (window, rest) = self.window.record_linked_return_moves(&non_stack_moves)?;
+                self.window = window;
+                movements.extend(rest);
+            }
+            movements
+        };
+        if !pre_move_donors.is_empty()
+            && let Some(cur) = self.resolution_cursor_mut()
+        {
+            for mv in &movements {
+                if mv.before.zone() == ObjectZone::Battlefield
+                    && mv.after.zone() != ObjectZone::Battlefield
+                    && let Some((_, donor)) =
+                        pre_move_donors.iter().find(|(id, _)| *id == mv.before.id())
+                {
+                    cur.results
+                        .departed_battlefield_copy_donors
+                        .insert(mv.before.id(), donor.clone());
+                    cur.results
+                        .departed_battlefield_copy_donors
+                        .insert(mv.after.id(), donor.clone());
+                }
+            }
         }
         Ok(movements)
     }
@@ -471,7 +522,12 @@ impl EffectWindow {
                     raw_amount.clone(),
                 )?;
                 let count = adjusted.to_usize().unwrap_or(0);
-                for &id in cards.library(seat).iter().take(count) {
+                for &id in cards
+                    .library(seat)
+                    .iter()
+                    .filter(|&&id| cards.get(id).is_some_and(|o| !o.is_token()))
+                    .take(count)
+                {
                     if self.object_passes_filter(
                         id,
                         bound_filter,
@@ -523,7 +579,7 @@ impl EffectWindow {
         if matches!(
             spec.destination,
             ZoneDest::Graveyard {
-                semantics: GraveyardSemantics::Discard
+                semantics: GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
             }
         ) && !candidates.is_empty()
         {
@@ -745,6 +801,15 @@ impl EffectWindow {
             .iter()
             .filter_map(|&id| evaluated.get(id).cloned().map(|chars| (id, chars)))
             .collect();
+        let target_lkis_by_id: BTreeMap<ObjectId, crate::effects::TargetLki> =
+            if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
+                selected
+                    .iter()
+                    .filter_map(|&id| self.capture_target_lki(id, &evaluated).map(|t| (id, t)))
+                    .collect()
+            } else {
+                BTreeMap::new()
+            };
         let unchosen_snapshots: Vec<ObjectSnapshot> = unchosen
             .iter()
             .filter_map(|&id| self.capture_object_snapshot(id, &evaluated))
@@ -1039,13 +1104,35 @@ impl EffectWindow {
                                 continue;
                             }
                         }
-                        if matches!(semantics, GraveyardSemantics::Discard)
-                            && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
+                        if matches!(
+                            semantics,
+                            GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+                        ) && let Some(owner) = self.window.cards().get(id).map(|c| c.owner())
                             && self.opposing_discard_prohibited(&evaluated, owner, controller)?
                         {
                             continue;
                         }
                         if matches!(semantics, GraveyardSemantics::Sacrifice) {
+                            // CR 701.21a: A player can sacrifice only a permanent they control.
+                            // Enforce controller ownership on self-sacrifice and delayed-bound
+                            // sacrifice instructions (e.g. copied Cumulative Upkeep or Reins of Power).
+                            let mut base_src = &spec.source;
+                            while let crate::toolbox::ObjectQuery::Filtered { source, .. } =
+                                base_src
+                            {
+                                base_src = source;
+                            }
+                            if spec.actor.is_none()
+                                && matches!(
+                                    base_src,
+                                    crate::toolbox::ObjectQuery::Source
+                                        | crate::toolbox::ObjectQuery::Fixed(_)
+                                        | crate::toolbox::ObjectQuery::Tagged { .. }
+                                )
+                                && evaluated.get(id).and_then(|o| o.controller) != Some(controller)
+                            {
+                                continue;
+                            }
                             if evaluated.sacrifice_prohibited(id)
                                 || self
                                     .triggered_ability_prohibits_zone_action(&evaluated, id, false)
@@ -1083,14 +1170,21 @@ impl EffectWindow {
                             GraveyardSemantics::Destroy { .. } => ZoneActionKind::EffectDestroy,
                             GraveyardSemantics::Sacrifice => ZoneActionKind::EffectSacrifice,
                             GraveyardSemantics::Discard => ZoneActionKind::EffectDiscard,
+                            GraveyardSemantics::DiscardCost => ZoneActionKind::DiscardCost,
                             GraveyardSemantics::Mill => ZoneActionKind::EffectMill,
                         };
-                        if matches!(semantics, GraveyardSemantics::Discard)
-                            && let Ok(current) = self.evaluated_characteristics()
+                        if matches!(
+                            semantics,
+                            GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+                        ) && let Ok(current) = self.evaluated_characteristics()
                             && let Some(cur) = self.resolution_cursor_mut()
                         {
+                            cur.results.discarded_types.clear();
                             for &(obj_id, _) in &to_move {
                                 if let Some(card) = current.get(obj_id) {
+                                    cur.results
+                                        .discarded_types
+                                        .extend(card.current_types.iter().copied());
                                     cur.results
                                         .discarded_types_by_player
                                         .entry(card.owner)
@@ -1110,7 +1204,8 @@ impl EffectWindow {
                                     GraveyardSemantics::Sacrifice => ZoneReason::Sacrifice {
                                         player: obj.controller().unwrap_or_else(|| obj.owner()),
                                     },
-                                    GraveyardSemantics::Discard => ZoneReason::Discard {
+                                    GraveyardSemantics::Discard
+                                    | GraveyardSemantics::DiscardCost => ZoneReason::Discard {
                                         player: obj.owner(),
                                     },
                                     GraveyardSemantics::Mill => ZoneReason::Mill {
@@ -1293,6 +1388,16 @@ impl EffectWindow {
                         }
                         replacement_batch = Some(batch);
                     }
+                    // CR 101.2 / CR 614.6: If a zone-entry prohibition (e.g. Grafdigger's Cage)
+                    // kept an object in its current zone, drop it before prompting EntryChoice
+                    // or calling move_zone_op_batch.
+                    to_move.retain(|&(obj_id, dest)| {
+                        self.window.cards().get(obj_id).is_some_and(|obj| {
+                            let (target_zone, _) = dest.placement(obj.owner());
+                            target_zone != obj.zone()
+                                || matches!(target_zone, ObjectZone::Exile | ObjectZone::Command)
+                        })
+                    });
                 }
                 self.apply_exile_if_leaves_replacement(&mut to_move);
                 if !to_move.is_empty() {
@@ -1363,7 +1468,8 @@ impl EffectWindow {
                                                 .controller()
                                                 .unwrap_or_else(|| mv.before.owner()),
                                         },
-                                        GraveyardSemantics::Discard => ZoneReason::Discard {
+                                        GraveyardSemantics::Discard
+                                        | GraveyardSemantics::DiscardCost => ZoneReason::Discard {
                                             player: mv.before.owner(),
                                         },
                                         GraveyardSemantics::Mill => ZoneReason::Mill {
@@ -1384,8 +1490,10 @@ impl EffectWindow {
                                     )));
                                 }
                             }
-                            if matches!(semantics, GraveyardSemantics::Discard)
-                                && matches!(spec.selection, ZoneSelection::Random { .. })
+                            if matches!(
+                                semantics,
+                                GraveyardSemantics::Discard | GraveyardSemantics::DiscardCost
+                            ) && matches!(spec.selection, ZoneSelection::Random { .. })
                             {
                                 let random_discarders: BTreeSet<SeatId> = movements
                                     .iter()
@@ -1626,7 +1734,10 @@ impl EffectWindow {
                         }
                         let before = self.rules_snapshot(None)?;
                         let movements = self.move_zone_op_batch(&to_move)?;
-                        newly_exiled = movements.iter().map(|m| m.after.id()).collect();
+                        newly_exiled = movements
+                            .iter()
+                            .flat_map(crate::object_identity::ObjectMovement::arrivals)
+                            .collect();
                         if matches!(delayed_return, Some(DelayedReturnTiming::UntilSourceLeaves)) {
                             for m in &movements {
                                 if matches!(m.before.zone(), ObjectZone::Hand(_))
@@ -1755,6 +1866,7 @@ impl EffectWindow {
                                 one_shot_group: None,
                                 alt_cost: Some(grant.owner_alt_cost.clone()),
                                 exile_if_would_go_to_graveyard: false,
+                                cost_reduction: None,
                             });
                         }
                     }
@@ -1871,22 +1983,63 @@ impl EffectWindow {
                 }
             }
             ZoneDest::Hand => {
+                let resumed_zone_op = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.pending_zone_op_batch.take())
+                    .map(|b| *b);
                 let mut deferred_self = false;
-                let mut to_move: Vec<(ObjectId, ObjectDestination)> = selected
-                    .iter()
-                    .copied()
-                    .filter(|id| {
-                        if Some(*id) == resolving_spell_id {
-                            deferred_self = true;
-                            false
-                        } else {
-                            self.window.cards().get(*id).is_some_and(|obj| {
-                                !self.window.cards().is_departed_token_or_copy(obj)
+                let (mut to_move, batch_opt) = if let Some(resumed) = resumed_zone_op {
+                    (resumed.to_move, Some(resumed.batch))
+                } else {
+                    let to_move: Vec<(ObjectId, ObjectDestination)> = selected
+                        .iter()
+                        .copied()
+                        .filter(|id| {
+                            if Some(*id) == resolving_spell_id {
+                                deferred_self = true;
+                                false
+                            } else {
+                                self.window.cards().get(*id).is_some_and(|obj| {
+                                    !self.window.cards().is_departed_token_or_copy(obj)
+                                })
+                            }
+                        })
+                        .map(|id| (id, ObjectDestination::Hand))
+                        .collect();
+                    let has_commander = to_move.iter().any(|(id, _)| {
+                        self.window.cards().get(*id).is_some_and(|obj| {
+                            obj.component_origins().any(|origin| match origin {
+                                crate::object_identity::ObjectOrigin::Card(cid) => {
+                                    self.commanders.contains_key(cid)
+                                }
+                                _ => false,
                             })
-                        }
-                    })
-                    .map(|id| (id, ObjectDestination::Hand))
-                    .collect();
+                        })
+                    });
+                    let created_batch = if has_commander {
+                        let intents: Vec<_> = to_move
+                            .iter()
+                            .map(|(obj_id, _)| zone_replacement::ZoneMoveIntent {
+                                before: *obj_id,
+                                reason: ZoneReason::ReturnToOwnersHand,
+                            })
+                            .collect();
+                        Some(self.begin_zone_replacements_with_entry(
+                            zone_replacement::AuthorizedZoneBatch {
+                                cause: EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                action: ZoneActionKind::EffectReturnSelected,
+                                intents,
+                            },
+                            None,
+                        )?)
+                    } else {
+                        None
+                    };
+                    (to_move, created_batch)
+                };
                 if deferred_self
                     && let Some(StackPayload::Instructions(payload)) =
                         self.payloads.get_mut(&entry.id())
@@ -1897,10 +2050,74 @@ impl EffectWindow {
                         moved_ids.push(sid);
                     }
                 }
+                let mut commander_splits: Vec<(ObjectId, ObjectDestination)> = Vec::new();
+                if let Some(mut batch) = batch_opt {
+                    if let Some(EffectDecision::ZoneReplacement(zframe)) =
+                        batch.progress(self.revision)?
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_zone_op_selected =
+                                Some((selected.clone(), unchosen.clone()));
+                            cur.pending_zone_op_batch = Some(Box::new(PendingZoneOpReplacement {
+                                batch,
+                                to_move,
+                                awaiting_confirm_optional: None,
+                            }));
+                        }
+                        return Ok(StepOutcome::Pending(EffectDecision::ZoneReplacement(
+                            zframe,
+                        )));
+                    }
+                    let mut remaining = Vec::with_capacity(to_move.len());
+                    for (obj_id, mut dest) in to_move {
+                        if let Ok(replaced) = batch.destination(obj_id) {
+                            match replaced {
+                                PublicZoneDestination::Command => {
+                                    let is_combined = self
+                                        .window
+                                        .cards()
+                                        .get(obj_id)
+                                        .is_some_and(|obj| obj.component_origins().count() > 1);
+                                    if is_combined {
+                                        commander_splits.push((obj_id, dest));
+                                        continue;
+                                    }
+                                    dest = ObjectDestination::Command;
+                                }
+                                PublicZoneDestination::Exile => {
+                                    dest = ObjectDestination::Exile;
+                                }
+                                PublicZoneDestination::Graveyard => {
+                                    dest = ObjectDestination::Graveyard;
+                                }
+                                _ => {}
+                            }
+                        }
+                        remaining.push((obj_id, dest));
+                    }
+                    to_move = remaining;
+                }
                 self.apply_exile_if_leaves_replacement(&mut to_move);
-                if !to_move.is_empty() {
+                if !to_move.is_empty() || !commander_splits.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let movements = self.move_zone_op_batch(&to_move)?;
+                    let mut movements = if !to_move.is_empty() {
+                        self.move_zone_op_batch(&to_move)?
+                    } else {
+                        Vec::new()
+                    };
+                    if !commander_splits.is_empty() {
+                        let commander_cards: BTreeSet<crate::object_identity::CardId> =
+                            self.commanders.keys().copied().collect();
+                        for (obj_id, orig_dest) in commander_splits {
+                            let (window, mv) = self.window.record_commander_split_move(
+                                obj_id,
+                                orig_dest,
+                                &commander_cards,
+                            )?;
+                            self.window = window;
+                            movements.push(mv);
+                        }
+                    }
                     moved_pre_ids.extend(movements.iter().map(|m| m.before.id()));
                     moved_ids.extend(movements.iter().map(|m| m.after.id()));
                     self.emit_zone_op_moves(
@@ -2049,38 +2266,91 @@ impl EffectWindow {
                         (ObjectDestination::LibraryTop, LibraryPlacement::Top)
                     }
                 };
+                let resumed_zone_op = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.pending_zone_op_batch.take())
+                    .map(|b| *b);
                 let mut deferred_self = false;
                 let mut same_zone_by_owner: BTreeMap<SeatId, Vec<ObjectId>> = BTreeMap::new();
-                let mut to_move = Vec::new();
-                for id in selected {
-                    if Some(id) == resolving_spell_id {
-                        deferred_self = true;
-                        if matches!(
-                            effective_pos,
-                            LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
-                        ) && let Some(obj) = self.window.cards().get(id)
-                        {
-                            shuffle_owners.insert(obj.owner());
+                let (mut to_move, batch_opt) = if let Some(resumed) = resumed_zone_op {
+                    if matches!(
+                        effective_pos,
+                        LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
+                    ) {
+                        for &(obj_id, _) in &resumed.to_move {
+                            if let Some(obj) = self.window.cards().get(obj_id) {
+                                shuffle_owners.insert(obj.owner());
+                            }
                         }
-                        continue;
                     }
-                    if let Some(obj) = self.window.cards().get(id) {
-                        if self.window.cards().is_departed_token_or_copy(obj) {
+                    (resumed.to_move, Some(resumed.batch))
+                } else {
+                    let mut to_move = Vec::new();
+                    for &id in &selected {
+                        if Some(id) == resolving_spell_id {
+                            deferred_self = true;
+                            if matches!(
+                                effective_pos,
+                                LibraryOrderPos::ShuffleInto
+                                    | LibraryOrderPos::ShuffleIntoTransformed
+                            ) && let Some(obj) = self.window.cards().get(id)
+                            {
+                                shuffle_owners.insert(obj.owner());
+                            }
                             continue;
                         }
-                        if matches!(
-                            effective_pos,
-                            LibraryOrderPos::ShuffleInto | LibraryOrderPos::ShuffleIntoTransformed
-                        ) {
-                            shuffle_owners.insert(obj.owner());
-                        }
-                        if obj.zone() == ObjectZone::Library(obj.owner()) {
-                            same_zone_by_owner.entry(obj.owner()).or_default().push(id);
-                        } else {
-                            to_move.push((id, dest));
+                        if let Some(obj) = self.window.cards().get(id) {
+                            if self.window.cards().is_departed_token_or_copy(obj) {
+                                continue;
+                            }
+                            if matches!(
+                                effective_pos,
+                                LibraryOrderPos::ShuffleInto
+                                    | LibraryOrderPos::ShuffleIntoTransformed
+                            ) {
+                                shuffle_owners.insert(obj.owner());
+                            }
+                            if obj.zone() == ObjectZone::Library(obj.owner()) {
+                                same_zone_by_owner.entry(obj.owner()).or_default().push(id);
+                            } else {
+                                to_move.push((id, dest));
+                            }
                         }
                     }
-                }
+                    let has_commander = to_move.iter().any(|(id, _)| {
+                        self.window.cards().get(*id).is_some_and(|obj| {
+                            obj.component_origins().any(|origin| match origin {
+                                crate::object_identity::ObjectOrigin::Card(cid) => {
+                                    self.commanders.contains_key(cid)
+                                }
+                                _ => false,
+                            })
+                        })
+                    });
+                    let created_batch = if has_commander {
+                        let intents: Vec<_> = to_move
+                            .iter()
+                            .map(|(obj_id, _)| zone_replacement::ZoneMoveIntent {
+                                before: *obj_id,
+                                reason: ZoneReason::PutIntoOwnersLibrary(placement),
+                            })
+                            .collect();
+                        Some(self.begin_zone_replacements_with_entry(
+                            zone_replacement::AuthorizedZoneBatch {
+                                cause: EventCause::Instruction {
+                                    entry: entry.id(),
+                                    instruction: index,
+                                },
+                                action: ZoneActionKind::EffectPutIntoLibrary,
+                                intents,
+                            },
+                            None,
+                        )?)
+                    } else {
+                        None
+                    };
+                    (to_move, created_batch)
+                };
                 if deferred_self
                     && let Some(StackPayload::Instructions(payload)) =
                         self.payloads.get_mut(&entry.id())
@@ -2093,6 +2363,56 @@ impl EffectWindow {
                         moved_pre_ids.push(sid);
                         moved_ids.push(sid);
                     }
+                }
+                let mut commander_splits: Vec<(ObjectId, ObjectDestination)> = Vec::new();
+                if let Some(mut batch) = batch_opt {
+                    if let Some(EffectDecision::ZoneReplacement(zframe)) =
+                        batch.progress(self.revision)?
+                    {
+                        if let Some(cur) = self.resolution_cursor_mut() {
+                            cur.pending_zone_op_selected =
+                                Some((selected.clone(), unchosen.clone()));
+                            cur.pending_zone_op_batch = Some(Box::new(PendingZoneOpReplacement {
+                                batch,
+                                to_move,
+                                awaiting_confirm_optional: None,
+                            }));
+                        }
+                        return Ok(StepOutcome::Pending(EffectDecision::ZoneReplacement(
+                            zframe,
+                        )));
+                    }
+                    let mut remaining = Vec::with_capacity(to_move.len());
+                    for (obj_id, mut move_dest) in to_move {
+                        if let Ok(replaced) = batch.destination(obj_id) {
+                            match replaced {
+                                PublicZoneDestination::Command => {
+                                    let is_combined = self
+                                        .window
+                                        .cards()
+                                        .get(obj_id)
+                                        .is_some_and(|obj| obj.component_origins().count() > 1);
+                                    if is_combined {
+                                        commander_splits.push((obj_id, move_dest));
+                                        continue;
+                                    }
+                                    move_dest = ObjectDestination::Command;
+                                }
+                                PublicZoneDestination::Exile => {
+                                    move_dest = ObjectDestination::Exile;
+                                }
+                                PublicZoneDestination::Graveyard => {
+                                    move_dest = ObjectDestination::Graveyard;
+                                }
+                                PublicZoneDestination::Hand => {
+                                    move_dest = ObjectDestination::Hand;
+                                }
+                                _ => {}
+                            }
+                        }
+                        remaining.push((obj_id, move_dest));
+                    }
+                    to_move = remaining;
                 }
                 for (owner, ids) in same_zone_by_owner {
                     match effective_pos {
@@ -2113,9 +2433,26 @@ impl EffectWindow {
                     moved_ids.extend(ids);
                 }
                 self.apply_exile_if_leaves_replacement(&mut to_move);
-                if !to_move.is_empty() {
+                if !to_move.is_empty() || !commander_splits.is_empty() {
                     let before = self.rules_snapshot(None)?;
-                    let movements = self.move_zone_op_batch(&to_move)?;
+                    let mut movements = if !to_move.is_empty() {
+                        self.move_zone_op_batch(&to_move)?
+                    } else {
+                        Vec::new()
+                    };
+                    if !commander_splits.is_empty() {
+                        let commander_cards: BTreeSet<crate::object_identity::CardId> =
+                            self.commanders.keys().copied().collect();
+                        for (obj_id, orig_dest) in commander_splits {
+                            let (window, mv) = self.window.record_commander_split_move(
+                                obj_id,
+                                orig_dest,
+                                &commander_cards,
+                            )?;
+                            self.window = window;
+                            movements.push(mv);
+                        }
+                    }
                     if matches!(effective_pos, LibraryOrderPos::ShuffleIntoTransformed) {
                         for m in &movements {
                             let _ = self.window.set_transformed_in_zone(m.after.id(), true);
@@ -2194,12 +2531,43 @@ impl EffectWindow {
                     .unwrap_or_default();
                 let active_player = self.window.active_player();
                 let mut to_move = Vec::new();
-                for id in selected {
+                for &id in &selected {
                     if let Some(obj) = self.window.cards().get(id) {
                         if self.window.cards().is_departed_token_or_copy(obj) {
                             continue;
                         }
+                        // CR 304.4 / 307.4 / 400.4a / 712.14a: Instant and sorcery cards can't
+                        // enter the battlefield face up; they remain in their previous zone.
+                        if face_down.is_none() {
+                            let entering_prog = self.copiable_program(id).map(|p| {
+                                if *transformed {
+                                    p.back_face().unwrap_or(p)
+                                } else {
+                                    p
+                                }
+                            });
+                            if entering_prog.is_some_and(|p| {
+                                (p.card_types.contains(&crate::program::CardType::Instant)
+                                    || p.card_types.contains(&crate::program::CardType::Sorcery))
+                                    && !p.card_types.iter().any(|t| {
+                                        matches!(
+                                            t,
+                                            crate::program::CardType::Artifact
+                                                | crate::program::CardType::Battle
+                                                | crate::program::CardType::Creature
+                                                | crate::program::CardType::Enchantment
+                                                | crate::program::CardType::Land
+                                                | crate::program::CardType::Planeswalker
+                                        )
+                                    })
+                            }) {
+                                continue;
+                            }
+                        }
                         let from_zone = obj.zone();
+                        if from_zone == ObjectZone::Battlefield {
+                            continue;
+                        }
                         let matches_prohibition =
                             |ab: &crate::characteristics::StaticContinuousAbility,
                              rule_ctrl: SeatId,
@@ -2314,66 +2682,120 @@ impl EffectWindow {
                         to_move.push((id, ObjectDestination::Battlefield { controller: seat }));
                     }
                 }
+                let resumed_zone_op = self
+                    .resolution_cursor_mut()
+                    .and_then(|c| c.pending_zone_op_batch.take())
+                    .map(|b| *b);
+                let (mut to_move, mut replacement_batch) = if let Some(resumed) = resumed_zone_op {
+                    (resumed.to_move, Some(resumed.batch))
+                } else {
+                    (to_move, None)
+                };
                 if !to_move.is_empty() {
-                    let mut entering_controllers = BTreeMap::new();
-                    let mut intents = Vec::new();
-                    for &(obj_id, dest) in &to_move {
-                        if let ObjectDestination::Battlefield { controller: seat } = dest {
-                            entering_controllers.insert(obj_id, seat);
-                            intents.push(zone_replacement::ZoneMoveIntent {
-                                before: obj_id,
-                                reason: ZoneReason::ReturnFromGraveyardToBattlefield,
-                            });
+                    if replacement_batch.is_none() {
+                        let mut entering_controllers = BTreeMap::new();
+                        let mut intents = Vec::new();
+                        for &(obj_id, dest) in &to_move {
+                            if let ObjectDestination::Battlefield { controller: seat } = dest {
+                                entering_controllers.insert(obj_id, seat);
+                                intents.push(zone_replacement::ZoneMoveIntent {
+                                    before: obj_id,
+                                    reason: ZoneReason::ReturnFromGraveyardToBattlefield,
+                                });
+                            }
+                        }
+                        if !intents.is_empty() {
+                            replacement_batch = Some(self.begin_zone_replacements_with_entry(
+                                zone_replacement::AuthorizedZoneBatch {
+                                    cause: EventCause::Instruction {
+                                        entry: entry.id(),
+                                        instruction: index,
+                                    },
+                                    action: ZoneActionKind::EffectEnterBattlefield,
+                                    intents,
+                                },
+                                Some(&entering_controllers),
+                            )?);
                         }
                     }
-                    let mut replacement_batch = None;
-                    if !intents.is_empty() {
-                        let mut batch = self.begin_zone_replacements_with_entry(
-                            zone_replacement::AuthorizedZoneBatch {
-                                cause: EventCause::Instruction {
-                                    entry: entry.id(),
-                                    instruction: index,
-                                },
-                                action: ZoneActionKind::EffectEnterBattlefield,
-                                intents,
-                            },
-                            Some(&entering_controllers),
-                        )?;
-                        if batch.progress(self.revision)?.is_none() {
-                            for (obj_id, dest) in &mut to_move {
-                                if let Ok(replaced) = batch.destination(*obj_id) {
-                                    match replaced {
-                                        PublicZoneDestination::Battlefield
-                                        | PublicZoneDestination::Command => {}
-                                        PublicZoneDestination::Exile => {
-                                            *dest = ObjectDestination::Exile;
-                                        }
-                                        PublicZoneDestination::Graveyard => {
-                                            *dest = ObjectDestination::Graveyard;
-                                        }
-                                        PublicZoneDestination::Hand => {
-                                            *dest = ObjectDestination::Hand;
-                                        }
-                                        PublicZoneDestination::Library => {
-                                            *dest = match self
-                                                .library_placement_for(&batch, *obj_id)
-                                            {
-                                                Some(
-                                                    crate::program::LibraryPlacement::Bottom
-                                                    | crate::program::LibraryPlacement::BottomRandom,
-                                                ) => ObjectDestination::LibraryBottom,
-                                                Some(
-                                                    crate::program::LibraryPlacement::FromTop(
-                                                        offset,
-                                                    ),
-                                                ) => ObjectDestination::LibraryFromTop(offset),
-                                                _ => ObjectDestination::LibraryTop,
-                                            };
-                                        }
+                    if let Some(mut batch) = replacement_batch.take() {
+                        if let Some(zframe) = batch.progress(self.revision)? {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_zone_op_selected =
+                                    Some((selected.clone(), unchosen.clone()));
+                                cur.pending_zone_op_batch =
+                                    Some(Box::new(PendingZoneOpReplacement {
+                                        batch,
+                                        to_move,
+                                        awaiting_confirm_optional: None,
+                                    }));
+                            }
+                            return Ok(StepOutcome::Pending(zframe));
+                        }
+                        self.prospective_entry_copies.extend(batch.entry_copies());
+                        self.prospective_entry_controllers
+                            .extend(batch.entry_controllers());
+                        for (obj_id, dest) in &mut to_move {
+                            if let Ok(replaced) = batch.destination(*obj_id) {
+                                match replaced {
+                                    PublicZoneDestination::Battlefield
+                                    | PublicZoneDestination::Command => {}
+                                    PublicZoneDestination::Exile => {
+                                        *dest = ObjectDestination::Exile;
+                                    }
+                                    PublicZoneDestination::Graveyard => {
+                                        *dest = ObjectDestination::Graveyard;
+                                    }
+                                    PublicZoneDestination::Hand => {
+                                        *dest = ObjectDestination::Hand;
+                                    }
+                                    PublicZoneDestination::Library => {
+                                        *dest = match self.library_placement_for(&batch, *obj_id) {
+                                            Some(
+                                                crate::program::LibraryPlacement::Bottom
+                                                | crate::program::LibraryPlacement::BottomRandom,
+                                            ) => ObjectDestination::LibraryBottom,
+                                            Some(crate::program::LibraryPlacement::FromTop(
+                                                offset,
+                                            )) => ObjectDestination::LibraryFromTop(offset),
+                                            _ => ObjectDestination::LibraryTop,
+                                        };
                                     }
                                 }
                             }
-                            replacement_batch = Some(batch);
+                        }
+                        replacement_batch = Some(batch);
+                    }
+                    // CR 101.2 / CR 614.6: If a zone-entry prohibition (e.g. Grafdigger's Cage)
+                    // kept an object in its current zone, drop it before prompting EntryChoice
+                    // or calling move_zone_op_batch.
+                    to_move.retain(|&(obj_id, dest)| {
+                        self.window.cards().get(obj_id).is_some_and(|obj| {
+                            let (target_zone, _) = dest.placement(obj.owner());
+                            target_zone != obj.zone()
+                                || matches!(target_zone, ObjectZone::Exile | ObjectZone::Command)
+                        })
+                    });
+
+                    for &(obj_id, dest) in &to_move {
+                        if let ObjectDestination::Battlefield { controller: seat } = dest
+                            && !self.resolution_entry_choices.contains_key(&obj_id)
+                            && let Some(eframe) = self.object_entry_choice_frame(seat, obj_id)?
+                        {
+                            if let Some(cur) = self.resolution_cursor_mut() {
+                                cur.pending_zone_op_selected =
+                                    Some((selected.clone(), unchosen.clone()));
+                                if let Some(batch) = replacement_batch {
+                                    cur.pending_zone_op_batch =
+                                        Some(Box::new(PendingZoneOpReplacement {
+                                            batch,
+                                            to_move,
+                                            awaiting_confirm_optional: None,
+                                        }));
+                                }
+                                cur.pending_zone_op_entry_frame = Some(eframe.clone());
+                            }
+                            return Ok(StepOutcome::Pending(EffectDecision::EntryChoice(eframe)));
                         }
                     }
 
@@ -2401,6 +2823,7 @@ impl EffectWindow {
                     for mv in &mut movements {
                         if mv.after.zone() == ObjectZone::Battlefield {
                             let new_id = mv.after.id();
+                            self.stage_resolution_entry_choice(mv.before.id(), new_id)?;
                             if *transformed
                                 && self.window.transform(new_id).is_ok()
                                 && let Some(updated) = self.window.cards().get(new_id).cloned()
@@ -2451,6 +2874,93 @@ impl EffectWindow {
                         }
                     }
                     if !entered_bf_ids.is_empty() {
+                        // CR 306.5b / 614.12: When the returning effect simultaneously applies an
+                        // indefinite Layer 4 type replacement to the returning permanent (e.g.,
+                        // Vraska, the Silencer returning a planeswalker card as a non-planeswalker
+                        // Treasure artifact), apply those Layer 4 type changes before initial entry
+                        // counters (such as starting loyalty) are evaluated.
+                        if let Some(Instruction::ApplyContinuous(next_spec)) = self
+                            .payloads
+                            .get(&entry.id())
+                            .and_then(StackPayload::instructions)
+                            .and_then(|ops| {
+                                ops.get(index + 1..)
+                                    .into_iter()
+                                    .flatten()
+                                    .take(4)
+                                    .find(|ins| {
+                                        !matches!(
+                                            ins,
+                                            Instruction::BindEnv { .. }
+                                                | Instruction::BranchCondition { .. }
+                                                | Instruction::Jump { .. }
+                                        )
+                                    })
+                            })
+                            && next_spec.condition.is_none()
+                            && matches!(
+                                next_spec.duration,
+                                crate::characteristics::ResolvedDuration::NoStatedDuration
+                            )
+                            && next_spec.selector.as_ref().is_some_and(|sel| {
+                                matches!(sel, crate::toolbox::ObjectQuery::LastMoved)
+                                    || matches!(
+                                        (sel, spec.bind_moved),
+                                        (crate::toolbox::ObjectQuery::Bound(a), Some(b)) if *a == b
+                                    )
+                            })
+                            && let crate::toolbox::ContinuousPayload::ResolvedParts(parts_spec) =
+                                &next_spec.payload
+                        {
+                            let type_only_specs: Vec<crate::characteristics::ResolvedPartSpec> =
+                                parts_spec
+                                    .0
+                                    .iter()
+                                    .filter(|p| {
+                                        matches!(
+                                            p,
+                                            crate::characteristics::ResolvedPartSpec::Type(_)
+                                                | crate::characteristics::ResolvedPartSpec::TypeWithSubtypes { .. }
+                                                | crate::characteristics::ResolvedPartSpec::Abilities(
+                                                    crate::characteristics::AbilityChange {
+                                                        removal: Some(_),
+                                                        ..
+                                                    }
+                                                )
+                                        )
+                                    })
+                                    .cloned()
+                                    .collect();
+                            if !type_only_specs.is_empty()
+                                && let Some(locals) =
+                                    self.resolution_state().map(|r| r.locals().clone())
+                            {
+                                let type_parts_spec =
+                                    crate::characteristics::ResolvedPartsSpec(type_only_specs);
+                                for &new_id in &entered_bf_ids {
+                                    if let Some(card) = self.window.cards().get(new_id) {
+                                        let owner = card.owner();
+                                        if let Ok(parts) = self.materialize_resolved_parts(
+                                            entry,
+                                            &type_parts_spec,
+                                            &locals,
+                                            owner,
+                                            source_id,
+                                        ) && !parts.0.is_empty()
+                                        {
+                                            let mut affected = BTreeSet::new();
+                                            affected.insert(new_id);
+                                            self.characteristics.add_effect_for_objects(
+                                                entry.id(),
+                                                affected,
+                                                parts,
+                                                crate::characteristics::ResolvedDuration::NoStatedDuration,
+                                            )?;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         self.apply_battlefield_entry_replacements(&entered_bf_ids)?;
                         for &new_id in &entered_bf_ids {
                             self.apply_entry_counters(
@@ -2497,6 +3007,13 @@ impl EffectWindow {
                                             map.get(&new_id).cloned().unwrap_or_else(|| 0.into());
                                         map.insert(new_id, cur.plus(amount));
                                     }
+                                    if other.keyword_counter_ability().is_some() {
+                                        self.characteristics.refresh_keyword_counter_grant(
+                                            entry.id(),
+                                            new_id,
+                                            other,
+                                        )?;
+                                    }
                                 }
                             }
                         }
@@ -2538,6 +3055,13 @@ impl EffectWindow {
                                                 .cloned()
                                                 .unwrap_or_else(|| 0.into());
                                             map.insert(new_id, cur.plus(&amt));
+                                        }
+                                        if other.keyword_counter_ability().is_some() {
+                                            self.characteristics.refresh_keyword_counter_grant(
+                                                entry.id(),
+                                                new_id,
+                                                other,
+                                            )?;
                                         }
                                     }
                                 }
@@ -2596,11 +3120,22 @@ impl EffectWindow {
                                                 .unwrap_or_else(|| 0.into());
                                             map.insert(new_id, cur.plus(&amt));
                                         }
+                                        if other.keyword_counter_ability().is_some() {
+                                            self.characteristics.refresh_keyword_counter_grant(
+                                                entry.id(),
+                                                new_id,
+                                                other,
+                                            )?;
+                                        }
                                     }
                                 }
                             }
                         }
-                        if let Some(host) = attach_hosts
+                        if let Some(chosen_host) =
+                            self.resolution_aura_choices.remove(&mv.before.id())
+                        {
+                            let _ = self.attach_if_legal(entry.id(), new_id, chosen_host);
+                        } else if let Some(host) = attach_hosts
                             .iter()
                             .copied()
                             .find(|&h| {
@@ -2847,7 +3382,10 @@ impl EffectWindow {
             before_lki
                 .iter()
                 .filter_map(|lki| {
-                    self.capture_target_lki(lki.object, &evaluated)
+                    target_lkis_by_id
+                        .get(&lki.object)
+                        .cloned()
+                        .or_else(|| self.capture_target_lki(lki.object, &evaluated))
                         .map(|t| (lki.object, t))
                 })
                 .collect()
@@ -2855,6 +3393,35 @@ impl EffectWindow {
             Vec::new()
         };
 
+        let look_only_library_owners: BTreeSet<SeatId> = if matches!(
+            spec.destination,
+            ZoneDest::LookOnly { .. } | ZoneDest::RevealOnly
+        ) {
+            moved_ids
+                .iter()
+                .filter_map(|&id| match self.window.cards().get(id)?.zone() {
+                    ObjectZone::Library(owner) => Some(owner),
+                    _ => None,
+                })
+                .collect()
+        } else {
+            BTreeSet::new()
+        };
+        let propagated_look_only_src: Option<crate::toolbox::BindingId> =
+            if matches!(spec.destination, ZoneDest::None) {
+                match &spec.source {
+                    crate::toolbox::ObjectQuery::Bound(b)
+                    | crate::toolbox::ObjectQuery::BoundFiltered { binding: b, .. } => Some(*b),
+                    crate::toolbox::ObjectQuery::Difference(lhs, _) => match lhs.as_ref() {
+                        crate::toolbox::ObjectQuery::Bound(b)
+                        | crate::toolbox::ObjectQuery::BoundFiltered { binding: b, .. } => Some(*b),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            } else {
+                None
+            };
         let moved_total = moved_ids.len() + moved_copies;
         let succeeded = required_exact_min.map_or(moved_total > 0, |req| moved_total >= req);
         if let Some(cur) = self.resolution_cursor_mut() {
@@ -2865,6 +3432,12 @@ impl EffectWindow {
                 } else {
                     cur.env.bind(slot, ExecValue::Objects(moved_ids.clone()));
                     cur.env.bind_snapshots(slot, snapshots.clone());
+                }
+                if !look_only_library_owners.is_empty() {
+                    cur.env
+                        .mark_look_only_library(slot, look_only_library_owners);
+                } else if let Some(src_slot) = propagated_look_only_src {
+                    cur.env.propagate_look_only_library(src_slot, slot);
                 }
             }
             if let Some(slot) = spec.bind_snapshots {
@@ -2895,6 +3468,7 @@ impl EffectWindow {
                 }
             ) {
                 cur.results.last_destroyed_lki = destroyed_lki;
+                cur.destroyed_permanents = Some(moved_ids.len());
             }
             if matches!(spec.source, crate::toolbox::ObjectQuery::Targets) {
                 for (oid, tlki) in target_lkis {
@@ -2913,15 +3487,28 @@ impl EffectWindow {
                     });
                 }
             }
-            cur.results.last_action_lki = before_lki;
-            cur.results.last_action_snapshots = snapshots;
+            let is_first_append = spec
+                .bind_moved
+                .is_some_and(|slot| cur.env.objects(slot).is_empty());
+            if spec.append_bindings && !is_first_append {
+                cur.results.last_action_lki.extend(before_lki);
+                cur.results.last_action_snapshots.extend(snapshots);
+            } else {
+                cur.results.last_action_lki = before_lki;
+                cur.results.last_action_snapshots = snapshots;
+            }
             let first_bf_moved = if matches!(spec.destination, ZoneDest::Battlefield { .. }) {
                 moved_ids.first().copied()
             } else {
                 None
             };
             cur.results.last_moved_controllers = before_controllers;
-            cur.results.last_moved_objects = moved_ids;
+            if !(matches!(spec.destination, ZoneDest::None)
+                && spec.bind_moved.is_some()
+                && !cur.results.last_moved_objects.is_empty())
+            {
+                cur.results.last_moved_objects = moved_ids;
+            }
             cur.results.last_action_succeeded = succeeded;
             cur.results.last_action_count = Some(RulesInteger::from_usize(
                 cur.results.last_moved_objects.len() + moved_copies,

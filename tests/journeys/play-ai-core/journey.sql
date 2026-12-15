@@ -61,6 +61,7 @@ DECLARE
   v_room1 uuid;
   v_room2 uuid;
   v_room1_rev numeric;
+  v_room1_due timestamptz;
   v_room2_rev numeric;
   v_cfg1 uuid;
   v_cfg2 uuid;
@@ -248,7 +249,7 @@ BEGIN
   ) RETURNING id INTO v_release_id;
 
   INSERT INTO app.legality_revision (source_ref, effective_at, imported_at)
-  VALUES ('j1-legality-' || left(md5(v_host::text), 8), clock_timestamp(), clock_timestamp())
+  VALUES ('j1-legality-' || left(md5(v_host::text), 8), statement_timestamp(), clock_timestamp())
   RETURNING id INTO v_legality_id;
 
   INSERT INTO app.card_definition_revision (definition_id, revision_ref, rules_text_ref)
@@ -260,6 +261,12 @@ BEGIN
 
   INSERT INTO app.card_legality (definition_id, format_id, legality_revision_id, status)
   VALUES (v_card_def, v_fmt_duel, v_legality_id, 'legal');
+
+  -- Lobby admission requires a published, legal bot deck.
+  UPDATE app.card_definition SET stage2_playable=true WHERE id=v_card_def;
+  INSERT INTO app.ai_system_pool_entry(deck_id,format_key,source_provider,source_deck_ref,tier,
+                                       stage2_verified,active,legality_revision_id)
+    VALUES(v_deck_ai,'standard','curated_seed','src:'||v_deck_ai,'competitive',true,true,v_legality_id);
 
   -- Real GRANT security matrix: anon & authenticated MUST NOT execute ANY overload of backend-only RPCs
   IF EXISTS (
@@ -538,6 +545,23 @@ BEGIN
     RAISE EXCEPTION 'Advanced AI slot failed ready confirmation: %', v_res;
   END IF;
 
+  -- Reconfirming with a new receipt must not invalidate a captured room revision.
+  SELECT revision INTO STRICT v_room1_rev FROM app.room WHERE id = v_room1;
+  SET LOCAL ROLE service_role;
+  v_res := app.commit_ai_ready_confirmation(v_grant, 1, v_rev_ai, 'j1:qual:adv', 'j1:auth:adv', v_cfg1, gen_random_uuid());
+  RESET ROLE;
+  IF v_res->>'status' IS DISTINCT FROM 'success' OR NOT app.ai_slot_ready(v_ai_slot_adv)
+     OR (SELECT revision FROM app.room WHERE id = v_room1) IS DISTINCT FROM v_room1_rev THEN
+    RAISE EXCEPTION 'Identical confirmation invalidated the prepared room';
+  END IF;
+  SET LOCAL ROLE service_role;
+  v_res := app.commit_ai_ready_confirmation(v_grant, 1, v_rev_ai, 'j1:qual:adv:updated', 'j1:auth:adv', v_cfg1, gen_random_uuid());
+  RESET ROLE;
+  IF v_res->>'status' IS DISTINCT FROM 'success' OR NOT app.ai_slot_ready(v_ai_slot_adv)
+     OR (SELECT revision FROM app.room WHERE id = v_room1) IS DISTINCT FROM v_room1_rev + 1 THEN
+    RAISE EXCEPTION 'Changed qualification did not advance the room revision';
+  END IF;
+
   RAISE NOTICE 'JOURNEY_PASS: Step 3 production room/AI slot RPCs, stop/revocation, and dual-tier bootstrap verified';
 
   -- -------------------------------------------------------------------------
@@ -554,7 +578,16 @@ BEGIN
   END IF;
 
   UPDATE app.room SET countdown_at = clock_timestamp() - interval '1 second' WHERE id = v_room1;
-  SELECT revision INTO STRICT v_room1_rev FROM app.room WHERE id = v_room1;
+  SELECT revision, countdown_at INTO STRICT v_room1_rev, v_room1_due FROM app.room WHERE id = v_room1;
+
+  -- The runner wakes after admission has captured the exact revision used below.
+  SET LOCAL ROLE service_role;
+  v_res := app.commit_ai_ready_confirmation(v_grant, 1, v_rev_ai, 'j1:qual:adv:updated', 'j1:auth:adv', v_cfg1, gen_random_uuid());
+  RESET ROLE;
+  IF v_res->>'status' IS DISTINCT FROM 'success'
+     OR (SELECT countdown_at FROM app.room WHERE id = v_room1) IS DISTINCT FROM v_room1_due THEN
+    RAISE EXCEPTION 'Reconfirmation changed the due countdown';
+  END IF;
 
   SET LOCAL ROLE service_role;
   v_res := app.start_room_match(

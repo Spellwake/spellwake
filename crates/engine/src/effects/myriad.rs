@@ -124,8 +124,7 @@ impl EffectWindow {
                 })
                 .unwrap_or(declared);
             let opponents = self
-                .combat_rules
-                .opponents(self.window.participants(), entry.controller())?
+                .opponents_of(entry.controller())?
                 .into_iter()
                 .filter(|&p| p != defending)
                 .collect();

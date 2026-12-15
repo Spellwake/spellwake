@@ -484,6 +484,186 @@ async fn internal_reconcile_validates_domains_deduplicates_and_respects_busy_lea
 }
 
 #[tokio::test]
+async fn internal_reconcile_runs_inline_canlander_before_dispatching_ai_pool() {
+    let (sent, mut received) = tokio::sync::mpsc::channel(2);
+    let backend = Mock::new_with_observer(
+        vec![
+            Step::json("/rest/v1/rpc/acquire_automation_sync_lease", json!(false)),
+            Step::json("/rest/v1/rpc/acquire_automation_sync_lease", json!(false)),
+        ],
+        move |_| {
+            sent.try_send(()).unwrap();
+        },
+    );
+    let mut cfg = config(&backend.base);
+    cfg.reconcile_secret = Some("d".repeat(64));
+    let app = router(cfg);
+
+    let resp = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/v1/internal/reconcile")
+                .header("x-spellwake-reconcile", "d".repeat(64))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(
+                    r#"{"domains":["canlander_points","ai_system_pool"]}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let payload = body(resp).await;
+    assert_eq!(payload["status"], "success");
+    assert_eq!(
+        payload["data"]["syncResults"]["canlander_points"]["status"],
+        "skipped_lease_held"
+    );
+    assert_eq!(
+        payload["data"]["heavySyncDispatched"],
+        json!(["ai_system_pool"])
+    );
+
+    // The API responds before the spawned AI pool task acquires its lease.
+    for _ in 0..2 {
+        tokio::time::timeout(std::time::Duration::from_secs(15), received.recv())
+            .await
+            .expect("lease request timed out")
+            .expect("mock stopped before both leases were requested");
+    }
+    let requests = backend.finish();
+    assert_eq!(requests.len(), 2);
+    let first_body: Value = serde_json::from_slice(&requests[0].2).unwrap();
+    let second_body: Value = serde_json::from_slice(&requests[1].2).unwrap();
+    assert_eq!(first_body["p_domain"], "canlander_points");
+    assert_eq!(second_body["p_domain"], "ai_system_pool");
+}
+
+#[tokio::test]
+async fn public_crucible_manifest_is_unauthenticated_and_rate_limited_once_per_minute() {
+    crate::crucible_format::invalidate_published_overlays();
+    let calendar = "/rest/v1/rpc/read_upcoming_crucible_events";
+    let backend = Mock::new(vec![
+        Step::json("/rest/v1/rpc/read_published_crucible_releases", json!([])),
+        Step::json(
+            calendar,
+            json!([{
+                "startsAt": "2027-02-02T01:00:00Z",
+                "state": "scheduled",
+                "myParticipantId": "must-not-leak"
+            }]),
+        ),
+        Step::json(calendar, json!([])),
+    ]);
+    let app = router(config(&backend.base));
+
+    let first = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/formats/crucible")
+                .header("x-forwarded-for", "198.51.100.42")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert_eq!(
+        first
+            .headers()
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok()),
+        Some("public, max-age=60")
+    );
+    let payload = body(first).await;
+    assert_eq!(payload["status"], "success");
+    assert_eq!(payload["data"]["formatKey"], "crucible");
+    assert_eq!(
+        payload["data"]["upcomingEvents"],
+        json!([{"startsAt": "2027-02-02T01:00:00Z", "state": "scheduled"}])
+    );
+    assert!(payload["data"].get("curatedDecks").is_none());
+    assert!(payload["data"].get("description").is_none());
+    assert!(payload["data"].get("paperPlay").is_none());
+    assert!(payload["data"].get("upcomingBanUpdates").is_none());
+    assert_eq!(
+        payload["data"]["activeBlocks"][2]["rotatesOutAt"],
+        "2027-07-01T00:00:00Z"
+    );
+    assert_eq!(
+        payload["data"]["watchlist"]["entries"][0]["printingId"],
+        "834b27a0-dfd7-4f96-8cde-cacac4b24acc"
+    );
+    assert_eq!(
+        payload["data"]["activeSetCodes"],
+        json!(["THS", "BNG", "JOU", "LRW", "MOR", "SHM", "EVE", "M12"])
+    );
+    assert_eq!(payload["data"]["banlist"]["entries"], json!([]));
+    assert!(
+        payload["data"]["watchlist"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["cardName"] == "Bitterblossom" && entry["priority"] == "critical")
+    );
+    assert_eq!(
+        payload["data"]["watchlist"]["entries"][0]["cardName"],
+        "Nykthos, Shrine to Nyx"
+    );
+    assert_eq!(
+        payload["data"]["rotationQueue"][0]["rotatingOutSetCodes"],
+        json!(["SHM", "EVE"])
+    );
+    assert_eq!(
+        payload["data"]["rotationQueue"][0]["stayingSetCodes"],
+        json!(["THS", "BNG", "JOU", "LRW", "MOR", "M12"])
+    );
+    assert_eq!(
+        payload["data"]["rotationQueue"][0]["preliminaryWatchlist"]["removedWatchlist"][0]["cardName"],
+        "Devoted Druid"
+    );
+
+    let second_same_ip = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/formats/crucible")
+                .header("x-forwarded-for", "198.51.100.42")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second_same_ip.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        second_same_ip
+            .headers()
+            .get(header::RETRY_AFTER)
+            .and_then(|v| v.to_str().ok()),
+        Some("60")
+    );
+
+    let other_ip = app
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/v1/formats/crucible")
+                .header("x-forwarded-for", "198.51.100.43")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(other_ip.status(), StatusCode::OK);
+    assert_eq!(body(other_ip).await["data"]["upcomingEvents"], json!([]));
+    let _ = backend.finish();
+}
+
+#[tokio::test]
 async fn quick_test_requires_current_supporter_before_room_creation() {
     for (supporter, tier_rank) in [(false, None), (true, Some(1u64)), (true, Some(2u64))] {
         let allowed = supporter && tier_rank.is_some_and(|rank| rank >= 2);

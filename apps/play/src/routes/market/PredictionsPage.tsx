@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
@@ -6,17 +7,35 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs";
-import { motion } from "motion/react";
-import { Plus } from "@spellwake/ui/icons";
+import {
+  parseAsArrayOf,
+  parseAsBoolean,
+  parseAsInteger,
+  parseAsString,
+  parseAsStringLiteral,
+  useQueryStates,
+} from "nuqs";
+import { AnimatePresence, motion } from "motion/react";
+import { Plus, SlidersHorizontal } from "@spellwake/ui/icons";
 import {
   ActionButton,
   Dialog,
   EmptyState,
+  FilterChip,
   QuantityStepper,
   SelectMenu,
   TextField,
 } from "@spellwake/ui";
+import {
+  activeFilterCount,
+  buildCardFilterChips,
+  CARD_COLORS,
+  CARD_FINISHES,
+  RARITIES,
+  type CardFacets,
+  type CardQuery,
+} from "../../collection/card-sources";
+import { CONSTRUCTED_FORMAT_NAMES } from "../../data/formats";
 import { useAccountSummary } from "../../data/account";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
 import {
@@ -31,14 +50,18 @@ import { StageEmpty } from "../../components/StageEmpty";
 import { useScryfallSets } from "../../data/scryfall-sets";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { CardFace } from "../cards/CardFace";
+import { CardFilters } from "../cards/CardFilters";
 import { CardPreviewStage } from "../cards/CardPreviewStage";
+import { FilterPanel } from "../cards/FilterPanel";
+import * as cardsCss from "../cards/cards.css";
 import {
   BET_BLOCK_COPY,
   betStatus,
   entryOf,
+  filterPredictions,
   longDay,
-  matchPredictions,
   phaseOf,
+  predictionSets,
   questionOf,
   questionStatus,
   returnedOf,
@@ -72,13 +95,34 @@ type PredictionSort = (typeof PREDICTION_SORTS)[number];
 const PREDICTION_SORT_LABELS: Record<PredictionSort, string> = {
   "deadline-asc": "Ending soon",
   "deadline-desc": "Ending latest",
-  "name-asc": "Card: A – Z",
+  "name-asc": "Card A–Z",
+};
+
+const PREDICTION_CARD_FACETS: CardFacets = {
+  formats: CONSTRUCTED_FORMAT_NAMES,
+  color: true,
+  type: true,
+  rarity: true,
+  manaValue: true,
+  finish: true,
+  universesBeyond: true,
 };
 
 const queryParsers = {
   scope: parseAsStringLiteral(SCOPES).withDefault("open"),
   sort: parseAsStringLiteral(PREDICTION_SORTS).withDefault("deadline-asc"),
   q: parseAsString.withDefault(""),
+  format: parseAsString,
+  set: parseAsArrayOf(parseAsString).withDefault([]),
+  color: parseAsArrayOf(parseAsStringLiteral(CARD_COLORS)).withDefault([]),
+  identity: parseAsBoolean.withDefault(false),
+  colorless: parseAsBoolean.withDefault(false),
+  type: parseAsArrayOf(parseAsString).withDefault([]),
+  rarity: parseAsArrayOf(parseAsStringLiteral(RARITIES)).withDefault([]),
+  mvmin: parseAsInteger,
+  mvmax: parseAsInteger,
+  finish: parseAsStringLiteral(CARD_FINISHES).withDefault("any"),
+  ub: parseAsBoolean.withDefault(true),
   prediction: parseAsString,
 };
 
@@ -228,6 +272,8 @@ function PredictionInspector({
             url={prediction.card.faceUrl}
             name={prediction.card.name}
             finish={prediction.card.finish}
+            setCode={prediction.card.setCode}
+            collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
             hideFinishTag
           />
@@ -454,6 +500,7 @@ export function PredictionsPage({
 }): ReactElement {
   const [params, setParams] = useQueryStates(queryParsers);
   const [isCreating, setIsCreating] = useState(false);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isInspecting, setIsInspecting] = useState(false);
   const scryfallSets = useScryfallSets();
   const setNameByCode = useMemo(() => {
@@ -466,6 +513,7 @@ export function PredictionsPage({
   const setNameOf = (code: string | null | undefined): string | null =>
     code ? (setNameByCode.get(code.toLowerCase()) ?? null) : null;
   const createButton = useRef<HTMLButtonElement>(null);
+  const filtersButton = useRef<HTMLButtonElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const isCompact = useShellLayout() === "compact";
 
@@ -473,8 +521,90 @@ export function PredictionsPage({
   const scope: Scope = params.scope;
   const sort: PredictionSort = params.sort;
   const query = params.q;
-  const deferredQuery = useDeferredValue(query);
-  useScrollTopOnChange(scrollRef, `${scope}|${sort}|${query}`);
+  const cardFilterQuery: CardQuery = {
+    search: params.q,
+    format: params.format,
+    sets: params.set,
+    colorMode: params.identity ? "identity" : "color",
+    colors: params.color,
+    colorless: params.colorless,
+    types: params.type,
+    rarities: params.rarity,
+    manaMin: params.mvmin,
+    manaMax: params.mvmax,
+    finish: params.finish,
+    includeUniversesBeyond: params.ub,
+    sort: "name-asc",
+  };
+  const cardFilterKey = JSON.stringify(cardFilterQuery);
+  const deferredFilterKey = useDeferredValue(cardFilterKey);
+  const filterCount = activeFilterCount(cardFilterQuery);
+  useScrollTopOnChange(scrollRef, `${scope}|${sort}|${cardFilterKey}`);
+
+  const updateFilters = useCallback(
+    (next: Partial<CardQuery>) => {
+      void setParams({
+        ...("search" in next ? { q: next.search || null } : {}),
+        ...("format" in next ? { format: next.format ?? null } : {}),
+        ...("sets" in next
+          ? { set: next.sets?.length ? [...next.sets] : null }
+          : {}),
+        ...("colorMode" in next
+          ? { identity: next.colorMode === "identity" || null }
+          : {}),
+        ...("colors" in next
+          ? { color: next.colors?.length ? [...next.colors] : null }
+          : {}),
+        ...("colorless" in next ? { colorless: next.colorless || null } : {}),
+        ...("types" in next
+          ? { type: next.types?.length ? [...next.types] : null }
+          : {}),
+        ...("rarities" in next
+          ? { rarity: next.rarities?.length ? [...next.rarities] : null }
+          : {}),
+        ...("manaMin" in next ? { mvmin: next.manaMin ?? null } : {}),
+        ...("manaMax" in next ? { mvmax: next.manaMax ?? null } : {}),
+        ...("finish" in next
+          ? { finish: next.finish === "any" ? null : (next.finish ?? null) }
+          : {}),
+        ...("includeUniversesBeyond" in next
+          ? { ub: next.includeUniversesBeyond === false ? false : null }
+          : {}),
+      });
+    },
+    [setParams],
+  );
+
+  const resetFilters = (): void =>
+    updateFilters({
+      format: null,
+      sets: [],
+      colors: [],
+      colorless: false,
+      types: [],
+      rarities: [],
+      manaMin: null,
+      manaMax: null,
+      finish: "any",
+      includeUniversesBeyond: true,
+    });
+
+  const clearSearchAndFilters = (): void => {
+    void setParams({
+      q: null,
+      format: null,
+      set: null,
+      color: null,
+      identity: null,
+      colorless: null,
+      type: null,
+      rarity: null,
+      mvmin: null,
+      mvmax: null,
+      finish: null,
+      ub: null,
+    });
+  };
 
   const isExploreBacked =
     scope === "open" ||
@@ -497,19 +627,19 @@ export function PredictionsPage({
     return ready.explore.items;
   }, [ready, scope]);
 
-  // Searching Explore loads remaining pages so search covers every prediction.
+  // Searching or filtering Explore loads remaining pages so results cover every prediction.
   const explore = ready?.explore ?? null;
   useEffect(() => {
     if (
       isExploreBacked &&
       explore &&
-      query.trim() &&
+      (query.trim() || filterCount > 0) &&
       explore.hasMore &&
       !explore.isAppending
     ) {
       explore.loadMore();
     }
-  }, [isExploreBacked, explore, query]);
+  }, [isExploreBacked, explore, query, filterCount]);
 
   const endRef = useContinuation(
     scrollRef,
@@ -517,8 +647,14 @@ export function PredictionsPage({
     isExploreBacked && Boolean(explore?.hasMore),
   );
 
+  const sets = useMemo(() => predictionSets(baseItems), [baseItems]);
+  const chips = buildCardFilterChips(cardFilterQuery, sets, updateFilters);
+
   const shown = useMemo(() => {
-    const matched = matchPredictions(baseItems, deferredQuery);
+    const matched = filterPredictions(
+      baseItems,
+      JSON.parse(deferredFilterKey) as CardQuery,
+    );
     return [...matched].sort((a, b) => {
       if (sort === "deadline-desc") {
         return (
@@ -537,7 +673,7 @@ export function PredictionsPage({
         a.card.name.localeCompare(b.card.name)
       );
     });
-  }, [baseItems, deferredQuery, sort]);
+  }, [baseItems, deferredFilterKey, sort]);
 
   const selected =
     shown.find((entry) => entry.id === params.prediction) ?? shown[0] ?? null;
@@ -601,7 +737,17 @@ export function PredictionsPage({
   const showDesktopInspector =
     !isCompact && ready !== null && selected !== null;
 
-  const isFiltered = query.trim().length > 0;
+  const hasSearch = query.trim().length > 0;
+  const isFiltered = hasSearch || filterCount > 0;
+
+  const filters = ready ? (
+    <CardFilters
+      query={cardFilterQuery}
+      facets={PREDICTION_CARD_FACETS}
+      sets={sets}
+      onChange={updateFilters}
+    />
+  ) : null;
 
   return (
     <section className={m.ledgerPage} aria-label="Predictions" role="region">
@@ -623,6 +769,21 @@ export function PredictionsPage({
             treatment="compact-form"
           />
         </div>
+        <button
+          ref={filtersButton}
+          type="button"
+          className={m.capsule}
+          aria-expanded={isFilterOpen}
+          aria-haspopup="dialog"
+          disabled={!ready}
+          onClick={() => setIsFilterOpen((open) => !open)}
+        >
+          <SlidersHorizontal className={m.chevronIcon} aria-hidden="true" />
+          Filters
+          {filterCount > 0 && (
+            <span className={m.capsuleCount}>{filterCount}</span>
+          )}
+        </button>
 
         <div className={m.toolbarSpacer} aria-hidden="true" />
 
@@ -679,6 +840,27 @@ export function PredictionsPage({
           </button>
         </div>
       </div>
+
+      {chips.length > 0 && (
+        <div className={cardsCss.chips} aria-label="Active filters" role="group">
+          <AnimatePresence initial={false}>
+            {chips.map((chip) => (
+              <FilterChip
+                key={chip.key}
+                label={chip.label}
+                onRemove={chip.remove}
+              />
+            ))}
+          </AnimatePresence>
+          <button
+            type="button"
+            className={cardsCss.clearFilters}
+            onClick={resetFilters}
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
 
       {shown.length === 0 && isLoading ? (
         <SplitStageSkeleton
@@ -744,6 +926,8 @@ export function PredictionsPage({
                             url={prediction.card.faceUrl}
                             name={prediction.card.name}
                             finish={prediction.card.finish}
+                            setCode={prediction.card.setCode}
+                            collectorNumber={prediction.card.collectorNumber}
                             promoTypes={prediction.card.promoTypes}
                             hideFinishTag
                             loading={index < 12 ? "eager" : "lazy"}
@@ -893,9 +1077,13 @@ export function PredictionsPage({
                   action={
                     <ActionButton
                       treatment="compact-form"
-                      onClick={() => void setParams({ q: null })}
+                      onClick={clearSearchAndFilters}
                     >
-                      Clear search
+                      {hasSearch && filterCount > 0
+                        ? "Clear search and filters"
+                        : filterCount > 0
+                          ? "Clear filters"
+                          : "Clear search"}
                     </ActionButton>
                   }
                 />
@@ -965,11 +1153,38 @@ export function PredictionsPage({
               null
             }
             selectionKey={selected.id}
+            covered={isFilterOpen}
           >
             <PredictionInspector prediction={selected} source={ready} />
           </InspectorStage>
         )}
       </div>
+      )}
+
+      {isFilterOpen && filters && !isCompact && (
+        <FilterPanel
+          onClose={() => {
+            setIsFilterOpen(false);
+            filtersButton.current?.focus();
+          }}
+          onReset={resetFilters}
+        >
+          {filters}
+        </FilterPanel>
+      )}
+      {isCompact && (
+        <Dialog
+          open={isFilterOpen && !!filters}
+          title="Filters"
+          onClose={() => setIsFilterOpen(false)}
+          actions={
+            <ActionButton treatment="compact-form" onClick={resetFilters}>
+              Reset filters
+            </ActionButton>
+          }
+        >
+          {filters}
+        </Dialog>
       )}
 
       {isCompact && ready && selected && (

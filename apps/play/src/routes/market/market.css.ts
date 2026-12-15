@@ -397,7 +397,9 @@ export const productArtInner = style({
   transform:
     "perspective(780px) rotateX(var(--sw-tilt-x, 0deg)) rotateY(var(--sw-tilt-y, 0deg)) scale(var(--sw-tilt-scale, 1))",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
+  selectors: {
+    "&:hover": { willChange: "transform" },
+  },
 });
 globalStyle(`${productArtInner} > *`, {
   height: "100%",
@@ -569,7 +571,6 @@ globalStyle(`${inspectorArtFrame} [data-pack-wrapper]`, {
   aspectRatio: "238 / 420",
   marginInline: "auto",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
 });
 
 export const inspectorHeader = style({
@@ -1569,7 +1570,6 @@ globalStyle(`${splitShowcaseArt} [data-pack-wrapper]`, {
   aspectRatio: "238 / 420",
   marginInline: "auto",
   transition: "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)",
-  willChange: "transform",
 });
 
 export const splitShowcaseCaption = style({

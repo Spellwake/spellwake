@@ -21,6 +21,9 @@ jobs:
       RUST_MIN_STACK: "67108864"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      # Vite serves the room catalogue from its development asset directory.
+      # Use the same pinned files that prepare-assets stages for the browser.
+      SPELLWAKE_DEV_RUNTIME_ASSETS_DIR: ${{ github.workspace }}/apps/play/public
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -49,6 +52,16 @@ jobs:
           node-version: "24"
       - name: Install JS workspace dependencies
         run: bun install --frozen-lockfile
+      - name: Stage pinned runtime files for trusted browser runs
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: ./.github/actions/setup-spellwake
+        with:
+          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+      - name: Prepare the same models and textures as the release build
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SPELLWAKE_RELEASE_ASSETS: "true"
+        run: bun run --cwd apps/play prepare-assets
       - name: Install Playwright Chromium for browser E2E suites
         run: bunx playwright install --with-deps chromium
       - name: Validate test registry and Rules Engine benchmarks

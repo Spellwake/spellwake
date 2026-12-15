@@ -4,6 +4,7 @@ import type {
 } from "@spellwake/application-contracts";
 import type { SourceGap } from "../decks/deck-sources";
 import type { SeatBadgeDisplay } from "./match-sources";
+import type { MatchPrints } from "./match-prints";
 import type { ShuffleProofBundle } from "./shuffle-verifier";
 
 /** A game of the match being replayed. */
@@ -24,6 +25,7 @@ export type ReplaySource =
       /** Seat portraits and resolved 3D metallic portrait seals. */
       seatBadges?: ReadonlyMap<string, SeatBadgeDisplay>;
       faceOf: (object: PlayerObject) => string | undefined;
+      prints: MatchPrints;
       /** The table after the current step; null while it is read. */
       snapshot: PlayerSnapshot | null;
       step: number;

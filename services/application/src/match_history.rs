@@ -273,6 +273,16 @@ pub struct SeatSummary {
     pub id: Uuid,
     pub seat_index: Amount,
     pub controller_kind: ControllerKind,
+    /// Public AI identity carried over from a player-hosted lobby.
+    #[serde(
+        default,
+        deserialize_with = "crate::identifiers::nullable_uuid",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub lobby_participant_id: Option<Uuid>,
+    /// Public bot tier, absent on older seat responses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_tier: Option<crate::ai_runtime::AiTier>,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
     pub person: Option<PublicAccountIdentity>,
     #[serde(deserialize_with = "crate::provider_json::optional_object")]
@@ -573,6 +583,8 @@ impl GameSummary {
 impl SeatSummary {
     fn validate(&self) -> Result<(), &'static str> {
         if self.seat_index >= 6.into()
+            || (self.controller_kind == ControllerKind::Human
+                && (self.ai_tier.is_some() || self.lobby_participant_id.is_some()))
             || (self.controller_kind == ControllerKind::Human) != self.person.is_some()
         {
             return Err("invalid match seat");
@@ -636,6 +648,23 @@ impl OwnDecision {
 #[cfg(test)]
 mod string_enum_contract_tests {
     use super::*;
+    #[test]
+    fn public_bot_identity_survives_a_seat_round_trip() {
+        let mut row = serde_json::json!({
+            "id": Uuid::new_v4(), "seatIndex": "1", "controllerKind": "ai",
+            "person": null, "clock": null
+        });
+        let old: SeatSummary = serde_json::from_value(row.clone()).unwrap();
+        assert!(old.validate().is_ok() && old.ai_tier.is_none());
+        row["lobbyParticipantId"] = serde_json::json!(Uuid::new_v4());
+        row["aiTier"] = serde_json::json!("advanced");
+        let seat: SeatSummary = serde_json::from_value(row.clone()).unwrap();
+        seat.validate().unwrap();
+        let encoded = serde_json::to_value(seat).unwrap();
+        assert_eq!(encoded["lobbyParticipantId"], row["lobbyParticipantId"]);
+        assert_eq!(encoded["aiTier"], "advanced");
+    }
+
     #[test]
     fn canonical_string_protocol() {
         crate::test_http::string_enum_roundtrip::<MatchPhase>(&[

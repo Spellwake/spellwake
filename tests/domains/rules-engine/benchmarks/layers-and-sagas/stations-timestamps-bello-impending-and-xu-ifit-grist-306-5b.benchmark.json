@@ -3,8 +3,12 @@
   "id": "layers-and-sagas/stations-timestamps-bello-impending-and-xu-ifit-grist-306-5b",
   "title": "Station thresholds and timestamps, Bello vs Impending, and Xu-Ifit reanimating Grist: Adagia + Manascape Refractor (CR 721.2a), Dawnsire + Bello Layer 7b timestamps (CR 613.7a/721.2b), Bello vs Impending Overlord Layer 4 timestamps (CR 702.176a/613.8a), and Xu-Ifit + Grist losing intrinsic loyalty entry (CR 205.3d/306.5b/614.12/704.5i)",
   "category": "layers-and-sagas",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

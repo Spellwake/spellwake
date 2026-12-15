@@ -471,6 +471,9 @@ impl EffectWindow {
                     for movement in &movements {
                         if movement.after.zone() == ObjectZone::Exile {
                             payload.exiled_cost_objects.push(movement.after.id());
+                            if !*granting_source {
+                                payload.exiled_source_object = Some(movement.after.id());
+                            }
                         }
                     }
                 }
@@ -1860,9 +1863,7 @@ impl EffectWindow {
                     .cards()
                     .get(id)
                     .ok_or(EffectError::InvalidCastResource)?;
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), actor)?;
+                let opponents = self.opponents_of(actor)?;
                 if card.zone() != ObjectZone::Exile || !opponents.contains(&card.owner()) {
                     return Err(EffectError::InvalidCastResource);
                 }

@@ -24,13 +24,20 @@
     },
     {
       "slug": "deck-import",
-      "label": "Deck Import",
-      "description": "Deck text parsing, card/printing resolution, and dropped-reply disposition recovery on import.",
+      "label": "Deck & Cube Import",
+      "description": "Deck and cube text/CSV/Forge/XMage parsing, Moxfield/Archidekt/Cube Cobra link normalization, card/printing resolution, and dropped-reply disposition recovery on import.",
       "unqualifiedReason": null,
       "relatedPaths": [
+        "services/application/src/decks/link_import.rs",
+        "services/application/src/cubes/link_import.rs",
+        "services/application/tests/cube_import.rs",
+        "apps/play/src/data/cube-importer.test.ts",
         "apps/play/src/data/deck-files.test.ts",
         "apps/play/src/data/deck-import-flow.test.ts",
-        "apps/play/src/data/deck-resolution.test.ts"
+        "apps/play/src/data/deck-import-formats.test.ts",
+        "apps/play/src/data/deck-resolution.test.ts",
+        "apps/play/src/data/deck-text-universal.test.ts",
+        "apps/play/src/data/spellwake-list-format.test.ts"
       ]
     },
     {
@@ -76,6 +83,36 @@
       },
       {
         "kind": "cargo",
+        "label": "application cube and cubecobra lib tests",
+        "args": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "services/application/Cargo.toml",
+          "--lib",
+          "cube"
+        ],
+        "cwd": ".",
+        "envExtra": {}
+      },
+      {
+        "kind": "cargo",
+        "label": "application cube import integration tests",
+        "args": [
+          "cargo",
+          "test",
+          "--locked",
+          "--manifest-path",
+          "services/application/Cargo.toml",
+          "--test",
+          "cube_import"
+        ],
+        "cwd": ".",
+        "envExtra": {}
+      },
+      {
+        "kind": "cargo",
         "label": "application packs lib tests",
         "args": [
           "cargo",
@@ -111,13 +148,17 @@
           "apps/play/src/collection/data/card-sources.test.ts",
           "apps/play/src/data/catalogue-api.test.ts",
           "apps/play/src/data/connected-decks.test.ts",
+          "apps/play/src/data/cube-importer.test.ts",
           "apps/play/src/data/deck-draft.test.ts",
           "apps/play/src/data/deck-face.test.ts",
           "apps/play/src/data/deck-files.test.ts",
           "apps/play/src/data/deck-import-flow.test.ts",
+          "apps/play/src/data/deck-import-formats.test.ts",
           "apps/play/src/data/deck-journal.test.ts",
           "apps/play/src/data/deck-resolution.test.ts",
-          "apps/play/src/data/set-catalogue-api.test.ts"
+          "apps/play/src/data/deck-text-universal.test.ts",
+          "apps/play/src/data/set-catalogue-api.test.ts",
+          "apps/play/src/data/spellwake-list-format.test.ts"
         ],
         "cwd": ".",
         "envExtra": {}

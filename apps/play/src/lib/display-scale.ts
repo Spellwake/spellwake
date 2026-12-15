@@ -119,6 +119,8 @@ function apply(): void {
   root.dataset.device = next.device;
   root.dataset.shell = next.shell;
   root.dataset.orientation = next.orientation;
+  // WebGL overlays can undo viewport density without overriding reader zoom.
+  root.style.setProperty("--sw-display-scale", String(next.scale));
   root.style.fontSize = `${ROOT_PIXELS * next.scale * readerScale}px`;
   for (const listener of listeners) listener();
 }

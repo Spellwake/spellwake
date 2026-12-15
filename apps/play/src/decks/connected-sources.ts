@@ -40,6 +40,7 @@ import {
 } from "../data/deck-import-flow";
 import {
   parseDeckMetadataHeader,
+  parseForgeMetadataName,
   resolveImportedAppearance,
 } from "../data/spellwake-list-format";
 import { useCardSearch, useDeckLabels } from "../data/catalogue";
@@ -429,6 +430,7 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
         }
         const deckName =
           deckMeta?.name?.trim().slice(0, 120) ||
+          parseForgeMetadataName(text)?.slice(0, 120) ||
           name?.trim().slice(0, 120) ||
           "Untitled";
         let journal = await importCommand.run.mutateAsync({
@@ -955,6 +957,12 @@ export function useConnectedDeckBuilder(
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
               : null,
+          ...((primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond) != null
+            ? {
+                isUniversesBeyond:
+                  primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond,
+              }
+            : {}),
         };
         if (
           (activeFormatName && !isCardLegalInFormat(facts, activeFormatName)) ||
@@ -1188,12 +1196,12 @@ export function useConnectedDeckBuilder(
   if (accountGap) return { status: accountGap };
   if (isNewDraft) {
     if (formatGap) return { status: formatGap };
-    const standardFormatId = formats.find(
-      (choice) => choice.name.toLowerCase() === "standard",
+    const commanderFormatId = formats.find(
+      (choice) => choice.name.toLowerCase() === "commander",
     )?.id;
     const initialFormatId =
       formats.find((choice) => choice.id === requestedFormatId)?.id ??
-      standardFormatId ??
+      commanderFormatId ??
       formats[0]?.id;
     if (!initialFormatId || accountDefaults.isPending) return { status: "loading" };
     return {

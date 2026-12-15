@@ -782,3 +782,87 @@ test("gameView, gameReconnect, and gameReceipts match native Rust route wire sha
     "error",
   );
 });
+
+test("gameCommand and gameCastBatch request inline views and fall back cleanly on older servers", async () => {
+  const gameId = "10000000-0000-4000-8000-000000000010";
+  const contextId = "20000000-0000-4000-8000-000000000020";
+  const seatId = "30000000-0000-4000-8000-000000000030";
+  const requestId = "40000000-0000-4000-8000-000000000040";
+  const basis = { gameId, contextId, epoch: "1", revision: "5" };
+  const nextBasis = { gameId, contextId, epoch: "1", revision: "6" };
+  const snapshot = {
+    basis: nextBasis,
+    viewerSeatId: seatId,
+    throughEventSequence: "6",
+    turn: null,
+    players: [
+      {
+        seatId,
+        life: "40",
+        poison: "0",
+        counters: [],
+        manaPool: [],
+        handCount: "7",
+        libraryCount: "92",
+        eliminated: false,
+      },
+    ],
+    zones: [],
+    visibleObjects: [],
+    stack: [],
+    decisions: [],
+  };
+  const command = {
+    requestId,
+    basis,
+    action: { kind: "pass" as const },
+  };
+
+  const seenAccepts: Array<string | null> = [];
+  let mode: "ack-only" | "ack-with-snapshot" | "old-404" = "ack-only";
+  const api = ApplicationApi.create("https://api.example", async (url, init) => {
+    seenAccepts.push(new Headers(init?.headers).get("Accept"));
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith("/cast-batch") && mode === "old-404") {
+      return new Response("", { status: 404 });
+    }
+    return Response.json(
+      {
+        status: "success",
+        data:
+          mode === "ack-with-snapshot"
+            ? { requestId, actorSeatId: seatId, basis: nextBasis, snapshot }
+            : { requestId, actorSeatId: seatId, basis: nextBasis },
+      },
+      { status: 202 },
+    );
+  })!;
+
+  // 1. Plain ACK from an older server still validates cleanly.
+  const ackOnly = await api.gameCommand("owner", gameId, command);
+  expect(ackOnly.status).toBe("success");
+  if (ackOnly.status === "success") {
+    expect(ackOnly.data.snapshot).toBeUndefined();
+    expect(ackOnly.data.basis).toEqual(nextBasis);
+  }
+  expect(seenAccepts[0]).toContain("application/vnd.spellwake.command-view+json");
+
+  // 2. Inline post-command snapshot parses cleanly on both /commands and /cast-batch.
+  mode = "ack-with-snapshot";
+  const withView = await api.gameCommand("owner", gameId, command);
+  expect(withView.status).toBe("success");
+  if (withView.status === "success") {
+    expect(withView.data.snapshot).toEqual(snapshot);
+  }
+
+  const batchOk = await api.gameCastBatch("owner", gameId, [command]);
+  expect(batchOk.status).toBe("success");
+  if (batchOk.status === "success") {
+    expect(batchOk.data.snapshot).toEqual(snapshot);
+  }
+
+  // 3. Empty 404 on /cast-batch reports "unsupported" for seamless sequential fallback.
+  mode = "old-404";
+  const batchOld = await api.gameCastBatch("owner", gameId, [command]);
+  expect(batchOld).toEqual({ status: "unsupported" });
+});

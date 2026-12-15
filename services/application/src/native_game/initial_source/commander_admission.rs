@@ -87,6 +87,15 @@ impl CommanderRelease {
         Ok(release)
     }
 
+    pub(in crate::native_game) fn is_ranked_cedh_profile(
+        profile: &crate::native_game::preparation_source::PreparationProfile,
+    ) -> bool {
+        profile.key == "commander_ffa"
+            && profile.revision_ref.as_str() == "commander-ranked-bo1-v1"
+            && profile.minimum_seats == crate::amount::Amount::from(4u64)
+            && profile.seat_capacity == crate::amount::Amount::from(4u64)
+    }
+
     pub(in crate::native_game) fn binds(
         &self,
         source: &NativeProgramSource,
@@ -95,9 +104,11 @@ impl CommanderRelease {
         profile: &crate::native_game::preparation_source::PreparationProfile,
         legality: Uuid,
     ) -> bool {
+        let profile_matches =
+            profile.id == self.profile_id || Self::is_ranked_cedh_profile(profile);
         release.id == self.release_id
             && format == self.format_id
-            && profile.id == self.profile_id
+            && profile_matches
             && profile.qualification_ref.as_str() == self.profile_qualification.as_str()
             && profile.seat_capacity <= crate::amount::Amount::from(6)
             && legality == self.legality_revision_id
@@ -320,16 +331,46 @@ impl CommanderRelease {
                 expected_release_id = %self.release_id,
                 profile_id = %terms.profile.id,
                 expected_profile_id = %self.profile_id,
+                legality_match = (terms.legality_revision_id == self.legality_revision_id),
+                profile_qual_match = (terms.profile.qualification_ref.as_str() == self.profile_qualification.as_str()),
+                evidence_match = self.pin.as_ref().is_some_and(|pin| terms.release.evidence_ref.as_str() == pin.as_str()),
+                kernel_match = (terms.release.kernel_ref.as_str() == format!("sha256:{}", native_runtime_identity())),
+                rules_match = (terms.release.rules_ref.as_str() == hash_text(source.vocabulary.rules_sha256()).as_str()),
+                program_manifest_match = (terms.release.program_manifest_ref.as_str() == source.identity().as_str()),
+                source_identity = %source.identity().as_str(),
+                release_program_manifest = %terms.release.program_manifest_ref.as_str(),
                 "prepare_event_start binds() failed"
             );
             return None;
         }
-        if room.mode != PlayMode::Open
+        let is_ranked_cedh = room.mode == PlayMode::Collection && room.competitive;
+        let mode_and_profile_ok = if is_ranked_cedh {
+            Self::is_ranked_cedh_profile(&terms.profile)
+                && !team_based
+                && !room.allow_custom_cards
+                && terms.slots.len() == 4
+                && terms
+                    .slots
+                    .iter()
+                    .all(|slot| slot.controller_kind == ControllerKind::Human)
+                && terms
+                    .slots
+                    .iter()
+                    .filter_map(|slot| slot.account_id)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    == 4
+        } else {
+            !room.competitive
+                && (room.mode == PlayMode::Open
+                    || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
+                && terms.profile.id == self.profile_id
+                && terms.slots.len() >= 2
+        };
+        if !mode_and_profile_ok
             || room.state != "countdown"
-            || room.competitive
             || room.structure != MatchStructure::Bo1
             || (team_based && distinct_teams.len() < 2)
-            || terms.slots.len() < 2
             || terms.slots.iter().any(|slot| {
                 (!team_based && slot.team_ref.is_some())
                     || (team_based && slot.team_ref.is_none())
@@ -400,14 +441,32 @@ impl CommanderRelease {
             .iter()
             .filter_map(|slot| slot.team_ref.as_ref().map(|r| r.as_str()))
             .collect();
+        let is_ranked_cedh = room.mode == PlayMode::Collection && room.competitive;
+        let mode_and_profile_ok = if is_ranked_cedh {
+            Self::is_ranked_cedh_profile(&terms.profile)
+                && !team_based
+                && !room.allow_custom_cards
+                && terms.slots.len() == 4
+                && terms
+                    .slots
+                    .iter()
+                    .filter_map(|slot| slot.account_id)
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    == 4
+        } else {
+            !room.competitive
+                && (room.mode == PlayMode::Open
+                    || (room.mode == PlayMode::Collection && !room.allow_custom_cards))
+                && terms.profile.id == self.profile_id
+        };
         if !self.binds(
             source,
             &terms.release,
             room.format_id,
             &terms.profile,
             terms.legality_revision_id,
-        ) || room.mode != PlayMode::Open
-            || room.competitive
+        ) || !mode_and_profile_ok
             || room.structure != MatchStructure::Bo1
             || (team_based && distinct_teams.len() < 2)
             || terms.slots.iter().any(|slot| {

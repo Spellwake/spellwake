@@ -1,0 +1,1065 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/wave9-kic-replacements-leng-counters-birthing-and-heroism",
+  "title": "Wave 9 KIC Replacements: Library of Leng vs CR 118.12 Costs, Frontline Heroism + Parallel Lives 707.10e, Dockworker Drone SBAs, Hardened Scales + Vorinclex, Birthing Ritual + Darksteel Colossus, Bolt vs Murder on Dauthi Voidwalker",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "118.12",
+        "summary": "Action-followed-by-'If you do' and 'unless you [action]' clauses during resolution are costs, not effects."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "A resolving instant or sorcery moves to its owner's graveyard before SBAs check."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Replacement effects modify events as they happen."
+      },
+      {
+        "rule": "616.1",
+        "summary": "The affected player or affected permanent's controller chooses the order of applicable replacement effects."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "Zero-toughness destruction SBA happens simultaneously with counter annihilation (704.5q)."
+      },
+      {
+        "rule": "707.10e",
+        "summary": "If a replacement effect causes a copy instructed to target 'that token' to target more than one object, the copy's controller chooses one of them."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #404 JMmthntTl0s-01, #417/#485 NTyNE9f3hrw-01 & fFhOJsy48s4-01, #438 RMN8YCJsz2A-01, #469 a3s67IQn9xI-03, #199 Eg0tbsVso7c-01, #407 KqSdfmyvN5o-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst, frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token, dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution, hardened-scales-and-vorinclex-counter-replacement-ordering-616-1, birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards, bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g."
+  },
+  "required_capabilities": [
+    "copy.frontline-heroism-parallel-lives-707-10e",
+    "replacement.birthing-ritual-mid-resolution-shuffle-invalidates-looked-at",
+    "replacement.bolt-exiled-by-voidwalker-608-2n-vs-murder-in-graveyard",
+    "replacement.counter-ordering-hardened-scales-vorinclex-616-1",
+    "replacement.library-of-leng-ignores-118-12-resolution-costs",
+    "sba.dockworker-drone-simultaneous-lki-and-branching-evolution"
+  ],
+  "cards": {
+    "leng": {
+      "name": "Library of Leng",
+      "oracle_id": "867def48-4be8-4056-bcf1-d6b00450b9a3",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "You have no maximum hand size.\nIf an effect causes you to discard a card, discard it, but you may put it on top of your library instead of into your graveyard."
+    },
+    "raider": {
+      "name": "Academy Raider",
+      "oracle_id": "75131d75-0703-44d0-b503-35190be8e66f",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "Intimidate (This creature can't be blocked except by artifact creatures and/or creatures that share a color with it.)\nWhenever this creature deals combat damage to a player, you may discard a card. If you do, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "thirst": {
+      "name": "Thirst for Knowledge",
+      "oracle_id": "939e6f71-185e-41f2-9d54-72cce06f1dce",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw three cards. Then discard two cards unless you discard an artifact card."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "heroism": {
+      "name": "Frontline Heroism",
+      "oracle_id": "4c340b82-22e1-445a-b236-82471b442031",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, create a 1/1 red Soldier creature token with haste.\nWhenever you cast a spell that targets only a single creature you control, create a 1/1 red Soldier creature token with haste, then copy that spell. The copy targets that token."
+    },
+    "parallel": {
+      "name": "Parallel Lives",
+      "oracle_id": "84dc94b2-95fb-4d53-aaa2-191cb645639f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "drone": {
+      "name": "Dockworker Drone",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact Creature — Robot",
+      "oracle_text": "This creature enters with a +1/+1 counter on it.\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "branching": {
+      "name": "Branching Evolution",
+      "oracle_id": "28fe909b-06e0-424c-9f75-c824a25f5865",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead."
+    },
+    "bsz": {
+      "name": "Black Sun's Zenith",
+      "oracle_id": "038c0165-32b6-4e81-8180-604b49905207",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put X -1/-1 counters on each creature. Shuffle Black Sun's Zenith into its owner's library."
+    },
+    "scales": {
+      "name": "Hardened Scales",
+      "oracle_id": "a1f3da21-af6d-450e-bf0b-985d158418e6",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead."
+    },
+    "vorinclex": {
+      "name": "Vorinclex, Monstrous Raider",
+      "oracle_id": "5a3fdf5a-bff8-4896-b288-3f43f9a72d9b",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "travel_prep": {
+      "name": "Travel Preparations",
+      "oracle_id": "8432729e-5fd4-4661-8b79-e41b1d03eb7b",
+      "mana_cost": "{1}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put a +1/+1 counter on each of up to two target creatures.\nFlashback {1}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "ritual": {
+      "name": "Birthing Ritual",
+      "oracle_id": "37a5ab64-12e4-4aad-9a09-46a26fe9953b",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your end step, if you control a creature, look at the top seven cards of your library. Then you may sacrifice a creature. If you do, you may put a creature card with mana value X or less from among those cards onto the battlefield, where X is 1 plus the sacrificed creature's mana value. Put the rest on the bottom of your library in a random order."
+    },
+    "darksteel": {
+      "name": "Darksteel Colossus",
+      "oracle_id": "1b09d0cf-403c-4a15-aeee-602a1bdaf0c1",
+      "mana_cost": "{11}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "blightsteel": {
+      "name": "Blightsteel Colossus",
+      "oracle_id": "e80772e2-8623-4094-81a2-70828b2b151c",
+      "mana_cost": "{12}",
+      "type_line": "Artifact Creature — Phyrexian Golem",
+      "oracle_text": "Trample, infect, indestructible\nIf Blightsteel Colossus would be put into a graveyard from anywhere, reveal Blightsteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "ulamog": {
+      "name": "Ulamog, the Infinite Gyre",
+      "oracle_id": "b817bc56-9b4d-4c50-bafa-3c652b99578f",
+      "mana_cost": "{11}",
+      "type_line": "Legendary Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, destroy target permanent.\nIndestructible\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Ulamog is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "voidwalker": {
+      "name": "Dauthi Voidwalker",
+      "oracle_id": "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Dauthi Rogue",
+      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    }
+  },
+  "cases": [
+    {
+      "id": "library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst",
+      "name": "Library of Leng cannot apply to CR 118.12a Thirst artifact discard cost, only to Thirst's fallback effect discard",
+      "summary": "Thirst for Knowledge's 'unless you discard an artifact card' is a resolution cost (CR 118.12a), so discarded Sol Ring goes to the graveyard. Choosing Thirst's fallback 'discard two cards' is an effect, so Library of Leng can put those cards on top of the library.",
+      "rules": [
+        "118.12",
+        "118.12a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leng",
+            "card": "leng",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "thirst1",
+            "card": "thirst",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "thirst2",
+            "card": "thirst",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p_card1",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p_card2",
+            "card": "island",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p_card3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p_card4",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p_card5",
+            "card": "island",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p_card6",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "thirst1",
+            "description": "P1 casts Thirst for Knowledge, draws 3, and pays the 'unless you discard an artifact card' cost (CR 118.12a) by discarding Sol Ring. Library of Leng cannot apply, so Sol Ring goes to the graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve thirst1.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "thirst-artifact-cost-went-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "thirst2",
+            "description": "P1 casts a second Thirst for Knowledge with no artifacts in hand, taking the fallback effect 'discard two cards' and applying Library of Leng to put both discarded cards on top of the library."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve thirst2.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "thirst-fallback-effect-went-to-library",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "p_card1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "library-of-leng-ignores-118-12-resolution-costs-academy-raider-and-thirst",
+          "rules": [
+            "118.12",
+            "118.12a",
+            "614.1a"
+          ],
+          "description": "Thirst for Knowledge's 'unless you discard an artifact card' is a resolution cost (CR 118.12a), so discarded Sol Ring goes to the graveyard. Choosing Thirst's fallback 'discard two cards' is an effect, so Library of Leng can put those cards on top of the library."
+        }
+      ]
+    },
+    {
+      "id": "frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token",
+      "name": "Frontline Heroism + Parallel Lives (CR 707.10e): creates two Soldiers and one copy of Giant Growth targeting one of the two new Soldier tokens",
+      "summary": "Parallel Lives doubles Frontline Heroism's 1/1 Soldier token creation to two tokens. Under CR 707.10e, the single copy of Giant Growth instructed to target 'that token' targets one of the two newly created Soldier tokens (4/4), leaving the other Soldier 1/1 and Grizzly Bears 5/5.",
+      "rules": [
+        "707.10e",
+        "614.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "heroism",
+            "card": "heroism",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "parallel",
+            "card": "parallel",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "growth",
+            "card": "growth",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "growth",
+            "description": "P1 casts Giant Growth targeting Grizzly Bears; Frontline Heroism + Parallel Lives creates two 1/1 Soldier tokens and one copy of Giant Growth targeting one of those Soldier tokens.",
+            "targets": [
+              "bears"
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve growth.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "two-soldiers-one-pumped-bears-5-5",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "token-count",
+                "controller": "p1",
+                "name": "Soldier",
+                "count": 2
+              },
+              {
+                "kind": "token-stats",
+                "controller": "p1",
+                "name": "Soldier",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "token-stats",
+                "controller": "p1",
+                "name": "Soldier",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "frontline-heroism-parallel-lives-707-10e-copy-targets-one-new-token",
+          "rules": [
+            "707.10e",
+            "614.6"
+          ],
+          "description": "Parallel Lives doubles Frontline Heroism's 1/1 Soldier token creation to two tokens. Under CR 707.10e, the single copy of Giant Growth instructed to target 'that token' targets one of the two newly created Soldier tokens (4/4), leaving the other Soldier 1/1 and Grizzly Bears 5/5."
+        }
+      ]
+    },
+    {
+      "id": "dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution",
+      "name": "Dockworker Drone dies with simultaneous 704.5f/704.5q SBAs, moving both +1/+1 (doubled by Branching Evolution) and -1/-1 counters",
+      "summary": "Dockworker Drone (1/1 with three +1/+1 counters) gets five -1/-1 counters from Black Sun's Zenith (X=5). SBA 704.5f and 704.5q happen simultaneously so LKI sees 3 +1/+1 and 5 -1/-1 counters. Branching Evolution doubles only the +1/+1 counters to 6, placing 6 +1/+1 and 5 -1/-1 onto Darksteel Colossus -> 4 net -1/-1 counters (7/7).",
+      "rules": [
+        "704.3",
+        "704.5f",
+        "704.5q",
+        "603.10a",
+        "608.2h",
+        "614.1a",
+        "122.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "drone",
+            "card": "drone",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "branching",
+            "card": "branching",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "colossus",
+            "card": "darksteel",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bsz",
+            "card": "bsz",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "bsz",
+            "description": "P1 casts Black Sun's Zenith with X=5; Dockworker Drone dies with 3 +1/+1 and 5 -1/-1 counters in LKI, putting 6 +1/+1 (Branching Evolution) and 5 -1/-1 counters onto Darksteel Colossus.",
+            "x": 5
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve bsz.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "drone-transferred-doubled-plus-and-raw-minus-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "drone",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "colossus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "colossus",
+                "counters": {
+                  "-1/-1": 4,
+                  "+1/+1": 0
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "colossus",
+                "power": 7,
+                "toughness": 7
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dockworker-drone-simultaneous-sba-704-5f-q-and-branching-evolution",
+          "rules": [
+            "704.3",
+            "704.5f",
+            "704.5q",
+            "603.10a",
+            "608.2h",
+            "614.1a",
+            "122.6"
+          ],
+          "description": "Dockworker Drone (1/1 with three +1/+1 counters) gets five -1/-1 counters from Black Sun's Zenith (X=5). SBA 704.5f and 704.5q happen simultaneously so LKI sees 3 +1/+1 and 5 -1/-1 counters. Branching Evolution doubles only the +1/+1 counters to 6, placing 6 +1/+1 and 5 -1/-1 onto Darksteel Colossus -> 4 net -1/-1 counters (7/7)."
+        }
+      ]
+    },
+    {
+      "id": "hardened-scales-and-vorinclex-counter-replacement-ordering-616-1",
+      "name": "Hardened Scales + Vorinclex counter replacement ordering (CR 616.1): affected permanent's controller orders (1+1)*2 = 4",
+      "summary": "When Travel Preparations puts one +1/+1 counter on Grizzly Bears with Hardened Scales and friendly Vorinclex, Monstrous Raider, P1 orders Hardened Scales before Vorinclex for (1+1)*2 = 4 counters.",
+      "rules": [
+        "616.1",
+        "614.5",
+        "122.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "scales",
+            "card": "scales",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vorinclex",
+            "card": "vorinclex",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "prep",
+            "card": "travel_prep",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "prep",
+            "description": "P1 casts Travel Preparations targeting Grizzly Bears, ordering Hardened Scales (+1) before Vorinclex (x2) to place (1+1)*2 = 4 +1/+1 counters.",
+            "targets": [
+              "bears"
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve prep.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "bears-got-four-counters",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counters": {
+                  "+1/+1": 4
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hardened-scales-and-vorinclex-counter-replacement-ordering-616-1",
+          "rules": [
+            "616.1",
+            "614.5",
+            "122.6"
+          ],
+          "description": "When Travel Preparations puts one +1/+1 counter on Grizzly Bears with Hardened Scales and friendly Vorinclex, Monstrous Raider, P1 orders Hardened Scales before Vorinclex for (1+1)*2 = 4 counters."
+        }
+      ]
+    },
+    {
+      "id": "birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards",
+      "name": "Sacrificing Darksteel Colossus mid-resolution of Birthing Ritual shuffles the looked-at cards away",
+      "summary": "Looking at the top 7 cards with Birthing Ritual leaves them in the library (CR 401.2). Sacrificing Darksteel Colossus immediately applies its shuffle replacement effect mid-resolution, randomizing those 7 cards so Blightsteel Colossus cannot be put onto the battlefield.",
+      "rules": [
+        "401.2",
+        "614.1a",
+        "614.6",
+        "701.24a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 6,
+        "phase": "POSTCOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ritual",
+            "card": "ritual",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "darksteel",
+            "card": "darksteel",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blightsteel",
+            "card": "blightsteel",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f4",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f5",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "f6",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "phase": "END_STEP",
+            "description": "Advance to End Step so Birthing Ritual triggers.",
+            "actor": "game"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Birthing Ritual: look at top 7, sacrifice Darksteel Colossus so its replacement shuffles the library and clears the looked-at cards.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "darksteel-shuffled-blightsteel-not-cheated",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "darksteel",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blightsteel",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "birthing-ritual-sacrificing-darksteel-colossus-shuffles-looked-at-cards",
+          "rules": [
+            "401.2",
+            "614.1a",
+            "614.6",
+            "701.24a"
+          ],
+          "description": "Looking at the top 7 cards with Birthing Ritual leaves them in the library (CR 401.2). Sacrificing Darksteel Colossus immediately applies its shuffle replacement effect mid-resolution, randomizing those 7 cards so Blightsteel Colossus cannot be put onto the battlefield."
+        }
+      ]
+    },
+    {
+      "id": "bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g",
+      "name": "Lightning Bolt is exiled by Dauthi Voidwalker (CR 608.2n precedes SBA 704.5g), whereas Murder goes to graveyard",
+      "summary": "Lightning Bolt deals 3 damage to opponent's 3/2 Dauthi Voidwalker, then moves to graveyard in CR 608.2n while Voidwalker is still alive -> Voidwalker exiles Bolt with a void counter, then SBA 704.5g destroys Voidwalker. Murder destroys Voidwalker during resolution before CR 608.2n, so Murder goes to the graveyard normally.",
+      "rules": [
+        "608.2n",
+        "704.3",
+        "704.5g",
+        "614.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vw1",
+            "card": "voidwalker",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vw2",
+            "card": "voidwalker",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "bolt",
+            "description": "P1 casts Lightning Bolt targeting P2's first Dauthi Voidwalker.",
+            "targets": [
+              "vw1"
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve bolt.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "bolt-exiled-with-void-counter-vw1-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vw1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bolt",
+                "counters": {
+                  "void": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "murder",
+            "description": "P1 casts Murder targeting P2's second Dauthi Voidwalker.",
+            "targets": [
+              "vw2"
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve murder.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "murder-in-graveyard-vw2-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vw2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "murder",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bolt-vs-murder-on-dauthi-voidwalker-608-2n-vs-704-5g",
+          "rules": [
+            "608.2n",
+            "704.3",
+            "704.5g",
+            "614.1a"
+          ],
+          "description": "Lightning Bolt deals 3 damage to opponent's 3/2 Dauthi Voidwalker, then moves to graveyard in CR 608.2n while Voidwalker is still alive -> Voidwalker exiles Bolt with a void counter, then SBA 704.5g destroys Voidwalker. Murder destroys Voidwalker during resolution before CR 608.2n, so Murder goes to the graveyard normally."
+        }
+      ]
+    }
+  ]
+}

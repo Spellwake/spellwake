@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 pub const DEFAULT_CANLANDER_POINTS_SOURCE_URL: &str =
     "https://www.canadianhighlander.ca/points-list/";
 
-/// Recommended automated check interval in days (weekly check, 35-day max staleness alert).
-pub const DEFAULT_CANLANDER_SYNC_INTERVAL_DAYS: u32 = 7;
+/// Recommended automated check interval in days (daily check before `ai_system_pool`, 35-day max staleness alert).
+pub const DEFAULT_CANLANDER_SYNC_INTERVAL_DAYS: u32 = 1;
 pub const MAX_CANLANDER_STALENESS_DAYS: u32 = 35;
 
 /// Minimum pointed-card count required for an automated sync payload to be accepted.

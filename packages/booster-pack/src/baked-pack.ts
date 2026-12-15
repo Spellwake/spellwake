@@ -1,3 +1,5 @@
+import { dress, disposeDie, type Stock } from "./imprint";
+import { defaultCount, loadPrintFonts, paintFilm } from "./wrapper";
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { PACK, type PackThickness } from "./pack-geometry";
@@ -33,35 +35,39 @@ type CachedPackTemplates = {
 
 let templatePromise: Promise<CachedPackTemplates> | null = null;
 
-function resolveAssetUrl(path: string): string {
-  const base =
-    typeof import.meta !== "undefined" &&
-    typeof (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ===
-      "string"
-      ? (import.meta as { env: { BASE_URL: string } }).env.BASE_URL
-      : "/";
-  return `${base.replace(/\/$/, "")}/${path.replace(/^\//, "")}`;
+import { resolveAssetUrl, printEdition } from "./editions";
+const grains = new Map<Stock, Promise<THREE.Texture>>();
+export function loadGrain(stock: Stock) {
+  let job = grains.get(stock);
+  if (!job) {
+    job = loadMap(
+      new THREE.TextureLoader(),
+      resolveAssetUrl(
+        "/models/sealed/" + (stock === "foil" ? "foil_grain" : stock) + ".png",
+      ),
+    )
+      .then((t) => {
+        if (stock !== "foil") {
+          t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        }
+        return t;
+      })
+      .catch((error) => {
+        grains.delete(stock);
+        throw error;
+      });
+    grains.set(stock, job);
+  }
+  return job;
 }
-
-function loadTextureSafe(
-  loader: THREE.TextureLoader,
-  url: string,
-): Promise<THREE.Texture | null> {
-  return new Promise((resolve) => {
-    loader.load(
-      url,
-      (tex) => {
-        tex.flipY = false;
-        tex.colorSpace = THREE.NoColorSpace;
-        tex.needsUpdate = true;
-        resolve(tex);
-      },
-      undefined,
-      () => resolve(null),
-    );
-  });
+async function loadMap(loader: THREE.TextureLoader, url: string) {
+  const tex = await loader.loadAsync(url);
+  tex.flipY = false;
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.anisotropy = 8;
+  tex.needsUpdate = true;
+  return tex;
 }
-
 /** Load and cache the shared `booster_openable.glb` geometries + baked 2K normal/AO maps. */
 export function loadBakedPackTemplates(): Promise<CachedPackTemplates> {
   if (templatePromise) return templatePromise;
@@ -71,8 +77,8 @@ export function loadBakedPackTemplates(): Promise<CachedPackTemplates> {
 
     const [gltf, normalMap, aoMap] = await Promise.all([
       gltfLoader.loadAsync(resolveAssetUrl(BAKED_PACK_MODEL_URL)),
-      loadTextureSafe(texLoader, resolveAssetUrl(BAKED_PACK_NORMAL_URL)),
-      loadTextureSafe(texLoader, resolveAssetUrl(BAKED_PACK_AO_URL)),
+      loadMap(texLoader, resolveAssetUrl(BAKED_PACK_NORMAL_URL)),
+      loadMap(texLoader, resolveAssetUrl(BAKED_PACK_AO_URL)),
     ]);
 
     let bodyGeo: THREE.BufferGeometry | null = null;
@@ -104,8 +110,6 @@ export function loadBakedPackTemplates(): Promise<CachedPackTemplates> {
     // Shift cap geometry so its local origin sits directly on the tear seam for clean pivoting.
     const tearWorldY = TEAR_Y_LOCAL * NORMALIZE_SCALE;
     cap.translate(0, -tearWorldY, 0);
-    body.computeVertexNormals();
-    cap.computeVertexNormals();
 
     // Verify TearCap front (+Z) winding matches Body so outer foil faces gl_FrontFacing=true.
     const ensureOutwardWinding = (geo: THREE.BufferGeometry): void => {
@@ -147,32 +151,6 @@ export function loadBakedPackTemplates(): Promise<CachedPackTemplates> {
     throw err;
   });
   return templatePromise;
-}
-
-function parseHexRgb(hex: string, fallback: [number, number, number]): [number, number, number] {
-  const clean = hex.trim().replace(/^#/, "").slice(0, 6);
-  if (clean.length !== 6) return fallback;
-  const n = Number.parseInt(clean, 16);
-  if (!Number.isFinite(n)) return fallback;
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
-function rgbStr(c: readonly [number, number, number], a = 1): string {
-  return a >= 1
-    ? `rgb(${c[0]}, ${c[1]}, ${c[2]})`
-    : `rgba(${c[0]}, ${c[1]}, ${c[2]}, ${a})`;
-}
-
-function mixRgb(
-  a: readonly [number, number, number],
-  b: readonly [number, number, number],
-  t: number,
-): [number, number, number] {
-  return [
-    Math.min(255, Math.round(a[0] * (1 - t) + b[0] * t)),
-    Math.min(255, Math.round(a[1] * (1 - t) + b[1] * t)),
-    Math.min(255, Math.round(a[2] * (1 - t) + b[2] * t)),
-  ];
 }
 
 const SVG_RASTER_MAX = 512;
@@ -251,8 +229,6 @@ export type BakedPackAtlasMaps = {
   albedo: THREE.CanvasTexture;
   /** G = roughness, B = metalness, R = iridescence mask (Three.js channel layout). */
   finish: THREE.CanvasTexture;
-  /** Grayscale deboss/emboss height map (`128` neutral, `<128` pressed IN, `>128` raised). */
-  bump: THREE.CanvasTexture;
   tier: PackTier;
   dispose: () => void;
 };
@@ -260,8 +236,6 @@ export type BakedPackAtlasMaps = {
 /**
  * Dynamically composite the 2D UV atlas (`Front U: 0..0.5`, `Back U: 0.5..1.0`)
  * for `booster_openable.glb` directly from Scryfall key art + official set SVG,
- * matching `fetch_scryfall_packs.py` (debossed hot-foil symbol, no circle medallion,
- * bold embossed serif title, dark pill plate, metallic top/bottom crimps).
  */
 export async function buildBakedPackMaps(
   print: PackPrint,
@@ -272,24 +246,32 @@ export async function buildBakedPackMaps(
   } = {},
 ): Promise<BakedPackAtlasMaps> {
   const tier = print.tier ?? inferPackTier(print.kind);
+  const edition = print.setCode
+    ? await printEdition(0, print.setCode, print.kind, tier)
+    : undefined;
+  if (edition)
+    print = {
+      ...print,
+      kind:
+        tier === "vintage"
+          ? "Vintage Booster"
+          : edition.sku.label.replace(/ Pack$/, ""),
+      ...(edition.sku.cardCount && !print.cardCountText
+        ? { cardCountText: `${edition.sku.cardCount} cards` }
+        : {}),
+      setName: edition.title,
+      artUrl: edition.art,
+      symbolUrl: edition.icon,
+    };
   const W = options.resolution ?? 1024;
   const H = W;
   const HALF = W / 2;
-  const S = W / 2048; // scale factor relative to 2048px reference script
-  const CRIMP_H = Math.round(H * 0.085);
-  const bodyH = H - 2 * CRIMP_H;
-
-  const bg = parseHexRgb(print.palette.deep, [22, 30, 44]);
-  const hue = parseHexRgb(print.palette.hue, [34, 48, 30]);
-  const accent = parseHexRgb(print.palette.glow, [218, 165, 62]);
-  const foilTint = mixRgb(accent, [245, 245, 245], 0.55);
-  const brightAccent = mixRgb(accent, [255, 255, 255], 0.35);
-
+  const seal = Math.round(H * 0.085);
   const [artImg, symbolImg] = await Promise.all([
     fetchImageBitmapCors(print.artUrl ?? null, options.signal),
     fetchImageBitmapCors(print.symbolUrl, options.signal),
+    loadPrintFonts(),
   ]);
-
   const makeCanvas = (): [HTMLCanvasElement, CanvasRenderingContext2D] => {
     const c = document.createElement("canvas");
     c.width = W;
@@ -301,369 +283,19 @@ export async function buildBakedPackMaps(
 
   const [albedoCanvas, aCtx] = makeCanvas();
   const [finishCanvas, fCtx] = makeCanvas();
-  const [bumpCanvas, bCtx] = makeCanvas();
-
-  // Base fills:
-  // Finish channel mapping: R = iridescence, G = roughness, B = metalness.
-  const baseIridescence = tier === "collector" ? 220 : 110;
-  const baseRough = tier === "collector" ? 68 : 85; // ~0.33 satin ink
-  const baseMetal = tier === "collector" ? 140 : 84; // ~0.33 subtle foil base
-  aCtx.fillStyle = rgbStr(bg);
-  aCtx.fillRect(0, 0, W, H);
-  fCtx.fillStyle = `rgb(${baseIridescence}, ${baseRough}, ${baseMetal})`;
-  fCtx.fillRect(0, 0, W, H);
-  bCtx.fillStyle = "rgb(128, 128, 128)";
-  bCtx.fillRect(0, 0, W, H);
-
-  // === 1. FRONT HALF (0..HALF): Full-bleed Scryfall key art ===
-  if (artImg) {
-    const aw = "naturalWidth" in artImg ? artImg.naturalWidth : artImg.width;
-    const ah = "naturalHeight" in artImg ? artImg.naturalHeight : artImg.height;
-    if (aw > 0 && ah > 0) {
-      const scale = Math.max(HALF / aw, bodyH / ah);
-      const dw = aw * scale;
-      const dh = ah * scale;
-      const dx = (HALF - dw) / 2;
-      const dy = CRIMP_H + (bodyH - dh) / 2;
-      aCtx.save();
-      aCtx.beginPath();
-      aCtx.rect(0, CRIMP_H, HALF, bodyH);
-      aCtx.clip();
-      aCtx.filter = "contrast(1.12) saturate(1.15)";
-      aCtx.drawImage(artImg, dx, dy, dw, dh);
-      aCtx.restore();
-    }
-  } else {
-    const grad = aCtx.createLinearGradient(0, CRIMP_H, 0, H - CRIMP_H);
-    grad.addColorStop(0, rgbStr(bg));
-    grad.addColorStop(0.45, rgbStr(hue));
-    grad.addColorStop(1, rgbStr(bg));
-    aCtx.fillStyle = grad;
-    aCtx.fillRect(0, CRIMP_H, HALF, bodyH);
-  }
-
-  // Top & bottom cinematic vignette + deep bottom scrim so pressed symbol & text pop
-  const topGrad = aCtx.createLinearGradient(0, CRIMP_H, 0, CRIMP_H + 420 * S);
-  topGrad.addColorStop(0, rgbStr(bg, 0.84));
-  topGrad.addColorStop(1, rgbStr(bg, 0));
-  aCtx.fillStyle = topGrad;
-  aCtx.fillRect(0, CRIMP_H, HALF, 420 * S);
-
-  const scrimStart = Math.round(H * 0.44);
-  const scrimEnd = H - CRIMP_H;
-  const botGrad = aCtx.createLinearGradient(0, scrimStart, 0, scrimEnd);
-  botGrad.addColorStop(0, "rgba(8, 10, 15, 0)");
-  botGrad.addColorStop(0.55, "rgba(8, 10, 15, 0.62)");
-  botGrad.addColorStop(1, "rgba(8, 10, 15, 0.94)");
-  aCtx.fillStyle = botGrad;
-  aCtx.fillRect(0, scrimStart, HALF, scrimEnd - scrimStart);
-
-  // === 2. BACK HALF (HALF..W): Metallic foil gradient + center fin line ===
-  const backGrad = aCtx.createLinearGradient(HALF, CRIMP_H, HALF, H - CRIMP_H);
-  const backMid = mixRgb(hue, accent, 0.14);
-  backGrad.addColorStop(0, rgbStr(bg));
-  backGrad.addColorStop(0.5, rgbStr(backMid));
-  backGrad.addColorStop(1, rgbStr(bg));
-  aCtx.fillStyle = backGrad;
-  aCtx.fillRect(HALF, CRIMP_H, HALF, bodyH);
-  fCtx.fillStyle = `rgb(${baseIridescence}, 62, 165)`;
-  fCtx.fillRect(HALF, CRIMP_H, HALF, bodyH);
-
-  // === 3. METALLIC CRIMP BANDS (top & bottom, front + back) ===
-  const crimpCol = mixRgb(bg, accent, 0.45);
-  const crimpHi = mixRgb(accent, [255, 255, 255], 0.25);
-  for (const [y0, y1] of [
-    [0, CRIMP_H],
-    [H - CRIMP_H, H],
-  ] as const) {
-    aCtx.fillStyle = rgbStr(crimpCol);
-    aCtx.fillRect(0, y0, W, y1 - y0);
-    aCtx.fillStyle = rgbStr(crimpHi, 0.72);
-    const step = Math.max(4, Math.round(16 * S));
-    const barW = Math.max(2, Math.round(6 * S));
-    for (let x = 0; x < W; x += step) {
-      aCtx.fillRect(x, y0, barW, y1 - y0);
-    }
-    fCtx.fillStyle = "rgb(180, 48, 235)";
-    fCtx.fillRect(0, y0, W, y1 - y0);
-  }
-
-  // Metallic accent trim rules bordering the crimps
-  const trimH = Math.max(2, Math.round(8 * S));
-  for (const yLine of [
-    CRIMP_H,
-    CRIMP_H + Math.round(8 * S),
-    H - CRIMP_H - Math.round(8 * S),
-    H - CRIMP_H,
-  ]) {
-    aCtx.fillStyle = rgbStr(accent);
-    aCtx.fillRect(0, yLine - trimH / 2, W, trimH);
-    fCtx.fillStyle = "rgb(210, 42, 245)";
-    fCtx.fillRect(0, yLine - trimH / 2, W, trimH);
-  }
-
-  // Helper to tint an SVG ImageBitmap onto a small scratch canvas.
-  const renderTintedSymbol = (
-    size: number,
-    color: string,
-  ): HTMLCanvasElement | null => {
-    if (!symbolImg) return null;
-    const sc = document.createElement("canvas");
-    sc.width = size;
-    sc.height = size;
-    const sctx = sc.getContext("2d");
-    if (!sctx) return null;
-    const sw =
-      "naturalWidth" in symbolImg ? symbolImg.naturalWidth : symbolImg.width;
-    const sh =
-      "naturalHeight" in symbolImg ? symbolImg.naturalHeight : symbolImg.height;
-    const ratio = sw > 0 && sh > 0 ? Math.min(size / sw, size / sh) : 1;
-    const dw = sw * ratio;
-    const dh = sh * ratio;
-    sctx.drawImage(symbolImg, (size - dw) / 2, (size - dh) / 2, dw, dh);
-    sctx.globalCompositeOperation = "source-in";
-    sctx.fillStyle = color;
-    sctx.fillRect(0, 0, size, size);
-    return sc;
-  };
-
-  // === 4. PRESSED-IN / DEBOSSED HOT-FOIL SET SYMBOL (NO CIRCLE MEDALLION) ===
-  const iconSize = Math.round(270 * S);
-  const ix = Math.round((HALF - iconSize) / 2);
-  const iy = Math.round(H * 0.52);
-  const cyCenter = iy + iconSize / 2;
-
-  if (symbolImg) {
-    const darkStamp = renderTintedSymbol(iconSize, "rgba(6, 8, 12, 0.82)");
-    const rimStamp = renderTintedSymbol(iconSize, "rgba(255, 250, 238, 0.45)");
-    const foilStamp = renderTintedSymbol(iconSize, rgbStr(foilTint, 0.94));
-    const metalStamp = renderTintedSymbol(iconSize, "rgb(230, 34, 248)");
-    const lipBump = renderTintedSymbol(iconSize, "rgb(176, 176, 176)");
-    const pressBump = renderTintedSymbol(iconSize, "rgb(28, 28, 28)");
-
-    if (darkStamp) {
-      aCtx.save();
-      aCtx.filter = `blur(${Math.max(1, 3.5 * S)}px)`;
-      aCtx.drawImage(darkStamp, ix, iy - Math.round(5 * S));
-      aCtx.restore();
-    }
-    if (rimStamp) {
-      aCtx.save();
-      aCtx.filter = `blur(${Math.max(1, 1.5 * S)}px)`;
-      aCtx.drawImage(rimStamp, ix, iy + Math.round(3 * S));
-      aCtx.restore();
-    }
-    if (foilStamp) {
-      aCtx.drawImage(foilStamp, ix, iy);
-    }
-    if (metalStamp) {
-      fCtx.drawImage(metalStamp, ix, iy);
-    }
-    // Deboss height map: soft raised lip around perimeter + deep recessed press inside SVG
-    if (lipBump) {
-      bCtx.save();
-      bCtx.filter = `blur(${Math.max(2, 8 * S)}px)`;
-      bCtx.drawImage(lipBump, ix, iy);
-      bCtx.restore();
-    }
-    if (pressBump) {
-      bCtx.save();
-      bCtx.filter = `blur(${Math.max(1, 3 * S)}px)`;
-      bCtx.drawImage(pressBump, ix, iy);
-      bCtx.restore();
-    }
-
-    // Back panel subtle debossed watermark
-    const backIconSize = Math.round(320 * S);
-    const bix = Math.round(HALF + (HALF - backIconSize) / 2);
-    const biy = Math.round(H * 0.5 - 250 * S);
-    const backStamp = renderTintedSymbol(backIconSize, rgbStr(accent, 0.42));
-    const backBump = renderTintedSymbol(backIconSize, "rgb(68, 68, 68)");
-    if (backStamp) aCtx.drawImage(backStamp, bix, biy);
-    if (backBump) {
-      bCtx.save();
-      bCtx.filter = `blur(${Math.max(1, 2.5 * S)}px)`;
-      bCtx.drawImage(backBump, bix, biy);
-      bCtx.restore();
-    }
-  }
-
-  // === 5. BOLD EMBOSSED SET TITLE + DARK PILL PLATE ===
-  const rawName = print.setName.trim().toUpperCase();
-  const displayName =
-    rawName.length <= 22 ? rawName : rawName.split(":")[0]!.trim();
-  const serifFamily =
-    print.serif && !print.serif.includes("var(")
-      ? print.serif
-      : 'Cinzel, Georgia, "Times New Roman", serif';
-  const maxTitleW = HALF - Math.round(110 * S);
-
-  const layoutTitleLines = (): { lines: string[]; fontPx: number } => {
-    const setFont = (px: number) => {
-      aCtx.font = `700 ${px}px ${serifFamily}`;
-    };
-    const pxLarge = Math.round(68 * S);
-    setFont(pxLarge);
-    if (aCtx.measureText(displayName).width <= maxTitleW) {
-      return { lines: [displayName], fontPx: pxLarge };
-    }
-    const pxMed = Math.round(54 * S);
-    setFont(pxMed);
-    if (aCtx.measureText(displayName).width <= maxTitleW) {
-      return { lines: [displayName], fontPx: pxMed };
-    }
-
-    const words = displayName.split(/\s+/).filter(Boolean);
-    if (words.length >= 2) {
-      // Choose the word boundary that produces the most balanced 2-line split.
-      let bestLines: [string, string] = [words[0]!, words.slice(1).join(" ")];
-      let bestMaxW = Number.POSITIVE_INFINITY;
-      for (let split = 1; split < words.length; split += 1) {
-        const l1 = words.slice(0, split).join(" ");
-        const l2 = words.slice(split).join(" ");
-        const maxW = Math.max(
-          aCtx.measureText(l1).width,
-          aCtx.measureText(l2).width,
-        );
-        if (maxW < bestMaxW) {
-          bestMaxW = maxW;
-          bestLines = [l1, l2];
-        }
-      }
-      for (let basePx = 54; basePx >= 32; basePx -= 2) {
-        const px = Math.round(basePx * S);
-        setFont(px);
-        const w1 = aCtx.measureText(bestLines[0]).width;
-        const w2 = aCtx.measureText(bestLines[1]).width;
-        if (Math.max(w1, w2) <= maxTitleW) {
-          return { lines: bestLines, fontPx: px };
-        }
-      }
-      return { lines: bestLines, fontPx: Math.round(32 * S) };
-    }
-
-    for (let basePx = 50; basePx >= 32; basePx -= 2) {
-      const px = Math.round(basePx * S);
-      setFont(px);
-      if (aCtx.measureText(displayName).width <= maxTitleW) {
-        return { lines: [displayName], fontPx: px };
-      }
-    }
-    return { lines: [displayName], fontPx: Math.round(32 * S) };
-  };
-
-  const { lines: titleLines, fontPx: titlePx } = layoutTitleLines();
-  const titleFont = `700 ${titlePx}px ${serifFamily}`;
-  aCtx.font = titleFont;
-  aCtx.textAlign = "center";
-  aCtx.textBaseline = "top";
-  const titleX = HALF / 2;
-  const titleY = Math.round(
-    cyCenter + (titleLines.length > 1 ? 148 : 168) * S,
+  paintFilm(
+    aCtx,
+    fCtx,
+    artImg,
+    symbolImg,
+    {
+      ...print,
+      tier,
+      cardCountText: print.cardCountText ?? defaultCount(tier),
+    },
+    HALF,
+    seal,
   );
-  const titleLineH = Math.round(titlePx * 1.15);
-
-  fCtx.font = titleFont;
-  fCtx.textAlign = "center";
-  fCtx.textBaseline = "top";
-  fCtx.fillStyle = "rgb(190, 36, 215)";
-
-  bCtx.font = titleFont;
-  bCtx.textAlign = "center";
-  bCtx.textBaseline = "top";
-  bCtx.fillStyle = "rgb(205, 205, 205)";
-
-  // Drop shadow + dark stroke + warm cream foil ink for each wrapped line
-  aCtx.lineJoin = "round";
-  titleLines.forEach((line, idx) => {
-    const ly = titleY + idx * titleLineH;
-    aCtx.lineWidth = Math.max(2, 10 * S);
-    aCtx.strokeStyle = "rgba(4, 5, 8, 0.92)";
-    aCtx.strokeText(line, titleX + 3 * S, ly + 5 * S, maxTitleW);
-    aCtx.lineWidth = Math.max(1.5, 5 * S);
-    aCtx.strokeStyle = "rgba(10, 12, 18, 0.95)";
-    aCtx.strokeText(line, titleX, ly, maxTitleW);
-    aCtx.fillStyle = "rgb(255, 252, 244)";
-    aCtx.fillText(line, titleX, ly, maxTitleW);
-
-    fCtx.fillText(line, titleX, ly, maxTitleW);
-    bCtx.fillText(line, titleX, ly, maxTitleW);
-  });
-
-  // Metallic accent divider rule
-  const ruleY =
-    titleLines.length > 1
-      ? titleY + titleLines.length * titleLineH + Math.round(14 * S)
-      : titleY + Math.round(86 * S);
-  const ruleHalfW = Math.round(165 * S);
-  aCtx.fillStyle = "rgba(6, 8, 12, 0.9)";
-  aCtx.fillRect(
-    titleX - ruleHalfW - 4 * S,
-    ruleY - 1 * S,
-    (ruleHalfW + 4 * S) * 2,
-    Math.max(2, 5 * S),
-  );
-  aCtx.fillStyle = rgbStr(accent);
-  aCtx.fillRect(titleX - ruleHalfW, ruleY, ruleHalfW * 2, Math.max(1.5, 3 * S));
-  fCtx.fillStyle = "rgb(210, 42, 245)";
-  fCtx.fillRect(titleX - ruleHalfW, ruleY, ruleHalfW * 2, Math.max(1.5, 3 * S));
-
-  // Dark pill plate behind product / count line ("PLAY BOOSTER · 14 CARDS")
-  const kindText = (print.kind || "PLAY BOOSTER").trim().toUpperCase();
-  const countText = (print.cardCountText || "14 CARDS")
-    .trim()
-    .toUpperCase()
-    .replace("MAGIC ", "");
-  const badgeText = `${kindText}  ·  ${countText}`;
-  const pillPadX = Math.round(28 * S);
-  const maxBadgeW = HALF - Math.round(110 * S) - pillPadX * 2;
-  let badgePx = Math.round(34 * S);
-  aCtx.font = `700 ${badgePx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  while (badgePx > Math.round(20 * S) && aCtx.measureText(badgeText).width > maxBadgeW) {
-    badgePx -= Math.max(1, Math.round(2 * S));
-    aCtx.font = `700 ${badgePx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  }
-  const badgeW = Math.min(aCtx.measureText(badgeText).width, maxBadgeW);
-  const pillH = Math.round(58 * S);
-  const pillX = titleX - badgeW / 2 - pillPadX;
-  const pillY = ruleY + Math.round(20 * S);
-  const pillW = badgeW + pillPadX * 2;
-  const pillR = Math.round(22 * S);
-
-  aCtx.beginPath();
-  aCtx.roundRect(pillX, pillY, pillW, pillH, pillR);
-  aCtx.fillStyle = "rgba(10, 12, 18, 0.92)";
-  aCtx.fill();
-  aCtx.lineWidth = Math.max(1.5, 3 * S);
-  aCtx.strokeStyle = rgbStr(accent);
-  aCtx.stroke();
-
-  aCtx.textAlign = "center";
-  aCtx.textBaseline = "middle";
-  aCtx.fillStyle = rgbStr(brightAccent);
-  aCtx.fillText(badgeText, titleX, pillY + pillH / 2 + 1 * S, maxBadgeW);
-
-  // Back center fin seam + clean Spellwake info lines
-  const finX = HALF + HALF / 2;
-  aCtx.fillStyle = "rgba(12, 14, 18, 0.85)";
-  aCtx.fillRect(finX - Math.round(4 * S), CRIMP_H, Math.round(8 * S), bodyH);
-
-  const smallPx = Math.round(26 * S);
-  const maxBackW = HALF - Math.round(110 * S);
-  aCtx.font = `500 ${smallPx}px system-ui, -apple-system, "Segoe UI", sans-serif`;
-  aCtx.fillStyle = "rgba(218, 222, 232, 0.78)";
-  aCtx.textAlign = "center";
-  aCtx.textBaseline = "top";
-  const backLines = [...titleLines, `${kindText} · ${countText}`, "SPELLWAKE"];
-  backLines.forEach((line, idx) => {
-    aCtx.fillText(
-      line,
-      finX,
-      Math.round(H * 0.5 + 150 * S + idx * 44 * S),
-      maxBackW,
-    );
-  });
-
   if (artImg && "close" in artImg) artImg.close();
   if (symbolImg && "close" in symbolImg) symbolImg.close();
 
@@ -680,28 +312,21 @@ export async function buildBakedPackMaps(
   finish.anisotropy = anisotropy;
   finish.needsUpdate = true;
 
-  const bump = new THREE.CanvasTexture(bumpCanvas);
-  bump.flipY = false;
-  bump.colorSpace = THREE.NoColorSpace;
-  bump.anisotropy = anisotropy;
-  bump.needsUpdate = true;
-
   return {
     albedo,
     finish,
-    bump,
     tier,
     dispose() {
       albedo.dispose();
       finish.dispose();
-      bump.dispose();
+      disposeDie(albedo);
     },
   };
 }
 
 /**
  * Create the two-sided metallic foil material for `booster_openable.glb`:
- * - Outer face (`gl_FrontFacing`): Scryfall albedo + baked normal/AO + dynamic SVG deboss bump + foil sheen.
+ * - Outer face (`gl_FrontFacing`): Scryfall albedo + baked normal/AO + registered die + foil sheen.
  * - Inner face (`!gl_FrontFacing`): shiny silver-aluminum Mylar lining visible when the pouch rips open!
  */
 export function createBakedPackFoilMaterial(
@@ -716,8 +341,6 @@ export function createBakedPackFoilMaterial(
       ? { normalMap: sharedNormal, normalScale: new THREE.Vector2(0.85, 0.85) }
       : {}),
     ...(sharedAo ? { aoMap: sharedAo, aoMapIntensity: 0.35 } : {}),
-    bumpMap: maps.bump,
-    bumpScale: 0.0085,
     roughnessMap: maps.finish,
     metalnessMap: maps.finish,
     iridescenceMap: maps.finish,
@@ -768,6 +391,7 @@ export type BakedPackInstance = {
   readonly tearY: number;
   /** Physical progressive left-to-right tear (`0` = sealed, `1` = ripped off & mouth flared). */
   setOpenProgress(progress: number): void;
+  setContactProgress(progress: number): void;
   dispose(): void;
 };
 
@@ -784,7 +408,7 @@ export async function createBakedPackInstance(
     signal?: AbortSignal;
   } = {},
 ): Promise<BakedPackInstance> {
-  const [templates, maps] = await Promise.all([
+  const [templates, maps, grain] = await Promise.all([
     loadBakedPackTemplates(),
     buildBakedPackMaps(print, {
       ...(options.anisotropy !== undefined
@@ -795,13 +419,16 @@ export async function createBakedPackInstance(
         : {}),
       ...(options.signal ? { signal: options.signal } : {}),
     }),
+    loadGrain("foil"),
   ]);
-
-  const material = createBakedPackFoilMaterial(
+  const contact = { value: 0 };
+  const raw = createBakedPackFoilMaterial(
     maps,
     templates.normalMap,
     templates.aoMap,
   );
+  const material = dress(raw, "foil", grain, contact);
+  raw.dispose();
   const tearY = TEAR_Y_LOCAL * NORMALIZE_SCALE;
   const zScale = THICKNESS_Z_SCALE[options.thickness ?? "standard"];
 
@@ -809,15 +436,15 @@ export async function createBakedPackInstance(
   group.name = "baked-booster-pack";
 
   const bodyMesh = new THREE.Mesh(templates.bodyGeometry, material);
-  bodyMesh.name = "BLB_Openable_Body";
+  bodyMesh.name = "Openable_Body";
   bodyMesh.scale.z = zScale;
   group.add(bodyMesh);
 
   const capGroup = new THREE.Group();
-  capGroup.name = "BLB_Openable_TearCap_Pivot";
+  capGroup.name = "Openable_TearCap_Pivot";
   capGroup.position.set(0, tearY, 0);
   const capMesh = new THREE.Mesh(templates.capGeometry, material);
-  capMesh.name = "BLB_Openable_TearCap";
+  capMesh.name = "Openable_TearCap";
   capMesh.scale.z = zScale;
   capGroup.add(capMesh);
   group.add(capGroup);
@@ -826,6 +453,7 @@ export async function createBakedPackInstance(
     const t = Number.isFinite(progress)
       ? Math.max(0, Math.min(1, progress))
       : 0;
+    contact.value = t;
     // Progressive left-to-right tear: cap peels upward-right and lifts clear of the mouth
     const peel = Math.min(1, t / 0.65);
     const flight = Math.max(0, (t - 0.55) / 0.45);
@@ -850,6 +478,9 @@ export async function createBakedPackInstance(
     capMesh,
     tearY,
     setOpenProgress,
+    setContactProgress(t) {
+      contact.value = t;
+    },
     dispose() {
       material.dispose();
       maps.dispose();

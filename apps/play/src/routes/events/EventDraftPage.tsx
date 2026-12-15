@@ -16,6 +16,7 @@ import {
 } from "@spellwake/ui";
 import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import { useAccount } from "../../auth/AccountProvider";
+import { phantomSeatView } from "./phantom";
 import { ownerBearer } from "../../data/account";
 import {
   BuilderInspectorPane,
@@ -182,7 +183,7 @@ export function EventDraftPage(): ReactElement {
       : null;
 
   const eventDetailQuery = useQuery({
-    queryKey: ["event-detail", eventId],
+    queryKey: ["event-detail", eventId, session?.accountId ?? "anon"],
     enabled: Boolean(eventId && services && session),
     refetchInterval: 3000,
     queryFn: async ({ signal }) => {
@@ -197,6 +198,7 @@ export function EventDraftPage(): ReactElement {
     string,
     unknown
   > | null;
+  const phantom = useMemo(() => phantomSeatView(rawLiveEvent?.phantom), [rawLiveEvent]);
   const liveTable = useMemo(
     () => (rawLiveEvent ? parseTableSummary(rawLiveEvent) : null),
     [rawLiveEvent],
@@ -242,6 +244,24 @@ export function EventDraftPage(): ReactElement {
   const [collapsed, setCollapsed] = useState<string[]>([]);
   const [pane, setPane] = useState<BuilderPane>("deck");
   const [isConfirming, setIsConfirming] = useState(false);
+
+  // A background poll must not reset the selected card or move cards the
+  // drafter parked in the sideboard.
+  const shownPick = useRef("");
+  useEffect(() => {
+    if (!phantom) return;
+    const key = [eventId, phantom.packId, phantom.pickNumber, phantom.pool.length].join(":");
+    if (shownPick.current === key) return;
+    shownPick.current = key;
+    setPackNumber(phantom.packNumber);
+    setPickNumber(phantom.pickNumber);
+    setPackCards(phantom.pack);
+    setSelectedPickIds([]);
+    setSelectedBurnId(null);
+    setInspected(phantom.pack[0] ? { origin: "pack", cardId: phantom.pack[0].id } : null);
+    const sideIds = new Set(poolSide.map((c) => c.id));
+    setPoolMain(phantom.pool.filter((c) => !sideIds.has(c.id)));
+  }, [eventId, phantom, poolSide]);
 
   const poolScrollRef = useRef<HTMLDivElement>(null);
   const passingLeft = packNumber !== null ? packNumber % 2 === 1 : true;
@@ -405,6 +425,25 @@ export function EventDraftPage(): ReactElement {
 
     setIsConfirming(true);
     try {
+      if (phantom) {
+        if (!services || !session || !eventId || isConfirming) return false;
+        try {
+          const bearer = await ownerBearer(services, session);
+          const result = await services.api.submitPhantomAction(bearer, eventId, picks);
+          if (result.status !== "success") {
+            toast.error("Pick unavailable. Refreshing the pack.");
+            return false;
+          }
+          setPackCards([]);
+          setSelectedPickIds([]);
+          return true;
+        } catch {
+          toast.error("Could not confirm the pick.");
+          return false;
+        } finally {
+          await eventDetailQuery.refetch();
+        }
+      }
       const pickedCards = packCards.filter((c) => picks.includes(c.id));
       const removedIds = new Set<string>([...picks, ...(burn ? [burn] : [])]);
       const remaining = packCards.filter((c) => !removedIds.has(c.id));
@@ -581,7 +620,7 @@ export function EventDraftPage(): ReactElement {
       isNew={false}
       backLabel="Lobby"
       shelfPath={eventId ? `/events/${eventId}` : tablesPath}
-      name={liveEventTitle}
+      name={phantom ? [liveEventTitle, phantom.label].join(" · ") : liveEventTitle}
       isDirty={false}
       isEmpty={poolMain.length === 0 && poolSide.length === 0}
       isSaving={isConfirming}
@@ -718,7 +757,8 @@ export function EventDraftPage(): ReactElement {
       {/* Center: Active Pack Stage (same obsidian glass pane as Deck/Limited) */}
       <section className={`${s.pane} ${s.deckPane}`} aria-label="Active pack">
         <div className={s.draftPackHead}>
-          {packNumber !== null && pickNumber !== null && (
+          {phantom && !packCards.length && <span>Waiting for the next pack…</span>}
+          {packNumber !== null && pickNumber !== null && packCards.length > 0 && (
             <div className={s.draftPackMeta}>
               <span>
                 Pack {packNumber} of 3 · Pick {pickNumber}

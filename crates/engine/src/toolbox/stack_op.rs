@@ -112,6 +112,9 @@ pub struct ImmediateCastSpec {
     /// When true, the caster may choose and cast any number of eligible cards from `query`
     /// (CR 608.2g, e.g. `Etali, Primal Storm`: "you may cast any number of spells from among those cards").
     pub allow_multiple: bool,
+    /// CR 601.3e / 709.3a: Optional required mana value that the chosen spell face must equal
+    /// on the stack (e.g. Powerbalance checking individual split halves rather than off-stack sum).
+    pub required_mana_value: Option<Box<ValueExpr>>,
 }
 
 impl ImmediateCastSpec {
@@ -141,12 +144,18 @@ impl ImmediateCastSpec {
             face_down_creature: false,
             bonus_max_modes: 0,
             allow_multiple: false,
+            required_mana_value: None,
         }
     }
 
     #[must_use]
     pub fn uses_target(&self) -> bool {
-        self.query.uses_target() || self.caster.uses_target()
+        self.query.uses_target()
+            || self.caster.uses_target()
+            || self
+                .required_mana_value
+                .as_ref()
+                .is_some_and(|e| e.uses_target())
     }
 
     pub(crate) fn validate_vocabulary(
@@ -154,7 +163,11 @@ impl ImmediateCastSpec {
         vocabulary: &CreatureTypeVocabulary,
     ) -> Result<(), DefinitionError> {
         self.query.validate_vocabulary(vocabulary)?;
-        self.caster.validate_vocabulary(vocabulary)
+        self.caster.validate_vocabulary(vocabulary)?;
+        if let Some(expr) = &self.required_mana_value {
+            expr.validate_vocabulary(vocabulary)?;
+        }
+        Ok(())
     }
 }
 

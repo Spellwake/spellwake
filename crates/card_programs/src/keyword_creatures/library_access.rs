@@ -255,7 +255,10 @@ pub(super) fn impulse(
         program.triggered.push(trigger(
             spellwake_engine::program::TriggerSpec::attacks(
                 spellwake_engine::program::ObjectFilter::any(),
-                spellwake_engine::program::AttackTriggerMode::OpponentsAtController { minimum: 1 },
+                spellwake_engine::program::AttackTriggerMode::OpponentsAtController {
+                    minimum: 1,
+                    include_planeswalkers: true,
+                },
             ),
             vec![
                 crate::keyword_creatures::toolbox_emit::exile_library_top(

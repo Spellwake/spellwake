@@ -1,35 +1,66 @@
-import { style } from "@vanilla-extract/css";
+import { createVar, globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
-import { standardMotion } from "@spellwake/ui/motion";
-import { navigationGlass, glassEdge } from "../../components/shell/glass.css";
+import { controlMotion, standardMotion } from "@spellwake/ui/motion";
+import * as stage from "./decision-stage.css";
+import * as progress from "./match-progress.css";
 
-export const presentation = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 1,
-  display: "grid",
-  alignItems: "center",
-  pointerEvents: "none",
-  color: t.ink.ivory,
-  background: `linear-gradient(180deg, transparent, ${t.glass.panel} 28%, ${t.glass.panel} 73%, transparent)`,
-});
+const portrait = "(max-aspect-ratio: 1/1)";
+const short = "(max-height: 510px)";
+const appear = keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
+const rise = keyframes({ from: { opacity: 0, translate: "0 16px" } });
+const hint = keyframes({ from: { opacity: 0, translate: "0 5px" } });
+const ease = `cubic-bezier(${controlMotion.ease.join(",")})`;
+export const presentation = style([
+  stage.stage,
+  {
+    zIndex: 6,
+    pointerEvents: "none",
+    selectors: {
+      "&::before": {
+        content: '""',
+        position: "absolute",
+        inset: 0,
+        zIndex: -1,
+        background: `linear-gradient(${t.glass.panel}, ${t.glass.control}, ${t.glass.panel}), ${t.glass.recessed}`,
+      },
+      '&[data-motion="true"]::before': {
+        animation: `${appear} 240ms ease-out`,
+        transition: "opacity 160ms ease-out",
+      },
+      '&[data-deal="true"]::before': {
+        animationDuration: "560ms",
+      },
+    },
+  },
+]);
 export const focus = style({
-  minWidth: 0,
-  display: "flex",
-  flexDirection: "column",
+  display: "grid",
+  gridTemplateRows: "1fr max-content 1fr",
+  justifyItems: "center",
   alignItems: "center",
-  padding: "min(12dvh, 108px) 2vw min(5dvh, 44px)",
-  gap: "min(4dvh, 36px)",
+  height: "100%",
+  paddingBlock: "3dvh 8dvh",
+  boxSizing: "border-box",
+  selectors: {
+    '&[aria-hidden="true"]': { visibility: "hidden", opacity: 0 },
+    [`${presentation}[data-motion=true] &`]: { transition: "opacity 160ms ease-out, visibility 160ms" },
+  },
   "@media": {
-    "(max-height: 510px)": { gap: "2dvh", paddingBlock: "16dvh 2dvh" },
+    [portrait]: { paddingBlock: "22dvh 5dvh" },
+    [short]: { paddingBlock: "0 2dvh" },
   },
 });
-export const heading = style({
-  textAlign: "center",
-  display: "grid",
-  gap: "6px",
-  justifyItems: "center",
-});
+export const heading = style([
+  stage.heading,
+  {
+    maxWidth: "62vw",
+    fontSize: `min(calc(${t.type.hero} * 2.2),6.4dvh,4.7vw)`,
+    "@media": {
+      [portrait]: { fontSize: t.type.hero, maxWidth: "93vw" },
+      [short]: { maxWidth: "52vw", fontSize: `min(5dvh, ${t.type.hero})` },
+    },
+  },
+]);
 export const title = style({
   margin: 0,
   font: `500 ${t.type.hero}/1.15 ${t.font.display}`,
@@ -38,22 +69,38 @@ export const title = style({
     "(max-width: 700px), (max-height: 510px)": { fontSize: t.type.xl },
   },
 });
+export const tilt = createVar();
+export const sag = createVar();
+export const spread = createVar();
+const width = `min(${spread}, 25dvh)`;
 export const hand = style({
   display: "flex",
   justifyContent: "center",
-  flexWrap: "wrap",
-  gap: "min(0.7vw, 12px)",
   width: "100%",
+  height: "min(24vw,44dvh)",
+  alignItems: "start",
+  "@media": {
+    [portrait]: {
+      width: "min(98vw,64dvh)",
+      height: "auto",
+      flexWrap: "wrap",
+      gap: "1.2dvh 1vw",
+    },
+  },
 });
 export const face = style({
   position: "relative",
+  top: sag,
+  transform: `rotate(${tilt})`,
+  transformStyle: "preserve-3d",
   display: "grid",
   placeItems: "center",
   appearance: "none",
   padding: 0,
   border: 0,
   borderRadius: "5% / 3.57%",
-  width: "min(13%, 29dvh, 340px)",
+  flex: `0 0 ${width}`,
+  marginInline: "max(-0.5vw,-0.9dvh)",
   aspectRatio: "5 / 7",
   boxShadow: t.shadow.panel,
   background: t.glass.elevated,
@@ -63,14 +110,20 @@ export const face = style({
   cursor: "zoom-in",
   userSelect: "none",
   selectors: {
-    "&[data-selectable]": { cursor: "grab", touchAction: "none" },
+    "&[data-selectable]": {
+      cursor: "grab",
+      touchAction: "none",
+      outline: `3px solid ${t.status.infoInk}`,
+    },
     '&[aria-pressed="true"]': {
-      outline: `2px solid ${t.ink.goldBright}`,
-      transform: "translateY(4%)",
+      outline: `4px solid ${t.ink.goldBright}`,
+      boxShadow: `0 0 18px ${t.ink.gold}`,
+      zIndex: 1,
     },
     "&:focus-visible": {
       outline: `3px solid ${t.color.focus}`,
       outlineOffset: "3px",
+      transform: "translateY(-6%) scale(1.14)",
       zIndex: 2,
     },
     "&[data-dragging]": {
@@ -84,14 +137,42 @@ export const face = style({
     "(hover: hover) and (pointer: fine)": {
       selectors: {
         "&:hover:not([data-dragging])": {
-          transform: "translateY(-5%) scale(1.08)",
+          transform: "translateY(-6%) scale(1.14)",
           zIndex: 3,
         },
       },
     },
-    "(max-aspect-ratio: 1/1)": { width: "min(24%, 16dvh)" },
-    "(max-height: 510px)": { width: "min(13%, 23dvh)" },
+    [portrait]: {
+      flexBasis: "23%",
+      marginInline: 0,
+      top: 0,
+      transform: "none",
+    },
   },
+});
+globalStyle(`${presentation} > button`, { pointerEvents: "auto" });
+// Keep the actual deal anchored to the library. Let the title follow
+// the first card and the buttons settle as the last few cards arrive.
+const activeHand = `${presentation}[data-motion=true]`;
+globalStyle(`${activeHand} ${heading}`, { animation: `${rise} 300ms ${ease} backwards` });
+globalStyle(`${activeHand} :is(${progress.actions}, ${stage.peek})`, {
+  animation: `${rise} 280ms ${ease} 60ms backwards`,
+});
+globalStyle(`${activeHand}[data-deal=true] ${heading}`, { animationDelay: "260ms" });
+globalStyle(`${activeHand}[data-deal=true] :is(${progress.actions}, ${stage.peek})`, {
+  animationDelay: "480ms",
+});
+globalStyle(`${activeHand}[data-deal=false] ${hand}`, {
+  animation: `${rise} 260ms ${ease} 30ms backwards`,
+});
+globalStyle(`${focus} ${progress.actions} > button`, {
+  height: "auto",
+  minHeight: "max(44PX,7dvh)",
+  whiteSpace: "normal",
+});
+globalStyle(`${focus} ${progress.actions}[data-over=true] button`, {
+  outline: `3px solid ${t.status.infoInk}`,
+  outlineOffset: "3px",
 });
 export const image = style({
   display: "block",
@@ -114,60 +195,141 @@ export const number = style({
   fontSize: t.type.lg,
   boxShadow: t.shadow.card,
 });
-export const actions = style({
-  display: "flex",
-  flexWrap: "wrap",
-  maxWidth: "94vw",
-  justifyContent: "center",
-  gap: "10px",
-  padding: "8px",
-  borderRadius: t.radius.pill,
+
+export const waiting = style({
+  color: t.ink.secondary,
+  font: `500 ${t.type.sm}/1.3 ${t.font.display}`,
+  paddingInline: "12px",
+  display: "grid",
   alignItems: "center",
-  border: `1px solid ${glassEdge}`,
-  ...navigationGlass,
-  boxShadow: t.shadow.panel,
-  pointerEvents: "auto",
+  minHeight: "2.6em",
+});
+export const liveTable = style({ display: "contents" });
+export const concealHud = style([liveTable, { visibility: "hidden" }]);
+globalStyle(`${concealHud} [data-opening]`, { visibility: "visible" });
+globalStyle(`${concealHud} [data-match-table] canvas`, {
+  visibility: "visible",
+});
+export const rollStage = style({
+  position: "fixed",
+  inset: 0,
+  overflow: "clip",
+});
+export const grabDie = style({
+  position: "absolute",
+  left: "50%",
+  translate: "-50% -50%",
+  width: "max(48PX, min(16dvh, 26vw))",
+  aspectRatio: "1",
+  borderRadius: "50%",
+  border: 0,
+  padding: 0,
+  background: "transparent",
+  touchAction: "none",
+  cursor: "grab",
+  zIndex: 1,
+  ":active": { cursor: "grabbing" },
+  ":focus-visible": { outline: `2px solid ${t.color.focus}` },
+});
+// Pointer capture keeps the drag events on the button, but the platform
+// can still choose its cursor from whatever is under the moving pointer.
+globalStyle(`${rollStage}:has(${grabDie}:active), ${rollStage}:has(${grabDie}:active) *`, {
+  cursor: "grabbing",
+});
+export const throwHint = style({
+  font: `500 ${t.type.lg}/1.3 ${t.font.face}`,
+  color: t.ink.ivory,
+});
+export const throwButton = style({});
+globalStyle(`${throwButton}${throwButton} svg`, {
+  width: "30PX",
+  height: "30PX",
+  flexShrink: 0,
+});
+export const rollPanel = style({
+  position: "absolute",
+  inset: "auto 0 0",
+  textAlign: "center",
+  color: t.ink.ivory,
+  background: `linear-gradient(transparent, ${t.glass.panel} 40%)`,
+  padding: "7dvh 2vw max(4dvh, env(safe-area-inset-bottom))",
+  maxHeight: "48dvh",
+  overflowY: "auto",
+  "@media": {
+    "(max-height: 510px)": { paddingBlock: "3dvh 2dvh" },
+  },
+});
+export const rollFocus = style({
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  gap: "min(2dvh, 18px)",
 });
 export const results = style({
   display: "flex",
   flexWrap: "wrap",
-  alignItems: "center",
   justifyContent: "center",
-  gap: "clamp(8px, 2vw, 40px)",
-  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
-  selectors: {
-    '&[data-compact="true"]': { fontSize: t.type.md, gap: "18px" },
+  gap: "4px clamp(12px, 2vw, 40px)",
+  font: `500 ${t.type.md}/1.2 ${t.font.display}`,
+  "@media": {
+    "(max-width: 640px), (max-height: 510px)": { fontSize: t.type.sm },
   },
 });
 export const roll = style({
-  textAlign: "center",
-  display: "flex",
-  flexDirection: "column",
+  display: "inline-flex",
   alignItems: "center",
+  gap: t.space.sm,
   overflowWrap: "anywhere",
   color: t.ink.secondary,
   selectors: {
     '&[data-winner="true"]': { color: t.ink.goldBright },
-    [`${results}[data-compact="true"] &`]: { flexDirection: "row", gap: "6px" },
   },
 });
-export const die = style({
-  width: "min(20dvh, 24vw, 220px)",
-  height: "auto",
-  selectors: {
-    [`${results}[data-compact="true"] &`]: { width: "60px" },
-  },
-});
-export const drop = style({
-  padding: "14px 20px",
-  borderRadius: t.radius.pill,
-  border: `1px dashed ${t.chrome.selectedBorder}`,
+
+export const rollWait = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.sm,
   color: t.ink.secondary,
-  fontSize: t.type.md,
-  selectors: {
-    '&[data-over="true"]': {
-      background: t.chrome.selected,
-      color: t.ink.goldBright,
+  font: `500 ${t.type.md}/1.3 ${t.font.face}`,
+});
+
+export const rollActions = style([
+  progress.actions,
+  {
+    minHeight: "max(44PX, 7dvh)",
+    alignItems: "center",
+    "@media": {
+      [portrait]: {
+        selectors: {
+          '&[data-pod="true"]': {
+            minHeight: "calc(max(88PX,14dvh) + 1.25dvh)",
+          },
+        },
+      },
     },
   },
+]);
+const rolling = `${rollStage}[data-motion=true]`;
+globalStyle(`${rolling} ${throwHint}`, { animation: `${hint} 180ms ${ease} backwards` });
+globalStyle(`${rolling} ${title}`, { animation: `${rise} 320ms ${ease} backwards` });
+globalStyle(`${rolling} ${results}`, { animation: `${rise} 300ms ${ease} 45ms backwards` });
+globalStyle(`${rolling} ${rollActions}`, { animation: `${rise} 280ms ${ease} 80ms backwards` });
+globalStyle(`${rollActions}[data-pod=true] > button`, {
+  width: "min(21.5vw, 36dvh)",
+  paddingInline: t.space.sm,
+  fontSize: `min(2.5dvh,1.6vw,${t.type.hero})`,
+  "@media": {
+    [portrait]: { width: "44vw", fontSize: t.type.md },
+    [short]: { width: "22vw", fontSize: "1.7vw" },
+  },
+});
+export const choiceName = style({
+  overflow: "hidden",
+  whiteSpace: "normal",
+  lineHeight: 1.12,
+  overflowWrap: "anywhere",
+  display: "-webkit-box",
+  WebkitLineClamp: 2,
+  WebkitBoxOrient: "vertical",
 });

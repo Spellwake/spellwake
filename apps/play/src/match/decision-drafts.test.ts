@@ -310,6 +310,14 @@ describe("an attack cost", () => {
     });
     expect(accepted(reply)).toBe(true);
   });
+  test("allows paying one of two Phyrexian symbols with life", () => {
+    const reply = attackCostPayment({ ...domain, whitePhyrexian: "2" },
+      [{ color: "white", amount: 1 }, { color: "red", amount: 2 }], 1);
+    expect(reply?.lifeSymbols).toBe("1");
+    expect(reply?.payment.spend).toEqual([
+      { color: "white", amount: "1" }, { color: "red", amount: "2" },
+    ]);
+  });
   test("pays the white symbol with life when asked", () => {
     const reply = attackCostPayment(domain, [{ color: "red", amount: 2 }], 1);
     expect(reply?.lifeSymbols).toBe("1");

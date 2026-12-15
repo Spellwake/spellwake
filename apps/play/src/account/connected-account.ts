@@ -486,6 +486,7 @@ export function useConnectedPublicProfile(
 
   return {
     status: "ready",
+    accountId: playerId,
     username: summary.data.person.username,
     portrait: portrait ?? (artProfile ? { artUrl: "", crop: CENTRED } : null),
     badge,

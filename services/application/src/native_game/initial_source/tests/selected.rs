@@ -1242,3 +1242,39 @@ fn matching_original_opening_rejects_event_and_results_substitutions_before_comm
         assert_eq!(mock.finish().len(), if corrupt_results { 5 } else { 3 });
     }
 }
+
+#[test]
+#[ignore = "requires the genuine dynamic catalogue and its vocabulary"]
+fn involuntary_employment_treasure_can_be_displayed_after_resolution() {
+    use spellwake_engine::program::{Instruction, ProgramKind};
+
+    let source = source(NativeProgramPool::DynamicCatalog);
+    let (oracle, _) = source
+        .catalogue
+        .iter()
+        .find(|(_, card)| card.name == "Involuntary Employment")
+        .unwrap();
+    let bound = source.registry.resolve(oracle).unwrap();
+    let ProgramKind::Spell(spell) = &bound.program().kind else {
+        panic!("expected sorcery")
+    };
+    let template = spell
+        .body
+        .instructions
+        .iter()
+        .find_map(|instruction| match instruction {
+            Instruction::CreateTokens { creations } => creations.first(),
+            _ => None,
+        })
+        .unwrap();
+    let mut token = template.definition.materialize(&source.vocabulary).unwrap();
+    assert!(source.printed_card(&token).unwrap().is_none());
+    let display = source.token_description(&token).unwrap().unwrap();
+    assert_eq!(display.name, "Treasure Token");
+    assert_eq!(display.type_line, "Token Artifact — Treasure");
+    assert_eq!(display.printed_power, None);
+    assert_eq!(display.printed_toughness, None);
+    assert!(!token.mana.is_empty());
+    token.printed_loyalty = Some(1234.into());
+    assert!(source.token_description(&token).unwrap().is_none());
+}

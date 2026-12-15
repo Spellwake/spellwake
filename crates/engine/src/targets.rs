@@ -135,6 +135,16 @@ impl TargetPlan {
     pub fn targets(&self) -> &[BoundTarget] {
         &self.targets
     }
+    /// CR 115.9b: Returns the sole distinct target if the stack object has at least one target
+    /// instance and every target instance points to that same single object or player.
+    #[must_use]
+    pub(crate) fn sole_distinct_target(&self) -> Option<TargetRef> {
+        let first = self.targets.first()?.choice().target;
+        self.targets
+            .iter()
+            .all(|t| t.choice().target == first)
+            .then_some(first)
+    }
     pub(crate) fn capture(
         world: &impl TargetWorld,
         source: StackEntryId,

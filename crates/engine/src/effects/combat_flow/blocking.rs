@@ -232,25 +232,62 @@ impl EffectWindow {
                 _ => None,
             })
             .collect();
+        let shared_team = self.table_variant.uses_shared_team_turns();
+        let existing_team_blockers_total: usize = if shared_team {
+            combat
+                .blockers()
+                .filter(|b| {
+                    crate::variants::are_teammates(
+                        &self.seat_teams,
+                        actor,
+                        b.combatant().controller(),
+                    )
+                })
+                .count()
+        } else {
+            0
+        };
+        let team_cap_exhausted = (single_blocker && existing_team_blockers_total >= 1)
+            || max_blockers.is_some_and(|cap| existing_team_blockers_total >= cap);
+        let blockers = if team_cap_exhausted {
+            Vec::new()
+        } else {
+            blockers
+        };
         let mut choices: BTreeMap<_, Vec<_>> = BTreeMap::new();
         let mut attackers = Vec::new();
         let defending_creatures = evaluated
             .objects
             .values()
             .filter(|c| {
-                c.zone == ObjectZone::Battlefield && c.controller == Some(actor) && c.is_creature()
+                c.zone == ObjectZone::Battlefield
+                    && c.is_creature()
+                    && c.controller.is_some_and(|ctrl| {
+                        ctrl == actor
+                            || (shared_team
+                                && crate::variants::are_teammates(&self.seat_teams, actor, ctrl))
+                    })
             })
             .count();
         let mut minimums = BTreeMap::new();
         let mut require_at_least_one_block = BTreeSet::new();
         let mut at_most_one_blocker = BTreeSet::new();
-        for attack in combat
-            .attackers()
-            .filter(|attack| attack.defender() == actor)
-        {
+        for attack in combat.attackers().filter(|attack| {
+            attack.defender() == actor
+                || (shared_team
+                    && crate::variants::are_teammates(&self.seat_teams, attack.defender(), actor))
+        }) {
             let id = attack.combatant().object();
             let attacker = evaluated.get(id).ok_or(CombatError::InvalidContext)?;
             attackers.push(id);
+            let existing_on_attacker: usize = if shared_team {
+                combat
+                    .blockers()
+                    .filter(|b| b.attackers().contains(&id))
+                    .count()
+            } else {
+                0
+            };
             use crate::characteristics::BlockingRestriction;
             let mut minimum = if attacker.has_keyword(KeywordAbility::Menace) {
                 2
@@ -268,6 +305,7 @@ impl EffectWindow {
             {
                 minimum = minimum.max(defending_creatures);
             }
+            let remaining_minimum = minimum.saturating_sub(existing_on_attacker).max(1);
             let max_one = attacker
                 .blocking_restrictions
                 .contains(&BlockingRestriction::AtMostOneBlocker)
@@ -276,6 +314,10 @@ impl EffectWindow {
                     .contains(&BlockingRestriction::CannotBeBlockedByMoreThan(1));
             if max_one {
                 at_most_one_blocker.insert(id);
+                if existing_on_attacker >= 1 {
+                    // Already blocked by a teammate; cannot be blocked by another creature.
+                    continue;
+                }
             }
             let mut available = Vec::new();
             for blocker in &blockers {
@@ -287,16 +329,19 @@ impl EffectWindow {
                     available.push(blocker.object);
                 }
             }
-            if minimum > 1 && (single_blocker || max_one || available.len() < minimum) {
+            if remaining_minimum > 1
+                && (single_blocker || max_one || available.len() < remaining_minimum)
+            {
                 continue;
             }
-            if minimum > 1 {
-                minimums.insert(id, minimum);
+            if remaining_minimum > 1 {
+                minimums.insert(id, remaining_minimum);
             }
             let must_be_blocked_by_two = attacker
                 .blocking_restrictions
                 .contains(&BlockingRestriction::MustBeBlockedByTwoOrMore);
             if !available.is_empty()
+                && existing_on_attacker == 0
                 && (attacker
                     .blocking_restrictions
                     .contains(&BlockingRestriction::MustBeBlocked)

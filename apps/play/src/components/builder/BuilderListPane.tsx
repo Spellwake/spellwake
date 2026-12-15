@@ -22,7 +22,7 @@ import {
   RectangleVertical,
   Trash2,
 } from "@spellwake/ui/icons";
-import { EmptyState, SelectMenu, TabBar } from "@spellwake/ui";
+import { EmptyState, RadioGroup, SelectMenu, TabBar } from "@spellwake/ui";
 import { builderCurveExpandedAtom } from "../../atoms/builder-curve";
 import { CardCostPips } from "../CardSearchPane";
 import { BuilderManaCurveDock } from "./BuilderManaCurveDock";
@@ -370,38 +370,18 @@ const MemoDeckHead = memo(function MemoDeckHead({
       />
 
       <div className={s.deckControls}>
-        <div className={s.viewToggle} role="group" aria-label="View mode">
-          {(
-            [
-              ["list", "List", LayoutList],
-              ["cards", "Cards", RectangleVertical],
-            ] as const
-          ).map(([modeValue, label, Icon]) => (
-            <button
-              key={modeValue}
-              type="button"
-              className={s.viewChoice}
-              aria-pressed={view === modeValue}
-              onClick={() => headHandlersRef.current.onViewChange(modeValue)}
-            >
-              {view === modeValue && (
-                <motion.span
-                  layoutId={`${layoutIdPrefix}-view-pill`}
-                  className={s.viewChoicePill}
-                  transition={{
-                    type: "spring",
-                    stiffness: 480,
-                    damping: 36,
-                  }}
-                  aria-hidden="true"
-                />
-              )}
-              <span className={s.viewChoiceInner}>
-                <Icon aria-hidden="true" />
-                <span className={s.viewLabel}>{label}</span>
-              </span>
-            </button>
-          ))}
+        <div className={s.viewToggle}>
+          <RadioGroup
+            treatment="segmented"
+            segmentSize="compact"
+            label="View mode"
+            value={view}
+            onValueChange={(next) => headHandlersRef.current.onViewChange(next)}
+            options={[
+              { value: "list", label: "List", icon: <LayoutList /> },
+              { value: "cards", label: "Cards", icon: <RectangleVertical /> },
+            ]}
+          />
         </div>
 
         {extraFilterControl}
@@ -649,7 +629,7 @@ export function BuilderListPane<T extends BuilderListItem>({
       const target = event.target as HTMLElement | null;
       if (
         target?.closest(
-          '[aria-haspopup="listbox"], [aria-haspopup="menu"], select',
+          '[aria-haspopup="listbox"], [aria-haspopup="menu"], select, input[type="radio"]',
         )
       ) {
         return;

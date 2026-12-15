@@ -55,14 +55,17 @@ mod view_runtime;
 pub use lifecycle::RecoveredNativeGame;
 pub use opening::{NativeOpeningArtifacts, NativeOpeningSource};
 pub use view::{IssuedNativeHumanView, IssuedNativePlayerView};
-pub(crate) use view_runtime::open_commander_game_with_runtime;
 pub use view_runtime::{
-    CommanderWorker, NativeControllerSnapshot, NativeControllerViewOutcome, NativeGameRuntime,
-    NativeProbeOutcome, NativeScreenshotViewOutcome, NativeViewOutcome, ReleaseOpeningWorker,
-    open_commander_game_from_env, open_qualified_game_from_env, probe_candidates_on_scope,
+    CommanderWorker, NativeActingSeat, NativeControllerSnapshot, NativeControllerViewOutcome,
+    NativeGameRuntime, NativeProbeOutcome, NativeScreenshotViewOutcome, NativeViewOutcome,
+    ReleaseOpeningWorker, open_commander_game_from_env, open_qualified_game_from_env,
+    probe_candidates_on_scope,
 };
 pub(crate) use view_runtime::{
     NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead,
+};
+pub(crate) use view_runtime::{
+    OpenGameOutcome, open_commander_game_with_runtime, open_qualified_game_with_runtime,
 };
 
 /// Safe source-reader failure; original transport/codec causes remain private.
@@ -85,7 +88,20 @@ impl fmt::Display for NativeSourceError {
 }
 impl fmt::Debug for NativeSourceError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(self, f)
+        let kind = match &self.0 {
+            Failure::Invalid => "invalid",
+            Failure::Backend(_) => "backend",
+            Failure::Initial(_) => "initial",
+            Failure::Checkpoint(_) => "checkpoint",
+            Failure::View(_) => "view",
+            Failure::Input(_) => "input",
+            Failure::Artifact(_) => "artifact",
+            Failure::Possession(_) => "possession",
+            Failure::Bridge(_) => "bridge",
+        };
+        f.debug_struct("NativeSourceError")
+            .field("kind", &kind)
+            .finish()
     }
 }
 impl Error for NativeSourceError {

@@ -42,11 +42,13 @@ function open(): Studio {
   const scene = new THREE.Scene();
   const environment = light(scene, renderer);
   // Straight on and edge to edge: the image is exactly the wrapper.
+  // The baked wrapper extends slightly past the nominal paper height.
+  const halfHeight = Math.max(PACK.height / 2, 0.90);
   const camera = new THREE.OrthographicCamera(
     -PACK.width / 2,
     PACK.width / 2,
-    PACK.height / 2,
-    -PACK.height / 2,
+    halfHeight,
+    -halfHeight,
     0.1,
     10,
   );

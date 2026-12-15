@@ -18,6 +18,7 @@ export type PrintingChoice = {
   finish: string;
   promoTypes: readonly string[] | null;
   setCode: string | null;
+  layout?: string | null;
   setName: string | null;
   collectorNumber: string | null;
   ownedCopies: number | null;
@@ -174,6 +175,7 @@ export function PrintingPicker({
         return {
           printingId: printing.id,
           faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+          layout: printing.layout ?? null,
           finish: formatPrintingTreatment({
             finish: printing.finish,
             promoTypes,

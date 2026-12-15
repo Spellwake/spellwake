@@ -436,7 +436,7 @@ function buildTexturesFromCpuMaps(
 }
 
 function buildCardTextures(
-  img: HTMLImageElement,
+  img: HTMLImageElement | HTMLCanvasElement,
   maxAnisotropy: number,
   borderColor: CardBorderColor,
   serialNumber: string | null | undefined,
@@ -450,8 +450,8 @@ function buildCardTextures(
       return buildTexturesFromCpuMaps(cached, maxAnisotropy);
     }
   }
-  const srcW = img.naturalWidth || img.width;
-  const srcH = img.naturalHeight || img.height;
+  const srcW = ("naturalWidth" in img && img.naturalWidth) || img.width;
+  const srcH = ("naturalHeight" in img && img.naturalHeight) || img.height;
   const scale = Math.min(1, 520 / Math.max(1, srcH));
   const w = Math.max(64, Math.round(srcW * scale));
   const h = Math.max(90, Math.round(srcH * scale));
@@ -662,6 +662,13 @@ const BORDER_TINT_VEC: Readonly<
   borderless: [0.92, 0.95, 1.0],
 };
 
+export type OriginalFoilFrame = "add-star" | "printed-star" | "custom-star" | null;
+
+function frameIndex(frame: OriginalFoilFrame | undefined) {
+  if (frame === "custom-star") return 3;
+  return frame === "add-star" ? 1 : frame === "printed-star" ? 2 : 0;
+}
+
 function createUniforms() {
   return {
     uCardTex: { value: null as THREE.Texture | null },
@@ -680,6 +687,7 @@ function createUniforms() {
     uPatternKind: { value: 0 },
     uBorderTint: { value: new THREE.Vector3() },
     uHasSerial: { value: 0 },
+    uOriginalFrame: { value: 0 },
     uFrameConfidence: { value: new THREE.Vector2() },
     uFocalPoint: { value: new THREE.Vector2() },
   };
@@ -737,17 +745,85 @@ function loadFinish(finish: FoilFinishId, pattern: PatternFoilKind) {
   );
 }
 
+/** Match print metadata uses the same treatment vocabulary as the card inspector. */
+export type TablePrint = Pick<
+  FoilCardStillOptions,
+  "finish" | "neonColor" | "patternKind" | "borderColor" | "originalFrame"
+>;
+
+// Cards with the same front share the CPU mask calculation and GPU textures
+// while visible. A foil field belongs to the finish, not the face image.
+type TableMaps = { users: number; baked: BakedCardMaps };
+const tablePrints = new WeakMap<THREE.Texture, Map<CardBorderColor, TableMaps>>();
+
+export async function acquireTablePrint(
+  texture: THREE.Texture,
+  print: TablePrint,
+  signal: AbortSignal,
+) {
+  const pattern = print.patternKind ?? "mana_foil";
+  const maps = await loadFinish(print.finish, pattern);
+  if (!maps) throw new Error("Expected a foil printing");
+  try {
+    // The pile may already have changed while the finish was loading.
+    signal.throwIfAborted();
+    const uniforms = createUniforms();
+    uniforms.uOriginalFrame.value = frameIndex(print.originalFrame);
+    bindFinish(uniforms, maps, print.finish, print.neonColor ?? "pink", pattern);
+    // The stage faces +Z. Table cards lie flat with their fronts facing +Y.
+    uniforms.uLight1.value.set(1.5, 2.8, -2.2);
+    uniforms.uLight2.value.set(-2.1, 2.2, -1.4);
+    const border = print.borderColor ?? "black";
+    const variants = tablePrints.get(texture) ?? new Map<CardBorderColor, TableMaps>();
+    let entry = variants.get(border);
+    if (!entry) {
+      const image: unknown = texture.image;
+      if (!(image instanceof HTMLImageElement || image instanceof HTMLCanvasElement)) {
+        throw new Error("Expected a decoded printing image");
+      }
+      entry = {
+        users: 0,
+        baked: buildCardTextures(image, texture.anisotropy, border, null),
+      };
+      variants.set(border, entry);
+      tablePrints.set(texture, variants);
+    }
+    entry.users++;
+    bindCard(uniforms, entry.baked, border);
+    return {
+      uniforms,
+      release() {
+        maps.release();
+        if (--entry.users > 0) return;
+        variants.delete(border);
+        entry.baked.cardTex.dispose();
+        entry.baked.maskTex.dispose();
+        entry.baked.normalTex.dispose();
+      },
+    };
+  } catch (error) {
+    maps.release();
+    throw error;
+  }
+}
+
 export function mountFoilCardStage(
   host: HTMLElement,
   options: {
     url: string;
     finish: FoilFinishId;
+    originalFrame?: OriginalFoilFrame;
     neonColor?: NeonInkColor;
     patternKind?: PatternFoilKind;
     borderColor?: CardBorderColor;
     squareCorners?: boolean;
     serialNumber?: string | null;
     canvasClassName?: string;
+    /**
+     * `"shimmer"` (default) keeps a gentle idle breathing sweep on hero foils;
+     * `"hover-only"` sleeps at 0 FPS once settled and wakes on hover/tilt.
+     */
+    idleMotion?: "shimmer" | "hover-only";
     onReady?: () => void;
   },
 ): FoilCardHandle | null {
@@ -796,6 +872,7 @@ export function mountFoilCardStage(
 
   const geometry = createCardGeometry(Boolean(options.squareCorners));
   const uniforms = createUniforms();
+  uniforms.uOriginalFrame.value = frameIndex(options.originalFrame);
   const material = new THREE.ShaderMaterial({
     vertexShader: FOIL_VERTEX_SHADER,
     fragmentShader: FOIL_FRAGMENT_SHADER,
@@ -817,6 +894,7 @@ export function mountFoilCardStage(
   let settling = false;
   let lastRenderMs = start;
   const IDLE_FOIL_FRAME_INTERVAL_MS = 30;
+  const passiveShimmer = (options.idleMotion ?? "shimmer") === "shimmer";
 
   const renderFrame = (now: number): void => {
     if (disposed || !baked || !compiled || !finishReady) return;
@@ -824,8 +902,9 @@ export function mountFoilCardStage(
     lastRenderMs = now;
     const t = (now - start) * 0.001;
     const isNonfoil = !maps;
-    const idleX = reducedMotion || isNonfoil ? 0 : Math.sin(t * 0.85) * 0.14;
-    const idleY = reducedMotion || isNonfoil ? 0 : Math.cos(t * 0.65) * 0.22;
+    const allowIdleOscillation = !reducedMotion && !isNonfoil && passiveShimmer;
+    const idleX = allowIdleOscillation ? Math.sin(t * 0.85) * 0.14 : 0;
+    const idleY = allowIdleOscillation ? Math.cos(t * 0.65) * 0.22 : 0;
     const desiredX = hovering ? targetX : idleX;
     const desiredY = hovering ? targetY : idleY;
 
@@ -835,7 +914,8 @@ export function mountFoilCardStage(
     curY += (desiredY - curY) * damp;
 
     if (
-      isNonfoil &&
+      !allowIdleOscillation &&
+      !hovering &&
       Math.abs(desiredX - curX) < 0.0015 &&
       Math.abs(desiredY - curY) < 0.0015
     ) {
@@ -848,10 +928,9 @@ export function mountFoilCardStage(
     mesh.rotation.y = curY * 0.28;
     uniforms.uTiltX.value = curX;
     uniforms.uTiltY.value = curY;
-    const sweep =
-      reducedMotion || isNonfoil
-        ? curY * 1.2 + 0.2
-        : curY * 1.2 + Math.sin(t * 0.7) * 0.35;
+    const sweep = allowIdleOscillation
+      ? curY * 1.2 + Math.sin(t * 0.7) * 0.35
+      : curY * 1.2 + 0.2;
     uniforms.uLight1.value.set(
       Math.sin(sweep * 1.1) * 2.2 + 0.8,
       2.1 + curX * 1.2,
@@ -863,7 +942,9 @@ export function mountFoilCardStage(
       displayCanvas,
       curWidth,
       curHeight,
-      dpr,
+      // Small opening-hand and fan cards scale up on hover. Preserve fine ink
+      // and glints during that transform, bounded by the existing 2x ceiling.
+      Math.min(2, Math.max(dpr, 512 / curWidth)),
       1.0,
     );
   };
@@ -880,7 +961,7 @@ export function mountFoilCardStage(
       finishReady &&
       hasNotifiedReady &&
       !reducedMotion &&
-      (maps !== null || settling),
+      ((passiveShimmer && maps !== null) || hovering || settling),
     render: (_renderer, now) => {
       if (maps && !hovering && now - lastRenderMs < IDLE_FOIL_FRAME_INTERVAL_MS)
         return;
@@ -905,7 +986,6 @@ export function mountFoilCardStage(
   }
 
   // Wait for the scan, material and parallel shader compilation in any order.
-  // A failed field download leaves a usable paper card.
   const present = () => {
     if (!baked || !compiled || !finishReady || disposed) return;
     settling = true;
@@ -933,8 +1013,18 @@ export function mountFoilCardStage(
     maps?.release();
     maps = null;
     bindFinish(uniforms, null, currentFinish, currentNeon, currentPattern);
-    const request = loadFinish(currentFinish, currentPattern);
-    const next = request ? await request.catch(() => null) : null;
+    let next: FoilMaps | null;
+    try {
+      next = await loadFinish(currentFinish, currentPattern);
+    } catch (error) {
+      if (!disposed && gen === finishGen) {
+        // Never report a paper render as a finished foil or leave a previous
+        // printing visible after switching finishes.
+        displayCanvas.getContext("2d")?.clearRect(0, 0, displayCanvas.width, displayCanvas.height);
+        console.error("Could not load foil", currentFinish, error);
+      }
+      return;
+    }
     if (disposed || gen !== finishGen) {
       next?.release();
       return;
@@ -995,8 +1085,8 @@ export function mountFoilCardStage(
           cacheKey,
         );
         applyBakedMaps(nextBaked);
-      } catch {
-        // Cross-origin canvas read blocked; caller keeps CSS fallback visible.
+      } catch (error) {
+        console.error("Could not prepare foil textures", error);
       }
     };
     img.src = nextUrl;
@@ -1062,8 +1152,11 @@ export function mountFoilCardStage(
 }
 
 export type FoilCardStillOptions = {
+  /** Uncached, full-resolution studio PNG. */
+  printSize?: boolean;
   url: string;
   finish: FoilFinishId;
+  originalFrame?: OriginalFoilFrame;
   neonColor?: NeonInkColor;
   patternKind?: PatternFoilKind;
   borderColor?: CardBorderColor;
@@ -1176,7 +1269,9 @@ function loadImageCors(url: string): Promise<HTMLImageElement | null> {
 function stillCacheKey(options: FoilCardStillOptions): string {
   return [
     options.url,
+    options.printSize ? "print" : "preview",
     options.finish,
+    options.originalFrame ?? "",
     options.neonColor ?? "",
     options.patternKind ?? "",
     options.borderColor ?? "black",
@@ -1236,13 +1331,16 @@ export function renderFoilCardStill(
               ctx.renderer.capabilities.getMaxAnisotropy(),
               border,
               options.serialNumber,
-              cpuCacheKey,
+              options.printSize ? undefined : cpuCacheKey,
             );
             bindCard(ctx.uniforms, baked, border, options.serialNumber);
+            ctx.uniforms.uOriginalFrame.value = frameIndex(options.originalFrame);
             bindFinish(ctx.uniforms, maps, options.finish, neon, pattern);
             ctx.roundMesh.visible = !options.squareCorners;
             ctx.squareMesh.visible = Boolean(options.squareCorners);
-            const vp = sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
+            const vp = options.printSize
+              ? sharedWebGLStudio.prepareViewport(1062, 1482)
+              : sharedWebGLStudio.prepareViewport(STILL_W, STILL_H);
             if (!vp) {
               resolve(null);
               return;
@@ -1258,6 +1356,10 @@ export function renderFoilCardStill(
             );
             if (!dataUrl) {
               resolve(null);
+              return;
+            }
+            if (options.printSize) {
+              resolve(dataUrl);
               return;
             }
             if (stillCache.size >= STILL_CACHE_MAX) {

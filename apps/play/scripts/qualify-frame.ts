@@ -1090,8 +1090,6 @@ const cases: Case[] = [
   },
 ];
 
-const library = (_decks: Decks): string | null => null;
-
 type Finding = { check: string; detail: string };
 
 /** Measurements taken inside the page. Kept free of closures so it can be serialised. */
@@ -1328,7 +1326,7 @@ function inspect({
 }
 
 async function run(browser: Browser, test: Case): Promise<Finding[]> {
-  const { viewport, art, decks, state } = test;
+  const { viewport, art, state } = test;
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
     deviceScaleFactor: viewport.touch && viewport.width < 600 ? 2 : 1,
@@ -1380,11 +1378,6 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       }),
     );
   }, basePath);
-  const saved = library(decks);
-  if (saved !== null)
-    await page.addInitScript((value: string) => {
-      window.localStorage.setItem("spellwake:decks:demo:v1:collection", value);
-    }, saved);
   if (state === "reduced-transparency") {
     const session = await context.newCDPSession(page);
     await session.send("Emulation.setEmulatedMedia", {
@@ -1529,15 +1522,11 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     await page.waitForTimeout(900);
   }
   if (state === "match-attack") {
-    await page
-      .getByRole("button", { name: "Goblin Guide", exact: true })
-      .click();
-    await page.getByRole("button", { name: "View Alex’s board" }).click();
-    // The assignment must have been made: Attack is offered only then.
-    await page
-      .getByRole("button", { name: "Attack", exact: true })
-      .and(page.locator(":enabled"))
-      .waitFor();
+    for (const name of ["Goblin Guide", "Goblin Chieftain", "Mogg War Marshal"])
+      await page.getByRole("button", { name, exact: true }).click();
+    await page.getByRole("button", { name: /^Target Alex,/ }).click();
+    await expect(page.getByRole("button", { name: "3 Attackers", exact: true })).toBeEnabled();
+    await expect(page.locator('path[marker-end="url(#combat-head-copper)"]')).toHaveCount(3);
     await page.waitForTimeout(1100);
   }
   if (state === "match-block") {
@@ -1556,7 +1545,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
         .click();
       // The link must have been made: Block is offered only then.
       await page
-        .getByRole("button", { name: "Block", exact: true })
+        .getByRole("button", { name: "1 Blocker", exact: true })
         .and(page.locator(":enabled"))
         .waitFor();
     }
@@ -1572,37 +1561,32 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       .and(page.locator(":enabled"));
     // The suggested split is complete, so Confirm is offered at once.
     await confirm.waitFor();
-    // The targets are on Alex's board (Morgan's for the second source).
+    // All recipients must be editable without navigating to another board.
+    await expect(page.getByRole("group", { name: /^Damage to / })).toHaveCount(2);
     if (state === "match-damage-two") {
       await page
         .getByRole("button", { name: /^Goblin Guide, 2 of 2 assigned$/ })
         .click();
-      await page.getByRole("button", { name: "View Morgan’s board" }).click();
-    } else {
-      await page.getByRole("button", { name: "View Alex’s board" }).click();
     }
-    await page.locator('[data-match-table="seat"]').waitFor();
-    await page.waitForTimeout(900);
     const amount = (name: string) =>
       page
-        .getByRole("group", { name: `Damage to ${name}`, exact: true })
-        .getByRole("status");
+        .getByRole("group", { name: `Damage to ${name}`, exact: true });
     if (state === "match-damage") {
       await page
-        .getByRole("button", { name: "More damage to Goblin Matron" })
+        .getByRole("button", { name: "Increase Damage to Goblin Matron" })
         .click();
       await expectText(amount("Krenko, Mob Boss"), "3");
       await expectText(amount("Goblin Matron"), "1");
       // Taking a point away leaves it unassigned, and Confirm waits.
       await page
-        .getByRole("button", { name: "Less damage to Goblin Matron" })
+        .getByRole("button", { name: "Decrease Damage to Goblin Matron" })
         .click();
       await page
         .getByRole("button", { name: "Confirm", exact: true })
         .and(page.locator(":disabled"))
         .waitFor();
       await page
-        .getByRole("button", { name: "More damage to Goblin Matron" })
+        .getByRole("button", { name: "Increase Damage to Goblin Matron" })
         .click();
       await confirm.click();
       // Accepted: the controls leave the table.
@@ -1613,7 +1597,7 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     }
     if (state === "match-damage-two") {
       await page
-        .getByRole("button", { name: "More damage to Legion Loyalist" })
+        .getByRole("button", { name: "Increase Damage to Legion Loyalist" })
         .click();
       await expectText(amount("Goblin Piledriver"), "1");
       await expectText(amount("Legion Loyalist"), "1");
@@ -1624,11 +1608,11 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       await expectText(amount("Alex"), "5");
       // Lethal damage stays on the blocker: nothing more can go to the player.
       await page
-        .getByRole("button", { name: "More damage to Alex" })
+        .getByRole("button", { name: "Increase Damage to Alex" })
         .and(page.locator(":disabled"))
         .waitFor();
       await page
-        .getByRole("button", { name: "More damage to Goblin Matron" })
+        .getByRole("button", { name: "Increase Damage to Goblin Matron" })
         .click();
       await expectText(amount("Alex"), "4");
     }
@@ -1731,55 +1715,39 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       // A deck this table cannot read offers the next game only.
       await expect(open).toHaveCount(0);
       await band.getByRole("button", { name: "Next game" }).waitFor();
+    } else if (kind === "slow") {
+      await band.getByText("Reading match deck…").waitFor();
+      await expect(open).toHaveCount(0);
     } else {
       await open.click();
       const dialog = page.getByRole("dialog", { name: "Sideboard" });
-      await dialog.waitFor();
-      const use = dialog.getByRole("button", { name: "Use this deck" });
-      if (kind === "slow") {
-        await dialog.getByText("Reading your deck…").waitFor();
+      const use = dialog.getByRole("button", { name: "Submit deck" });
+      const out = dialog.getByRole("button", { name: /^(Decrease|Remove) Shock$/ });
+      const into = dialog.getByRole("button", { name: "Move one Pyroclasm to Main" });
+      const swap = async () => {
+        await out.click();
         await expect(use).toBeDisabled();
-      } else {
-        const main = dialog.getByRole("region", { name: "Main deck" });
-        const side = dialog.getByRole("region", { name: "Sideboard" });
-        await main.getByText("60", { exact: true }).waitFor();
-        await side.getByText("15", { exact: true }).waitFor();
-        // One out: the main deck falls below where it began, so it cannot be used.
-        await main
-          .getByRole("button", { name: "Move one Shock to the sideboard" })
-          .click();
-        await dialog
-          .getByText("Keep at least 60 cards in your main deck.")
-          .waitFor();
-        await expect(use).toBeDisabled();
-        // One in for it: a sideboarded deck of the same size.
-        await side
-          .getByRole("button", { name: "Move one Pyroclasm to the main deck" })
-          .click();
-        await expect(use).toBeEnabled();
-        await side.getByText("Shock", { exact: true }).waitFor();
-        await main.getByText("Pyroclasm", { exact: true }).waitFor();
-        // Reset puts every card back where it was.
-        await dialog.getByRole("button", { name: "Reset" }).click();
-        await expect(main.getByText("Pyroclasm", { exact: true })).toHaveCount(
-          0,
-        );
-        await main
-          .getByRole("button", { name: "Move one Shock to the sideboard" })
-          .click();
-        await side
-          .getByRole("button", { name: "Move one Pyroclasm to the main deck" })
-          .click();
-        await use.click();
-        if (kind === "refused") {
-          await dialog
-            .getByText("Couldn’t save your sideboard. Try again.")
-            .waitFor();
-        } else {
-          // Taken: the next game waits on the others.
-          await dialog.waitFor({ state: "detached" });
-          await page.getByText("Waiting for the next game…").waitFor();
+        if (!await into.isVisible()) {
+          await dialog.getByRole("button", { name: "Sideboard", exact: true }).last().click();
         }
+        await into.click();
+        await expect(use).toBeEnabled();
+      };
+      await swap();
+      await dialog.getByRole("button", { name: "Reset" }).click();
+      if (!await out.isVisible()) {
+        await dialog.getByRole("button", { name: "Deck", exact: true }).click();
+      }
+      await swap();
+      await use.click();
+      if (kind === "refused") {
+        await dialog
+          .getByText("Couldn’t save your sideboard. Try again.")
+          .waitFor();
+      } else {
+        // Taken: the next game waits on the others.
+        await dialog.waitFor({ state: "detached" });
+        await page.getByText("Waiting for the next game…").waitFor();
       }
     }
     await page.waitForTimeout(900);
@@ -2184,47 +2152,47 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
     state === "match-divide-adjust" ||
     state === "match-divide-cast"
   ) {
-    await pressHandCard(page, "Arc Lightning");
-    const prompt = page.locator('[data-cast-prompt="target"]');
+    await page.getByRole("button", { name: "Arc Lightning, in your hand" }).press("Enter");
+    const cast = page.getByRole("button", { name: "Cast", exact: true });
+    const prompt = page.getByText(/^Divide 3 damage · /);
+    await cast.or(prompt).first().waitFor();
+    if (await cast.isVisible()) await cast.click();
     const confirm = page.getByRole("button", { name: "Confirm", exact: true });
     const creature = (name: string) =>
       page.getByRole("button", { name, exact: true });
     const amount = (name: string) =>
       page
-        .getByRole("group", { name: `Damage to ${name}`, exact: true })
-        .getByRole("status");
+        .getByRole("group", { name: `Damage to ${name}`, exact: true });
     await expectText(prompt, "Divide 3 damage · 0/3");
     await page.locator('[data-cast-source="Arc Lightning"]').waitFor();
-    await expect(confirm).toBeDisabled();
-    // The first target takes everything; the next takes one from it.
+    await expect(confirm).toHaveCount(0);
+    // Every new recipient starts with one point.
     await creature("Goblin Guide").click();
-    await expectText(amount("Goblin Guide"), "3");
-    await expectText(prompt, "Divide 3 damage · 3/3");
+    await expectText(amount("Goblin Guide"), "1");
+    await expectText(prompt, "Divide 3 damage · 1/3");
     if (state === "match-divide") {
       await creature("Goblin Chieftain").click();
-      await expectText(amount("Goblin Guide"), "2");
+      await expectText(amount("Goblin Guide"), "1");
       await expectText(amount("Goblin Chieftain"), "1");
-      await page.getByRole("button", { name: "Target Alex" }).click();
+      await page.getByRole("button", { name: /^Target Alex,/ }).click();
       await expectText(amount("Goblin Guide"), "1");
       await expectText(amount("Alex"), "1");
-      // Three is the most: nobody else is offered.
-      await expect(page.getByRole("button", { name: /^Target / })).toHaveCount(
-        0,
-      );
+      await expectText(prompt, "Divide 3 damage · 3/3");
+      await expect(page.getByRole("button", { name: /^Target Morgan,/ })).toHaveCount(0);
       await expect(confirm).toBeEnabled();
     }
     if (state === "match-divide-adjust") {
       await creature("Goblin Chieftain").click();
       await page
-        .getByRole("button", { name: "More damage to Goblin Chieftain" })
+        .getByRole("button", { name: "Increase Damage to Goblin Chieftain" })
         .click();
       await expectText(amount("Goblin Guide"), "1");
       await expectText(amount("Goblin Chieftain"), "2");
       await page
-        .getByRole("button", { name: "Less damage to Goblin Chieftain" })
+        .getByRole("button", { name: "Decrease Damage to Goblin Chieftain" })
         .click();
       await expectText(prompt, "Divide 3 damage · 2/3");
-      await expect(confirm).toBeDisabled();
+      await expect(confirm).toHaveCount(0);
       // Pressing a chosen target removes it and leaves the other as it was.
       await creature("Goblin Guide").click();
       await expect(amount("Goblin Guide")).toHaveCount(0);
@@ -2232,7 +2200,8 @@ async function run(browser: Browser, test: Case): Promise<Finding[]> {
       await expectText(prompt, "Divide 3 damage · 1/3");
     }
     if (state === "match-divide-cast") {
-      await page.getByRole("button", { name: "Target Alex" }).click();
+      await page.getByRole("button", { name: "Increase Damage to Goblin Guide" }).click();
+      await page.getByRole("button", { name: /^Target Alex,/ }).click();
       await expectText(amount("Alex"), "1");
       await confirm.click();
       await prompt.waitFor({ state: "detached" });

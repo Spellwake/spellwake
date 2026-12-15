@@ -1,4 +1,5 @@
 import {
+  useContext,
   useEffect,
   useMemo,
   useLayoutEffect,
@@ -6,6 +7,13 @@ import {
   useState,
   type ReactElement,
 } from "react";
+import {
+  GlobalUtilities,
+  GlobalUtilityCluster,
+} from "../../components/shell/GlobalUtilityCluster";
+import { publicLineup } from "../../match/table-lineup";
+import { blocksReadiness } from "./lobby-countdown";
+import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
 import { LobbyLineup } from "./LobbyLineup";
 import { LobbyAllowance } from "./LobbyAllowance";
 import { canUseAdvanced, canUseBasic, hasIncomingMessage } from "./table-lineup";
@@ -14,8 +22,6 @@ import { TableInviteDialog } from "./TableInviteDialog";
 import { TableDeckPicker } from "./TableDeckPicker";
 import { parseAsString, useQueryState } from "nuqs";
 import {
-  ArrowRight,
-  Check,
   ChevronLeft,
   ChevronDown,
   Users,
@@ -76,6 +82,7 @@ import {
   MessageConversation,
   type ConversationMessage,
 } from "../messages/MessageThread";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
 import { SealedProductStill } from "../packs/SealedProductStill";
 import { CoinPayoutRowsView, medalForRank } from "./PrizeBreakdown";
 import * as prizeCss from "./prize-breakdown.css";
@@ -112,12 +119,11 @@ function LobbyStartCountdownLabel({
   const remainingSec = Math.ceil((countdownEndMs - nowMs) / 1000);
   return (
     <span
-      className={s.footerSummary}
-      data-counting="true"
+      className={c.countdown}
       role="status"
       aria-live="polite"
     >
-      {remainingSec > 0 ? `Starting in ${remainingSec}s…` : "Starting…"}
+      {remainingSec > 0 ? `Starting in ${remainingSec}` : "Starting…"}
     </span>
   );
 }
@@ -148,9 +154,8 @@ function LobbyStartCountdownBar({
   );
 }
 
-const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 const DECK_BOX_ARTWORK_URL = import.meta.env.BASE_URL;
-const CUBE_MODEL_URL = `${import.meta.env.BASE_URL}models/cube_fatpack_box.glb`;
 
 export interface LobbyDeckOption {
   id: string;
@@ -222,6 +227,10 @@ export function TableLobbyView({
   formatName,
   ownDecks,
   busyAction,
+  lobbyIssue,
+  launchFailed = false,
+  preferredDeckId,
+  findingDeck = false,
   sendingMessage,
   quota,
   checkingQuota,
@@ -229,8 +238,7 @@ export function TableLobbyView({
   onUpdateVisibility,
   onSelectDeck,
   onToggleReady,
-  onTriggerCountdown,
-  onCancelCountdown,
+  readyIntent,
   onStart,
   onLeave,
   onCancel,
@@ -250,6 +258,10 @@ export function TableLobbyView({
   formatName: string | null;
   ownDecks: readonly LobbyDeckOption[];
   busyAction: string | null;
+  lobbyIssue?: string | null;
+  launchFailed?: boolean;
+  preferredDeckId?: string | null;
+  findingDeck?: boolean;
   sendingMessage: boolean;
   quota: AiQuotaStatus | null;
   checkingQuota: boolean;
@@ -257,8 +269,7 @@ export function TableLobbyView({
   onUpdateVisibility: (visibility: EventVisibility) => void;
   onSelectDeck: (deckRevisionId: string | null) => void;
   onToggleReady: (nextReady: boolean) => void;
-  onTriggerCountdown: () => void;
-  onCancelCountdown: () => void;
+  readyIntent: boolean | null;
   onStart: () => void;
   onLeave: () => void;
   onCancel: () => void;
@@ -278,6 +289,7 @@ export function TableLobbyView({
 }): ReactElement {
   const isHost = table.isHost;
   const isSystemFlight = table.origin !== "player";
+  const hasGlobalUtilities = useContext(GlobalUtilities) !== null;
   const isConstructed = table.cardSource === "constructed";
   const isCube =
     table.cardSource === "cube_draft" || table.cardSource === "cube_sealed";
@@ -419,6 +431,11 @@ export function TableLobbyView({
     card: CardZoomCard;
     origin: CardZoomOrigin;
   } | null>(null);
+  const [reportTarget, setReportTarget] = useState<{
+    accountId: string;
+    username: string;
+    surface: "lobby_seat" | "lobby_chat";
+  } | null>(null);
   const [zoomedSealed, setZoomedSealed] = useState<{
     setCode: string;
     setName: string;
@@ -437,6 +454,8 @@ export function TableLobbyView({
     : null;
   const [expiredDeadline, setExpiredDeadline] = useState<number | null>(null);
   const isCountingDown =
+    !isSystemFlight &&
+    readyIntent !== false &&
     table.state === "lobby" &&
     countdownEndMs !== null &&
     Number.isFinite(countdownEndMs);
@@ -444,7 +463,7 @@ export function TableLobbyView({
     busyAction === "start" ||
     (table.state === "running" &&
       table.tournamentStructure === "single_match") ||
-    (isCountingDown && expiredDeadline === countdownEndMs);
+    (isHost && isCountingDown && expiredDeadline === countdownEndMs);
 
   // Fire start automatically when the 5s server countdown reaches 0 (host triggers once per countdown).
   useEffect(() => {
@@ -452,10 +471,11 @@ export function TableLobbyView({
       autoStartedForEndMsRef.current = null;
       return;
     }
-    if (autoStartedForEndMsRef.current === countdownEndMs) {
+    if (busyAction || autoStartedForEndMsRef.current === countdownEndMs) {
       return;
     }
-    const delayMs = Math.max(0, countdownEndMs - Date.now());
+    // PostgreSQL timestamps have finer precision than the JS millisecond clock.
+    const delayMs = Math.max(0, countdownEndMs + 1 - Date.now());
     const timer = window.setTimeout(() => {
       setExpiredDeadline(countdownEndMs);
       if (!isHost || autoStartedForEndMsRef.current === countdownEndMs) return;
@@ -463,7 +483,7 @@ export function TableLobbyView({
       onStartRef.current();
     }, delayMs);
     return () => window.clearTimeout(timer);
-  }, [countdownEndMs, isCountingDown, isHost, table.state]);
+  }, [busyAction, countdownEndMs, isCountingDown, isHost, table.state]);
 
   useEffect(() => {
     if (
@@ -576,6 +596,8 @@ export function TableLobbyView({
     table.hostUsername,
   ]);
 
+  const retrying = table.state === "running" && launching && !table.activeMatchId;
+  const cancelTable = isHost && !retrying;
   const locked =
     Boolean(busyAction) ||
     isCountingDown ||
@@ -584,22 +606,31 @@ export function TableLobbyView({
 
   const selectedDeckRevId = selfParticipant?.deckRevisionId ?? "";
 
-  // Auto-select first valid eligible deck once on mount if seated in Constructed with none selected.
+  // A deck chosen on the shelf can arrive on a later library page.
+  // If all pages have finished loading and the preferred deck is ineligible
+  // (for example, invalid or a different format), fall back to the first valid deck.
+  const preferredMatch = preferredDeckId
+    ? eligibleDecks.find((d) => d.id === preferredDeckId && !d.hasIssues)
+    : undefined;
+  const initialDeck =
+    preferredMatch ??
+    (!preferredDeckId || !findingDeck
+      ? eligibleDecks.find((d) => !d.hasIssues)
+      : undefined);
   const autoPickedDeckRef = useRef(false);
   useEffect(() => {
-    const firstValid = eligibleDecks.find((d) => !d.hasIssues);
     if (
       !locked &&
       !autoPickedDeckRef.current &&
       isConstructed &&
       selfParticipant &&
       !selfParticipant.deckRevisionId &&
-      firstValid
+      initialDeck
     ) {
       autoPickedDeckRef.current = true;
-      onSelectDeck(firstValid.revisionId);
+      onSelectDeck(initialDeck.revisionId);
     }
-  }, [eligibleDecks, isConstructed, locked, onSelectDeck, selfParticipant]);
+  }, [initialDeck, isConstructed, locked, onSelectDeck, selfParticipant]);
 
   const lentCountByParticipant = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -628,40 +659,16 @@ export function TableLobbyView({
       )
     : participants.length;
   const openSeats = Math.max(0, table.targetSeats - filledCount);
-  const minSeatsRequired = Math.max(2, table.minSeats);
-  const readyCount = participants.filter(
-    (p) => p.controllerKind === "ai" || Boolean(p.isReady),
-  ).length;
-  const unreadyCount = Math.max(0, filledCount - readyCount);
-  const allSeatedReady =
-    filledCount > 0 && (blind ? table.allReady === true : unreadyCount === 0);
-  const hasMinPlayers = filledCount >= minSeatsRequired;
-  const selfIsReady = Boolean(selfParticipant?.isReady);
+  const selfIsReady = readyIntent ?? Boolean(selfParticipant?.isReady);
+  const readinessBlocked = blocksReadiness(busyAction);
+  const autoDeck = !selectedDeckRevId && selfParticipant && (!autoPickedDeckRef.current || busyAction === "deck")
+    ? initialDeck : null;
+  const selectingDeck = !selectedDeckRevId && (findingDeck || Boolean(autoDeck));
+  const selectedDeck = autoDeck ?? eligibleDecks.find((d) => d.revisionId === selectedDeckRevId);
   const canReadySelf = Boolean(
-    selfParticipant && (!isConstructed || Boolean(selectedDeckRevId)),
+    selfParticipant &&
+    (!isConstructed || (selectedDeckRevId && !selectedDeck?.hasIssues)),
   );
-  const canStartNow =
-    isHost &&
-    !isSystemFlight &&
-    !busyAction &&
-    !(
-      showBots &&
-      quota?.remainingToday === 0 &&
-      participants.some(
-        (p) => p.controllerKind === "ai" && p.aiTier === "advanced",
-      )
-    ) &&
-    !(
-      showBots &&
-      !basicAvailable &&
-      participants.some(
-        (p) => p.controllerKind === "ai" && p.aiTier !== "advanced",
-      )
-    ) &&
-    hasMinPlayers &&
-    allSeatedReady &&
-    table.state === "lobby";
-
   const startsMs = table.startsAt ? Date.parse(table.startsAt) : null;
   const expiresMs = lobbyExpiryMs(table);
   const prizePoolCoins = totalPrizePoolCoins(table);
@@ -738,6 +745,14 @@ export function TableLobbyView({
         dividerBefore: true,
       });
     }
+    // Only human seats can be reported; never expose report actions for AI bots or self.
+    if (!isSelf && p.controllerKind !== "ai" && p.accountId) {
+      cmds.push({
+        id: "report",
+        label: "Report player",
+        dividerBefore: !isHost,
+      });
+    }
     return cmds;
   }
 
@@ -757,9 +772,7 @@ export function TableLobbyView({
   ]
     .filter(Boolean)
     .join(" · ");
-  const selectedDeck = eligibleDecks.find(
-    (d) => d.revisionId === selectedDeckRevId,
-  );
+
   const shortRules =
     isConstructed &&
     !hasPrizes &&
@@ -770,9 +783,22 @@ export function TableLobbyView({
   const waitingForDraft = isSystemFlight && !isConstructed;
   const visibilityContent = (
     <>
-      <Users size={18} />
-      {visibilityLabel(table.visibility)}
-      {isHost && <ChevronDown size={13} />}
+      <span className={c.visibilityLabel}>
+        {VISIBILITY_OPTIONS.map((o) => {
+          const active = o.value === table.visibility;
+          return (
+            <span
+              key={o.value}
+              className={c.visibilityText}
+              data-hidden={!active ? "true" : undefined}
+              aria-hidden={!active || undefined}
+            >
+              {o.label}
+            </span>
+          );
+        })}
+      </span>
+      {isHost && <ChevronDown size={13} aria-hidden="true" />}
     </>
   );
 
@@ -832,9 +858,13 @@ export function TableLobbyView({
       const byKey = new Map<string, (typeof rawEntries)[number]>();
       for (const entry of table.packMix) {
         const key = entry.sealedProductId || `${entry.setCode}:${entry.title}`;
+        const podQty =
+          entry.perPlayerQuantity != null
+            ? Math.max(1, entry.perPlayerQuantity) * seats
+            : Math.max(1, entry.quantity);
         const existing = byKey.get(key);
         if (existing) {
-          existing.podQuantity += Math.max(1, entry.quantity);
+          existing.podQuantity += podQty;
         } else {
           const { line, model } = resolveModel(
             entry.title,
@@ -846,7 +876,7 @@ export function TableLobbyView({
             setCode: entry.setCode,
             setName: entry.setName ?? entry.title,
             title: entry.title,
-            podQuantity: Math.max(1, entry.quantity),
+            podQuantity: podQty,
             productLine: line,
             modelKind: model,
           };
@@ -955,8 +985,23 @@ export function TableLobbyView({
   const lendable = ownDecks.filter(
     (d) => !table.formatId || d.formatId === table.formatId,
   );
-  const onlyDeck = lendable.length === 1 ? lendable[0] : undefined;
   const roomLabel = isLargeTournament ? "Event" : "Table";
+  if (
+    table.tournamentStructure === "single_match" &&
+    selfAccountId &&
+    !blind &&
+    !launchFailed &&
+    // After a reload the host may be the only actor who can resume an
+    // interrupted opening. Never cover that action with an idle loader.
+    (busyAction === "start" || table.activeMatchId || (!isHost && table.state === "running"))
+  ) {
+    return (
+      <MatchLoadingScreen
+        lineup={publicLineup(table.title, selfAccountId, participants)}
+        subtitle="Starting game"
+      />
+    );
+  }
   const rulesTitle = hasPrizes ? "Rules & Prizes" : "Rules";
   return (
     <section className={c.page} aria-label={table.title} data-open={!!sideTab}>
@@ -969,7 +1014,7 @@ export function TableLobbyView({
               onClick={() => setConfirmExit(true)}
             >
               <ChevronLeft size={16} />
-              {isHost ? "Cancel" : "Leave"}
+              {cancelTable ? "Cancel" : "Leave"}
             </button>
             <i className={c.divider} />
           </>
@@ -1008,7 +1053,45 @@ export function TableLobbyView({
             )}
           {!isSystemFlight &&
             !assigned &&
-            (isHost ? (
+            (isHost && table.state === "lobby" ? (
+              <div className={c.accessSplit}>
+                <ActionMenu
+                  label="Table visibility"
+                  disabled={locked}
+                  trigger={
+                    <button
+                      type="button"
+                      className={c.accessSplitPart}
+                      aria-label={
+                        "Table visibility, " + visibilityLabel(table.visibility)
+                      }
+                    >
+                      {visibilityContent}
+                    </button>
+                  }
+                  commands={VISIBILITY_OPTIONS.map((o) => ({
+                    id: o.value,
+                    label: o.label,
+                    current: table.visibility === o.value,
+                  }))}
+                  onCommand={(id) => {
+                    const opt = VISIBILITY_OPTIONS.find((o) => o.value === id);
+                    if (opt && opt.value !== table.visibility)
+                      onUpdateVisibility(opt.value);
+                  }}
+                />
+                <span className={c.accessSplitSeam} aria-hidden="true" />
+                <button
+                  type="button"
+                  className={c.accessSplitPart}
+                  disabled={locked}
+                  onClick={() => setInviteOpen(true)}
+                >
+                  <UserPlus size={16} aria-hidden="true" />
+                  <span>Invite</span>
+                </button>
+              </div>
+            ) : isHost ? (
               <ActionMenu
                 label="Table visibility"
                 disabled={locked}
@@ -1054,15 +1137,10 @@ export function TableLobbyView({
               </ActionButton>
             )
           )}
-          {isHost && !assigned && !isSystemFlight && table.state === "lobby" && (
-            <ActionButton
-              treatment="form"
-              icon={<UserPlus size={17} />}
-              disabled={locked}
-              onClick={() => setInviteOpen(true)}
-            >
-              Invite
-            </ActionButton>
+          {hasGlobalUtilities && (
+            <div className={c.utilities}>
+              <GlobalUtilityCluster />
+            </div>
           )}
         </div>
       </header>
@@ -1075,6 +1153,7 @@ export function TableLobbyView({
         teamMode={isTeamMode}
         compact={compact}
         locked={locked}
+        selectingDeck={selectingDeck}
         allowLoanRetry={table.state === "running" && launching && !busyAction}
         canAdd={showBots && (!blind || table.allReady !== undefined)}
         advanced={advanced}
@@ -1092,6 +1171,13 @@ export function TableLobbyView({
           else if (id === "toggle-bot-tier")
             onSetBotTier(p, p.aiTier === "advanced" ? "normal" : "advanced");
           else if (id === "kick") onKickParticipant(p.id);
+          else if (id === "report" && p.controllerKind !== "ai" && p.accountId) {
+            setReportTarget({
+              accountId: p.accountId,
+              username: p.username,
+              surface: "lobby_seat",
+            });
+          }
         }}
       />
       {showBots && (
@@ -1102,6 +1188,7 @@ export function TableLobbyView({
         />
       )}
       <div className={c.dock}>
+        {lobbyIssue && <span role="alert" className={c.issue}>{lobbyIssue}</span>}
         {(table.hostIsSpectator && isHost) ||
         (!selfParticipant && isConstructed) ? (
           <div className={s.loadoutLeft}>
@@ -1113,7 +1200,10 @@ export function TableLobbyView({
           </div>
         ) : isConstructed ? (
           <div className={s.loadoutLeft}>
-            <div className={c.deck}>
+            <div
+              className={c.deck}
+              data-empty={!selectedDeck ? "true" : undefined}
+            >
               {selectedDeck && (
                 <DeckBoxStill
                   className={c.deckStill}
@@ -1131,8 +1221,8 @@ export function TableLobbyView({
                 <TableDeckPicker
                   inLobby
                   decks={eligibleDecks}
-                  value={selectedDeckRevId}
-                  disabled={locked}
+                  value={selectedDeckRevId || autoDeck?.revisionId || ""}
+                  disabled={locked && !(retrying && isHost && table.playMode === "open" && !busyAction)}
                   onChange={onSelectDeck}
                 />
               </div>
@@ -1142,7 +1232,7 @@ export function TableLobbyView({
           <div className={s.loadoutLeft}>
             <CubeBoxStill
               faceArt={table.cubeFaceArtUrl ?? null}
-              modelUrl={CUBE_MODEL_URL}
+              assetBaseUrl={import.meta.env.BASE_URL}
               className={s.cubeDockStill}
             />
             <div className={s.limitedSummaryText}>
@@ -1318,7 +1408,7 @@ export function TableLobbyView({
         )}
 
         <i className={c.divider} />
-        <div className={s.footerActions}>
+        <div className={c.actions}>
           {assigned || waitingForDraft ? (
             <div className={c.waiting} role="status">
               <strong>
@@ -1343,11 +1433,12 @@ export function TableLobbyView({
               <ActionButton
                 emphasis="primary"
                 treatment="form"
+                className={c.ready}
                 pending={busyAction === "start"}
                 disabled={Boolean(busyAction)}
                 onClick={onStart}
               >
-                {busyAction === "start" ? "Starting…" : "Retry start"}
+                {busyAction === "start" ? "Starting…" : launchFailed ? "Retry start" : "Resume start"}
               </ActionButton>
             ) : (
               <span className={s.footerSummary} role="status">
@@ -1357,50 +1448,31 @@ export function TableLobbyView({
           ) : isCountingDown && countdownEndMs !== null ? (
             <>
               <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
-              {(isHost || Boolean(selfParticipant)) && (
-                <ActionButton
-                  treatment="compact-form"
-                  pending={busyAction === "countdown" || busyAction === "ready"}
-                  onClick={() =>
-                    isHost ? onCancelCountdown() : onToggleReady(false)
-                  }
-                >
-                  Cancel
-                </ActionButton>
-              )}
-            </>
-          ) : (
-            <>
               {selfParticipant && (
                 <ActionButton
                   treatment="form"
-                  className={c.ready}
-                  emphasis={selfIsReady ? "neutral" : "primary"}
-                  pending={busyAction === "ready"}
-                  disabled={
-                    Boolean(busyAction) || (!canReadySelf && !selfIsReady)
-                  }
-                  onClick={() => onToggleReady(!selfIsReady)}
+                  className={c.stop}
+                  disabled={readinessBlocked}
+                  onClick={() => onToggleReady(false)}
                 >
-                  {selfIsReady ? "Unready" : "Ready up"}
-                </ActionButton>
-              )}
-
-              {isHost && !isSystemFlight && (
-                <ActionButton
-                  emphasis={canStartNow ? "primary" : "neutral"}
-                  treatment="form"
-                  className={c.start}
-                  pending={busyAction === "countdown" || busyAction === "start"}
-                  disabled={!canStartNow}
-                  onClick={onTriggerCountdown}
-                >
-                  <span>Start now</span>
-                  <ArrowRight size={15} aria-hidden="true" />
+                  <span className={c.stopIcon} aria-hidden="true" />
+                  Stop
                 </ActionButton>
               )}
             </>
-          )}
+          ) : selfParticipant ? (
+            <ActionButton
+              treatment="form"
+              className={c.ready}
+              emphasis={selfIsReady ? "neutral" : "primary"}
+              disabled={
+                readinessBlocked || (!canReadySelf && !selfIsReady)
+              }
+              onClick={() => onToggleReady(!selfIsReady)}
+            >
+              {selfIsReady ? "Unready" : "Ready"}
+            </ActionButton>
+          ) : null}
         </div>
 
         {!launching && isCountingDown && countdownEndMs !== null && (
@@ -1448,6 +1520,58 @@ export function TableLobbyView({
                   ? singlePack?.title
                   : rulesTitle}
             </h2>
+            {sideTab === "chat" &&
+              (() => {
+                const senders = Array.from(
+                  messages
+                    .filter(
+                      (m) =>
+                        m.kind === "message" &&
+                        Boolean(m.senderAccountId) &&
+                        m.senderAccountId !== selfAccountId,
+                    )
+                    .reduce((acc, m) => {
+                      if (m.senderAccountId && !acc.has(m.senderAccountId)) {
+                        acc.set(
+                          m.senderAccountId,
+                          senderNameByAccountId.get(m.senderAccountId) ??
+                            "Player",
+                        );
+                      }
+                      return acc;
+                    }, new Map<string, string>())
+                    .entries(),
+                );
+                if (senders.length === 0) return null;
+                return (
+                  <ActionMenu
+                    label="Report chat sender"
+                    commands={senders.map(([accountId, username]) => ({
+                      id: accountId,
+                      label: `Report ${username}`,
+                    }))}
+                    onCommand={(id) => {
+                      const found = senders.find(([aid]) => aid === id);
+                      if (found) {
+                        setReportTarget({
+                          accountId: found[0],
+                          username: found[1],
+                          surface: "lobby_chat",
+                        });
+                      }
+                    }}
+                    trigger={
+                      <button
+                        type="button"
+                        style={{ width: "auto", padding: "0 12px" }}
+                        aria-label="Report player from lobby chat"
+                      >
+                        Report
+                      </button>
+                    }
+                  />
+                );
+              })()}
             <button type="button" aria-label="Close panel" onClick={closePanel}>
               <X size={18} />
             </button>
@@ -1598,7 +1722,7 @@ export function TableLobbyView({
                   <div className={s.cubeShowcaseCard}>
                     <CubeBoxStill
                       faceArt={table.cubeFaceArtUrl ?? null}
-                      modelUrl={CUBE_MODEL_URL}
+                      assetBaseUrl={import.meta.env.BASE_URL}
                       className={s.cubeShowcaseStill}
                     />
                     <div className={s.cubeShowcaseInfo}>
@@ -1737,6 +1861,7 @@ export function TableLobbyView({
                                         url: faceUrl,
                                         name: slot.label,
                                         finish: slot.finish,
+                                        setCode: slot.setCode,
                                         promoTypes: slot.promoTypes,
                                         borderColor:
                                           slot.borderColor as CardZoomCard["borderColor"],
@@ -1926,76 +2051,62 @@ export function TableLobbyView({
         }
       >
         <div className={c.lendBody} inert={busyAction === "lend"}>
-          {lendTarget?.controllerKind === "ai" && (
-            <span role="status">
-              {!lendSelection.size
-                ? `With no loans, the bot picks from curated ${formatName ?? "format-legal"} decks.`
-                : lendSelection.size === 1
-                  ? "The bot will play this deck."
-                  : `The bot will pick one of these ${lendSelection.size} decks at random.`}
-            </span>
-          )}
-          {onlyDeck ? (
-            <button
-              type="button"
-              className={c.lendOption}
-              aria-pressed={lendSelection.has(onlyDeck.id)}
-              disabled={!!onlyDeck.hasIssues && !lendSelection.has(onlyDeck.id)}
-              onClick={() =>
-                setLendSelection(
-                  new Set(lendSelection.has(onlyDeck.id) ? [] : [onlyDeck.id]),
-                )
-              }
-            >
-              <DeckBoxStill
-                className={c.loanBox}
-                appearance={
-                  onlyDeck.appearance ?? {
-                    ...DEFAULT_APPEARANCE,
-                    faceArt: onlyDeck.showcaseArtUrl ?? null,
-                  }
-                }
-                modelUrl={DECK_BOX_MODEL_URL}
-                artworkUrl={DECK_BOX_ARTWORK_URL}
-              />
-              {onlyDeck.name}
-              {lendSelection.has(onlyDeck.id) && <Check size={18} />}
-            </button>
-          ) : (
-            <DeckMultiSelector
-              label={
-                lendTarget
-                  ? `Select decks to lend to ${lendTarget.username}`
-                  : "Select decks to lend"
-              }
-              decks={lendable}
-              selectedIds={lendSelection}
-              onChange={(nextIds) => setLendSelection(new Set(nextIds))}
-              emptyMessage="No eligible Open Play decks to lend"
-            />
-          )}
+          <DeckMultiSelector
+            label={
+              lendTarget
+                ? `Select decks to lend to ${lendTarget.username}`
+                : "Select decks to lend"
+            }
+            decks={lendable}
+            selectedIds={lendSelection}
+            onChange={(nextIds) => setLendSelection(new Set(nextIds))}
+            emptyMessage="No eligible Open Play decks to lend"
+          />
         </div>
       </Dialog>
 
       {/* Leave / Cancel Confirmation Dialog */}
       <ConfirmationDialog
         open={confirmExit}
-        title={isHost ? "Cancel this table?" : "Leave this table?"}
+        title={cancelTable ? "Cancel this table?" : "Leave this table?"}
         description={
-          isHost
+          cancelTable
             ? "All seated players return to Tables and any held entry fees or packs are released."
-            : "Your seat opens up and any held entry fee or packs are released."
+            : retrying ? "You will drop from this event." : "Your seat opens up and any held entry fee or packs are released."
         }
         cancelLabel="Stay"
-        confirmLabel={isHost ? "Cancel table" : "Leave table"}
+        confirmLabel={cancelTable ? "Cancel table" : "Leave table"}
         tone="danger"
         onCancel={() => setConfirmExit(false)}
         onConfirm={() => {
           setConfirmExit(false);
-          if (isHost) onCancel();
+          if (cancelTable) onCancel();
           else onLeave();
         }}
       />
+
+      {reportTarget && (
+        <ReportPlayerDialog
+          open
+          reportedAccountId={reportTarget.accountId}
+          reportedUsername={reportTarget.username}
+          sourceSurface={reportTarget.surface}
+          eventId={table.id}
+          selectableMessages={messages
+            .filter(
+              (m) =>
+                m.kind === "message" &&
+                m.senderAccountId === reportTarget.accountId,
+            )
+            .slice(-15)
+            .map((m) => ({
+              id: m.id,
+              body: m.body,
+              sentAt: m.createdAt,
+            }))}
+          onClose={() => setReportTarget(null)}
+        />
+      )}
 
       {zoomedCard && (
         <CardZoomOverlay

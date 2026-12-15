@@ -1,0 +1,1151 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/wave8-kic-adventures-end-turn-and-multiplayer",
+  "title": "Wave 8 KIC Zones & Combat: Bilbo+Burglar's Plot Adventure, Day's Undoing Self-Exile, Jumbo Cactuar Blocked, Multiplayer Phased-Out Leave, Threaten+Iroh",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "509.1h",
+        "summary": "Once blocked, an attacking creature remains blocked even if all blockers are removed; without trample it assigns no damage to the defending player (CR 510.1c)."
+      },
+      {
+        "rule": "608.2g",
+        "summary": "Casting a spell during resolution of an ability ignores sorcery timing restrictions."
+      },
+      {
+        "rule": "715.3d",
+        "summary": "A resolving Adventure spell exiles itself on an Adventure, letting the creature half be cast from exile."
+      },
+      {
+        "rule": "722.1a",
+        "summary": "Ending the turn exiles every spell and ability on the stack, including the resolving spell that ended the turn."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves a multiplayer game, control effects giving them control end, and any remaining permanents they control (including phased-out ones) are exiled."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 8 Keeping It Casual net-new CR verification suite (KIC #80 wJcHm3yxkII-01, #91 d5Fe751Peow-01, #81 arcfhVXBxU8-01, #65 0LodbscgYQE-03, #111 VviNIViDS4Y-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger, days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary, jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero, multiplayer-leaving-exiles-phased-out-reanimated-creature, threaten-plus-iroh-tea-master-expiration-and-recipient-elimination."
+  },
+  "required_capabilities": [
+    "adventures.cast-during-trigger-resolution-715-4",
+    "combat.blocked-with-sacrificed-blocker-deals-zero",
+    "end-turn.exiles-resolving-spell-from-stack-722-1a",
+    "multiplayer.leave-exiles-phased-out-reanimated-800-4a",
+    "multiplayer.overlapping-threaten-and-iroh-leave-returns-to-owner"
+  ],
+  "cards": {
+    "bilbo_thief": {
+      "name": "Bilbo, Thief in the Night",
+      "oracle_id": "72a9a85d-7cfc-4b3c-82db-9d35be6c0982",
+      "mana_cost": "{1}{U}",
+      "type_line": "Legendary Creature — Halfling Rogue",
+      "oracle_text": "Spells you cast from anywhere other than your hand cost {1} less to cast.\nWhenever Bilbo attacks, you may cast an artifact, instant, or sorcery spell from your graveyard. If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bilbo_adv": {
+      "name": "Bilbo, Luckwearer",
+      "oracle_id": "a73d9109-36e0-40ea-ab06-5c5f7eb4ac54",
+      "mana_cost": "{1}{U}",
+      "type_line": "Legendary Creature — Halfling Rogue",
+      "oracle_text": "Bilbo can't be blocked.\nWhenever Bilbo deals combat damage to a player, draw a card, then discard a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "days_undoing": {
+      "name": "Day's Undoing",
+      "oracle_id": "810a6cf5-e9f4-48e1-8e06-3e0af85633ce",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player shuffles their hand and graveyard into their library, then draws seven cards. If it's your turn, end the turn. (Exile all spells and abilities from the stack, including this card. Discard down to your maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)"
+    },
+    "sanctuary": {
+      "name": "Mystic Sanctuary",
+      "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
+      "mana_cost": "",
+      "type_line": "Land — Island",
+      "oracle_text": "({T}: Add {U}.)\nThis land enters tapped unless you control three or more other Islands.\nWhen this land enters untapped, you may put target instant or sorcery card from your graveyard on top of your library."
+    },
+    "cactuar": {
+      "name": "Jumbo Cactuar",
+      "oracle_id": "e0bdfbb4-3060-4492-bd9b-0c47e719400a",
+      "mana_cost": "{5}{G}{G}",
+      "type_line": "Creature — Plant",
+      "oracle_text": "10,000 Needles — Whenever this creature attacks, it gets +9999/+0 until end of turn.",
+      "power": "1",
+      "toughness": "7"
+    },
+    "ste": {
+      "name": "Sakura-Tribe Elder",
+      "oracle_id": "e3afc704-220f-498f-9eaa-0821b17dc24c",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Snake Shaman",
+      "oracle_text": "Sacrifice this creature: Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "slip": {
+      "name": "Slip Out the Back",
+      "oracle_id": "82506e51-3fe1-446f-83c9-69e67583cefc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature. It phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)"
+    },
+    "scroll": {
+      "name": "Scroll of Fate",
+      "oracle_id": "c15c13d2-8db9-4801-a1f0-f087f2551c92",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Manifest a card from your hand. (Put that card onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)"
+    },
+    "threaten": {
+      "name": "Threaten",
+      "oracle_id": "3dc8d15a-3ca7-4d1f-a819-c1b7f947a59e",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Untap target creature and gain control of it until end of turn. That creature gains haste until end of turn. (It can attack and {T} this turn.)"
+    },
+    "iroh_tea": {
+      "name": "Iroh, Tea Master",
+      "oracle_id": "87adda41-113b-4126-8978-25a258b31bdd",
+      "mana_cost": "{1}{R}{W}",
+      "type_line": "Legendary Creature — Human Citizen Ally",
+      "oracle_text": "When Iroh enters, create a Food token.\nAt the beginning of combat on your turn, you may have target opponent gain control of target permanent you control. When you do, create a 1/1 white Ally creature token. Put a +1/+1 counter on that token for each permanent you own that your opponents control.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger",
+      "name": "Bilbo, Thief in the Night attack trigger casts sorcery Adventure Burglar's Plot from graveyard during resolution and exiles it on an Adventure",
+      "summary": "When Bilbo, Thief in the Night attacks, its trigger allows casting a sorcery from the graveyard during resolution (CR 608.2g). Evaluating alternative Adventure characteristics (CR 715.4, 601.3e), Player A casts Burglar's Plot ({4}{U} reduced by {1} to {3}{U}), exchanging control of the two Sol Rings, and exiles it on an Adventure (CR 715.3d, 616.1) so Bilbo, Luckwearer can be cast from exile.",
+      "rules": [
+        "608.2g",
+        "715.3d",
+        "715.4",
+        "616.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bilbo_thief",
+            "card": "bilbo_thief",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring_a",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring_b",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bilbo_adv",
+            "card": "bilbo_adv",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "bilbo_thief",
+            "description": "Player A attacks with Bilbo, Thief in the Night, triggering its graveyard-cast attack ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "u1",
+            "description": "Float {U} from Island 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "u2",
+            "description": "Float {U} from Island 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "u3",
+            "description": "Float {U} from Island 3."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "u4",
+            "description": "Float {U} from Island 4 (total {3}{U}, matching Burglar's Plot's {4}{U} discounted by {1} from Bilbo)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "ring_a",
+              "ring_b"
+            ],
+            "description": "During Bilbo's trigger resolution, Player A chooses bilbo_adv to cast Burglar's Plot targeting ring_a and ring_b, exchanges control, and exiles it on an Adventure."
+          },
+          "checkpoint": {
+            "id": "burglars-plot-exchanged-rings-and-exiled-adventure",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "ring_a",
+                "controller": "B"
+              },
+              {
+                "kind": "object-controller",
+                "object": "ring_b",
+                "controller": "A"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bilbo_adv",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Postcombat Main to prove bilbo_adv is castable on an Adventure (CR 715.3d)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bilbo_adv",
+            "description": "Player A casts creature half Bilbo, Luckwearer from exile for {U} ({1}{U} discounted by {1} from Bilbo, Thief in the Night)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bilbo, Luckwearer resolves onto the battlefield from Adventure exile."
+          },
+          "checkpoint": {
+            "id": "bilbo-luckwearer-cast-from-adventure-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bilbo_adv",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "bilbo-thief-in-the-night-casts-sorcery-adventure-burglars-plot-during-attack-trigger",
+          "rules": [
+            "608.2g",
+            "715.3d",
+            "715.4",
+            "616.1"
+          ],
+          "description": "When Bilbo, Thief in the Night attacks, its trigger allows casting a sorcery from the graveyard during resolution (CR 608.2g). Evaluating alternative Adventure characteristics (CR 715.4, 601.3e), Player A casts Burglar's Plot ({4}{U} reduced by {1} to {3}{U}), exchanging control of the two Sol Rings, and exiles it on an Adventure (CR 715.3d, 616.1) so Bilbo, Luckwearer can be cast from exile."
+        }
+      ]
+    },
+    {
+      "id": "days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary",
+      "name": "Day's Undoing resolving on caster's turn ends the turn and exiles itself from the stack instead of going to graveyard",
+      "summary": "Under CR 722.1a, ending the turn exiles all objects on the stack including the resolving Day's Undoing itself. Consequently Day's Undoing ends up in exile rather than the graveyard, so Mystic Sanctuary played untapped on the following turn has no instant/sorcery in the graveyard to return.",
+      "rules": [
+        "722.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "days",
+            "card": "days_undoing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sanctuary",
+            "card": "sanctuary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "a7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b4",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b5",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b6",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b7",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "b8",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "days",
+            "description": "Player A casts Day's Undoing on their own turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Day's Undoing resolves, draws 7, and ends the turn, exiling itself from the stack."
+          },
+          "checkpoint": {
+            "id": "days-undoing-is-in-exile-not-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "days",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player A's next turn (Day's Undoing already moved to Player B's turn)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter Player A's Precombat Main."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "sanctuary",
+            "description": "Player A plays Mystic Sanctuary untapped (controlling 3+ Islands)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mystic Sanctuary enters untapped with no instant/sorcery in graveyard because Day's Undoing is in exile."
+          },
+          "checkpoint": {
+            "id": "sanctuary-untapped-and-days-still-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sanctuary",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sanctuary",
+                "tapped": false
+              },
+              {
+                "kind": "object-zone",
+                "object": "days",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "days-undoing-ends-turn-exiles-itself-blocking-mystic-sanctuary",
+          "rules": [
+            "722.1a"
+          ],
+          "description": "Under CR 722.1a, ending the turn exiles all objects on the stack including the resolving Day's Undoing itself. Consequently Day's Undoing ends up in exile rather than the graveyard, so Mystic Sanctuary played untapped on the following turn has no instant/sorcery in the graveyard to return."
+        }
+      ]
+    },
+    {
+      "id": "jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero",
+      "name": "Jumbo Cactuar blocked by Sakura-Tribe Elder that is sacrificed remains blocked and deals 0 damage without trample",
+      "summary": "Jumbo Cactuar attacks (gaining +9999/+0 to become 10000/7) and is blocked by Sakura-Tribe Elder. Player B sacrifices Sakura-Tribe Elder before combat damage. Under CR 509.1h and CR 510.1c, Jumbo Cactuar remains blocked and without trample deals 0 damage to Player B.",
+      "rules": [
+        "509.1h",
+        "510.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "cactuar",
+            "card": "cactuar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ste",
+            "card": "ste",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_land",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "cactuar",
+            "description": "Player A attacks with Jumbo Cactuar."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jumbo Cactuar's attack trigger resolves (+9999/+0 -> 10000/7)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "target": "ste",
+            "description": "Player B blocks Jumbo Cactuar with Sakura-Tribe Elder."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "ste",
+            "description": "Player B sacrifices Sakura-Tribe Elder before combat damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sakura-Tribe Elder's search resolves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "cactuar",
+            "description": "Combat damage step runs; blocked Jumbo Cactuar deals 0 to Player B."
+          },
+          "checkpoint": {
+            "id": "player-b-takes-zero-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-stats",
+                "object": "cactuar",
+                "power": 10000,
+                "toughness": 7
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "jumbo-cactuar-blocked-by-sacrificed-sakura-tribe-elder-deals-zero",
+          "rules": [
+            "509.1h",
+            "510.1c"
+          ],
+          "description": "Jumbo Cactuar attacks (gaining +9999/+0 to become 10000/7) and is blocked by Sakura-Tribe Elder. Player B sacrifices Sakura-Tribe Elder before combat damage. Under CR 509.1h and CR 510.1c, Jumbo Cactuar remains blocked and without trample deals 0 damage to Player B."
+        }
+      ]
+    },
+    {
+      "id": "multiplayer-leaving-exiles-phased-out-reanimated-creature",
+      "name": "Player leaving a multiplayer game exiles a phased-out opponent-owned creature they reanimated, clearing phased-out status",
+      "summary": "In a 3-player game, Player B puts Player A's Grizzly Bears onto the battlefield via Reanimate (making B its default controller), then phases it out with Slip Out the Back. When Player B leaves the game, CR 800.4a exiles the phased-out permanent controlled by Player B, and it is no longer phased out in exile (CR 702.26b).",
+      "rules": [
+        "800.4a",
+        "702.26b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "slip",
+            "card": "slip",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "u1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "reanimate",
+            "target": "bears",
+            "description": "Player B reanimates Player A's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears enters under Player B's control."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "slip",
+            "target": "bears",
+            "description": "Player B casts Slip Out the Back phasing out Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears phases out."
+          },
+          "checkpoint": {
+            "id": "bears-is-phased-out-under-b",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "bears",
+                "phased_out": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "B",
+            "player": "B",
+            "description": "Player B leaves the multiplayer game."
+          },
+          "checkpoint": {
+            "id": "bears-exiled-and-not-phased-out",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-phased-out",
+                "object": "bears",
+                "phased_out": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multiplayer-leaving-exiles-phased-out-reanimated-creature",
+          "rules": [
+            "800.4a",
+            "702.26b"
+          ],
+          "description": "In a 3-player game, Player B puts Player A's Grizzly Bears onto the battlefield via Reanimate (making B its default controller), then phases it out with Slip Out the Back. When Player B leaves the game, CR 800.4a exiles the phased-out permanent controlled by Player B, and it is no longer phased out in exile (CR 702.26b)."
+        }
+      ]
+    },
+    {
+      "id": "threaten-plus-iroh-tea-master-expiration-and-recipient-elimination",
+      "name": "Face-down creature Threatened then given indefinitely to Player C via Iroh, Tea Master returns to owner Player A when Player C leaves after Threaten expired",
+      "summary": "Player A controls a face-down manifested creature. On Player B's turn, Player B casts Threaten taking control until end of turn, then at Beginning of Combat gives it indefinitely to Player C via Iroh, Tea Master. At cleanup Threaten expires while Iroh's control effect persists. When Player C leaves the game next turn, CR 800.4a ends Iroh's control effect and the face-down creature returns to original default controller Player A.",
+      "rules": [
+        "800.4a",
+        "613.1b",
+        "708.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "fd_bear",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "iroh",
+            "card": "iroh_tea",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "threaten",
+            "card": "threaten",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "r1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "r3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "la1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lb1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lc1",
+            "card": "island",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "threaten",
+            "target": "fd_bear",
+            "description": "Player B casts Threaten targeting Player A's face-down creature."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B gains control of fd_bear until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_BEGIN",
+            "targets": [
+              "C",
+              "fd_bear"
+            ],
+            "description": "Advance to Beginning of Combat where Iroh, Tea Master triggers targeting opponent C and permanent fd_bear."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "C",
+              "fd_bear"
+            ],
+            "description": "Iroh's trigger gives fd_bear to Player C indefinitely."
+          },
+          "checkpoint": {
+            "id": "c-controls-fd-bear",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "fd_bear",
+                "controller": "C"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "fd_bear",
+                "face_down": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance to Player C's turn (Threaten has expired in cleanup; Iroh's control persists)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Enter Player C's Precombat Main."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "player-leaves-game",
+            "actor": "C",
+            "player": "C",
+            "description": "Player C leaves the multiplayer game."
+          },
+          "checkpoint": {
+            "id": "fd-bear-returns-to-a-face-down",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fd_bear",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "fd_bear",
+                "controller": "A"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "fd_bear",
+                "face_down": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "threaten-plus-iroh-tea-master-expiration-and-recipient-elimination",
+          "rules": [
+            "800.4a",
+            "613.1b",
+            "708.2"
+          ],
+          "description": "Player A controls a face-down manifested creature. On Player B's turn, Player B casts Threaten taking control until end of turn, then at Beginning of Combat gives it indefinitely to Player C via Iroh, Tea Master. At cleanup Threaten expires while Iroh's control effect persists. When Player C leaves the game next turn, CR 800.4a ends Iroh's control effect and the face-down creature returns to original default controller Player A."
+        }
+      ]
+    }
+  ]
+}

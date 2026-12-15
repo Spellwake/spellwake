@@ -11,6 +11,7 @@ import {
   type FoilCardHandle,
   type FoilFinishId,
   type NeonInkColor,
+  type OriginalFoilFrame,
   type PatternFoilKind,
 } from "@spellwake/booster-pack";
 import * as s from "./cards.css";
@@ -23,16 +24,19 @@ import * as s from "./cards.css";
 export function FoilCardCanvas({
   url,
   finish,
+  originalFrame,
   neonColor,
   patternKind,
   serialNumber,
   borderColor,
   squareCorners,
   pointerTarget,
+  idleMotion,
   onReady,
 }: {
   url: string;
   finish: FoilFinishId;
+  originalFrame: OriginalFoilFrame;
   neonColor?: NeonInkColor;
   patternKind?: PatternFoilKind;
   serialNumber?: string | null;
@@ -40,6 +44,8 @@ export function FoilCardCanvas({
   squareCorners?: boolean;
   /** Optional enclosing tile container whose pointer movement drives live foil tilt. */
   pointerTarget?: HTMLElement | null;
+  /** `"hover-only"` sleeps at 0 FPS once settled in multi-card grids; `"shimmer"` keeps idle sweep. */
+  idleMotion?: "shimmer" | "hover-only";
   onReady?: () => void;
 }): ReactElement {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -74,11 +80,13 @@ export function FoilCardCanvas({
             handleRef.current = mod.mountFoilCardStage(hostRef.current, {
               url: urlRef.current,
               finish: finishRef.current,
+              originalFrame,
               ...(neonRef.current ? { neonColor: neonRef.current } : {}),
               ...(patternRef.current ? { patternKind: patternRef.current } : {}),
               ...(serialNumber ? { serialNumber } : {}),
               ...(borderColor ? { borderColor } : {}),
               ...(squareCorners ? { squareCorners } : {}),
+              ...(idleMotion ? { idleMotion } : {}),
               canvasClassName: s.foilCanvas,
               onReady: () => {
                 if (!cancelled) {
@@ -102,7 +110,7 @@ export function FoilCardCanvas({
       handleRef.current = null;
       setReady(false);
     };
-  }, [serialNumber, borderColor, squareCorners]);
+  }, [originalFrame, serialNumber, borderColor, squareCorners, idleMotion]);
 
   useEffect(() => {
     handleRef.current?.setUrl(url);

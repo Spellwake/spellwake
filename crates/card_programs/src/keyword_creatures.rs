@@ -680,22 +680,51 @@ fn compile_legacy(
     vocabulary: &CreatureTypeVocabulary,
     profile: Profile,
 ) -> Result<Program, &'static str> {
+    if let Some(res) = compile_legacy_wrappers(card, vocabulary, profile) {
+        return res;
+    }
+    if let Some(program) = compile_legacy_current_archetypes(card, vocabulary, profile) {
+        return Ok(program);
+    }
+    if let Some(program) = compile_legacy_mana_and_monarch(card, vocabulary, profile) {
+        return Ok(program);
+    }
+    if let Some(res) = compile_legacy_entry_and_cost_wrappers(card, vocabulary, profile) {
+        return res;
+    }
+    if let Some(program) = compile_legacy_permanent_and_static_grants(card, vocabulary, profile) {
+        return Ok(program);
+    }
+    compile_legacy_fallback(card, vocabulary, profile)
+}
+
+#[inline(never)]
+fn compile_legacy_wrappers(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    profile: Profile,
+) -> Option<Result<Program, &'static str>> {
     if profile == Profile::Current
         && let [face] = card.faces.as_slice()
         && let Some(rules) = face.oracle_text.as_deref().and_then(without_reminder)
         && let Some((ordinary, miracle)) = rules.trim().rsplit_once('\n')
         && let Some(price) = miracle.trim().strip_prefix("Miracle ")
     {
-        let (mana, x_symbols) =
-            avacyn_restored::cost_with_x(price).ok_or("unsupported-miracle-cost")?;
+        let (mana, x_symbols) = match avacyn_restored::cost_with_x(price) {
+            Some(v) => v,
+            None => return Some(Err("unsupported-miracle-cost")),
+        };
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(ordinary.trim().to_owned());
-        let mut program = compile(&reduced, vocabulary, profile)?;
+        let mut program = match compile(&reduced, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.miracle.is_some() {
-            return Err("multiple-miracle-abilities");
+            return Some(Err("multiple-miracle-abilities"));
         }
         program.miracle = Some(spellwake_engine::program::MiracleCost { mana, x_symbols });
-        return Ok(program);
+        return Some(Ok(program));
     }
     if profile == Profile::Current
         && card.faces.iter().any(|face| {
@@ -704,10 +733,10 @@ fn compile_legacy(
                 .is_some_and(|text| text.lines().any(|line| line.starts_with("Mutate ")))
         })
     {
-        return mutate::compile(card, vocabulary).ok_or("requires-other-mutate-rules");
+        return Some(mutate::compile(card, vocabulary).ok_or("requires-other-mutate-rules"));
     }
     if profile == Profile::Current && card.layout == "split" {
-        return split_spells::compile(card, vocabulary, profile);
+        return Some(split_spells::compile(card, vocabulary, profile));
     }
     if profile == Profile::Current
         && card.layout == "adventure"
@@ -717,28 +746,37 @@ fn compile_legacy(
         face_card.layout = "normal".to_owned();
         face_card.name = front.name.clone();
         face_card.faces = vec![front.clone()];
-        let mut program = compile(&face_card, vocabulary, profile)?;
+        let mut program = match compile(&face_card, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.permanent().is_none() {
-            return Err("outside-adventure-main-face");
+            return Some(Err("outside-adventure-main-face"));
         }
-        let subtype = back
+        let Some(subtype) = back
             .type_line
             .as_deref()
             .and_then(|line| line.strip_suffix(" — Adventure"))
             .filter(|kind| matches!(*kind, "Instant" | "Sorcery"))
-            .ok_or("outside-adventure-spell-type")?;
+        else {
+            return Some(Err("outside-adventure-spell-type"));
+        };
         face_card.name = back.name.clone();
         face_card.faces = vec![back.clone()];
         face_card.faces[0].type_line = Some(subtype.to_owned());
-        let mut adventure = compile(&face_card, vocabulary, profile)?;
-        adventure.names = ObjectNames::single(
-            EnglishCardName::new(back.name.clone()).map_err(|_| "outside-adventure-name")?,
-        );
+        let mut adventure = match compile(&face_card, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
+        let Ok(adv_name) = EnglishCardName::new(back.name.clone()) else {
+            return Some(Err("outside-adventure-name"));
+        };
+        adventure.names = ObjectNames::single(adv_name);
         adventure
             .spell_subtypes
             .insert(spellwake_engine::program::SpellSubtype::Adventure);
         program.adventure = Some(Box::new(adventure));
-        return Ok(program);
+        return Some(Ok(program));
     }
 
     if profile == Profile::Current
@@ -768,21 +806,26 @@ fn compile_legacy(
         );
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(remaining.to_owned());
-        let mut program = compile(&reduced, vocabulary, profile)?;
+        let mut program = match compile(&reduced, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.permanent().is_some() && program.additional_cast_costs.is_empty() {
             program
                 .additional_cast_costs
                 .push(AdditionalCastCost::KickerX(
                     spellwake_engine::mana::ManaCost::free(),
                 ));
-            let id = program
+            let Some(id) = program
                 .triggered
                 .iter()
                 .map(|t| t.id.0)
                 .max()
                 .unwrap_or(0)
                 .checked_add(1)
-                .ok_or("too-many-triggered-abilities")?;
+            else {
+                return Some(Err("too-many-triggered-abilities"));
+            };
             program.triggered.push(TriggeredAbility {
                 id: TriggeredAbilityId(id),
                 condition: spellwake_engine::program::TriggerSpec::new(
@@ -799,7 +842,7 @@ fn compile_legacy(
                     vec![Instruction::CreateTokens { creations }],
                 ),
             });
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
     if profile == Profile::Current
@@ -813,205 +856,190 @@ fn compile_legacy(
         && other.trim()
             == "Each other creature you control enters with an additional X +1/+1 counters on it, where X is the number of +1/+1 counters on this creature."
     {
-        let mut program = ordinary_creature(card, vocabulary, profile, Some(""))?;
+        let mut program = match ordinary_creature(card, vocabulary, profile, Some("")) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         program
             .entry_counter_abilities
             .push(spellwake_engine::program::EntryCounterAbility::Devour(n));
         program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::Modifier { id: spellwake_engine::characteristics::StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticModifierRule::OtherCreaturesEnterWithSourceCounters });
-        return Ok(program);
+        return Some(Ok(program));
     }
-    if profile == Profile::Current
-        && let Some(program) = soulbond::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = ascend::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = library_access::impulse(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = library_access::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = banding::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = drakuseth::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = destiny_spinner::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = thryx::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = defining_stats::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = defining_stats::count_based_modifier(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = defining_stats::counter_threshold_keywords(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = planeswalkers::loyalty_support(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = attack_rules::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = variable_mana::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = transfigure(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = speed::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = basic_land_search::compile(card, vocabulary)
-    {
-        return Ok(program);
+    None
+}
+
+#[inline(never)]
+fn compile_legacy_current_archetypes(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    profile: Profile,
+) -> Option<Program> {
+    if profile == Profile::Current {
+        if let Some(program) = soulbond::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = ascend::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = library_access::impulse(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = library_access::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = banding::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = drakuseth::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = destiny_spinner::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = thryx::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = defining_stats::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = defining_stats::count_based_modifier(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = defining_stats::counter_threshold_keywords(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = planeswalkers::loyalty_support(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = attack_rules::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = variable_mana::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = transfigure(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = speed::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = basic_land_search::compile(card, vocabulary) {
+            return Some(program);
+        }
     }
     if let Some(program) = graveyard_return::compile(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
-    if profile == Profile::Current
-        && let Some(program) = devotion::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = lieutenant::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = sagas::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = linked_exile::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = reductions::battlefield(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = chosen_type_mana::choose_and_gain_type(card, vocabulary)
+    if profile == Profile::Current {
+        if let Some(program) = devotion::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = lieutenant::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = sagas::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = linked_exile::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = reductions::battlefield(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = chosen_type_mana::choose_and_gain_type(card, vocabulary)
             .or_else(|| chosen_type_mana::chosen_type_across_zones(card, vocabulary))
-    {
-        return Ok(program);
+        {
+            return Some(program);
+        }
+        if let Some(program) = counter_keywords::adapt(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = enchantment_watchers::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = spell_token_watchers::compile(card, vocabulary) {
+            return Some(program);
+        }
     }
-    if profile == Profile::Current
-        && let Some(program) = counter_keywords::adapt(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = enchantment_watchers::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = spell_token_watchers::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
+    None
+}
+
+#[inline(never)]
+fn compile_legacy_mana_and_monarch(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    profile: Profile,
+) -> Option<Program> {
     if let Some(program) = commander_mana::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = thriving_mana::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reveal_lands::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::compile(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::fall_from_favor(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::entourage(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::behemoth(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = granted_mana::lantern(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = granted_mana::rishkar(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = opponents_mana::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = conditional_mana::shrine(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = conditional_mana::eldrazi_temple(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = conditional_mana::mage_ring(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = conditional_mana::tomb_of_spirit_dragon(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = conditional_mana::beacon(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if profile == Profile::Current
         && let Some(program) = chosen_type_mana::colored_reduction(card, vocabulary)
     {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = chosen_type_mana::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = chosen_type_mana::jeweled_lotus(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
-    if profile == Profile::Current
-        && let [face] = card.faces.as_slice()
+    None
+}
+
+#[inline(never)]
+fn compile_legacy_entry_and_cost_wrappers(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    profile: Profile,
+) -> Option<Result<Program, &'static str>> {
+    if profile != Profile::Current {
+        return None;
+    }
+    if let [face] = card.faces.as_slice()
         && let Some((line, rest)) = face
             .oracle_text
             .as_deref()
@@ -1026,16 +1054,18 @@ fn compile_legacy(
     {
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(rest.to_owned());
-        let mut program = compile(&reduced, vocabulary, profile)?;
+        let mut program = match compile(&reduced, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if let spellwake_engine::program::ProgramKind::Permanent(def) = &mut program.kind
             && def.entry_tap.is_none()
         {
             def.entry_tap = Some(spellwake_engine::land::EntryTap::ChosenOpponentControls);
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
-    if profile == Profile::Current
-        && let [face] = card.faces.as_slice()
+    if let [face] = card.faces.as_slice()
         && let Some(text) = face.oracle_text.as_deref()
         && let Some((first, remainder)) = text.split_once('\n')
         && let Some((price, objects)) = first
@@ -1055,7 +1085,10 @@ fn compile_legacy(
     {
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(remainder.to_owned());
-        let mut program = compile(&reduced, vocabulary, profile)?;
+        let mut program = match compile(&reduced, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.conditional_cost.is_none() && !program.has_type(CardType::Land) {
             program.conditional_cost = Some(
                 spellwake_engine::program::ConditionalCastCost::TapPermanents {
@@ -1064,24 +1097,26 @@ fn compile_legacy(
                     quality,
                 },
             );
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
-    if profile == Profile::Current
-        && let [face] = card.faces.as_slice()
+    if let [face] = card.faces.as_slice()
         && let Some(text) = face.oracle_text.as_deref()
         && let Some(remainder) =
             text.strip_prefix("As an additional cost to cast this spell, sacrifice a creature.\n")
     {
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(remainder.to_owned());
-        let mut program = compile(&reduced, vocabulary, profile)?;
+        let mut program = match compile(&reduced, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if !program.sacrifice_creature_cast_cost && !program.has_type(CardType::Land) {
             program.sacrifice_creature_cast_cost = true;
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
-    if profile == Profile::Current && let [face] = card.faces.as_slice()
+    if let [face] = card.faces.as_slice()
         && face.type_line.as_deref() == Some("Artifact")
         && let Some(text) = face.oracle_text.as_deref()
         && text.lines().eq(["Indestructible","Once each turn, you may pay {0} rather than pay the mana cost for a colorless spell you cast from your hand."])
@@ -1089,10 +1124,9 @@ fn compile_legacy(
         let mut program=Program::artifact(Some(cost),vec![]);
         program.printed_keywords.insert(KeywordAbility::Indestructible);
         program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::FreeColorlessHandSpellOnce });
-        return Ok(program);
+        return Some(Ok(program));
     }
-    if profile == Profile::Current
-        && let [face] = card.faces.as_slice()
+    if let [face] = card.faces.as_slice()
         && let Some(text) = face.oracle_text.as_deref()
     {
         let permission = "Once during each of your turns, you may cast an enchantment spell by paying life equal to its mana value rather than paying its mana cost.";
@@ -1104,15 +1138,17 @@ fn compile_legacy(
                     .collect::<Vec<_>>()
                     .join("\n"),
             );
-            let mut program = compile(&reduced, vocabulary, profile)?;
+            let mut program = match compile(&reduced, vocabulary, profile) {
+                Ok(p) => p,
+                Err(e) => return Some(Err(e)),
+            };
             if program.permanent().is_some() && program.continuous.is_none() {
                 program.continuous=Some(spellwake_engine::characteristics::StaticContinuousAbility::CostModifier { id: spellwake_engine::characteristics::StaticAbilityId(0), modifier: spellwake_engine::characteristics::SpellCostModifier::PayLifeForEnchantmentOwnTurnOnce });
-                return Ok(program);
+                return Some(Ok(program));
             }
         }
     }
-    if profile == Profile::Current
-        && let [face] = card.faces.as_slice()
+    if let [face] = card.faces.as_slice()
         && let Some(text) = face.oracle_text.as_deref()
         && let Some((line, rest)) = text.split_once('\n')
         && let Some(counters) = line
@@ -1135,14 +1171,16 @@ fn compile_legacy(
     {
         let mut reduced = card.clone();
         reduced.faces[0].oracle_text = Some(rest.to_owned());
-        let mut program = compile(&reduced, vocabulary, profile)?;
+        let mut program = match compile(&reduced, vocabulary, profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.permanent().is_some() {
             program.entry_counter_abilities.push(ability);
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
-    if profile == Profile::Current
-        && let [face] = card.faces.as_slice()
+    if let [face] = card.faces.as_slice()
         && face.type_line.as_deref() == Some("Artifact")
         && let Some(rules) = face.oracle_text.as_deref().and_then(without_reminder)
     {
@@ -1170,228 +1208,222 @@ fn compile_legacy(
             program
                 .entry_counter_abilities
                 .push(spellwake_engine::program::EntryCounterAbility::ChargePerKicker(0));
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
-    if profile==Profile::Current && let [face]=card.faces.as_slice() && let Some(text)=face.oracle_text.as_deref()
+    if let [face]=card.faces.as_slice() && let Some(text)=face.oracle_text.as_deref()
         && let Some(rest)=text.strip_prefix("This artifact enters with a number of suspect counters on it equal to the greatest number of creatures a player controls.\n") {
         let mut reduced=card.clone();reduced.faces[0].oracle_text=Some(rest.to_owned());
-        let mut program=compile(&reduced,vocabulary,profile)?;
+        let mut program=match compile(&reduced,vocabulary,profile) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.has_type(CardType::Artifact) {
             program.entry_counter_abilities.push(spellwake_engine::program::EntryCounterAbility::SuspectForGreatestCreatureCount);
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
-    if profile == Profile::Current && let [face] = card.faces.as_slice() && let Some(text)=face.oracle_text.as_deref()
+    if let [face] = card.faces.as_slice() && let Some(text)=face.oracle_text.as_deref()
         && let Some(remaining) = text.strip_prefix(&format!("If {} is your commander, choose a color before the game begins. {} is the chosen color.\n",face.name,face.name)) {
         use spellwake_engine::characteristics::{StaticContinuousAbility,StaticAbilityId,DefiningParts,DefiningPart};
-        let mut program=ordinary_creature(card,vocabulary,profile,Some(remaining))?;
+        let mut program=match ordinary_creature(card,vocabulary,profile,Some(remaining)) {
+            Ok(p) => p,
+            Err(e) => return Some(Err(e)),
+        };
         if program.continuous.is_none() {
             program.continuous=Some(StaticContinuousAbility::CharacteristicDefining { id:StaticAbilityId(0), parts:DefiningParts(vec![DefiningPart::CommanderChosenColor(None)])});
-            return Ok(program);
+            return Some(Ok(program));
         }
     }
+    None
+}
+
+#[inline(never)]
+fn compile_legacy_permanent_and_static_grants(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    profile: Profile,
+) -> Option<Program> {
     if let Some(program) = mana_permanents::bonders_ornament(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::miraris_wake(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::forsaken_monument(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::spectral_searchlight(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::great_henge(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::renowned_weaponsmith(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::deranged_assistant(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reductions::starfield_mystic(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reductions::immortal_sun(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reductions::dryad_of_elysian_grove(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reductions::skittering_cicada(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reductions::raff_capashen(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = reductions::padeem(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = mana_permanents::ashnods_altar(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::feast(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::jailer(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::upkeep(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = monarch::regal_sliver(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = granted_mana::compile(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if profile == Profile::Current
         && let Some(program) = token_activations::compile(card, vocabulary)
     {
-        return Ok(program);
+        return Some(program);
     }
     if profile == Profile::Current
         && let Some(program) = reductions::additional_land_plays(card, vocabulary)
     {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = paid_color_mana::compile(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if profile == Profile::Current
         && let Some(program) = artifact_activations::compile(card, vocabulary)
     {
-        return Ok(program);
+        return Some(program);
     }
     if profile == Profile::Current
         && let Some(program) = flash_permissions::compile(card, vocabulary)
     {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = power_mana::compile(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = counted_mana::compile(card, vocabulary, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = hybrid_filter::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = conditional_mana::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
     if let Some(program) = urza_mana::compile(card, profile) {
-        return Ok(program);
+        return Some(program);
     }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::graveyard_creature_cast(card, vocabulary)
-    {
-        return Ok(program);
+    if profile == Profile::Current {
+        if let Some(program) = static_grants::graveyard_creature_cast(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = static_grants::unblockable_creature(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = static_grants::blocking_restrictions(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = static_grants::sliver_selected_activation(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = static_grants::sliver_keywords(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = static_grants::sliver_stats(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = static_grants::compile(card) {
+            return Some(program);
+        }
+        if let Some(program) = army_grants::compile(card, vocabulary) {
+            return Some(program);
+        }
     }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::unblockable_creature(card, vocabulary)
-    {
-        return Ok(program);
+    if profile >= Profile::GameplayV6 {
+        if let Some(program) = power_up::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = station::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = attacking_tokens::zombie_creator(card, vocabulary) {
+            return Some(program);
+        }
     }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::blocking_restrictions(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::sliver_selected_activation(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::sliver_keywords(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::sliver_stats(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = static_grants::compile(card)
-    {
-        return Ok(program);
-    }
-    if profile == Profile::Current
-        && let Some(program) = army_grants::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV6
-        && let Some(program) = power_up::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV6
-        && let Some(program) = station::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV6
-        && let Some(program) = attacking_tokens::zombie_creator(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV5
-        && let Some(program) = ninja::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV5
-        && let Some(program) = partner_cast_trigger(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV5
-        && let Some(program) = evoke::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV5
-        && let Some(land) = basic_lands::compile(card, profile)
-    {
-        return Ok(land);
-    }
-    if profile >= Profile::GameplayV5
-        && let Some(program) = attachments::compile_bestow(card, vocabulary)
-    {
-        return Ok(program);
+    if profile >= Profile::GameplayV5 {
+        if let Some(program) = ninja::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = partner_cast_trigger(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = evoke::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(land) = basic_lands::compile(card, profile) {
+            return Some(land);
+        }
+        if let Some(program) = attachments::compile_bestow(card, vocabulary) {
+            return Some(program);
+        }
     }
     if profile >= Profile::GameplayV4
         && let Some(program) = face_down::compile(card, vocabulary)
     {
-        return Ok(program);
+        return Some(program);
     }
-    if profile >= Profile::GameplayV3
-        && let Some(program) = escape::attachment(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV3
-        && let Some(program) = limited_activations::compile(card, vocabulary)
-    {
-        return Ok(program);
-    }
-    if profile >= Profile::GameplayV3
-        && let Some(program) = crew_saddle::compile(card, vocabulary)
-    {
-        return Ok(program);
+    if profile >= Profile::GameplayV3 {
+        if let Some(program) = escape::attachment(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = limited_activations::compile(card, vocabulary) {
+            return Some(program);
+        }
+        if let Some(program) = crew_saddle::compile(card, vocabulary) {
+            return Some(program);
+        }
     }
     if profile != Profile::CreatureV1
         && let Some(program) = attachments::compile(card, vocabulary, profile)
             .or_else(|| spells::compile(card, vocabulary, profile))
     {
-        return Ok(program);
+        return Some(program);
     }
+    None
+}
+
+#[inline(never)]
+fn compile_legacy_fallback(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    profile: Profile,
+) -> Result<Program, &'static str> {
     ordinary_creature(card, vocabulary, profile, None).or_else(|reason| {
         if profile == Profile::Current {
             ordinary_triggers::compile(card, vocabulary)

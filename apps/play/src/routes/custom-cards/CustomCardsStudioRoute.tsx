@@ -148,6 +148,7 @@ function useCustomCardsSource(): CustomCardsStudioSource {
             layout: input.layout,
             rarity: input.rarity,
             faces: input.faces,
+            primaryPrinting: input.primaryPrinting,
             visualFrameAccents: input.visualFrameAccents,
             flavorTexts: input.flavorTexts,
             collectorNote: input.collectorNote,

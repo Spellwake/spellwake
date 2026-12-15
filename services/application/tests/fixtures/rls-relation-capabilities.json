@@ -153,6 +153,16 @@
     }
   },
   {
+    "relation": "account_restriction",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "authenticated": [],
+      "anon": [],
+      "service_role": []
+    }
+  },
+  {
     "relation": "account_season_peak_payout",
     "kind": "table",
     "reads": {
@@ -964,7 +974,9 @@
         "house_bonus_max_players",
         "anchor_tz",
         "anchor_weekday",
-        "anchor_hour"
+        "anchor_hour",
+        "pod_seeding_mode",
+        "set_code_mode"
       ],
       "supabase_auth_admin": []
     }
@@ -1029,7 +1041,8 @@
         "system_ai_fill_count",
         "human_entrants_at_start",
         "unready_kicked_count",
-        "canceled_zero_humans"
+        "canceled_zero_humans",
+        "play_mode"
       ],
       "supabase_auth_admin": []
     }
@@ -1145,7 +1158,8 @@
         "game_changer_count",
         "scryfall_tags_updated_at",
         "spellbook_updated_at",
-        "published_at"
+        "published_at",
+        "permanent_fast_mana_card_names"
       ],
       "service_role": [
         "id",
@@ -1157,7 +1171,8 @@
         "game_changer_count",
         "scryfall_tags_updated_at",
         "spellbook_updated_at",
-        "published_at"
+        "published_at",
+        "permanent_fast_mana_card_names"
       ],
       "supabase_auth_admin": []
     }
@@ -1345,6 +1360,48 @@
     }
   },
   {
+    "relation": "crucible_active_set",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "set_code",
+        "updated_at"
+      ],
+      "service_role": [
+        "set_code",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "crucible_scheduled_release",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "id",
+        "release_key",
+        "kind",
+        "title",
+        "summary",
+        "printing_id",
+        "publish_at",
+        "effective_at",
+        "payload",
+        "notify_players",
+        "published_notified_at",
+        "legality_synced_at",
+        "canceled_at",
+        "created_at",
+        "updated_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "cube",
     "kind": "table",
     "reads": {
@@ -1521,7 +1578,8 @@
         "stage1_parsed",
         "stage2_playable",
         "compiler_revision",
-        "created_at"
+        "created_at",
+        "primary_printing"
       ],
       "service_role": [],
       "supabase_auth_admin": []
@@ -1727,14 +1785,18 @@
         "deck_id",
         "revision_number",
         "created_at",
-        "sealed_at"
+        "sealed_at",
+        "sideboard_decision_id",
+        "sideboard_fingerprint"
       ],
       "service_role": [
         "id",
         "deck_id",
         "revision_number",
         "created_at",
-        "sealed_at"
+        "sealed_at",
+        "sideboard_decision_id",
+        "sideboard_fingerprint"
       ],
       "supabase_auth_admin": []
     }
@@ -1894,7 +1956,10 @@
         "draft_pack_number",
         "draft_pick_number",
         "draft_picks_per_pack",
-        "draft_pick_mode"
+        "draft_pick_mode",
+        "pod_seeding_mode",
+        "phantom_product_id",
+        "continuous_construction"
       ],
       "supabase_auth_admin": []
     }
@@ -2051,7 +2116,11 @@
         "winner_participant_id",
         "winner_team_ref",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "a_game_wins",
+        "b_game_wins",
+        "is_draw",
+        "backing_room_id"
       ],
       "service_role": [
         "id",
@@ -2071,7 +2140,11 @@
         "winner_participant_id",
         "winner_team_ref",
         "created_at",
-        "completed_at"
+        "completed_at",
+        "a_game_wins",
+        "b_game_wins",
+        "is_draw",
+        "backing_room_id"
       ],
       "supabase_auth_admin": []
     }
@@ -2151,7 +2224,12 @@
         "points_awarded",
         "is_final_pod",
         "checked_in_at",
-        "created_at"
+        "created_at",
+        "state",
+        "backing_room_id",
+        "winner_participant_id",
+        "is_draw",
+        "completed_at"
       ],
       "service_role": [
         "id",
@@ -2164,7 +2242,12 @@
         "points_awarded",
         "is_final_pod",
         "checked_in_at",
-        "created_at"
+        "created_at",
+        "state",
+        "backing_room_id",
+        "winner_participant_id",
+        "is_draw",
+        "completed_at"
       ],
       "supabase_auth_admin": []
     }
@@ -2288,6 +2371,16 @@
         "next_competitive_sequence",
         "last_ranked_sequence"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "format_announcement_membership",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },
@@ -2618,6 +2711,26 @@
     }
   },
   {
+    "relation": "limited_block_recipe",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [
+        "set_code",
+        "block_name",
+        "draft_pack_codes",
+        "sealed_pack_codes"
+      ],
+      "service_role": [
+        "set_code",
+        "block_name",
+        "draft_pack_codes",
+        "sealed_pack_codes"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "limited_draft",
     "kind": "table",
     "reads": {
@@ -2851,6 +2964,16 @@
       "authenticated": [],
       "service_role": [],
       "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "lobby_activity_event",
+    "kind": "table",
+    "reads": {
+      "authenticated": [],
+      "supabase_auth_admin": [],
+      "service_role": [],
+      "anon": []
     }
   },
   {
@@ -3339,6 +3462,36 @@
     }
   },
   {
+    "relation": "moderation_audit_log",
+    "kind": "table",
+    "reads": {
+      "service_role": [],
+      "supabase_auth_admin": [],
+      "anon": [],
+      "authenticated": []
+    }
+  },
+  {
+    "relation": "moderation_case_note",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "anon": [],
+      "authenticated": [],
+      "service_role": []
+    }
+  },
+  {
+    "relation": "moderation_role",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "supabase_auth_admin": [],
+      "service_role": []
+    }
+  },
+  {
     "relation": "monthly_account_activity",
     "kind": "table",
     "reads": {
@@ -3428,6 +3581,16 @@
         "created_at"
       ],
       "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "opening_throw",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "service_role": [],
+      "authenticated": [],
+      "anon": []
     }
   },
   {
@@ -3527,6 +3690,26 @@
         "state"
       ],
       "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "player_report",
+    "kind": "table",
+    "reads": {
+      "authenticated": [],
+      "anon": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "player_report_evidence",
+    "kind": "table",
+    "reads": {
+      "authenticated": [],
+      "supabase_auth_admin": [],
+      "anon": [],
+      "service_role": []
     }
   },
   {
@@ -3933,7 +4116,11 @@
         "format_id",
         "preferences",
         "claimed_room_id",
-        "claim_receipt_id"
+        "claim_receipt_id",
+        "queued_at",
+        "search_ended_at",
+        "search_structure",
+        "search_seats"
       ],
       "supabase_auth_admin": []
     }
@@ -3964,6 +4151,16 @@
         "finalized",
         "rating"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "ranked_matchmaking_policy",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },
@@ -4006,6 +4203,16 @@
     }
   },
   {
+    "relation": "restriction_appeal",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "anon": [],
+      "authenticated": [],
+      "service_role": []
+    }
+  },
+  {
     "relation": "room",
     "kind": "table",
     "reads": {
@@ -4032,7 +4239,9 @@
         "share_host_decks",
         "target_bracket",
         "bracket_intent_notes",
-        "launch_event_id"
+        "launch_event_id",
+        "scheduled_event_id",
+        "tournament_event_id"
       ],
       "service_role": [
         "id",
@@ -4056,7 +4265,9 @@
         "share_host_decks",
         "target_bracket",
         "bracket_intent_notes",
-        "launch_event_id"
+        "launch_event_id",
+        "scheduled_event_id",
+        "tournament_event_id"
       ],
       "supabase_auth_admin": []
     }
@@ -4679,6 +4890,36 @@
         "house_bonus_coins",
         "house_bonus_max_players"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "system_announcement",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "system_announcement_baseline",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "system_announcement_seen",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },

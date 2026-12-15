@@ -496,18 +496,30 @@ pub(super) fn try_parse_choose_ext(
             }
         }
         ts.restore(cp);
-        if ts.next_number(false).is_some() && ts.eat_comma() && ts.next_number(false).is_some() {
+        if let Some(first) = ts.next_number(false)
+            && ts.eat_comma()
+            && let Some(second) = ts.next_number(false)
+        {
+            let mut values = vec![first, second];
             while ts.eat_comma() {
                 if ts.eat_word("or") {
-                    let _ = ts.next_number(false);
+                    if let Some(last) = ts.next_number(false) {
+                        values.push(last);
+                    }
                     break;
                 }
-                if ts.next_number(false).is_none() {
+                if let Some(n) = ts.next_number(false) {
+                    values.push(n);
+                } else {
                     break;
                 }
             }
-            let _ = ts.eat_phrase(&["at", "random"]);
-            return choose(ChoiceKind::ChooseCharacteristic(CharacteristicKind::Number));
+            let random = ts.eat_phrase(&["at", "random"]);
+            let min = values.iter().copied().min().unwrap_or(0);
+            let max = values.iter().copied().max().unwrap_or(min);
+            return choose(ChoiceKind::ChooseCharacteristic(
+                CharacteristicKind::NumberRange { min, max, random },
+            ));
         }
         ts.restore(cp);
     }
@@ -2500,14 +2512,15 @@ pub(super) fn try_parse_double_ext(
         .find_map(|&(phrase, p)| ts.eat_phrase(phrase).then_some(p))
     {
         let player = target_opt.unwrap_or(actor);
+        let life = ValueExpr::PlayerStat {
+            player,
+            stat: PlayerStatKind::LifeTotal,
+        };
         return Some(Ok((
             vec![Effect::AdjustLife {
                 player,
-                amount: ValueExpr::PlayerStat {
-                    player,
-                    stat: PlayerStatKind::LifeTotal,
-                },
-                op: LifeOp::Gain,
+                amount: ValueExpr::Add(Box::new(life.clone()), Box::new(life)),
+                op: LifeOp::Set,
             }],
             (),
         )));
@@ -3117,6 +3130,53 @@ pub(super) fn try_parse_play_ext(
                 )],
                 (),
             )));
+        }
+        let from_exiled_this_way = ts.eat_any_phrase(&[
+            &["among", "cards", "exiled", "this", "way"],
+            &["among", "the", "exiled", "cards"],
+        ]);
+        let from_those_cards = !from_exiled_this_way && ts.eat_phrase(&["among", "those", "cards"]);
+        if from_exiled_this_way || from_those_cards {
+            let eat_free = |s: &mut TokenStream<'_>| {
+                s.eat_any_phrase(&[
+                    &["without", "paying", "their", "mana", "costs"],
+                    &["without", "paying", "its", "mana", "cost"],
+                ])
+            };
+            let mut free = eat_free(ts);
+            let dur =
+                super::subject_combat::parse_trailing_duration(ts).unwrap_or(Duration::Instant);
+            free |= eat_free(ts);
+            let mut flt = ObjectFilter {
+                any_card: true,
+                ..ObjectFilter::default()
+            };
+            flt.predicates
+                .push(crate::v2::ir::FilterPredicate::AmongPriorCards);
+            if from_exiled_this_way {
+                flt.predicates
+                    .push(crate::v2::ir::FilterPredicate::AffectedByPriorAction(
+                        crate::v2::ir::PriorActionKind::ExiledThisWay,
+                    ));
+            }
+            let mut out = vec![mutate_player(
+                actor,
+                PlayerMutation::GrantPlayPermission {
+                    cast_only: false,
+                    subject: Box::new(SubjectRef::Counted {
+                        filter: Box::new(flt),
+                        count: crate::v2::ir::CountSpec {
+                            count: ValueExpr::Const(0),
+                            up_to: false,
+                            any_number: true,
+                        },
+                    }),
+                    free,
+                },
+                dur.clone(),
+            )];
+            parse_trailing_play_mana_rider(ts, actor, dur, &mut out);
+            return Some(Ok((out, ())));
         }
         let mut top_only = ts.eat_phrase(&["the", "top", "of"]);
         let zone_opt = if let Some((z, ext_top)) = eat_extended_cast_source(ts) {

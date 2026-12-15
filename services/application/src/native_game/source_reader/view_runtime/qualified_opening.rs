@@ -66,8 +66,76 @@ impl NativeGameRuntime {
             &self.programs,
             &original,
         )?;
+        // Warm the in-memory checkpoint cache immediately so the first `/view`,
+        // `/stream`, and AI driver ticks avoid a cold Storage round-trip.
+        self.checkpoints.record(
+            game,
+            initial.as_str(),
+            self.programs.identity().hex(),
+            checkpoint,
+            None,
+        );
+        self.notify_game(game, 0);
         Ok(())
     }
+}
+
+/// Result of attempting to open a reserved native game in-process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OpenGameOutcome {
+    /// Starter decision is still pending or reservation is not yet ready.
+    PendingStarter,
+    /// Another worker or request already transitioned the game to active.
+    AlreadyActive { context_id: Uuid },
+    /// This call opened the reserved game and warmed its initial checkpoint.
+    Opened { context_id: Uuid },
+}
+
+/// Open an already admitted Constructed or Limited reservation using the caller's
+/// live `NativeGameRuntime` and `AdmissionManifest` without reloading the catalog.
+pub(crate) fn open_qualified_game_with_runtime(
+    backend: BackendClient,
+    runtime: &NativeGameRuntime,
+    manifest: &AdmissionManifest,
+    owner: &NativeHostOwner,
+    game: Uuid,
+) -> Result<OpenGameOutcome, Box<dyn Error>> {
+    let preparation = NativePreparationRepository::new(backend.clone());
+    let repository = NativeSourceRepository::new(backend);
+    let material: OpeningMaterial = repository.native_record(
+        "read_native_opening_material",
+        &json!({"p_game": game}),
+        None,
+    )?;
+    if !material.ready {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    }
+    let Some(reservation) = preparation.reserved_game(game)? else {
+        if let Ok(Some(active)) = repository.read(game) {
+            return Ok(OpenGameOutcome::AlreadyActive {
+                context_id: active.context_ids().0,
+            });
+        }
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    let Some(context_id) = open_qualified_with_material(
+        runtime,
+        owner,
+        manifest,
+        &preparation,
+        &repository,
+        &reservation,
+        material,
+    )?
+    else {
+        return Ok(OpenGameOutcome::PendingStarter);
+    };
+    Ok(OpenGameOutcome::Opened { context_id })
 }
 
 /// Open an exact previously admitted Constructed or Limited game.
@@ -87,19 +155,41 @@ pub(super) fn open_qualified(
     repository: &NativeSourceRepository,
     reservation: &NativeReservedGameSource,
 ) -> Result<bool, Box<dyn Error>> {
-    let meta = reservation.metadata();
-    let game = meta.game_id;
-    let Some(format) = manifest.reserved_format(preparation, meta)? else {
-        return Ok(false);
-    };
+    let game = reservation.metadata().game_id;
     let material: OpeningMaterial = repository.native_record(
         "read_native_opening_material",
         &json!({"p_game":game}),
         None,
     )?;
+    Ok(open_qualified_with_material(
+        runtime,
+        owner,
+        manifest,
+        preparation,
+        repository,
+        reservation,
+        material,
+    )?
+    .is_some())
+}
+
+fn open_qualified_with_material(
+    runtime: &NativeGameRuntime,
+    owner: &NativeHostOwner,
+    manifest: &AdmissionManifest,
+    preparation: &NativePreparationRepository,
+    repository: &NativeSourceRepository,
+    reservation: &NativeReservedGameSource,
+    material: OpeningMaterial,
+) -> Result<Option<Uuid>, Box<dyn Error>> {
+    let meta = reservation.metadata();
+    let game = meta.game_id;
     if !material.ready {
-        return Ok(false);
+        return Ok(None);
     }
+    let Some(format) = manifest.reserved_format(preparation, meta)? else {
+        return Ok(None);
+    };
     let context = material
         .context_id
         .filter(|id| !id.is_nil())
@@ -138,7 +228,7 @@ pub(super) fn open_qualified(
         root,
         "native-constructed-opening-v1",
     )?;
-    Ok(true)
+    Ok(Some(context))
 }
 
 fn opening_entropy(

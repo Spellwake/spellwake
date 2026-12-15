@@ -26,7 +26,7 @@ import { SeatRow } from "./SeatRow";
 import { useArrival } from "../../lib/arrival";
 import * as s from "./lobby.css";
 
-const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 const GAP_COPY = {
   closed: { title: "Lobby closed", text: "The host closed this lobby." },
   full: { title: "Lobby full", text: "Ask the host to add a player slot." },

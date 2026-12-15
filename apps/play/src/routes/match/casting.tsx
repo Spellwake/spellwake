@@ -8,13 +8,9 @@ import {
   type ReactElement,
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import {
-  ActionButton,
-  ManaCost,
-  OriginalCardFace,
-  PrintedModePicker,
-  type PrintedMode,
-} from "@spellwake/ui";
+import { controlMotion } from "@spellwake/ui/motion";
+import { ManaCost, OriginalCardFace } from "@spellwake/ui";
+import { DecisionStage, type StageChoice } from "./DecisionStage";
 import { manaSymbolUrl } from "../../data/builder-catalogue";
 import {
   adjustShare,
@@ -56,10 +52,19 @@ import {
   resolveAnchorTargetPoint,
   type CurvedArrowGeom,
 } from "./arrows";
+import { TargetArrows } from "./TargetArrows";
 import type { CardMark, CombatUi, SeatMark } from "./combat";
 import type { DamagePill } from "./damage";
-import { useFrontPilePlace, usePilePlace } from "./stack";
-import * as sheet from "./action-sheet.css";
+import * as page from "./match.css";
+import {
+  pendingInView,
+  remainingPaymentSources,
+  submittedSpell,
+  type CastOrigin,
+  type PendingSpell,
+} from "../../match/stack-layout";
+import { usePilePlace, useStackPlace } from "./stack";
+import { currentObject, paymentPreviewSources } from "../../match/automatic-payment";
 import * as s from "./match-table.css";
 
 export interface Casting {
@@ -79,6 +84,8 @@ export interface Casting {
   chooseStack: (handle: string) => void;
   /** The card handle currently lifted out of hand into an active cast draft, if any. */
   activeSource: string | null;
+  /** Submitted spell awaiting the authoritative view, including during mana taps. */
+  pending: PendingSpell | null;
   /** Targets already locked in during targeting or divided damage assignment. */
   lockedTargets: readonly CastTarget[];
   /** True while the player still needs to select a target or assign remaining divided damage. */
@@ -97,7 +104,7 @@ export interface Casting {
       }
     | { kind: "payment"; cost: string }
     | null;
-  /** A modal spell waiting for its modes, chosen on its own face. */
+  /** A modal spell waiting for its modes. */
   modeChoice: ModeChoiceView | null;
   /** A divided spell's amounts, one beside each chosen target. */
   pills: readonly DamagePill[];
@@ -112,34 +119,15 @@ export interface CastFace {
   rulesText?: string | undefined;
   printed?: PrintedModes | null | undefined;
 }
-/** The original face of a card and optional printed mode bounding regions. */
-export interface ModalFace {
-  name: string;
-  src?: string | undefined;
-  printed?: PrintedModes | null | undefined;
-}
-export interface FallbackModeOption {
-  id: string;
-  label: string;
-  region?: PrintedModeRegion | undefined;
-  unavailableReason?: string | undefined;
-}
 export interface ModeChoiceView {
-  face: ModalFace;
-  modes: readonly FallbackModeOption[];
-  /** True when printed bounding regions cover every mode for on-card picking. */
-  hasPrintedRegions: boolean;
-  /** How many modes the spell asks for. */
+  face: CastFace | null;
+  modes: readonly StageChoice[];
   count: number;
-  /** The modes marked so far, for a spell that asks for several. */
   selected: readonly string[];
-  /** Press a mode: it is chosen, or marked and unmarked. */
+  focusId: string | undefined;
   onChoose: (mode: string) => void;
-  /** Go on once enough are marked. Null for a spell that asks for one. */
   next: { enabled: boolean; onActivate: () => void } | null;
   onCancel: () => void;
-  /** Hide the choice to look at the table; the draft is kept. */
-  onPeek: () => void;
 }
 export interface CastSourceView {
   source: string;
@@ -194,7 +182,7 @@ function regionOf(
 
 /**
  * Casting from hand, on the table itself: offered cards are rimmed, a modal
- * spell's modes are chosen on its face, each thing it targets is chosen in
+ * spell's modes are chosen beside its face, each thing it targets is chosen in
  * printed order with Back to the one before, a divided amount is shared out
  * beside its targets, and a cost the game pauses for shows Pay with Auto Pay.
  * The last choice sends the cast; a refusal puts the draft back exactly as it
@@ -213,16 +201,15 @@ export function useCasting(
 ): Casting {
   const { castOffers, sendAction, commandPending, commandError, snapshot } =
     source;
-  // Keep all server/local cast offers, including modal spells even when
-  // printed mode bounding regions are unavailable (ModeChoice falls back cleanly).
   const offers = free ? (castOffers ?? []) : [];
   const offered = offers.map((entry) => entry.source).join("|");
-  // Looking at the table while a mode is still to be chosen.
-  const [peeking, setPeeking] = useState(false);
+  const lastMode = useRef<string | undefined>(undefined);
   const [draft, setDraft] = useState<CastDraft | null>(null);
   // While a cast is with the game: what to put back if it is refused.
   const [sent, setSent] = useState<{
     origin: CastDraft | null;
+    spell: PendingSpell | null;
+    view: ReadyMatch["snapshot"];
     settled: boolean;
   } | null>(null);
   // A divided spell's shares, owed to the game once it asks for them.
@@ -243,9 +230,6 @@ export function useCasting(
     if (kept !== draft) setDraft(kept);
     // `offered` and the offers' own contents stand for the list.
   }, [castOffers, offered, draft, sent]);
-  useEffect(() => {
-    if (draft?.stage !== "mode") setPeeking(false);
-  }, [draft?.stage]);
 
   // The game asks how a divided spell is shared once it is cast: the shares
   // already chosen answer it, so the player is not asked twice.
@@ -284,7 +268,21 @@ export function useCasting(
     if (step.kind === "ignored") return false;
     setDraft(step.draft);
     if (step.kind === "submit") {
-      setSent({ origin, settled: false });
+      const object = snapshot.visibleObjects.find(
+        (entry) => entry.handle === step.draft.source,
+      );
+      const offeredSpell = offerFor(offers, step.draft.source);
+      const spell =
+        object && offeredSpell
+          ? submittedSpell(
+              step.draft,
+              offeredSpell,
+              object,
+              snapshot.viewerSeatId,
+              !origin,
+            )
+          : null;
+      setSent({ origin, spell, view: snapshot, settled: false });
       setOwed(step.division ?? null);
       void sendAction(step.action).finally(() =>
         setSent((current) => current && { ...current, settled: true }),
@@ -306,10 +304,31 @@ export function useCasting(
   };
 
   let ui: CombatUi | null = null;
-  // A spell sent with nothing to choose shows no draft: the turn action carries its wait.
-  const unseen = sent !== null && sent.origin === null;
+  const pending = useMemo(() => {
+    const spell = sent?.spell;
+    const handle = spell?.entry.sourceObject;
+    if (!sent || !spell || !handle) return null;
+    const same = pendingInView(spell, snapshot);
+    if (same) return same;
+    const source = currentObject(sent.view, snapshot, handle);
+    if (!source) return null;
+    const currentTargets = spell.entry.targets.flatMap((target): CastTarget[] => {
+      if (target.kind === "seat") return [target];
+      if (target.kind === "stack") {
+        const index = sent.view.stack.findIndex((s) => s.handle === target.handle);
+        const entry = snapshot.stack[index];
+        return entry && entry.label === sent.view.stack[index]?.label &&
+          entry.controllerSeatId === sent.view.stack[index]?.controllerSeatId
+          ? [{ kind: "stack", handle: entry.handle }] : [];
+      }
+      const card = currentObject(sent.view, snapshot, target.handle);
+      return card ? [{ kind: "object", handle: card.handle }] : [];
+    });
+    return pendingInView({ ...spell, zone: source.zone,
+      entry: { ...spell.entry, sourceObject: source.handle, targets: currentTargets } }, snapshot);
+  }, [sent, snapshot]);
   const choosingMode = draft?.stage === "mode" && !sending;
-  const shown = draft && offer && !unseen && !choosingMode;
+  const shown = draft && offer && !sending && !choosingMode;
   const draftRef = useRef<CastDraft | null>(draft);
   draftRef.current = draft;
   const sendingRef = useRef(sending);
@@ -319,17 +338,15 @@ export function useCasting(
 
   const cancelDraft = useCallback(() => {
     if (sendingRef.current) return;
-    setPeeking(false);
     setDraft(null);
     setOwed(null);
   }, []);
 
-  // Universal Escape-to-cancel across EVERY cast mechanic and stage (mode choice,
-  // single-target, multi-target, divided damage, payment pause).
+  // The mode dialog handles Escape itself, including returning from a peek.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.code !== "Escape") return;
-      if (!draftRef.current || sendingRef.current || escapeBlockedRef.current) {
+      if (!draftRef.current || draftRef.current.stage === "mode" || sendingRef.current || escapeBlockedRef.current) {
         return;
       }
       event.preventDefault();
@@ -344,71 +361,91 @@ export function useCasting(
   const face = draft ? castFace(draft.source) : null;
   const steps = draft && offer ? castSteps(offer, draft.modes) : [];
   const step = draft?.stage === "target" ? steps[draft.step] : undefined;
-  if (choosingMode && peeking) {
-    // The table is in view; nothing on it can be played until the choice is made.
-    ui = {
-      marks: new Map<string, CardMark>([[draft.source, "gold"]]),
-      seatMarks: new Map<string, SeatMark>(),
-      lines: [],
-      onCard: () => false,
-      onSeat: () => false,
-      primary: {
-        label: "Return to choice",
-        onActivate: () => setPeeking(false),
-      },
-      secondary: { label: "Cancel", onActivate: cancelDraft },
-      status: null,
-    };
-  }
-  // Only highlight additional unselected targets and show the live cursor arrow
-  // while divided damage still has points left to assign.
+  // Legal recipients remain selectable when an existing share can donate.
+  // Only draw the cursor guide while there are points left to assign.
   const needsMoreShares = Boolean(
     dividing && offer?.divide && sharedOut(draft) < offer.divide.total,
   );
   const addable =
-    needsMoreShares && offer?.divide
+    dividing && offer?.divide
       ? offer.divide.targets.filter((target) =>
           canAddShare(offers, draft, target),
         )
       : [];
+  if (pending) {
+    // Never offer Cancel or solicit another target after submission, even
+    // when automatic payment takes several separate mana taps.
+    const marks = new Map<string, CardMark>();
+    const seatMarks = new Map<string, SeatMark>();
+    for (const handle of remainingPaymentSources(
+      sent && pending.entry.sourceObject
+        ? paymentPreviewSources(sent.view, snapshot, pending.entry.sourceObject, pending.paySources)
+        : [],
+      snapshot.visibleObjects,
+    )) {
+      marks.set(handle, "gold");
+    }
+    for (const target of pending.entry.targets) {
+      if (target.kind === "object") marks.set(target.handle, "linked");
+      if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
+    }
+    ui = {
+      marks,
+      seatMarks,
+      lines: [],
+      onCard: () => false,
+      onSeat: () => false,
+      primary: { label: "Cast", pending: true, onActivate: () => {} },
+      secondary: null,
+      status: null,
+    };
+  }
   if (draft && shown) {
     const marks = new Map<string, CardMark>([[draft.source, "gold"]]);
     const seatMarks = new Map<string, SeatMark>();
     const paying = draft.stage === "payment";
-    // Choices already made, and one gone back to, are ivory until replaced.
+    // Keep a linked card lit even if the next slot can target it again.
     draft.targets.forEach((target, index) => {
       if (!target || (!paying && index > draft.step)) return;
-      if (target.kind === "object") marks.set(target.handle, "ivory");
+      if (target.kind === "object") marks.set(target.handle, "linked");
       if (target.kind === "seat") seatMarks.set(target.seatId, "marked");
     });
+    for (const { target } of draft.shares) {
+      if (target.kind === "object") marks.set(target.handle, "linked");
+    }
     for (const target of [
       ...targets,
       ...addable,
       ...draft.shares.map((share) => share.target),
     ]) {
-      if (target.kind === "object") marks.set(target.handle, "teal");
+      if (target.kind === "object" && !marks.has(target.handle))
+        marks.set(target.handle, "teal");
       if (target.kind === "seat") seatMarks.set(target.seatId, "target");
     }
     // The sources an automatic payment would use are shown, not tapped.
-    if (paying) for (const land of offer.paySources) marks.set(land, "gold");
+    for (const handle of remainingPaymentSources(
+      offer.paySources,
+      snapshot.visibleObjects,
+    )) {
+      if (!marks.has(handle)) marks.set(handle, "gold");
+    }
     const cancel = {
       label: "Cancel",
-      disabled: sending,
-      onActivate: () => setDraft(null),
+      onActivate: cancelDraft,
     };
     ui = {
       marks,
       seatMarks,
       lines: [],
       onCard: (object) => press({ kind: "object", handle: object.handle }),
-      // A player is chosen by their portrait; the rest of the chip still moves the camera.
-      onSeat: () => false,
+      // A highlighted seat is the same legal target as its battlefield portrait.
+      onSeat: (seatId) =>
+        seatMarks.get(seatId) === "target" && press({ kind: "seat", seatId }),
       ...(paying
         ? {
             layout: "payment" as const,
             primary: {
               label: "Auto Pay",
-              pending: sending,
               onActivate: () => apply(payCast(offers, draft), draft),
             },
             secondary: cancel,
@@ -418,7 +455,6 @@ export function useCasting(
             ? {
                 primary: {
                   label: "Confirm",
-                  pending: sending,
                   onActivate: () => apply(confirmShares(offers, draft), draft),
                 },
                 secondary: null,
@@ -429,14 +465,12 @@ export function useCasting(
               }
           : {
               primary: cancel,
-              // The first target has none before it: Cancel is the way out.
-              secondary:
-                canGoBack(draft) && !sending
-                  ? {
-                      label: "Back",
-                      onActivate: () => apply(backCast(draft), draft),
-                    }
-                  : null,
+              secondary: canGoBack(draft)
+                ? {
+                    label: "Back",
+                    onActivate: () => apply(backCast(draft), draft),
+                  }
+                : null,
             }),
       // A short screen has no clear place over the table for a divided
       // amount's words, so they stand with the actions instead.
@@ -488,7 +522,15 @@ export function useCasting(
     });
     return { source: draft.source, face: resolvedFace, highlights, links };
     // The draft and offer carry everything the face shows.
-  }, [draft, offer, shown, face?.name, face?.src, face?.rulesText, face?.printed]);
+  }, [
+    draft,
+    offer,
+    shown,
+    face?.name,
+    face?.src,
+    face?.rulesText,
+    face?.printed,
+  ]);
 
   const pills = useMemo((): readonly DamagePill[] => {
     if (!draft || !shown || draft.stage !== "divide" || !offer?.divide)
@@ -500,20 +542,13 @@ export function useCasting(
         key: castTargetKey(share.target),
         anchor: anchorOf(share.target),
         name: describe(share.target),
-        caption: null,
         amount: share.amount,
-        minus:
-          !sending && canShareMinus(offers, draft, share.target)
-            ? change(-1)
-            : null,
-        plus:
-          !sending && canSharePlus(offers, draft, share.target)
-            ? change(1)
-            : null,
+        minus: canShareMinus(offers, draft, share.target) ? change(-1) : null,
+        plus: canSharePlus(offers, draft, share.target) ? change(1) : null,
       };
     });
     // The draft and the offers decide every pill.
-  }, [draft, shown, offered, castOffers, sending]);
+  }, [draft, shown, offered, castOffers]);
 
   const seatsOf = (list: readonly CastTarget[]) =>
     list.flatMap((target) => (target.kind === "seat" ? [target.seatId] : []));
@@ -523,8 +558,11 @@ export function useCasting(
       () => (draft || sent ? NONE : new Set(offered ? offered.split("|") : [])),
       [offered, draft, sent],
     ),
-    begin: (handle) =>
-      !draft && !sent && apply(beginCast(offers, handle), null),
+    begin: (handle) => {
+      if (draft || sent) return false;
+      lastMode.current = undefined;
+      return apply(beginCast(offers, handle), null);
+    },
     cancel: cancelDraft,
     targetSeats: useMemo(
       () =>
@@ -549,8 +587,10 @@ export function useCasting(
       [castOffers, offered, draft, sending],
     ),
     chooseStack: (handle) => void press({ kind: "stack", handle }),
-    activeSource: draft ? draft.source : null,
+    activeSource: pending?.entry.sourceObject ?? draft?.source ?? null,
+    pending,
     lockedTargets: useMemo((): readonly CastTarget[] => {
+      if (pending) return pending.entry.targets;
       if (!draft || !shown) return [];
       if (draft.stage === "divide") {
         return draft.shares.map((share) => share.target);
@@ -558,7 +598,7 @@ export function useCasting(
       return draft.targets.filter(
         (target): target is CastTarget => target !== null,
       );
-    }, [draft, shown]),
+    }, [draft, shown, pending]),
     showCursorArrow: Boolean(
       draft && shown && (draft.stage === "target" || needsMoreShares),
     ),
@@ -582,231 +622,56 @@ export function useCasting(
                     : (step?.ask ?? "Choose a target"),
               },
     modeChoice:
-      choosingMode && !peeking && draft && offer?.modes
-        ? (() => {
-            const printed = face?.src ? (face.printed ?? null) : null;
-            const hasPrintedRegions = Boolean(
-              face?.src &&
-                printed &&
-                printed.regions.length >= offer.modes.length,
-            );
-            return {
-              face: {
-                name: face?.name ?? "Modal spell",
-                src: face?.src,
-                printed,
-              },
-              hasPrintedRegions,
-              modes: offer.modes.map((mode, index) => ({
-                id: String(mode.mode),
-                label: mode.label,
-                ...(hasPrintedRegions && printed?.regions[index]
-                  ? { region: printed.regions[index] }
-                  : {}),
-                ...(mode.unavailableReason
-                  ? { unavailableReason: mode.unavailableReason }
-                  : {}),
-              })),
-              count: modeCount(offer),
-              selected: draft.modes.map(String),
-              onChoose: (mode) =>
-                apply(chooseCastMode(offers, draft, Number(mode)), draft),
-              next:
-                modeCount(offer) > 1
-                  ? {
-                      enabled: canConfirmModes(offers, draft),
-                      onActivate: () =>
-                        apply(confirmCastModes(offers, draft), draft),
-                    }
-                  : null,
-              onCancel: cancelDraft,
-              onPeek: () => setPeeking(true),
-            };
-          })()
+      choosingMode && draft && offer?.modes
+        ? {
+            face,
+            modes: offer.modes.map(({ mode, label, unavailableReason }) => ({
+              id: String(mode),
+              label,
+              unavailableReason,
+              disabled: modeCount(offer) > 1 &&
+                draft.modes.length >= modeCount(offer) && !draft.modes.includes(mode),
+            })),
+            count: modeCount(offer),
+            selected: draft.modes.map(String),
+            focusId: lastMode.current,
+            onChoose: (mode) => {
+              lastMode.current = mode;
+              apply(chooseCastMode(offers, draft, Number(mode)), draft);
+            },
+            next: modeCount(offer) > 1
+              ? {
+                  enabled: canConfirmModes(offers, draft),
+                  onActivate: () => apply(confirmCastModes(offers, draft), draft),
+                }
+              : null,
+            onCancel: cancelDraft,
+          }
         : null,
     pills,
     dividing: owed !== null,
   };
 }
 
-/** How the picker's faces are laid out: their width in design pixels, and how many to a row. */
-function useFaceLayout(
-  count: number,
-  gap: number,
-): { width: number; columns: number } {
-  const [layout, setLayout] = useState({ width: 316, columns: count });
-  useLayoutEffect(() => {
-    const measure = () => {
-      const density =
-        parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-      // The heading above and the actions beneath are drawn in real pixels,
-      // and smaller on a short screen, so the room left is measured the same
-      // way and turned into design pixels at the end.
-      const chrome = window.innerHeight < 480 ? 150 : 262;
-      const fit = (columns: number) => {
-        const rows = Math.ceil(count / columns);
-        const byHeight =
-          (window.innerHeight - chrome - (rows - 1) * (gap + 26)) / rows / 1.4;
-        const byWidth =
-          (window.innerWidth - 40 - gap * (columns - 1)) / columns;
-        // Two rows may scroll rather than draw faces too small to press.
-        const least = rows > 1 ? 124 : 0;
-        return Math.min(316 * density, byWidth, Math.max(byHeight, least));
-      };
-      // Four faces stand in one row where they fit, and in two rows on a
-      // narrow screen, whichever draws them larger.
-      const columns =
-        count > 2 && fit(Math.ceil(count / 2)) > fit(count)
-          ? Math.ceil(count / 2)
-          : count;
-      const width = Math.round(Math.max(80, fit(columns) / density));
-      setLayout((current) =>
-        current.width === width && current.columns === columns
-          ? current
-          : { width, columns },
-      );
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, [count, gap]);
-  return layout;
-}
-
 const COUNT_WORDS = ["none", "one", "two", "three", "four", "five"];
 
-/**
- * Choosing a modal spell's modes, as approved (MC-01, MC-02, MM-01 to
- * MM-05): the complete original card once for each mode, with that mode's
- * own paragraph outlined. A spell that asks for one goes straight on to its
- * targets. A spell that asks for several marks each in gold, unmarks one
- * pressed again, and goes on with Next once exactly enough are marked.
- * View Battlefield hides the choice without ending it; Cancel ends the cast.
- */
 export function ModeChoice({
   choice,
 }: {
   choice: ModeChoiceView | null;
-}): ReactElement {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const gap = 30;
-  const layout = useFaceLayout(choice?.modes.length ?? 2, gap);
-  const open = choice !== null;
-  useEffect(() => {
-    const node = dialog.current;
-    if (!node) return;
-    if (open && !node.open) node.showModal();
-    if (!open && node.open) node.close();
-  }, [open]);
-  const heading = `Choose ${COUNT_WORDS[choice?.count ?? 1] ?? choice?.count}`;
+}): ReactElement | null {
+  if (!choice) return null;
   return (
-    <dialog
-      ref={dialog}
-      className={s.modeDialog}
-      aria-label={heading}
-      onClick={(event) => {
-        if (event.target === dialog.current) choice?.onCancel();
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        choice?.onCancel();
-      }}
-    >
-      {choice && (
-        <div
-          className={s.modeScreen}
-          data-mode-count={choice.count}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) choice.onCancel();
-          }}
-        >
-          <h1 className={s.modeHeading}>{heading}</h1>
-          <div className={s.modeFaces}>
-            {choice.hasPrintedRegions &&
-            choice.face.src &&
-            choice.face.printed ? (
-              <PrintedModePicker
-                image={{
-                  src: choice.face.src,
-                  name: choice.face.name,
-                  width: choice.face.printed.width,
-                  height: choice.face.printed.height,
-                }}
-                modes={choice.modes as readonly PrintedMode[]}
-                faceWidth={layout.width}
-                columns={layout.columns}
-                gap={gap}
-                choice={
-                  choice.next
-                    ? {
-                        kind: "multiple",
-                        count: choice.count,
-                        selected: choice.selected,
-                        // The picker reports the whole set; one mode differs.
-                        onChange: (ids) => {
-                          const changed =
-                            ids.find((id) => !choice.selected.includes(id)) ??
-                            choice.selected.find((id) => !ids.includes(id));
-                          if (changed !== undefined) choice.onChoose(changed);
-                        },
-                      }
-                    : { kind: "one", onChoose: choice.onChoose }
-                }
-              />
-            ) : (
-              <div
-                className={sheet.fallbackModeCard}
-                role="group"
-                aria-label={heading}
-              >
-                <p className={sheet.fallbackModeCardTitle}>
-                  {choice.face.name}
-                </p>
-                <div className={sheet.optionList}>
-                  {choice.modes.map((mode) => {
-                    const isSelected = choice.selected.includes(mode.id);
-                    const disabled =
-                      Boolean(mode.unavailableReason) ||
-                      (!isSelected &&
-                        choice.next !== null &&
-                        choice.selected.length >= choice.count);
-                    return (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        className={sheet.optionButton}
-                        data-selected={isSelected ? "true" : undefined}
-                        disabled={disabled}
-                        onClick={() => choice.onChoose(mode.id)}
-                      >
-                        <span>{mode.label}</span>
-                        {mode.unavailableReason && (
-                          <span className={sheet.fallbackModeReason}>
-                            {mode.unavailableReason}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-          <div className={s.modeFooter}>
-            {choice.next?.enabled ? (
-              <ActionButton
-                className={s.modeNext}
-                onClick={choice.next.onActivate}
-              >
-                Confirm
-              </ActionButton>
-            ) : (
-              <ActionButton onClick={choice.onCancel}>Cancel</ActionButton>
-            )}
-          </div>
-        </div>
-      )}
-    </dialog>
+    <DecisionStage
+      title={`Choose ${COUNT_WORDS[choice.count] ?? choice.count}`}
+      face={choice.face}
+      choices={choice.modes}
+      selected={choice.selected}
+      focusId={choice.focusId}
+      onChoose={choice.onChoose}
+      onCancel={choice.onCancel}
+      next={choice.next}
+    />
   );
 }
 
@@ -815,14 +680,13 @@ const FACE = { width: 230, height: (230 * 680) / 488 };
 
 /**
  * The spell being cast on its complete face, gliding smoothly from where it
- * was dragged into center stage with live luminous blue cursor and locked-in
+ * was dragged to the edge of the stack with a live cursor and locked-in
  * target arrows that track every 3D camera frame.
  */
 export function CastSource({
   view,
   stackCount,
-  frontStackCount = 0,
-  isViewerTurn = false,
+  fastMode = false,
   showCursorArrow = false,
   lockedTargets = [],
   castOrigin = null,
@@ -830,24 +694,22 @@ export function CastSource({
   clearBottom = 0,
 }: {
   view: CastSourceView | null;
-  /** How many items the side pile holds: on an opponent's turn, the face stands to its left. */
+  /** Number of stack items beside the spell being drafted. */
   stackCount: number;
-  /** How many spell cards sit in the front-center pile on the viewer's turn. */
-  frontStackCount?: number;
-  /** True on the viewer's turn: the spell stays centered in front of you instead of jumping to the side. */
-  isViewerTurn?: boolean;
+  fastMode?: boolean;
   /** Show the live luminous blue arrow pointing straight to the player's cursor while targeting/dividing. */
   showCursorArrow?: boolean;
   /** Locked-in targets (for divided damage or multi-target spells) to connect with luminous blue arrows. */
   lockedTargets?: readonly CastTarget[];
   /** Screen coordinates relative to the match stage where the player released a dragged spell. */
-  castOrigin?: { x: number; y: number } | null;
+  castOrigin?: CastOrigin | null;
   /** Changes whenever the cards may have moved. */
   follow: unknown;
   clearBottom?: number;
 }): ReactElement {
   const root = useRef<HTMLDivElement>(null);
-  const reduced = useReducedMotion();
+  const prefersReduced = useReducedMotion();
+  const reduced = prefersReduced || fastMode;
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const alone = usePilePlace(
     root,
@@ -856,18 +718,13 @@ export function CastSource({
     FACE,
     stackCount > 0 ? "left-upper" : "left",
   );
-  const pile = usePilePlace(root, Math.max(stackCount, 1), clearBottom);
-  const frontAlone = useFrontPilePlace(root, 1, clearBottom, FACE);
-  const frontPile = useFrontPilePlace(
-    root,
-    Math.max(frontStackCount, 1),
-    clearBottom,
-  );
+  const pile = useStackPlace(root, Math.max(stackCount, 1), clearBottom, true);
   const allAnchorNames = useMemo(() => {
     const set = new Set<string>();
     for (const link of view?.links ?? []) {
       set.add(link.to);
-      if (link.to.startsWith("seat:")) set.add(`seat-board:${link.to.slice(5)}`);
+      if (link.to.startsWith("seat:"))
+        set.add(`seat-board:${link.to.slice(5)}`);
     }
     for (const target of lockedTargets) {
       const a = anchorOf(target);
@@ -879,7 +736,7 @@ export function CastSource({
   const { rects, width, height } = useAnchors(
     root,
     allAnchorNames,
-    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${frontAlone?.x}:${frontAlone?.y}:${frontAlone?.scale}:${stackCount}:${frontStackCount}:${isViewerTurn}`,
+    `${String(follow)}:${alone?.x}:${alone?.y}:${alone?.scale}:${stackCount}:${pile?.x}:${pile?.scale}`,
   );
 
   useEffect(() => {
@@ -908,38 +765,26 @@ export function CastSource({
     return () => window.removeEventListener("pointermove", onMove);
   }, [view, showCursorArrow]);
 
-  let place = isViewerTurn ? frontAlone : alone;
-  if (isViewerTurn && frontAlone && frontPile && frontStackCount > 0) {
-    // Keep the spell being cast in front of you, just left of any existing front spells.
-    const peeks = Math.min(frontStackCount - 1, 5);
-    const edge = frontPile.x - peeks * 21 * frontPile.scale - 16;
-    const scale = Math.max(
-      0.42,
-      Math.min(frontAlone.scale, (edge - 12) / FACE.width),
-    );
+  let place = alone;
+  if (alone && pile && stackCount > 0 && !alone.apart) {
+    const edge = pile.x - 16;
+    const scale = Math.min(alone.scale, Math.max(0.3, (edge - 8) / FACE.width));
     place = {
       scale,
-      x: Math.max(12, edge - FACE.width * scale),
-      y: frontAlone.y,
+      x: Math.max(8, edge - FACE.width * scale),
+      y: alone.y + (alone.scale - scale) * FACE.height,
     };
-  } else if (!isViewerTurn && alone && pile && stackCount > 0 && !alone.apart) {
-    // Beside the pile, whose older cards peek out to its left.
-    const peeks = Math.min(stackCount - 1, 5);
-    const edge = pile.x - peeks * 21 * pile.scale - 16;
-    // On a wide screen the cards reach under where the face would stand,
-    // so it is drawn smaller rather than over them.
-    const clear =
-      width > 700
-        ? Math.max((edge - width * 0.64) / FACE.width, alone.scale * 0.55)
-        : alone.scale;
-    const scale = Math.max(
-      0.3,
-      Math.min(alone.scale, clear, (edge - 8) / FACE.width),
-    );
-    place = { scale, x: Math.max(8, edge - FACE.width * scale), y: alone.y };
   }
-  const shown = view && place && width > 0 ? { view, place } : null;
-  const cardCenterOrigin = shown
+  // An empty anchor list has no measured width. The first target and a
+  // payment with no targets still need a visible source and cursor arrow.
+  const shown = view && place ? { view, place } : null;
+  const [moving, setMoving] = useState<{ source: string; x: number; y: number } | null>(null);
+  useLayoutEffect(() => {
+    setMoving(null);
+  }, [view?.source]);
+  const cardCenterOrigin = shown && !reduced && moving?.source === shown.view.source
+    ? moving
+    : shown
     ? {
         x: shown.place.x + (FACE.width * shown.place.scale) / 2,
         y: shown.place.y + (FACE.height * shown.place.scale) / 2,
@@ -976,38 +821,14 @@ export function CastSource({
   const faceW = shown ? FACE.width * shown.place.scale : FACE.width;
   const faceH = shown ? FACE.height * shown.place.scale : FACE.height;
   const startX =
-    shown && castOrigin ? castOrigin.x - faceW / 2 : shown?.place.x ?? 0;
+    shown && castOrigin ? castOrigin.x - faceW / 2 : (shown?.place.x ?? 0);
   const startY =
     shown && castOrigin ? castOrigin.y - faceH / 2 : (shown?.place.y ?? 0) + 56;
 
   return (
     <div ref={root} className={s.sourceLayer} aria-hidden="true">
       {(lockedArrows.length > 0 || liveArrow) && (
-        <svg className={s.pendingCastArrowSvg} focusable="false">
-          {lockedArrows.map(({ id, geom }) => (
-            <g key={id} data-cast-link={id}>
-              <path d={geom.path} className={s.pendingCastArrowGlow} />
-              <path d={geom.path} className={s.pendingCastArrowPath} />
-              <polygon points={geom.head} className={s.pendingCastArrowHead} />
-            </g>
-          ))}
-          {liveArrow && (
-            <g data-cast-cursor-arrow="true">
-              <path d={liveArrow.path} className={s.pendingCastArrowGlow} />
-              <path d={liveArrow.path} className={s.pendingCastArrowPath} />
-              <polygon
-                points={liveArrow.head}
-                className={s.pendingCastArrowHead}
-              />
-              <circle
-                cx={liveArrow.tip.x}
-                cy={liveArrow.tip.y}
-                r={11}
-                className={s.pendingCastReticle}
-              />
-            </g>
-          )}
-        </svg>
+        <TargetArrows links={lockedArrows} cursor={liveArrow} />
       )}
       <AnimatePresence>
         {shown && (
@@ -1015,15 +836,21 @@ export function CastSource({
             key={shown.view.source}
             className={s.sourceFace}
             data-cast-source={shown.view.face.name}
+            data-cast-handle={shown.view.source}
+            onUpdate={({ x, y }) => {
+              if (reduced || typeof x !== "number" || typeof y !== "number") return;
+              setMoving({ source: shown.view.source, x: x + faceW / 2, y: y + faceH / 2 });
+            }}
+            onAnimationComplete={() => setMoving(null)}
             style={{ width: faceW }}
             initial={
               reduced
                 ? false
                 : {
-                    opacity: castOrigin ? 0.94 : 0,
+                    opacity: castOrigin ? 1 : 0,
                     x: startX,
                     y: startY,
-                    scale: castOrigin ? 0.72 : 0.88,
+                    scale: castOrigin?.width ? castOrigin.width / faceW : 0.88,
                   }
             }
             animate={{
@@ -1032,7 +859,10 @@ export function CastSource({
               y: shown.place.y,
               scale: 1,
             }}
-            exit={{ opacity: 0, scale: 0.92 }}
+            exit={{
+              opacity: 0,
+              transition: { duration: reduced ? 0 : controlMotion.feedback },
+            }}
             transition={
               reduced
                 ? { duration: 0 }
@@ -1098,8 +928,15 @@ export function CastPrompt({
   prompt: Casting["prompt"];
 }): ReactElement {
   const reduced = useReducedMotion();
-  // Target choices communicate directly through the hovering spell card, live cursor arrow,
-  // and teal rims with zero text banner clutter. Only explicit mana payments show symbols.
+  // Ordinary targets use the hovering spell and cursor. Division additionally
+  // needs its running total, shown beside the actions on short screens.
+  const short = useShortScreen();
+  if (!short && prompt?.kind === "target" && prompt.raised)
+    return (
+      <div className={`${page.damageHeader} ${s.divisionReadout}`} data-cast-prompt="target">
+        <div className={page.damageReadout} role="status">{prompt.text}</div>
+      </div>
+    );
   const paymentPrompt = prompt?.kind === "payment" ? prompt : null;
   return (
     <AnimatePresence mode="wait">

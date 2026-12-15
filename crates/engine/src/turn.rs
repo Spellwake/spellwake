@@ -253,6 +253,11 @@ impl TurnScheduler {
     pub fn stage(&self) -> TurnStage {
         self.stage
     }
+    /// Whether an additional regular combat damage step is scheduled after the current first-strike
+    /// combat damage step (CR 510.4).
+    pub const fn additional_damage_required(&self) -> bool {
+        self.additional_damage_required
+    }
     /// Actual special-action plays in this individual turn, not battlefield entries.
     pub fn lands_played(&self) -> &RulesInteger {
         &self.lands_played
@@ -266,6 +271,12 @@ impl TurnScheduler {
         next.lands_played = self.lands_played.plus(&1.into());
         Ok(next)
     }
+    /// Advance directly to priority for the current step without executing its initial
+    /// turn-based action (used when seeding mid-step snapshots that immediately precede a step).
+    pub(crate) fn skip_current_step_work(&mut self) {
+        self.stage = TurnStage::Priority;
+    }
+
     fn enter(&mut self, step: Step) {
         self.position.step = step;
         self.step_ordinal = self.step_ordinal.wrapping_add(1);

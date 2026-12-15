@@ -17,6 +17,7 @@ use super::{
     },
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
     limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
+    opening::opening_command,
     provider::{AiDecisionProvider, AiModelRequest},
     scheduler::{AiScheduler, ScheduleDecision},
 };
@@ -29,11 +30,11 @@ use crate::{
     player_wire::{PlayerAction, PlayerCommand, PlayerPhase, PlayerSnapshot, PlayerViewRequest},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
+    collections::{HashMap, VecDeque},
     sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 const MAX_RETRIES_PER_BOUNDARY: usize = 3;
@@ -57,7 +58,8 @@ pub struct AiRuntimeService {
     provider: Arc<dyn AiDecisionProvider>,
     langfuse_config: Option<LangfuseConfig>,
     langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
-    active_tasks: Mutex<HashSet<Uuid>>,
+    active_tasks: Mutex<HashMap<Uuid, Option<ActiveAiGameRow>>>,
+    wake: Arc<Notify>,
 }
 
 impl AiRuntimeService {
@@ -76,8 +78,20 @@ impl AiRuntimeService {
             provider,
             langfuse_config,
             langfuse: OnceLock::new(),
-            active_tasks: Mutex::new(HashSet::new()),
+            active_tasks: Mutex::new(HashMap::new()),
+            wake: Arc::new(Notify::new()),
         }
+    }
+
+    /// Borrow a cloneable wakeup handle that triggers an immediate reconcile pass.
+    #[must_use]
+    pub fn wake_handle(&self) -> Arc<Notify> {
+        Arc::clone(&self.wake)
+    }
+
+    /// Trigger an immediate supervisor reconcile pass for newly provisioned bots.
+    pub fn wake(&self) {
+        self.wake.notify_one();
     }
 
     fn langfuse(&self) -> Option<&Arc<LangfuseRecorder>> {
@@ -190,6 +204,35 @@ impl AiRuntimeService {
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
 
         match lifecycle.read_binding_work(None, 50) {
+            Ok(items) if items.len() > 1 => {
+                // Reconcile pending bots concurrently in bounded batches so a 4-player
+                // pod does not serialize 12+ sequential RPC round-trips on one thread.
+                for batch in items.chunks(6) {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    std::thread::scope(|scope| {
+                        for item in batch {
+                            let lifecycle_ref = &lifecycle;
+                            let registry_ref = &self.registry;
+                            scope.spawn(move || {
+                                if *shutdown.borrow() {
+                                    return;
+                                }
+                                if let Err(err) =
+                                    lifecycle_ref.reconcile_binding(item, registry_ref)
+                                {
+                                    tracing::warn!(
+                                        binding = %item.id,
+                                        error = %err,
+                                        "AI binding reconcile failed"
+                                    );
+                                }
+                            });
+                        }
+                    });
+                }
+            }
             Ok(items) => {
                 for item in &items {
                     if *shutdown.borrow() {
@@ -212,6 +255,21 @@ impl AiRuntimeService {
         let Ok(games) = lifecycle.read_active_ai_games(50) else {
             return;
         };
+        // A private view cannot distinguish another player's opening decision
+        // from game end. Retire drivers only from a successful lifecycle scan.
+        if let Ok(mut tasks) = self.active_tasks.lock() {
+            for task in tasks.values_mut() {
+                *task = None;
+            }
+            for game in &games {
+                if game.game_state == "active"
+                    && !game.ai_seats.is_empty()
+                    && let Some(task) = tasks.get_mut(&game.id)
+                {
+                    *task = Some(game.clone());
+                }
+            }
+        }
         for game in games {
             if *shutdown.borrow() {
                 return;
@@ -317,6 +375,11 @@ impl AiRuntimeService {
                     let sd = shutdown.clone();
                     let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
                 }
+                _ = self.wake.notified() => {
+                    let svc = self.clone();
+                    let sd = shutdown.clone();
+                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
+                }
             }
         }
         tracing::info!(runner = %self.config.runner_label, "AI runtime supervisor stopped");
@@ -330,9 +393,10 @@ impl AiRuntimeService {
         let Ok(mut guard) = self.active_tasks.lock() else {
             return;
         };
-        if !guard.insert(game.id) {
+        if guard.contains_key(&game.id) {
             return;
         }
+        guard.insert(game.id, Some(game.clone()));
         drop(guard);
 
         let svc = self.clone();
@@ -359,9 +423,15 @@ impl AiRuntimeService {
 
         tracing::info!(game = %game.id, ai_seats = game.ai_seats.len(), "AI game driver attached");
 
-        loop {
+        while !*shutdown.borrow() {
+            // Late deliveries and controller rebinds may change grants in place.
+            let Some(seats) = self.active_tasks.lock().ok().and_then(|tasks| {
+                let current = tasks.get(&game.id)?.as_ref()?;
+                (current.context_id == Some(context_id)).then(|| current.ai_seats.clone())
+            }) else {
+                break;
+            };
             let svc = self.clone();
-            let seats = game.ai_seats.clone();
             let state_map = schedulers.clone();
             let outcome = tokio::task::spawn_blocking(move || {
                 svc.step_game_seats(game.id, context_id, &seats, &state_map)
@@ -421,134 +491,168 @@ impl AiRuntimeService {
             context_id,
         };
 
-        let mut any_available = false;
-        for seat in seats {
-            let Some(proof) = self.registry.ensure_possessed(
-                seat.grant_id,
-                seat.binding_id,
-                &seat.epoch,
-                &seat.secret_ref,
-            ) else {
-                continue;
-            };
-            let view = match self.runtime.controller_view_with_actions(
+        // Cheap cached checkpoint check before projecting full controller views:
+        // on a human player's turn (or another bot's turn), skip projecting views
+        // and writing Storage artifacts for idle bot seats.
+        let (target_seat, mut observed) = match self
+            .runtime
+            .acting_seat_for_step(&repository, game_id)
+        {
+            Ok((crate::native_game::NativeActingSeat::Terminal, _)) => return DriverStep::Finished,
+            Ok((crate::native_game::NativeActingSeat::Blocked, _)) => {
+                return DriverStep::WaitingForOther;
+            }
+            Ok((crate::native_game::NativeActingSeat::Seat(seat_id), source)) => {
+                if !seats.iter().any(|s| s.seat_id == seat_id) {
+                    return DriverStep::WaitingForOther;
+                }
+                (Some(seat_id), source)
+            }
+            Ok((crate::native_game::NativeActingSeat::Unavailable, _)) | Err(_) => (None, None),
+        };
+
+        let views = seats
+            .iter()
+            .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
+            .filter_map(|seat| {
+                let proof = self.registry.ensure_possessed(
+                    seat.grant_id,
+                    seat.binding_id,
+                    &seat.epoch,
+                    &seat.secret_ref,
+                )?;
+                let view = match self.runtime.controller_view_for_step(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &view_req,
+                    observed.take(),
+                ) {
+                    Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
+                    Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),
+                    Ok(NativeControllerViewOutcome::Unavailable) => return None,
+                    Err(err) => {
+                        tracing::warn!(game = %game_id, seat = %seat.seat_id, error = %err, "AI controller_view failed");
+                        return None;
+                    }
+                };
+                Some(Ok((seat, proof, view)))
+            });
+        let (seat, proof, view) = match first_acting_view(views, |(_, _, view)| &view.snapshot) {
+            Ok(acting) => acting,
+            Err(step) => return step,
+        };
+        let snapshot = &view.snapshot;
+
+        // Mulligans run in seat order. Resolve ordinary opening hands locally
+        // through exactly the same controller and frozen basis as a model turn.
+        if let Some(command) = opening_command(snapshot) {
+            return match self.runtime.controller_command(
                 &repository,
                 self.registry.secrets(),
                 &proof,
-                &view_req,
+                &self.config.host_owner,
+                &command,
             ) {
-                Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
-                Ok(NativeControllerViewOutcome::Stale) => return DriverStep::Progressed,
-                Ok(NativeControllerViewOutcome::Unavailable) => continue,
-                Err(err) => {
-                    tracing::warn!(game = %game_id, seat = %seat.seat_id, error = %err, "AI controller_view failed");
-                    return DriverStep::WaitingForOther;
+                Ok(ApiResponse::Success { .. }) => DriverStep::Progressed,
+                _ => {
+                    tracing::warn!(game = %game_id, seat = %seat.seat_id, "AI opening command not confirmed");
+                    // Read a fresh controller view after an update or the next
+                    // poll. Never request a second choice on a stale basis.
+                    DriverStep::WaitingForOther
                 }
             };
-            any_available = true;
-            let snapshot = &view.snapshot;
-            if snapshot.turn.is_none() && snapshot.decisions.is_empty() {
-                return DriverStep::Finished;
-            }
-            if !seat_must_act(snapshot) {
-                continue;
-            }
+        }
 
-            // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
-            // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal
-            // land play, spell from any zone, activated ability, or special action.
-            if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
+        // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
+        // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal
+        // land play, spell from any zone, activated ability, or special action.
+        if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
+            let cmd = PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: snapshot.basis.clone(),
+                action: PlayerAction::Pass {},
+            };
+            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command(
+                &repository,
+                self.registry.secrets(),
+                &proof,
+                &self.config.host_owner,
+                &cmd,
+            ) {
+                return DriverStep::Progressed;
+            }
+        }
+
+        let decision = {
+            let mut map = match state_map.lock() {
+                Ok(m) => m,
+                Err(_) => return DriverStep::Finished,
+            };
+            map.entry(seat.seat_id)
+                .or_default()
+                .scheduler
+                .evaluate(snapshot)
+        };
+
+        match decision {
+            ScheduleDecision::DelegatePass => {
                 let cmd = PlayerCommand {
                     request_id: Uuid::new_v4(),
                     basis: snapshot.basis.clone(),
                     action: PlayerAction::Pass {},
                 };
-                if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command(
+                match self.runtime.controller_command(
                     &repository,
                     self.registry.secrets(),
                     &proof,
                     &self.config.host_owner,
                     &cmd,
                 ) {
-                    return DriverStep::Progressed;
-                }
-            }
-
-            let decision = {
-                let mut map = match state_map.lock() {
-                    Ok(m) => m,
-                    Err(_) => return DriverStep::Finished,
-                };
-                map.entry(seat.seat_id)
-                    .or_default()
-                    .scheduler
-                    .evaluate(snapshot)
-            };
-
-            match decision {
-                ScheduleDecision::DelegatePass => {
-                    let cmd = PlayerCommand {
-                        request_id: Uuid::new_v4(),
-                        basis: snapshot.basis.clone(),
-                        action: PlayerAction::Pass {},
-                    };
-                    match self.runtime.controller_command(
-                        &repository,
-                        self.registry.secrets(),
-                        &proof,
-                        &self.config.host_owner,
-                        &cmd,
-                    ) {
-                        Ok(ApiResponse::Success { .. }) => {
-                            if let Ok(mut map) = state_map.lock()
-                                && let Some(st) = map.get_mut(&seat.seat_id)
-                            {
-                                st.scheduler.record_delegated_pass();
-                            }
-                            return DriverStep::Progressed;
+                    Ok(ApiResponse::Success { .. }) => {
+                        if let Ok(mut map) = state_map.lock()
+                            && let Some(st) = map.get_mut(&seat.seat_id)
+                        {
+                            st.scheduler.record_delegated_pass();
                         }
-                        _ => {
-                            if let Ok(mut map) = state_map.lock()
-                                && let Some(st) = map.get_mut(&seat.seat_id)
-                            {
-                                st.scheduler.revoke();
-                            }
-                            return DriverStep::Progressed;
+                        DriverStep::Progressed
+                    }
+                    _ => {
+                        if let Ok(mut map) = state_map.lock()
+                            && let Some(st) = map.get_mut(&seat.seat_id)
+                        {
+                            st.scheduler.revoke();
                         }
+                        DriverStep::Progressed
                     }
                 }
-                ScheduleDecision::CallModel(_reason) => {
-                    let own_recent = state_map
-                        .lock()
-                        .ok()
-                        .and_then(|m| {
-                            m.get(&seat.seat_id)
-                                .map(|s| s.recent.iter().cloned().collect::<Vec<_>>())
-                        })
-                        .unwrap_or_default();
+            }
+            ScheduleDecision::CallModel(_reason) => {
+                let own_recent = state_map
+                    .lock()
+                    .ok()
+                    .and_then(|m| {
+                        m.get(&seat.seat_id)
+                            .map(|s| s.recent.iter().cloned().collect::<Vec<_>>())
+                    })
+                    .unwrap_or_default();
 
-                    if self.execute_model_turn(
-                        &repository,
-                        &proof,
-                        seat,
-                        snapshot,
-                        &view.affordances,
-                        &view.knowledge,
-                        &own_recent,
-                        &view_req,
-                        state_map,
-                    ) {
-                        return DriverStep::Progressed;
-                    }
-                    return DriverStep::WaitingForOther;
+                if self.execute_model_turn(
+                    &repository,
+                    &proof,
+                    seat,
+                    snapshot,
+                    &view.affordances,
+                    &view.knowledge,
+                    &own_recent,
+                    &view_req,
+                    state_map,
+                ) {
+                    DriverStep::Progressed
+                } else {
+                    DriverStep::WaitingForOther
                 }
             }
-        }
-
-        if any_available {
-            DriverStep::WaitingForOther
-        } else {
-            DriverStep::Finished
         }
     }
 
@@ -869,7 +973,23 @@ impl SeatDriverState {
     }
 }
 
-enum DriverStep {
+/// An idle private view during mulligans says nothing about later seats.
+/// Stop on a changed revision, or after finding one actionable snapshot.
+pub(super) fn first_acting_view<T>(
+    views: impl Iterator<Item = Result<T, DriverStep>>,
+    snapshot: impl Fn(&T) -> &PlayerSnapshot,
+) -> Result<T, DriverStep> {
+    for view in views {
+        let view = view?;
+        if seat_must_act(snapshot(&view)) {
+            return Ok(view);
+        }
+    }
+    Err(DriverStep::WaitingForOther)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum DriverStep {
     Progressed,
     WaitingForOther,
     Finished,
@@ -911,6 +1031,10 @@ fn summarize_action(action: &PlayerAction) -> String {
         PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
         PlayerAction::Transmute { .. } => "transmute".to_owned(),
         PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
+        PlayerAction::PayToIgnoreStatic { .. } => "pay-to-ignore-static".to_owned(),
+        PlayerAction::RevealCompanion { .. } => "reveal-companion".to_owned(),
+        PlayerAction::CompanionPutIntoHand { .. } => "companion-put-into-hand".to_owned(),
+        PlayerAction::Augment { .. } => "augment".to_owned(),
         PlayerAction::ActivateAbility { .. }
         | PlayerAction::ActivateUntargetedAbility { .. }
         | PlayerAction::ActivateWithCreatures { .. }

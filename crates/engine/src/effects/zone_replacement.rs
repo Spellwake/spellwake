@@ -1014,16 +1014,21 @@ impl ZoneReplacementBatch {
                 }
                 ZoneReplacementSubject::SourceSelfDiscardByOpponent => {
                     candidate.before.id() == source.instance.source
-                        && candidate.action == ZoneActionKind::EffectDiscard
+                        && matches!(
+                            candidate.action,
+                            ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                        )
                         && self
                             .matching_subjects
                             .contains(&(application.effect, candidate.before.id()))
                 }
                 ZoneReplacementSubject::ControllerDiscardByOpponent => {
-                    candidate.action == ZoneActionKind::EffectDiscard
-                        && self
-                            .matching_subjects
-                            .contains(&(application.effect, candidate.before.id()))
+                    matches!(
+                        candidate.action,
+                        ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                    ) && self
+                        .matching_subjects
+                        .contains(&(application.effect, candidate.before.id()))
                 }
                 ZoneReplacementSubject::SourceSelfNotCastOrNoManaSpent => {
                     candidate.before.id() == source.instance.source
@@ -2219,6 +2224,7 @@ impl EffectWindow {
             }
         }
         let mut candidates = BTreeMap::new();
+        let mut preset_controllers = Vec::new();
         let action = input.action;
         if matches!(
             action,
@@ -2261,6 +2267,7 @@ impl EffectWindow {
                 | ZoneActionKind::EffectReturnSelected
                 | ZoneActionKind::EffectLookToHand
                 | ZoneActionKind::EffectDiscard
+                | ZoneActionKind::DiscardCost
                 | ZoneActionKind::EffectPutIntoLibrary
                 | ZoneActionKind::EffectShuffleGraveyard
                 | ZoneActionKind::EffectRevealedToGraveyard
@@ -2520,10 +2527,12 @@ impl EffectWindow {
                         | ZoneActionKind::EffectLookToHand
                         | ZoneActionKind::EffectPutIntoLibrary
                         | ZoneActionKind::EffectShuffleGraveyard
-                ) && before
-                    .card_id()
-                    .is_some_and(|id| self.commanders.contains_key(&id))
-                {
+                ) && before.component_origins().any(|origin| match origin {
+                    crate::object_identity::ObjectOrigin::Card(id) => {
+                        self.commanders.contains_key(id)
+                    }
+                    _ => false,
+                }) {
                     let instance = ZoneEffectInstance {
                         source: object,
                         ability: ZoneReplacementAbilityId(0),
@@ -2552,11 +2561,23 @@ impl EffectWindow {
                         },
                     );
                 }
+                let enters_as_face_down_creature =
+                    self.face_down_entry_for(object).is_some_and(|kind| {
+                        matches!(
+                            kind,
+                            crate::face_down::FaceDownKind::Manifest
+                                | crate::face_down::FaceDownKind::Cloak
+                                | crate::face_down::FaceDownKind::Morph
+                                | crate::face_down::FaceDownKind::Disguise
+                                | crate::face_down::FaceDownKind::FaceDownCreature
+                        )
+                    });
                 let staying = if restrict_entry
                     && before.card_id().is_some()
-                    && evaluated
+                    && (evaluated
                         .get(object)
                         .is_some_and(ObjectCharacteristics::is_creature)
+                        || enters_as_face_down_creature)
                 {
                     match before.zone() {
                         ObjectZone::Graveyard(_) => Some(PublicZoneDestination::Graveyard),
@@ -2567,6 +2588,19 @@ impl EffectWindow {
                     None
                 };
                 let current = staying.unwrap_or(destination);
+                let mut initial_ctrl = entering_controllers
+                    .and_then(|map| map.get(&object).copied())
+                    .filter(|_| staying.is_none());
+                if action == ZoneActionKind::EffectEnterBattlefield
+                    && current == PublicZoneDestination::Battlefield
+                    && let Some(ctrl) = initial_ctrl
+                    && let Some(override_ctrl) =
+                        self.entry_controller_override_for(&evaluated, object, ctrl)?
+                    && override_ctrl != ctrl
+                {
+                    initial_ctrl = Some(override_ctrl);
+                    preset_controllers.push((object, override_ctrl));
+                }
                 let candidate = ZoneCandidate {
                     key,
                     before,
@@ -2575,9 +2609,7 @@ impl EffectWindow {
                     original: destination,
                     current,
                     entry_prohibited: staying.is_some(),
-                    entering_controller: entering_controllers
-                        .and_then(|map| map.get(&object).copied())
-                        .filter(|_| staying.is_none()),
+                    entering_controller: initial_ctrl,
                 };
                 if action == ZoneActionKind::EffectEnterBattlefield
                     && !candidate.entry_prohibited
@@ -2602,9 +2634,7 @@ impl EffectWindow {
                         card.entry_tap == Some(crate::land::EntryTap::ChosenOpponentControls)
                     })
             {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), controller)?;
+                let opponents = self.opponents_of(controller)?;
                 if !opponents.is_empty() {
                     controller_domains.insert(candidate.before.id(), (controller, opponents));
                 }
@@ -2753,9 +2783,7 @@ impl EffectWindow {
                     let Some(source_ctrl) = source_ctrl else {
                         continue;
                     };
-                    let opponents = self
-                        .combat_rules
-                        .opponents(self.window.participants(), source_ctrl)?;
+                    let opponents = self.opponents_of(source_ctrl)?;
                     for candidate in candidates.values() {
                         let cid = candidate.before.id();
                         if is_not_cast {
@@ -2882,17 +2910,23 @@ impl EffectWindow {
                     }
                 }
                 ZoneReplacementSubject::SourceSelfDiscardByOpponent => {
-                    if action == ZoneActionKind::EffectDiscard
-                        && let Some(actor) = effect_controller
+                    if matches!(
+                        action,
+                        ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                    ) && let Some(actor) = effect_controller
                     {
                         for candidate in candidates.values() {
                             let cid = candidate.before.id();
                             if cid == instance.source {
                                 let owner = candidate.before.owner();
-                                let opponents = self
-                                    .combat_rules
-                                    .opponents(self.window.participants(), owner)?;
-                                if opponents.contains(&actor) {
+                                let opponents = self.opponents_of(owner)?;
+                                if opponents.contains(&actor)
+                                    && !crate::variants::are_teammates(
+                                        &self.seat_teams,
+                                        owner,
+                                        actor,
+                                    )
+                                {
                                     matching_subjects.insert((instance, cid));
                                 }
                             }
@@ -2900,18 +2934,20 @@ impl EffectWindow {
                     }
                 }
                 ZoneReplacementSubject::ControllerDiscardByOpponent => {
-                    if action == ZoneActionKind::EffectDiscard
-                        && let Some(actor) = effect_controller
+                    if matches!(
+                        action,
+                        ZoneActionKind::EffectDiscard | ZoneActionKind::DiscardCost
+                    ) && let Some(actor) = effect_controller
                     {
                         let source_ctrl = evaluated
                             .get(instance.source)
                             .and_then(|v| v.controller)
                             .or_else(|| source.before.controller())
                             .unwrap_or_else(|| source.before.owner());
-                        let opponents = self
-                            .combat_rules
-                            .opponents(self.window.participants(), source_ctrl)?;
-                        if opponents.contains(&actor) {
+                        let opponents = self.opponents_of(source_ctrl)?;
+                        if opponents.contains(&actor)
+                            && !crate::variants::are_teammates(&self.seat_teams, source_ctrl, actor)
+                        {
                             for candidate in candidates.values() {
                                 if candidate.before.owner() == source_ctrl {
                                     matching_subjects.insert((instance, candidate.before.id()));
@@ -3052,7 +3088,7 @@ impl EffectWindow {
             entry_opponents,
             entry_history: Vec::new(),
             controller_domains,
-            selected_controllers: Vec::new(),
+            selected_controllers: preset_controllers,
             ordered_library_placement: None,
             cause: input.cause,
             intents: input.intents,
@@ -3354,6 +3390,33 @@ impl EffectWindow {
             if source.instance.unearth || source.instance.madness {
                 continue;
             }
+            let after_id = moved.iter().find_map(|&(before_id, after_id)| {
+                (before_id == step.application.event.before()).then_some(after_id)
+            });
+            // CR 607.2d: When a permanent's zone-replacement ability replaces a zone
+            // change with exile, link the exiled object to the replacement source
+            // without Banishing-Light leave-battlefield auto-return.
+            if source.instance.created.is_none()
+                && source.definition.replace_with == PublicZoneDestination::Exile
+                && let Some(after_id) = after_id
+                && self
+                    .window
+                    .cards()
+                    .get(after_id)
+                    .is_some_and(|obj| obj.zone() == ObjectZone::Exile)
+            {
+                let list = self
+                    .characteristics
+                    .linked_exiles
+                    .entry(source.instance.source)
+                    .or_default();
+                if !list.contains(&after_id) {
+                    list.push(after_id);
+                }
+                self.characteristics
+                    .linked_exile_no_auto_return
+                    .insert(after_id);
+            }
             let extra =
                 match source.instance.created {
                     Some(CreatedZoneEffect::TemporaryZoneReplacement(rule_id)) => {
@@ -3393,9 +3456,6 @@ impl EffectWindow {
             let Some(extra) = extra else {
                 continue;
             };
-            let after_id = moved.iter().find_map(|&(before_id, after_id)| {
-                (before_id == step.application.event.before()).then_some(after_id)
-            });
             if let Some((kind, count)) = extra.exile_counters
                 && count > 0
                 && let Some(after_id) = after_id

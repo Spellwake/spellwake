@@ -33,6 +33,8 @@ export interface TablePackEntry {
   setName: string | null;
   title: string;
   quantity: number;
+  perPlayerQuantity?: number;
+  unitCoins?: number;
   productLine: string | null;
   physicalModelKind: string | null;
 }
@@ -210,8 +212,7 @@ export function parseParticipant(raw: Record<string, unknown>): TableParticipant
           ? raw.deckSubmitted
           : raw.deck_revision_id != null,
     deckRevisionId: nullableStr(raw.deck_revision_id),
-    isReady:
-      controllerKind === "ai" ? true : bool(raw.is_ready, false),
+    isReady: bool(raw.is_ready, false),
     ownedPacksUsed: num(raw.owned_packs_used, 0),
   };
 }
@@ -400,6 +401,17 @@ export function parseTableSummary(raw: Record<string, unknown>): TableSummary {
             setName: nullableStr(item.setName ?? item.set_name),
             title: str(item.title),
             quantity: Math.max(1, num(item.quantity, 1)),
+            ...(item.perPlayerQuantity != null || item.per_player_quantity != null
+              ? {
+                  perPlayerQuantity: Math.max(
+                    1,
+                    num(item.perPlayerQuantity ?? item.per_player_quantity, 1),
+                  ),
+                }
+              : {}),
+            ...(item.unitCoins != null
+              ? { unitCoins: Math.max(0, num(item.unitCoins, 0)) }
+              : {}),
             productLine: nullableStr(item.productLine ?? item.product_line),
             physicalModelKind: nullableStr(item.physicalModelKind ?? item.physical_model_kind),
           }))
@@ -840,10 +852,25 @@ export function totalPrizePoolCoins(table: TableSummary): number {
 
 export function totalEntryCoins(table: TableSummary): number {
   if (table.playMode === "open") return 0;
-  const packCoins =
-    table.packFundingMode === "host_funded"
-      ? 0
-      : table.entryProductUnitCoins * Math.max(0, table.requiredProductQty);
+  let packCoins = 0;
+  if (table.packFundingMode !== "host_funded") {
+    const pricedMix =
+      table.packMix &&
+      table.packMix.length > 1 &&
+      table.packMix.every((e) => typeof e.unitCoins === "number");
+    if (pricedMix && table.packMix) {
+      packCoins = table.packMix.reduce(
+        (sum, entry) =>
+          sum +
+          (entry.unitCoins ?? 0) *
+            Math.max(1, entry.perPlayerQuantity ?? entry.quantity),
+        0,
+      );
+    } else {
+      packCoins =
+        table.entryProductUnitCoins * Math.max(0, table.requiredProductQty);
+    }
+  }
   return (
     packCoins +
     table.prizeFeePerPlayerCoins +

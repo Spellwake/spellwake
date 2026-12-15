@@ -213,6 +213,9 @@ impl EffectWindow {
             .search_shuffle(work.player, tape)
             .map_err(EffectError::from)?;
         self.window = window;
+        // CR 401.2 / 701.24a: Shuffling a player's library mid-resolution invalidates
+        // any in-library `LookOnly` bindings for that library.
+        work.cursor.env.invalidate_look_only_library(work.player);
         self.emit_from(cause, &shuffle_before, None, &mut append, |_, _, _| {
             Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())])
         })?;

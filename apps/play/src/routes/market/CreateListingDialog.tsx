@@ -400,7 +400,7 @@ export function CreateListingDialog({
   return (
     <Dialog
       open={open}
-      title="New listing"
+      title="Create listing"
       chrome="bare"
       className={dialogClass}
       busy={isFrozen}
@@ -414,7 +414,7 @@ export function CreateListingDialog({
       {shownStage === "intent" ? (
         <div className={s.intentBody}>
           <div className={s.splitHeader}>
-            <h3 className={s.splitTitle}>New listing</h3>
+            <h3 className={s.splitTitle}>Create listing</h3>
             <p className={s.splitSubtitle}>What would you like to do?</p>
           </div>
           <div className={s.intentGrid}>

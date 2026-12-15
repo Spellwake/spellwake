@@ -150,6 +150,7 @@ export type PublicProfileSource =
   | { status: "unavailable" }
   | {
       status: "ready";
+      accountId?: string;
       username: string;
       portrait: Portrait | null;
       badge: BadgeChoice;

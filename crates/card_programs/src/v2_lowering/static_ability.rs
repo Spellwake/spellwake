@@ -795,7 +795,18 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             rule,
             condition,
-        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+        } if !(matches!(
+            rule,
+            v2::SubjectStaticRule::RemoveTypes(_)
+                | v2::SubjectStaticRule::SetSupertypes { .. }
+                | v2::SubjectStaticRule::LoseAllLandTypes
+                | v2::SubjectStaticRule::LoseAllCreatureTypes
+                | v2::SubjectStaticRule::SetColors { .. }
+                | v2::SubjectStaticRule::LoseKeywords(_)
+                | v2::SubjectStaticRule::CantHaveOrGainKeywords(_)
+        ) && lower_compound_battlefield_selector(parts, ctx).is_some())
+            && let Some(expanded) = normalize_compound_static_subjects(parts) =>
+        {
             for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SubjectRule {
@@ -812,7 +823,9 @@ pub(crate) fn lower_static_into_program(
         v2::StaticAbility::RemoveAllAbilities {
             subject: v2::SubjectRef::Compound(parts),
             except_mana,
-        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+        } if lower_compound_battlefield_selector(parts, ctx).is_none()
+            && let Some(expanded) = normalize_compound_static_subjects(parts) =>
+        {
             for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::RemoveAllAbilities {
@@ -829,7 +842,9 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             power,
             toughness,
-        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+        } if lower_compound_battlefield_selector(parts, ctx).is_none()
+            && let Some(expanded) = normalize_compound_static_subjects(parts) =>
+        {
             for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SetBasePT {
@@ -869,7 +884,9 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             subtypes,
             keep_existing,
-        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+        } if lower_compound_battlefield_selector(parts, ctx).is_none()
+            && let Some(expanded) = normalize_compound_static_subjects(parts) =>
+        {
             for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SetSubtypes {
@@ -887,7 +904,9 @@ pub(crate) fn lower_static_into_program(
             subject: v2::SubjectRef::Compound(parts),
             card_types,
             keep_existing,
-        } if let Some(expanded) = normalize_compound_static_subjects(parts) => {
+        } if lower_compound_battlefield_selector(parts, ctx).is_none()
+            && let Some(expanded) = normalize_compound_static_subjects(parts) =>
+        {
             for part in &expanded {
                 lower_static_into_program(
                     &v2::StaticAbility::SetCardTypes {
@@ -1070,6 +1089,7 @@ pub(crate) fn lower_static_into_program(
                 | v2::SubjectStaticRule::EntersUntapped
                 | v2::SubjectStaticRule::AssignDamageAsUnblocked
                 | v2::SubjectStaticRule::AllMustBlock
+                | v2::SubjectStaticRule::MustBlockEachCombatIfAble
                 | v2::SubjectStaticRule::RemoveTypes(_)
                 | v2::SubjectStaticRule::SetSupertypes { .. }
                 | v2::SubjectStaticRule::LoseAllLandTypes
@@ -2245,6 +2265,7 @@ pub(crate) fn lower_static_into_program(
                                 filter: Box::new(ef),
                                 life,
                                 color,
+                                only_reduce_color: None,
                             },
                         },
                         None,
@@ -2694,6 +2715,30 @@ pub(crate) fn lower_static_into_program(
                 })
             {
                 return Err(LoweringError::Unsupported("v2:static-reveal-opening-hand"));
+            }
+            // Pregame opening-hand delayed event triggers (e.g. Chancellor of the Annex)
+            // without an explicit "until end of turn" duration persist until they fire
+            // rather than expiring at the end of turn 1.
+            let has_explicit_eot = effect.iter().any(|eff| {
+                matches!(
+                    eff,
+                    v2::Effect::ScopedDuration {
+                        duration: v2::Duration::UntilEndOfTurn,
+                        ..
+                    }
+                )
+            });
+            if !has_explicit_eot {
+                for ins in &mut acc.instructions {
+                    if let spellwake_engine::program::Instruction::ScheduleDelayedEventTrigger {
+                        expires,
+                        ..
+                    } = ins
+                        && *expires == ResolvedDuration::UntilEndOfTurn
+                    {
+                        *expires = ResolvedDuration::NoStatedDuration;
+                    }
+                }
             }
             program.opening_hand_action =
                 spellwake_engine::program::OpeningHandAction::RevealAndExecute(acc.instructions);
@@ -3813,7 +3858,8 @@ pub(crate) fn lower_static_into_program(
                     } => match ch {
                         v2::CharacteristicKind::Color => EntryTap::ChooseColor,
                         v2::CharacteristicKind::CreatureType => EntryTap::ChooseCreatureType,
-                        v2::CharacteristicKind::CardType => EntryTap::ChooseCardType,
+                        v2::CharacteristicKind::CardType
+                        | v2::CharacteristicKind::CardTypeFrom(_) => EntryTap::ChooseCardType,
                         v2::CharacteristicKind::CardName => EntryTap::ChooseCardName,
                         v2::CharacteristicKind::CreatureCardName => {
                             EntryTap::ChooseCreatureCardName
@@ -8967,6 +9013,7 @@ fn temporary_static_allowed_in_context(
                 rule,
                 StaticModifierRule::DoubleCreatedTokens
                     | StaticModifierRule::DoublePlacedCounters
+                    | StaticModifierRule::DoubleActorPlacedCounters
                     | StaticModifierRule::OthersEnterWithCounters { .. }
                     | StaticModifierRule::OthersEnterWithCountersExpr { .. }
                     | StaticModifierRule::ModifyCounters { .. }
@@ -9471,8 +9518,41 @@ fn lower_subject_to_permanent_selector_with_zone(
         v2::SubjectRef::All(_) | v2::SubjectRef::Each(_) | v2::SubjectRef::Group(_) => {
             lower_filter_subject_to_permanent_selector_ext(subject, allow_non_battlefield, ctx)
         }
+        v2::SubjectRef::Compound(parts) => lower_compound_battlefield_selector(parts, ctx)
+            .ok_or(LoweringError::Unsupported("v2:static-subject-selector")),
         _ => Err(LoweringError::Unsupported("v2:static-subject-selector")),
     }
+}
+
+/// Lower a compound battlefield subject (e.g., `"All Forests and all Saprolings"`) into a single
+/// disjunctive `PermanentSelector::any_of` so CR 613.8 dependency evaluation sees one continuous
+/// effect rather than split per-conjunct abilities.
+fn lower_compound_battlefield_selector(
+    parts: &[v2::SubjectRef],
+    ctx: &mut LowerCtx<'_>,
+) -> Option<PermanentSelector> {
+    let expanded = normalize_compound_static_subjects(parts)?;
+    if expanded.len() < 2 {
+        return None;
+    }
+    let mut branches = Vec::with_capacity(expanded.len());
+    for part in &expanded {
+        if matches!(
+            part,
+            v2::SubjectRef::Player(_) | v2::SubjectRef::Compound(_)
+        ) {
+            return None;
+        }
+        let sel = lower_subject_to_permanent_selector_with_zone(part, false, ctx).ok()?;
+        if sel.zone_scope != SelectorZoneScope::Battlefield {
+            return None;
+        }
+        branches.push(sel);
+    }
+    Some(PermanentSelector {
+        any_of: branches,
+        ..PermanentSelector::default()
+    })
 }
 
 fn strip_per_permanent_type_predicate(filter: &v2::ObjectFilter) -> Option<v2::ObjectFilter> {
@@ -10754,6 +10834,19 @@ fn lower_grant_keywords_into_program(
             {
                 let ab = lower_spell_affinity_discount(matching, aff_flt, ctx)?;
                 push_static_ability(program, ab, cond.clone())?;
+            } else if let Some(grant) = try_lower_granted_spell_keyword(kw, ctx)? {
+                push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::GrantSpellAbility {
+                            any_player,
+                            matching,
+                            grant: Box::new(grant),
+                        },
+                    },
+                    cond.clone(),
+                )?;
             } else if let Ok(engine_kws) = lower_keyword_abilities(kw, ctx) {
                 for engine_kw in engine_kws {
                     push_static_ability(
@@ -10769,19 +10862,6 @@ fn lower_grant_keywords_into_program(
                         cond.clone(),
                     )?;
                 }
-            } else if let Some(grant) = try_lower_granted_spell_keyword(kw, ctx)? {
-                push_static_ability(
-                    program,
-                    StaticContinuousAbility::CastPermission {
-                        id: ctx.alloc_static_id(),
-                        permission: CastPermissionRule::GrantSpellAbility {
-                            any_player,
-                            matching,
-                            grant: Box::new(grant),
-                        },
-                    },
-                    cond.clone(),
-                )?;
             } else {
                 let _ = lower_keyword_abilities(kw, ctx)?;
             }
@@ -10852,7 +10932,13 @@ fn lower_grant_keywords_into_program(
         }
     }
 
-    let mut selector = lower_subject_to_zoned_permanent_selector(subject, ctx)?;
+    let prev_kw_host_ant = ctx.attached_host_antecedent;
+    if condition.is_some_and(condition_uses_attached_host) {
+        ctx.attached_host_antecedent = true;
+    }
+    let selector_res = lower_subject_to_zoned_permanent_selector(subject, ctx);
+    ctx.attached_host_antecedent = prev_kw_host_ant;
+    let mut selector = selector_res?;
     if selector.zone_scope != SelectorZoneScope::Battlefield {
         let cond = lower_opt_static_cond(condition, ctx)?;
         return lower_non_battlefield_keyword_grants(selector, keywords, cond, program, ctx);
@@ -11775,14 +11861,17 @@ fn lower_temp_subject_rule(
             )));
             Ok(())
         }
-        v2::SubjectStaticRule::AllMustBlock => {
+        v2::SubjectStaticRule::AllMustBlock | v2::SubjectStaticRule::MustBlockEachCombatIfAble => {
             let query = lower_subject_to_query(subject, acc, ctx)?;
+            let restriction = if matches!(rule, v2::SubjectStaticRule::MustBlockEachCombatIfAble) {
+                BlockingRestriction::MustBlockEachCombatIfAble
+            } else {
+                BlockingRestriction::AllDefendingCreaturesMustBlock
+            };
             acc.push(Instruction::ApplyContinuous(Box::new(
                 ApplyContinuousSpec::resolved_parts(
                     query,
-                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
-                        BlockingRestriction::AllDefendingCreaturesMustBlock,
-                    )]),
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(restriction)]),
                     duration,
                 ),
             )));
@@ -12920,7 +13009,13 @@ fn lower_grant_ability_into_program(
         );
     }
 
-    let selector = lower_subject_to_permanent_selector(subject, ctx)?;
+    let prev_ga_host_ant = ctx.attached_host_antecedent;
+    if condition.is_some_and(condition_uses_attached_host) {
+        ctx.attached_host_antecedent = true;
+    }
+    let selector_res = lower_subject_to_permanent_selector(subject, ctx);
+    ctx.attached_host_antecedent = prev_ga_host_ant;
+    let selector = selector_res?;
     if face.is_ok()
         && face.spell_effects.is_empty()
         && face.replacements.is_empty()
@@ -13018,8 +13113,21 @@ pub(crate) fn is_grantable_static_ability(ability: &StaticContinuousAbility) -> 
         StaticContinuousAbility::Battlefield { parts, .. } => {
             !parts.0.is_empty()
                 && parts.0.iter().all(|part| {
-                    part.bucket() >= CharacteristicBucket::Abilities
-                        && !matches!(part, StaticPart::GrantStatic(_))
+                    if part.bucket() < CharacteristicBucket::Abilities {
+                        return false;
+                    }
+                    if let StaticPart::GrantStatic(nested) = part {
+                        return matches!(
+                            nested.as_ref(),
+                            StaticContinuousAbility::Battlefield { parts: inner, .. }
+                                if !inner.0.is_empty()
+                                    && inner.0.iter().all(|ip| {
+                                        ip.bucket() >= CharacteristicBucket::Abilities
+                                            && !matches!(ip, StaticPart::GrantStatic(_))
+                                    })
+                        );
+                    }
+                    true
                 })
         }
         StaticContinuousAbility::CostModifier { .. }
@@ -14030,7 +14138,13 @@ fn lower_cost_modifier_into_program(
             ));
         }
     };
-    let matching = lower_spell_filter(effective_subject, ctx)?;
+    let matching = if is_damping_sphere_scale {
+        let mut any_player_subject = effective_subject.clone();
+        any_player_subject.controller = None;
+        lower_spell_filter(&any_player_subject, ctx)?
+    } else {
+        lower_spell_filter(effective_subject, ctx)?
+    };
     let cond = lower_opt_static_cond(effective_cond, ctx)?;
 
     let modifier = if less {
@@ -21636,11 +21750,16 @@ fn lower_subject_rule_into_program_body(
                     subtypes: SubtypeOperation::Keep,
                 }
             } else {
+                let creature_op = if matches!(rule, v2::SubjectStaticRule::IsChosenType) {
+                    SubtypeOperation::Set(StaticSubtypeOperand::SourceEntryCreatureType)
+                } else {
+                    SubtypeOperation::Add(StaticSubtypeOperand::SourceEntryCreatureType)
+                };
                 StaticTypeChange {
                     land_subtypes: SubtypeOperation::Keep,
                     supertypes: TypeOperation::Keep,
                     types: TypeOperation::Keep,
-                    subtypes: SubtypeOperation::Add(StaticSubtypeOperand::SourceEntryCreatureType),
+                    subtypes: creature_op,
                 }
             };
             push_static_ability(
@@ -21695,16 +21814,19 @@ fn lower_subject_rule_into_program_body(
                 cond,
             )
         }
-        v2::SubjectStaticRule::AllMustBlock => {
+        v2::SubjectStaticRule::AllMustBlock | v2::SubjectStaticRule::MustBlockEachCombatIfAble => {
             let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            let restriction = if matches!(rule, v2::SubjectStaticRule::MustBlockEachCombatIfAble) {
+                BlockingRestriction::MustBlockEachCombatIfAble
+            } else {
+                BlockingRestriction::AllDefendingCreaturesMustBlock
+            };
             push_static_ability(
                 program,
                 StaticContinuousAbility::Battlefield {
                     id: ctx.alloc_static_id(),
                     selector: sel,
-                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
-                        BlockingRestriction::AllDefendingCreaturesMustBlock,
-                    )]),
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(restriction)]),
                 },
                 cond,
             )
@@ -24645,6 +24767,7 @@ fn lower_temp_zone_cast_permission(
                         once: false,
                         sorcery_only: false,
                         exile_if_would_go_to_graveyard: false,
+                        cost_reduction: None,
                     },
                     duration,
                 ),
@@ -24697,6 +24820,7 @@ fn lower_temp_zone_cast_permission(
                         once: false,
                         sorcery_only: false,
                         exile_if_would_go_to_graveyard: false,
+                        cost_reduction: None,
                     },
                     duration,
                 ),
@@ -24727,6 +24851,7 @@ fn lower_temp_zone_cast_permission(
                         once: true,
                         sorcery_only: false,
                         exile_if_would_go_to_graveyard: false,
+                        cost_reduction: None,
                     },
                     duration,
                 ),
@@ -24754,6 +24879,7 @@ fn lower_temp_zone_cast_permission(
                         once: false,
                         sorcery_only: false,
                         exile_if_would_go_to_graveyard: false,
+                        cost_reduction: None,
                     },
                     duration,
                 ),
@@ -24861,6 +24987,7 @@ fn lower_temp_zone_cast_permission_ext(
                 once,
                 sorcery_only: false,
                 exile_if_would_go_to_graveyard: false,
+                cost_reduction: None,
             },
             duration,
         ),
@@ -26709,6 +26836,7 @@ fn lower_static_zone_and_filter(
 ) -> LowerResult<(StaticZone, ObjectFilter)> {
     let mut stripped = flt.clone();
     let zone = match flt.zones.as_slice() {
+        [] if flt.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) => StaticZone::LinkedExile,
         []
         | [
             v2::ZoneRef {
@@ -28218,12 +28346,23 @@ fn extract_zone_cast_rider_flags(
             [
                 v2::Effect::ApplyReplacement {
                     replacement,
-                    duration: v2::Duration::Instant | v2::Duration::UntilEndOfTurn,
+                    duration:
+                        v2::Duration::Instant | v2::Duration::UntilEndOfTurn | v2::Duration::Permanent,
+                },
+            ] if matches!(
+                replacement.as_ref(),
+                v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead)
+            ) =>
+            {
+                flags.exile_on_leave_battlefield = true;
+            }
+            [
+                v2::Effect::ApplyReplacement {
+                    replacement,
+                    duration:
+                        v2::Duration::Instant | v2::Duration::UntilEndOfTurn | v2::Duration::Permanent,
                 },
             ] if match replacement.as_ref() {
-                v2::Replacement::Rule(v2::ReplacementRuleKind::LeaveBattlefieldExileInstead) => {
-                    true
-                }
                 v2::Replacement::EventInstead {
                     event:
                         v2::TriggerEvent::ZoneChange {
@@ -28242,6 +28381,24 @@ fn extract_zone_cast_rider_flags(
             } =>
             {
                 flags.exile_on_gy = true;
+            }
+            [
+                v2::Effect::MutateObject {
+                    mutation: v2::ObjectMutation::GrantAbility(face),
+                    ..
+                },
+            ] if face.abilities.is_empty()
+                && face.statics.is_empty()
+                && face.keywords.is_empty()
+                && face.spell_effects.is_empty()
+                && matches!(
+                    face.replacements.as_slice(),
+                    [v2::Replacement::Rule(
+                        v2::ReplacementRuleKind::LeaveBattlefieldExileInstead
+                    )]
+                ) =>
+            {
+                flags.exile_on_leave_battlefield = true;
             }
             [
                 v2::Effect::ApplyReplacement {
@@ -28800,6 +28957,7 @@ fn build_zone_cast_ext_spec(
         },
         enters_with_counter: rider_flags.entry_counter.map(|(k, _)| k),
         exile_on_gy: rider_flags.exile_on_gy,
+        exile_on_leave_battlefield: rider_flags.exile_on_leave_battlefield,
         any_type: rider_flags.any_type,
         bound_zone_owner: false,
         any_zone_owner,
@@ -28826,6 +28984,7 @@ struct ZoneCastRiderFlags {
     enters_tapped: bool,
     entry_counter: Option<(EngineCounterKind, u8)>,
     exile_on_gy: bool,
+    exile_on_leave_battlefield: bool,
     grant_haste_eot: bool,
     on_cast_trigger: Option<Box<ExecutableBody>>,
 }
@@ -28837,6 +28996,7 @@ impl ZoneCastRiderFlags {
             || self.enters_tapped
             || self.entry_counter.is_some()
             || self.exile_on_gy
+            || self.exile_on_leave_battlefield
             || self.grant_haste_eot
             || self.on_cast_trigger.is_some()
     }
@@ -30641,6 +30801,43 @@ fn rewrite_that_object_to_self_in_value(expr: &v2::ValueExpr) -> v2::ValueExpr {
 /// Layer-4 type/subtype change plus Layer-6 ability grants like Bludgeon Brawl), merge
 /// their `StaticParts` into one `StaticContinuousAbility::Battlefield` so Layer 4 locks
 /// the affected object set for subsequent layers.
+fn merge_disjoint_static_type_changes(
+    lhs: &StaticTypeChange,
+    rhs: &StaticTypeChange,
+) -> Option<StaticTypeChange> {
+    fn merge_type_op<T: Clone + Ord>(
+        a: &TypeOperation<T>,
+        b: &TypeOperation<T>,
+    ) -> Option<TypeOperation<T>> {
+        match (a, b) {
+            (TypeOperation::Keep, other) | (other, TypeOperation::Keep) => Some(other.clone()),
+            (TypeOperation::Add(sa), TypeOperation::Add(sb)) => {
+                let mut merged = sa.clone();
+                merged.extend(sb.iter().cloned());
+                Some(TypeOperation::Add(merged))
+            }
+            _ => None,
+        }
+    }
+    fn merge_sub_op<T: Clone, R: Clone>(
+        a: &SubtypeOperation<T, R>,
+        b: &SubtypeOperation<T, R>,
+    ) -> Option<SubtypeOperation<T, R>> {
+        match (a, b) {
+            (SubtypeOperation::Keep, other) | (other, SubtypeOperation::Keep) => {
+                Some(other.clone())
+            }
+            _ => None,
+        }
+    }
+    Some(StaticTypeChange {
+        types: merge_type_op(&lhs.types, &rhs.types)?,
+        supertypes: merge_type_op(&lhs.supertypes, &rhs.supertypes)?,
+        subtypes: merge_sub_op(&lhs.subtypes, &rhs.subtypes)?,
+        land_subtypes: merge_sub_op(&lhs.land_subtypes, &rhs.land_subtypes)?,
+    })
+}
+
 fn merge_compound_same_selector_battlefield_statics(
     program: &mut Program,
     before_ids: &[StaticAbilityId],
@@ -30679,7 +30876,18 @@ fn merge_compound_same_selector_battlefield_statics(
             })
         {
             let mut combined = existing_parts.0.clone();
-            combined.extend(parts.0.clone());
+            for next_part in parts.0.clone() {
+                if let StaticPart::Type(ref rhs) = next_part
+                    && let Some(StaticPart::Type(lhs)) = combined
+                        .iter_mut()
+                        .find(|p| matches!(p, StaticPart::Type(_)))
+                    && let Some(merged_tc) = merge_disjoint_static_type_changes(lhs, rhs)
+                {
+                    *lhs = merged_tc;
+                } else {
+                    combined.push(next_part);
+                }
+            }
             // CR 613.6: a single static ability applying in an earlier layer (Type, Color,
             // or Abilities) must keep applying in later layers (e.g. SetPT / ModifyPT) even
             // if its source loses all abilities in Layer 6 (Humility + Opalescence, Kudo,

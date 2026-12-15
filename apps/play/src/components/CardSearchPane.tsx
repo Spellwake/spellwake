@@ -11,6 +11,8 @@ import { ColorSelector, type MtgColorFilterValue } from "./ColorSelector";
 import { manaSymbolUrl } from "../data/builder-catalogue";
 import { toArtCropUrl } from "../data/scryfall-images";
 import { useScrollTopOnChange } from "../lib/use-scroll-top-on-change";
+import type { BuilderSection } from "../data/deck-draft";
+import { cardSearchAction } from "./builder/card-search-keyboard";
 import * as s from "../routes/builder/builder.css";
 
 export const CARD_SEARCH_TYPES = [
@@ -61,13 +63,7 @@ export function CardCostPips({
   );
 }
 
-/**
- * Shared right-hand card search pane for Deck Builder and Cube Builder:
- * search input with "/" shortcut hint, typed ColorSelector, Type selector,
- * structured shimmer loading skeletons, mana pips, click and keyboard row
- * selection (no hover hijack), scroll-to-top on filter changes, and
- * Arrow/Enter/Escape keyboard navigation.
- */
+/** Hover targets a shortcut without replacing the inspector preview. */
 export function CardSearchPane<T extends CardSearchItem>({
   ariaLabel = "Card search",
   searchLabel = "Search cards",
@@ -103,34 +99,31 @@ export function CardSearchPane<T extends CardSearchItem>({
   searchWrapRef: RefObject<HTMLDivElement | null>;
   searchListRef: RefObject<HTMLDivElement | null>;
   addLabel: (card: T) => string;
-  addBlock?: (card: T) => string | null;
-  onSelect: (card: T, fromArrow?: boolean) => void;
-  onAdd: (card: T) => void;
+  addBlock?: (card: T, destination?: BuilderSection) => string | null;
+  onSelect: (card: T, source: "click" | "arrow" | "enter") => void;
+  /** The plus button uses the current section. Shortcuts specify a destination. */
+  onAdd: (card: T, destination?: BuilderSection) => void;
   onClear?: () => void;
 }): ReactElement {
-  const [highlightedIdx, setHighlightedIdx] = useState(0);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const [isPaneFocused, setIsPaneFocused] = useState(false);
+  const searchKey = JSON.stringify([query, filters?.color, filters?.type]);
+  useScrollTopOnChange(searchListRef, searchKey);
+  useEffect(() => {
+    setActiveId(null);
+    setHoverId(null);
+  }, [searchKey]);
 
-  useScrollTopOnChange(
-    searchListRef,
-    `${query}|${filters?.color ?? ""}|${filters?.type ?? ""}`,
+  const currentIndex = results.findIndex(
+    (card) => card.id === (hoverId ?? activeId),
   );
+  const activeIndex =
+    currentIndex >= 0 ? currentIndex : query.trim().length > 0 ? 0 : -1;
 
-  useEffect(() => {
-    setHighlightedIdx(0);
-  }, [query, results.length]);
-
-  useEffect(() => {
-    if (selectedId == null) return;
-    const idx = results.findIndex((item) => item.id === selectedId);
-    if (idx >= 0) setHighlightedIdx(idx);
-  }, [selectedId, results]);
-
-  const scrollResultIntoView = (idx: number): void => {
-    const el = searchListRef.current?.querySelector<HTMLElement>(
-      `[data-search-idx="${idx}"]`,
-    );
-    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  const activate = (id: string): void => {
+    setHoverId(null);
+    setActiveId(id);
   };
 
   return (
@@ -144,55 +137,69 @@ export function CardSearchPane<T extends CardSearchItem>({
         }
       }}
       onKeyDown={(event) => {
-        const target = event.target as HTMLElement | null;
-        if (target?.closest('[role="combobox"], [role="listbox"]')) return;
-
-        if (event.key === "Escape") {
-          if (query.length > 0) {
-            event.preventDefault();
-            onQueryChange("");
-            onClear?.();
-          }
+        const target = event.target as HTMLElement;
+        const list = searchListRef.current;
+        const inResults = list?.contains(target);
+        if (
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          !event.currentTarget.contains(target) ||
+          (!inResults && !target.matches('input[type="search"]'))
+        ) {
           return;
         }
-        if (results.length === 0) return;
-        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+
+        if (event.key === "Escape" && query.length > 0) {
           event.preventDefault();
-          const selectedIdx =
-            selectedId != null
-              ? results.findIndex((item) => item.id === selectedId)
-              : -1;
-          const baseIdx = selectedIdx >= 0 ? selectedIdx : highlightedIdx;
-          const delta = event.key === "ArrowDown" ? 1 : -1;
-          const nextIdx =
-            (baseIdx + delta + results.length) % results.length;
-          setHighlightedIdx(nextIdx);
-          scrollResultIntoView(nextIdx);
-          const nextCard = results[nextIdx];
-          if (nextCard) onSelect(nextCard, true);
-        } else if (event.key === "Enter") {
-          if (event.nativeEvent.isComposing) return;
-          if (target?.closest("button")) return;
-          const chosen =
-            (selectedId != null
-              ? results.find((item) => item.id === selectedId)
-              : null) ??
-            results[highlightedIdx] ??
-            results[0];
-          if (chosen && !addBlock?.(chosen)) {
-            event.preventDefault();
-            onAdd(chosen);
-            if (target?.tagName === "INPUT") {
-              (target as HTMLInputElement).select();
-            } else {
-              const input =
-                searchWrapRef.current?.querySelector<HTMLInputElement>(
-                  'input[type="search"]',
-                );
-              input?.select();
-            }
-          }
+          onQueryChange("");
+          onClear?.();
+          return;
         }
+        if (event.key === "Enter" && !event.altKey) {
+          // Keep a focused plus button's native action for its labeled section.
+          if (
+            target.dataset.addCard === String(activeIndex) &&
+            !event.repeat &&
+            !event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey
+          )
+            return;
+          // Suppress native clicks on Inspect even for repeats and blocked adds.
+          event.preventDefault();
+        }
+        if (state !== "ready") return;
+        const action = cardSearchAction(
+          event.nativeEvent,
+          activeIndex,
+          results.length,
+        );
+        if (!action) return;
+        const card = results[action.index];
+        if (!card) return;
+        event.preventDefault();
+        activate(card.id);
+        if (!action.destination) {
+          const row = list?.querySelector<HTMLElement>(
+            `[data-search-idx="${action.index}"]`,
+          );
+          row?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          if (inResults && target !== list) {
+            row
+              ?.querySelector<HTMLButtonElement>("[data-inspect-card]")
+              ?.focus({ preventScroll: true });
+          }
+          onSelect(card, "arrow");
+          return;
+        }
+        onSelect(card, "enter");
+        if (addBlock?.(card, action.destination)) return;
+        onAdd(card, action.destination);
+        const input = searchWrapRef.current?.querySelector<HTMLInputElement>(
+          'input[type="search"]',
+        );
+        input?.focus({ preventScroll: true });
+        input?.select();
       }}
     >
       <div ref={searchWrapRef} className={s.searchHead}>
@@ -279,10 +286,7 @@ export function CardSearchPane<T extends CardSearchItem>({
             const block = addBlock?.(card) ?? null;
             const isSelected = selectedId != null && selectedId === card.id;
             const isHighlighted =
-              isPaneFocused &&
-              selectedId == null &&
-              query.trim().length >= 2 &&
-              index === highlightedIdx;
+              (isPaneFocused || hoverId != null) && index === activeIndex;
             const thumbUrl =
               card.artUrl ??
               (card.faceUrl
@@ -293,7 +297,17 @@ export function CardSearchPane<T extends CardSearchItem>({
                 key={`${card.id}-${index}`}
                 data-search-idx={index}
                 className={s.result}
-                data-selected={isSelected || undefined}
+                onPointerMove={(event) => {
+                  if (event.pointerType === "touch") return;
+                  setHoverId(card.id);
+                  if (document.activeElement === document.body) {
+                    searchListRef.current?.focus({ preventScroll: true });
+                  }
+                }}
+                onPointerLeave={() => setHoverId(null)}
+                data-selected={
+                  (isSelected && (!isPaneFocused || isHighlighted)) || undefined
+                }
                 data-highlighted={isHighlighted ? "true" : undefined}
               >
                 <button
@@ -301,9 +315,11 @@ export function CardSearchPane<T extends CardSearchItem>({
                   className={s.rowSelect}
                   aria-label={`Inspect ${card.name}`}
                   aria-pressed={isSelected}
+                  data-inspect-card
+                  onFocus={() => activate(card.id)}
                   onClick={() => {
-                    setHighlightedIdx(index);
-                    onSelect(card, false);
+                    activate(card.id);
+                    onSelect(card, "click");
                   }}
                 />
                 {thumbUrl ? (
@@ -340,6 +356,8 @@ export function CardSearchPane<T extends CardSearchItem>({
                     type="button"
                     className={s.add}
                     aria-label={addLabel(card)}
+                    data-add-card={index}
+                    onFocus={() => activate(card.id)}
                     onClick={() => onAdd(card)}
                   >
                     <Plus aria-hidden="true" />

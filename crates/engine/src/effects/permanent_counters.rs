@@ -123,8 +123,15 @@ impl EffectWindow {
             if self.permanent_counter_prevented(&selector_eval, object, CounterKind::PlusOne) {
                 counters.plus_one = 0.into();
             } else {
-                let (static_add, static_factors, halve_count) = self
-                    .collect_static_counter_modifiers(&selector_eval, object, CounterKind::PlusOne);
+                let (non_eff_add, mut static_factors, eff_add, eff_factors, halve_count) = self
+                    .collect_static_counter_modifiers(
+                        &selector_eval,
+                        object,
+                        CounterKind::PlusOne,
+                        entering.is_some(),
+                    );
+                let static_add = non_eff_add.saturating_add(eff_add);
+                static_factors.extend(eff_factors);
                 let total_add = static_add.saturating_add(i64::from(additional));
                 let double_doublers = self.count_double_doubling_effects(&selector_eval);
                 let mut mult_factors: Vec<usize> =
@@ -183,11 +190,25 @@ impl EffectWindow {
         selector_eval: &crate::characteristics::EvaluatedCharacteristics,
         object: ObjectId,
         kind: CounterKind,
-    ) -> (i64, Vec<u8>, usize) {
-        let mut total_add = 0i64;
-        let mut factors: Vec<u8> = Vec::new();
+        is_entering: bool,
+    ) -> (i64, Vec<u8>, i64, Vec<u8>, usize) {
+        let mut non_effect_add = 0i64;
+        let mut non_effect_factors: Vec<u8> = Vec::new();
+        let mut effect_only_add = 0i64;
+        let mut effect_only_factors: Vec<u8> = Vec::new();
         let mut halve_count: usize = 0;
         let target_ctrl = selector_eval.get(object).and_then(|p| p.controller);
+        // CR 122.6: If a permanent enters the battlefield with counters on it, the player who
+        // controls that permanent is the one who puts those counters on it (even if an opponent's
+        // spell or ability caused it to enter).
+        let putting_actor = if is_entering {
+            target_ctrl
+        } else {
+            self.window
+                .resolving()
+                .map(|e| e.controller())
+                .or(target_ctrl)
+        };
         for source in selector_eval
             .objects
             .values()
@@ -211,6 +232,14 @@ impl EffectWindow {
                     continue;
                 }
                 if let crate::characteristics::StaticContinuousAbility::Modifier {
+                    rule: crate::characteristics::StaticModifierRule::DoubleActorPlacedCounters,
+                    ..
+                } = ability
+                    && putting_actor == Some(source_ctrl)
+                {
+                    non_effect_factors.push(2);
+                }
+                if let crate::characteristics::StaticContinuousAbility::Modifier {
                     rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
                     ..
                 } = ability
@@ -225,6 +254,7 @@ impl EffectWindow {
                             counter_kind,
                             add,
                             multiply,
+                            effect_only,
                         },
                     ..
                 } = ability
@@ -240,9 +270,16 @@ impl EffectWindow {
                         Some(&self.characteristics),
                     )
                 {
-                    total_add = total_add.saturating_add(i64::from(*add));
-                    if *multiply > 1 {
-                        factors.push(*multiply);
+                    if *effect_only {
+                        effect_only_add = effect_only_add.saturating_add(i64::from(*add));
+                        if *multiply > 1 {
+                            effect_only_factors.push(*multiply);
+                        }
+                    } else {
+                        non_effect_add = non_effect_add.saturating_add(i64::from(*add));
+                        if *multiply > 1 {
+                            non_effect_factors.push(*multiply);
+                        }
                     }
                 }
             }
@@ -256,6 +293,14 @@ impl EffectWindow {
                 continue;
             };
             let source_ctrl = active.controller;
+            if let crate::characteristics::StaticContinuousAbility::Modifier {
+                rule: crate::characteristics::StaticModifierRule::DoubleActorPlacedCounters,
+                ..
+            } = ability.as_ref()
+                && putting_actor == Some(source_ctrl)
+            {
+                non_effect_factors.push(2);
+            }
             if let crate::characteristics::StaticContinuousAbility::Modifier {
                 rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
                 ..
@@ -271,6 +316,7 @@ impl EffectWindow {
                         counter_kind,
                         add,
                         multiply,
+                        effect_only,
                     },
                 ..
             } = ability.as_ref()
@@ -286,13 +332,26 @@ impl EffectWindow {
                     Some(&self.characteristics),
                 )
             {
-                total_add = total_add.saturating_add(i64::from(*add));
-                if *multiply > 1 {
-                    factors.push(*multiply);
+                if *effect_only {
+                    effect_only_add = effect_only_add.saturating_add(i64::from(*add));
+                    if *multiply > 1 {
+                        effect_only_factors.push(*multiply);
+                    }
+                } else {
+                    non_effect_add = non_effect_add.saturating_add(i64::from(*add));
+                    if *multiply > 1 {
+                        non_effect_factors.push(*multiply);
+                    }
                 }
             }
         }
-        (total_add, factors, halve_count)
+        (
+            non_effect_add,
+            non_effect_factors,
+            effect_only_add,
+            effect_only_factors,
+            halve_count,
+        )
     }
 
     pub(super) fn apply_static_counter_modifiers(
@@ -300,8 +359,41 @@ impl EffectWindow {
         battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
         object: ObjectId,
         kind: CounterKind,
+        amount: RulesInteger,
+        entering: Option<&ObjectCharacteristics>,
+    ) -> RulesInteger {
+        self.apply_static_counter_modifiers_with_origin(
+            battlefield_before,
+            object,
+            kind,
+            amount,
+            entering,
+            true,
+        )
+    }
+
+    /// CR 609.1 / 614.16 / 714.3c: Apply counter-placement replacement effects to a non-effect
+    /// turn-based action (such as a Saga's precombat main lore counter). Non-`effect_only` rules
+    /// (e.g., Level 3 Innkeeper's Talent, Vorinclex) apply directly; if any effect modifies the
+    /// placement, CR 614.16 causes `effect_only` rules (e.g., Doubling Season) to apply as well.
+    pub(super) fn apply_tba_counter_modifiers(
+        &self,
+        current: &crate::characteristics::EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
+        amount: RulesInteger,
+    ) -> RulesInteger {
+        self.apply_static_counter_modifiers_with_origin(current, object, kind, amount, None, false)
+    }
+
+    fn apply_static_counter_modifiers_with_origin(
+        &self,
+        battlefield_before: &crate::characteristics::EvaluatedCharacteristics,
+        object: ObjectId,
+        kind: CounterKind,
         mut amount: RulesInteger,
         entering: Option<&ObjectCharacteristics>,
+        is_effect: bool,
     ) -> RulesInteger {
         if !amount.is_positive() {
             return 0.into();
@@ -318,15 +410,35 @@ impl EffectWindow {
         if self.permanent_counter_prevented(&selector_eval, object, kind) {
             return 0.into();
         }
-        let (total_add, factors, halve_count) =
-            self.collect_static_counter_modifiers(&selector_eval, object, kind);
-        let double_doublers = self.count_double_doubling_effects(&selector_eval);
-        if total_add > 0 {
-            amount = amount.plus(&RulesInteger::from(total_add));
+        let mut modified_by_effect = is_effect;
+        if !is_effect {
+            let mult = effect_counter_multiplier(&selector_eval, object);
+            if mult > 1.into() {
+                amount = amount.times(&mult);
+                modified_by_effect = true;
+            }
         }
-        for factor in factors {
+        let (non_eff_add, non_eff_factors, eff_add, eff_factors, halve_count) =
+            self.collect_static_counter_modifiers(&selector_eval, object, kind, entering.is_some());
+        let double_doublers = self.count_double_doubling_effects(&selector_eval);
+        if non_eff_add > 0 || !non_eff_factors.is_empty() || halve_count > 0 {
+            modified_by_effect = true;
+        }
+        if non_eff_add > 0 {
+            amount = amount.plus(&RulesInteger::from(non_eff_add));
+        }
+        for factor in non_eff_factors {
             let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
             amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
+        }
+        if modified_by_effect {
+            if eff_add > 0 {
+                amount = amount.plus(&RulesInteger::from(eff_add));
+            }
+            for factor in eff_factors {
+                let eff = Self::adjust_doubling_factor(usize::from(factor), double_doublers);
+                amount = amount.times(&RulesInteger::from(i64::try_from(eff).unwrap_or(i64::MAX)));
+            }
         }
         for _ in 0..halve_count {
             amount = amount.nonnegative_half_rounded_down();

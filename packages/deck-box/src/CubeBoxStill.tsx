@@ -6,7 +6,7 @@ import type { CubeTrimMode } from "./cube-art-palette";
 
 export type CubeBoxStillProps = {
   faceArt: string | null;
-  modelUrl: string;
+  assetBaseUrl: string;
   trimMode?: CubeTrimMode;
   className?: string;
 };
@@ -17,22 +17,22 @@ export type CubeBoxStillProps = {
  */
 export function CubeBoxStill({
   faceArt,
-  modelUrl,
+  assetBaseUrl,
   trimMode = DEFAULT_CUBE_TRIM,
   className,
 }: CubeBoxStillProps): ReactElement {
   const key = useMemo(
-    () => cubeBoxSnapshotKey(modelUrl, faceArt, trimMode),
-    [modelUrl, faceArt, trimMode],
+    () => cubeBoxSnapshotKey(assetBaseUrl, faceArt, trimMode),
+    [assetBaseUrl, faceArt, trimMode],
   );
   const render = useCallback(
     () =>
       renderCubeBoxStill({
-        modelUrl,
+        assetBaseUrl,
         faceArt,
         trimMode,
       }),
-    [modelUrl, faceArt, trimMode],
+    [assetBaseUrl, faceArt, trimMode],
   );
   return (
     <BoxStillFrame

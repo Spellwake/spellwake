@@ -1314,6 +1314,23 @@ fn try_fold_reflexive_if_previous(
                 .predicates
                 .iter()
                 .any(|p| matches!(p, crate::v2::ir::FilterPredicate::AffectedByPriorAction(_)))
+        )
+        || matches!(
+            effs.as_slice(),
+            [Effect::BranchCondition {
+                condition: crate::v2::ir::ConditionExpr::SubjectMatches { subject, .. },
+                else_body,
+                ..
+            }] if else_body.is_empty()
+                && matches!(
+                    subject.as_ref(),
+                    SubjectRef::Anaphora(
+                        crate::v2::ir::AnaphoraRef::SacrificedObject
+                            | crate::v2::ir::AnaphoraRef::ExiledObject
+                            | crate::v2::ir::AnaphoraRef::TheExiledCard
+                            | crate::v2::ir::AnaphoraRef::DiscardedObject,
+                    )
+                )
         );
     if !is_foldable {
         return Err(effs);
@@ -2605,9 +2622,9 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
         ts.restore(scp);
     }
     if ts.eat_phrase(&["do", "this", "only", "once", "each", "turn"]) {
-        return Ok(vec![Effect::Restriction(vec![
-            ActivationRestriction::OnceEachTurn,
-        ])]);
+        return Ok(vec![Effect::RestrictionNote(
+            crate::v2::ir::EffectRestrictionNote::DoThisOnlyOnceEachTurn,
+        )]);
     }
     if ts.eat_phrase(&[
         "the",

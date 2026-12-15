@@ -4046,7 +4046,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
         }]
     ));
 
-    // 9. Grand Melee -> MustAttack + AllMustBlock
+    // 9. Grand Melee requires each able creature to attack and block, unlike Noble Quarry.
     let melee = compile_v2_strict(
         "Grand Melee",
         "Enchantment",
@@ -4061,7 +4061,7 @@ fn v2_wave10_compositional_grammar_deep_ir_assertions() {
                 ..
             },
             StaticAbility::SubjectRule {
-                rule: SubjectStaticRule::AllMustBlock,
+                rule: SubjectStaticRule::MustBlockEachCombatIfAble,
                 ..
             },
         ]

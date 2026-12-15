@@ -221,7 +221,7 @@ impl EffectWindow {
             None => {
                 let departure = self.growth_last_known.get(&id).unwrap_or(&waiting.source);
                 (
-                    &departure.printed_text,
+                    departure.printed_text.as_ref(),
                     &departure.keywords,
                     &departure.abilities,
                 )

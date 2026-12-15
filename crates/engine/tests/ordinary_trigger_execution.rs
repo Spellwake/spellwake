@@ -155,6 +155,49 @@ fn watched(mut program: Program, condition: TriggerSpec, id: u64) -> Program {
 }
 
 #[test]
+fn land_entry_trigger_fits_the_api_worker_stack() {
+    // The AI's legal-action probe advances a real land play. Reproduce the
+    // worker budget even when the test harness gives its own threads 128 MiB.
+    let land = watched(
+        Program::land(BTreeSet::new(), vec![]),
+        TriggerSpec::enters(spellwake_engine::program::ObjectFilter::self_object()),
+        1,
+    );
+    let initial = game(
+        vec![seed(1, A, ObjectDestination::Hand, land), library(2, A)],
+        true,
+    );
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            let played = submit(
+                &initial,
+                A,
+                GameCommand::PlayLand {
+                    land: object(&initial, 1),
+                },
+            );
+            let mut triggers = played.rules_journal().records.iter().filter_map(|record| {
+                if let RulesRecord::TriggerDiscovered(trigger) = record {
+                    Some(trigger)
+                } else {
+                    None
+                }
+            });
+            let entry = triggers.next().expect("land entry trigger");
+            assert_eq!(entry.source.object.zone(), ObjectZone::Battlefield);
+            assert_eq!(
+                entry.source.printed_text.triggered[0].id,
+                TriggeredAbilityId(1)
+            );
+            assert!(triggers.next().is_none());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn paid_mana_choice_captures_the_actual_tap_and_reply_emits_only_production() {
     let land = watched(
         Program::land(

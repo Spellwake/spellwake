@@ -46,6 +46,8 @@ export const routeLoaders = {
   onboarding: loadWithRetry(() => import("./onboarding/OnboardingRoute")),
   patreonReturn: loadWithRetry(() => import("./patreon/PatreonReturnRoute")),
   deckBuilder: loadWithRetry(() => import("./builder/DeckBuilderPage")),
+  moderation: loadWithRetry(() => import("./moderation/ModerationPage")),
+  crucibleFormat: loadWithRetry(() => import("./formats/CrucibleFormatPage")),
 } as const;
 
 const warmedChunks = new Set<keyof typeof routeLoaders>();

@@ -1,246 +1,480 @@
-import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { RangeSlider } from "@spellwake/ui";
-import type { PlayerObject } from "@spellwake/application-contracts";
+import { visiblePrint, type MatchPrints } from "../../match/match-prints";
+import { MatchCardFace } from "./MatchCardFace";
+import { useAccountSummary } from "../../data/account";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
+import { RangeSlider, TabBar } from "@spellwake/ui";
+import { X } from "@spellwake/ui/icons";
+import type {
+  AppearanceSelection,
+  PlayerObject,
+} from "@spellwake/application-contracts";
 import { foldedFan } from "@spellwake/game-scene";
-import { useCardBackUrl } from "../../cosmetics/use-card-back-url";
+import { resolveDeckSleeve } from "../../cosmetics/sleeve-catalog";
+import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
+import type { SharedPile, StackBrowserCard } from "../../match/browsed-pile";
+import { exposedPileCard, pileSlot } from "../../match/pile-layout";
+import * as hud from "./match-hud.css";
 import * as s from "./card-overlays.css";
 
-export interface StackBrowserCard {
-  id: string;
-  object: PlayerObject | null;
-  faceUp: boolean;
-  /** Optional display title for face-up stack abilities without a visible card object. */
-  fallbackTitle?: string | undefined;
-  /** Optional subtitle for face-up stack abilities without a visible card object. */
-  fallbackSubtitle?: string | undefined;
+export type { StackBrowserCard } from "../../match/browsed-pile";
+
+type BrowserProps = {
+  open: boolean;
+  title: string;
+  cards: readonly StackBrowserCard[];
+  shared?: SharedPile | undefined;
+  onChangeZone?: (zone: SharedPile["zone"]) => void;
+  faceOf: (object: PlayerObject) => string | undefined;
+  onSelectCard: (object: PlayerObject, rect?: DOMRect) => void;
+  onClose: () => void;
+  /** The action-aware card inspector temporarily owns the modal surface. */
+  inspecting?: boolean;
+  prints: MatchPrints;
+  appearance?: AppearanceSelection | undefined;
+  appearances?: ReadonlyMap<string, AppearanceSelection> | undefined;
+  libraryBack?: string | undefined;
+  reducedMotion?: boolean;
+};
+
+type Grab = {
+  pointer: number;
+  x: number;
+  y: number;
+  origin: number;
+  index: number | null;
+  moved: boolean;
+};
+
+const clamp = (value: number, low: number, high: number) =>
+  Math.max(low, Math.min(high, value));
+
+/** Each new pile opens at its top. Inspection preserves the existing view. */
+export function FoldedStackBrowser(props: BrowserProps): ReactElement | null {
+  return props.open ? <OpenPile key={props.shared?.seatId ?? props.title} {...props} /> : null;
 }
 
-function labelForCard(card: StackBrowserCard, index: number): string {
-  if (card.faceUp && card.object && card.object.identity.kind === "known") {
-    return card.object.identity.characteristics.name;
-  }
-  if (card.faceUp && card.fallbackTitle) {
-    return card.fallbackTitle;
-  }
-  return `Face-down card ${index + 1}`;
+function ObjectBack({ appearance }: { appearance: AppearanceSelection | undefined }) {
+  const url = usePaintedSleeveDataUrl(appearance ? resolveDeckSleeve(appearance) : null, true, 512);
+  return url ? <img src={url} alt="" draggable={false} className={s.inspectCardImg} /> : null;
 }
 
-/**
- * Universal Folded-Fan Stack Browser (S1-06 Rev 2):
- * Shared continuous folded-fan browser for Library (mixed face-down and face-up),
- * Graveyard, Exile, and Command piles with zero modal box.
- */
-export function FoldedStackBrowser({
-  open,
+function OpenPile({
   title,
+  shared,
+  onChangeZone,
   cards,
   faceOf,
   onSelectCard,
   onClose,
-}: {
-  open: boolean;
-  title: string;
-  cards: readonly StackBrowserCard[];
-  faceOf: (object: PlayerObject) => string | undefined;
-  onSelectCard: (object: PlayerObject) => void;
-  onClose: () => void;
-}): ReactElement | null {
-  const sleeveUrl = useCardBackUrl();
-  const backdropRef = useRef<HTMLDivElement>(null);
-  const [targetFocus, setTargetFocus] = useState(0);
-  const [displayFocus, setDisplayFocus] = useState(0);
-  const springRef = useRef({ pos: 0, vel: 0, target: 0 });
-
-  useEffect(() => {
-    if (!open) return;
-    const mid = Math.max(0, Math.min(cards.length - 1, Math.floor(cards.length / 2)));
-    springRef.current = { pos: mid, vel: 0, target: mid };
-    setTargetFocus(mid);
-    setDisplayFocus(mid);
-  }, [open, title, cards.length]);
-
-  useEffect(() => {
-    if (!open) return;
-    springRef.current.target = targetFocus;
-    let raf = 0;
-    let last = performance.now();
-    const stiffness = 115;
-    const damping = 18.5;
-    const tick = (now: number) => {
-      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
-      last = now;
-      const st = springRef.current;
-      const force = (st.target - st.pos) * stiffness - st.vel * damping;
-      st.vel += force * dt;
-      st.pos += st.vel * dt;
-      if (
-        Math.abs(st.target - st.pos) < 0.004 &&
-        Math.abs(st.vel) < 0.01
-      ) {
-        st.pos = st.target;
-        st.vel = 0;
-        setDisplayFocus(st.target);
-        return;
-      }
-      setDisplayFocus(st.pos);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [open, targetFocus]);
-
-  const focus = targetFocus;
-  const setFocus = setTargetFocus;
-
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement;
-    backdropRef.current?.focus({ preventScroll: true });
-    return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) {
-        opener.focus({ preventScroll: true });
-      }
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-        return;
-      }
-      if (event.target instanceof HTMLInputElement) return;
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        setFocus((current) => Math.max(0, current - 1));
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        setFocus((current) => Math.min(cards.length - 1, current + 1));
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, cards.length, onClose]);
-
-  const poses = useMemo(
-    () => foldedFan(cards.length, displayFocus),
-    [cards.length, displayFocus],
+  inspecting,
+  prints,
+  appearance,
+  appearances,
+  libraryBack,
+  reducedMotion,
+}: BrowserProps): ReactElement {
+  const account = useAccountSummary().data?.defaults;
+  const selected = appearances ? appearance : account;
+  const sleeve = selected ? resolveDeckSleeve(selected) : null;
+  const paintedBack = usePaintedSleeveDataUrl(
+    sleeve,
+    (!appearances || !!appearance) && !libraryBack && cards.some((card) => !card.faceUp),
+    512,
   );
+  const sleeveUrl = libraryBack ?? paintedBack;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const grab = useRef<Grab | null>(null);
+  const wheel = useRef({ delta: 0, when: 0 });
+  const [position, setPosition] = useState({
+    cursor: 0,
+    first: 0,
+    raised: false,
+    jump: false,
+  });
+  const [ability, setAbility] = useState<string | null>(null);
+  const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const id = useId();
+  const count = cards.length;
+  const cursor = Math.min(position.cursor, count - 1);
+  const current = cards[cursor];
+  const abilityTitle =
+    ability && current?.id === ability && current.faceUp
+      ? current.fallbackTitle
+      : undefined;
+  // The track moves the seven-card window. Hover only previews a card
+  // within that window and cannot move the origin of a subsequent drag.
+  const lastStart = Math.max(0, count - 7);
+  const long = lastStart > 0;
+  const first = Math.min(position.first, lastStart);
+  const center = first + 3;
+  const { width, height } = bounds;
+  const cardWidth = long
+    ? Math.min(310, height * 0.25, width * 0.33)
+    : Math.min(
+        342,
+        height * 0.326,
+        (width * 0.93) / (1.38 + 0.615 * (count - 1)),
+      );
+  const stride = long
+    ? Math.min(cardWidth * 0.45, (width * 0.932 - 1.42 * cardWidth) / 8.3)
+    : cardWidth * 0.56;
+  const step = clamp(stride * 1.1, 26, 120);
+  const poses = foldedFan(count, center);
 
-  if (!open) return null;
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!element || inspecting) return;
+    element.showModal();
+    const measure = () =>
+      setBounds({ width: element.clientWidth, height: element.clientHeight });
+    measure();
+    const resize = new ResizeObserver(measure);
+    resize.observe(element);
+    return () => {
+      resize.disconnect();
+      element.close();
+      grab.current = null;
+    };
+  }, [inspecting]);
+
+  useLayoutEffect(() => {
+    if (!inspecting && !abilityTitle && !dialog.current?.querySelector('[role="tab"]:focus'))
+      stage.current?.focus({ preventScroll: true });
+  }, [inspecting, abilityTitle, count === 0]);
+
+  function select(index: number, raised = true) {
+    if (!count) return;
+    const next = clamp(Math.round(index), 0, count - 1);
+    const target = clamp(
+      first,
+      Math.max(0, next - 6),
+      Math.min(next, lastStart),
+    );
+    if (next === cursor && target === first && position.raised === raised)
+      return;
+    setPosition({
+      cursor: next,
+      first: target,
+      raised,
+      jump: Math.abs(target - first) > 7,
+    });
+  }
+
+  function scrollTo(start: number) {
+    const next = clamp(Math.round(start), 0, lastStart);
+    setPosition({
+      first: next,
+      cursor: next === lastStart ? count - 1 : next === 0 ? 0 : next + 3,
+      raised: false,
+      jump: Math.abs(next - first) > 7,
+    });
+  }
+
+  function lowerPreview() {
+    if (position.raised) setPosition({ ...position, raised: false });
+  }
+
+  function inspect() {
+    if (!current?.faceUp) return;
+    if (current.object?.identity.kind === "known") {
+      const leaf = stage.current?.querySelector(`[data-pile-index="${cursor}"]`);
+      onSelectCard(current.object, leaf?.getBoundingClientRect());
+    }
+    else if (current.fallbackTitle) setAbility(current.id);
+  }
+
+  function back() {
+    if (abilityTitle) setAbility(null);
+    else onClose();
+  }
+
+  function handleKey(event: KeyboardEvent<HTMLDialogElement>) {
+    event.stopPropagation();
+    if (
+      !count ||
+      abilityTitle ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      event.target instanceof HTMLButtonElement ||
+      event.target instanceof HTMLInputElement
+    )
+      return;
+    const moves: Record<string, number> = {
+      ArrowLeft: cursor - 1,
+      ArrowRight: cursor + 1,
+      Home: 0,
+      End: count - 1,
+      PageUp: cursor - 7,
+      PageDown: cursor + 7,
+    };
+    const next = moves[event.key];
+    if (next !== undefined) {
+      event.preventDefault();
+      select(next);
+    } else if (event.key === " " || event.key === "Enter") {
+      event.preventDefault();
+      if (!event.repeat) inspect();
+    }
+  }
 
   return (
-    <div
-      ref={backdropRef}
-      tabIndex={-1}
+    <dialog
+      ref={dialog}
       className={s.fanBackdrop}
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+      aria-labelledby={id}
+      data-still={reducedMotion || position.jump || !width || undefined}
+      onCancel={(event) => {
+        event.preventDefault();
+        back();
       }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) back();
+      }}
+      onKeyDown={handleKey}
       onWheel={(event) => {
-        if (cards.length <= 1) return;
-        const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY)
-          ? event.deltaX
-          : event.deltaY;
-        if (delta === 0) return;
-        setFocus((current) =>
-          Math.max(0, Math.min(cards.length - 1, current + (delta > 0 ? 1 : -1))),
-        );
+        event.stopPropagation();
+        if (!count || event.ctrlKey || abilityTitle) return;
+        const delta =
+          Math.abs(event.deltaX) > Math.abs(event.deltaY)
+            ? event.deltaX
+            : event.deltaY;
+        const d = wheel.current;
+        if (event.timeStamp - d.when > 180 || delta * d.delta < 0) d.delta = 0;
+        d.when = event.timeStamp;
+        d.delta += delta * (event.deltaMode ? 32 : 1);
+        const steps = Math.trunc(d.delta / 72);
+        if (steps) {
+          d.delta -= steps * 72;
+          if (long) scrollTo(first + steps);
+          else select(cursor + steps);
+        }
       }}
     >
-      {cards.length === 0 ? (
-        <div className={s.fanEmpty}>No cards in {title.toLowerCase()}.</div>
+      {shared && onChangeZone ? (
+        <div className={s.pileHeader}>
+          <h2 id={id} className={s.pileOwner} aria-label={title}>{shared.owner}</h2>
+          <TabBar<SharedPile["zone"]>
+            label="Card zone"
+            layout="inline"
+            tabs={[
+              { value: "graveyard", label: "Graveyard", count: shared.graveyard },
+              { value: "exile", label: "Exile", count: shared.exile },
+            ]}
+            value={shared.zone}
+            onValueChange={(zone) => {
+              if (zone === shared.zone) return;
+              grab.current = null;
+              wheel.current = { delta: 0, when: 0 };
+              setPosition({ cursor: 0, first: 0, raised: false, jump: false });
+              onChangeZone(zone);
+            }}
+          />
+        </div>
+      ) : (
+        <h2 id={id} className={s.fanTitle}>{title}</h2>
+      )}
+      <div className={s.fanClose}>
+        <button
+          type="button"
+          className={hud.circleHudAction}
+          aria-label="Close viewer"
+          onClick={onClose}
+        >
+          <X size={21} aria-hidden="true" />
+        </button>
+      </div>
+      {abilityTitle ? (
+        <button type="button" className={s.fanAbility} onClick={back}>
+          <strong>{abilityTitle}</strong>
+          {current?.fallbackSubtitle}
+        </button>
+      ) : !count ? (
+        <p className={s.fanEmpty}>No cards here</p>
       ) : (
         <>
-          <div className={s.fanStage}>
+          <div
+            ref={stage}
+            className={s.fanStage}
+            role="listbox"
+            aria-labelledby={id}
+            aria-orientation="horizontal"
+            tabIndex={0}
+            aria-activedescendant={id + "-" + cursor}
+            style={{
+              height: Math.min(height * 0.66, cardWidth * 1.98),
+              top: long ? "46%" : undefined,
+            }}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || !event.isPrimary) return;
+              const leaf =
+                event.target instanceof Element
+                  ? event.target.closest<HTMLElement>("[data-pile-index]")
+                  : null;
+              event.currentTarget.focus({ preventScroll: true });
+              event.currentTarget.setPointerCapture(event.pointerId);
+              grab.current = {
+                pointer: event.pointerId,
+                x: event.clientX,
+                y: event.clientY,
+                origin: long ? first : cursor,
+                index: leaf ? Number(leaf.dataset.pileIndex) : null,
+                moved: false,
+              };
+            }}
+            onPointerMove={(event) => {
+              const start = grab.current;
+              if (start && event.buttons && start.pointer === event.pointerId) {
+                if (
+                  !start.moved &&
+                  Math.hypot(start.x - event.clientX, start.y - event.clientY) <
+                    6
+                )
+                  return;
+                start.moved = true;
+                const target = start.origin + (start.x - event.clientX) / step;
+                if (long) scrollTo(target);
+                else select(target);
+              } else if (event.pointerType === "mouse" && !event.buttons) {
+                if (event.target === event.currentTarget) {
+                  lowerPreview();
+                  return;
+                }
+                const bounds = event.currentTarget.getBoundingClientRect();
+                const index = exposedPileCard(
+                  poses,
+                  first,
+                  cardWidth,
+                  stride,
+                  event.clientX - bounds.left - bounds.width / 2,
+                  event.clientY - bounds.top - bounds.height / 2,
+                );
+                if (index !== null && cards[index]?.faceUp) select(index);
+                else if (
+                  index !== null ||
+                  !(
+                    event.target instanceof Element &&
+                    event.target.closest("[aria-selected=true]")
+                  )
+                )
+                  lowerPreview();
+              }
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse" && !event.buttons)
+                lowerPreview();
+            }}
+            onPointerCancel={() => {
+              grab.current = null;
+            }}
+            onClick={(event) => {
+              // Wait for the compatibility click on touch so it cannot dismiss the new inspector.
+              const press = grab.current;
+              grab.current = null;
+              if (press?.moved) return;
+              const index = press
+                ? press.index
+                : event.target instanceof HTMLElement
+                  ? event.target.closest<HTMLElement>("[data-pile-index]")
+                      ?.dataset.pileIndex
+                  : null;
+              if (index == null) onClose();
+              else if (Number(index) !== cursor || !position.raised)
+                select(Number(index), Boolean(cards[Number(index)]?.faceUp));
+              else inspect();
+            }}
+          >
             {cards.map((card, index) => {
               const pose = poses[index];
-              if (!pose) return null;
-              const isFocused = index === Math.round(focus);
-              const knownObject =
-                card.faceUp &&
-                card.object !== null &&
-                card.object.identity.kind === "known";
-              const known = knownObject || Boolean(card.faceUp && card.fallbackTitle);
-              const artUrl =
-                knownObject && card.object ? faceOf(card.object) : undefined;
-              const translateX = pose.x * 112;
-              const translateY = -pose.y * 92 + (isFocused ? -26 : 0);
-              const rotateDeg = (pose.angle * 180) / Math.PI;
-              const scale = isFocused ? 1.12 : pose.folded ? 0.9 : 1;
+              if (!pose || (long && Math.abs(index - center) > 12)) return null;
+              const active = position.raised && index === cursor;
+              const visible =
+                card.faceUp && card.object?.identity.kind === "known"
+                  ? card.object
+                  : null;
+              const known =
+                visible?.identity.kind === "known"
+                  ? visible.identity.characteristics
+                  : null;
+              const label =
+                known?.name ?? (card.faceUp ? card.fallbackTitle : undefined);
+              const image = visible ? faceOf(visible) : undefined;
+              const slot = pileSlot(pose, count, cardWidth, stride);
+              const tilt = active ? 0 : slot.angle;
+              const lift = active ? -0.114 * cardWidth : slot.y;
+              const scale = active ? 1.11 : slot.scale;
               return (
-                <button
+                <div
                   key={card.id}
-                  type="button"
-                  className={s.fanCardButton}
-                  data-focused={isFocused ? "true" : undefined}
-                  data-hidden-face={!known ? "true" : undefined}
-                  aria-label={labelForCard(card, index)}
+                  id={id + "-" + index}
+                  className={s.fanCard}
+                  role="option"
+                  data-pile-index={index}
+                  data-current={index === cursor || undefined}
+                  data-playable={Boolean(label && card.playable) || undefined}
+                  data-hidden-face={!label || undefined}
+                  data-table-back={!label && libraryBack ? true : undefined}
+                  aria-selected={active}
+                  aria-label={label ?? "Face-down card"}
+                  aria-posinset={index + 1}
+                  aria-setsize={count}
                   style={{
-                    zIndex: isFocused ? cards.length + 20 : Math.round(pose.depth) + 1,
-                    transform: `translate(-50%, -50%) translate3d(${translateX.toFixed(1)}px, ${translateY.toFixed(1)}px, 0) rotate(${rotateDeg.toFixed(2)}deg) scale(${scale})`,
-                  }}
-                  onPointerEnter={(event) => {
-                    if (event.pointerType === "mouse") setFocus(index);
-                  }}
-                  onFocus={() => setFocus(index)}
-                  onClick={() => {
-                    if (!isFocused) {
-                      setFocus(index);
-                      return;
-                    }
-                    if (knownObject && card.object) {
-                      onSelectCard(card.object);
-                    }
+                    width: cardWidth,
+                    zIndex: active ? count + 1 : pose.depth,
+                    transform: `translate(-50%, -50%) translate3d(${slot.x}px,${lift}px,0) rotate(${tilt}rad) scale(${scale})`,
                   }}
                 >
-                  {!known ? (
-                    <img
-                      src={sleeveUrl}
-                      alt=""
-                      className={s.fanCardImg}
-                    />
-                  ) : artUrl ? (
-                    <img
-                      src={artUrl}
-                      alt={labelForCard(card, index)}
-                      className={s.fanCardImg}
+                  {!label ? (
+                    sleeveUrl ? (
+                      <img src={sleeveUrl} alt="" draggable={false} className={s.inspectCardImg} />
+                    ) : (
+                      <ObjectBack appearance={card.object ? appearances?.get(card.object.ownerSeatId) : undefined} />
+                    )
+                  ) : image ? (
+                    <MatchCardFace
+                      url={image}
+                      name={label}
+                      print={visiblePrint(prints, visible)}
+                      className={s.inspectCardImg}
                     />
                   ) : (
                     <div className={s.fanCardFallback}>
-                      <strong>{labelForCard(card, index)}</strong>
-                      {card.object?.identity.kind === "known" ? (
-                        <span>{card.object.identity.characteristics.typeLine}</span>
-                      ) : card.fallbackSubtitle ? (
-                        <span>{card.fallbackSubtitle}</span>
-                      ) : null}
+                      <strong>{label}</strong>
+                      <span>{known?.typeLine ?? card.fallbackSubtitle}</span>
                     </div>
                   )}
-                </button>
+                </div>
               );
             })}
           </div>
-
-          {cards.length > 7 && (
-            <div className={s.fanScrubWrap}>
+          {long && (
+            <div
+              className={s.fanScrubWrap}
+              style={{
+                top: height * 0.46 + Math.min(height * 0.29, cardWidth * 1.105),
+              }}
+            >
               <RangeSlider
-                label={`Scrub through ${title}`}
+                label={`Browse ${title}`}
                 min={0}
-                max={cards.length - 1}
+                max={lastStart}
                 step={1}
-                value={Math.round(focus)}
-                valueText={`Card ${Math.round(focus) + 1} of ${cards.length}`}
-                onValueChange={(next) => setFocus(Math.round(next))}
+                value={first}
+                valueText={`Cards ${first + 1} to ${first + 7} of ${count}`}
+                onValueChange={scrollTo}
               />
             </div>
           )}
         </>
       )}
-    </div>
+    </dialog>
   );
 }

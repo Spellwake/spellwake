@@ -20,7 +20,7 @@ import {
   failed,
   succeeded,
   type DeckShelfSource,
-  type PlayMode,
+  type ShelfDeck,
   type SourceGap,
   type Outcome,
 } from "../../decks/deck-sources";
@@ -35,14 +35,17 @@ const GAP_COPY: Record<Exclude<SourceGap, "loading">, { title: string }> = {
   unregistered: { title: "Finish creating your account" },
   unavailable: { title: "Couldn’t load your decks" },
 };
-/** The deck Play was pressed for, and the two ways out of what it opens. */
+/** Collection offers ranked matchmaking or hosting with the selected deck. */
 export type PlayProps = {
-  deck: { id: string; name: string; format: string };
-  /** Opens the lobby with this deck. */
-  onFriends: () => void;
+  deck: Pick<ShelfDeck, "id" | "name" | "appearance"> & {
+    format: string;
+    formatId: string;
+  };
+  /** Opens the table creation dialog with this deck's format. */
+  onCreateTable: () => void;
   onClose: () => void;
 };
-const MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?bend=1`;
+export const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
 
 /**
  * A mode's deck shelf. Collection and Open Play share this body inside
@@ -54,30 +57,26 @@ export function DeckShelfPage({
   play,
   quests,
 }: {
-  mode: PlayMode;
   source: DeckShelfSource;
-  /** What Play on a deck opens. It comes from the account or the preview, as the decks do. */
-  play: (props: PlayProps) => ReactElement;
   /** Today's quests, shown along the bottom edge. Absent where there are none to read. */
   quests?: QuestsSource;
-}): ReactElement {
+} & (
+  | { mode: "open"; play?: never }
+  | { mode: "collection"; play: (props: PlayProps) => ReactElement }
+)): ReactElement {
   const navigate = useNavigate();
   const [query, setQuery] = useQueryState("q", parseAsString.withDefault(""));
   // The address carries the format's name, which reads the same from either source.
   const [formatName, setFormatName] = useQueryState("format", parseAsString);
   const scrollRef = useRef<HTMLDivElement>(null);
   useScrollTopOnChange(scrollRef, `${query}|${formatName ?? ""}`);
-  const [playing, setPlaying] = useState<{
-    id: string;
-    name: string;
-    format: string;
-  } | null>(null);
+  const [playing, setPlaying] = useState<PlayProps["deck"] | null>(null);
   const [isImporting, setIsImporting] = useQueryState("import", parseAsBoolean);
   const searchRegion = useRef<HTMLDivElement>(null);
 
   // Start downloading the shared 3D leather deck box model and PBR maps immediately.
   useEffect(() => {
-    void preloadDeckBoxAssets(MODEL_URL, import.meta.env.BASE_URL).catch(
+    void preloadDeckBoxAssets(DECK_BOX_MODEL_URL, import.meta.env.BASE_URL).catch(
       () => undefined,
     );
   }, []);
@@ -93,12 +92,22 @@ export function DeckShelfPage({
   );
   const isFiltered = needle !== "" || format !== null;
 
-  const standardFormatId = formats.find(
-    (choice) => choice.name.toLowerCase() === "standard",
+  const commanderFormatId = formats.find(
+    (choice) => choice.name.toLowerCase() === "commander",
   )?.id;
-  /** The format a new deck starts in: the shelf's active filter, otherwise Standard. */
+  /** The format a new deck starts in: the shelf's active filter, otherwise Commander. */
   const newDeckFormat = (): string | undefined =>
-    format?.id ?? standardFormatId ?? formats[0]?.id;
+    format?.id ?? commanderFormatId ?? formats[0]?.id;
+
+  function hostTable(deck: PlayProps["deck"]): void {
+    const params = new URLSearchParams({
+      host: "1",
+      format: deck.format,
+      deck: deck.id,
+    });
+    const path = mode === "open" ? "/open-play/tables" : "/collection/tables";
+    void navigate(`${path}?${params}`);
+  }
 
   function create(): void {
     const formatId = newDeckFormat();
@@ -153,7 +162,7 @@ export function DeckShelfPage({
       mode={mode}
       label="Decks"
       searchLabel="Search decks"
-      searchPlaceholder="Search decks..."
+      searchPlaceholder="Search decks…"
       searchValue={query}
       onSearchChange={(value) => void setQuery(value || null)}
       searchRegionRef={searchRegion}
@@ -191,18 +200,22 @@ export function DeckShelfPage({
           onOpenIssues={() => void navigate(`/decks/${deck.id}`)}
           actionLabel="Play"
           actionAriaLabel={`Play ${deck.name}`}
-          onAction={() =>
-            setPlaying({
+          onAction={() => {
+            const selected = {
               id: deck.id,
               name: deck.name,
               format: deck.format.name,
-            })
-          }
+              formatId: deck.format.id,
+              appearance: deck.appearance,
+            };
+            if (mode === "open") hostTable(selected);
+            else setPlaying(selected);
+          }}
           box={
             <DeckBox
               name={deck.name}
               appearance={deck.appearance}
-              modelUrl={MODEL_URL}
+              modelUrl={DECK_BOX_MODEL_URL}
               artworkUrl={import.meta.env.BASE_URL}
               className={openDeck}
               stageClassName={shelfStyles.boxStage}
@@ -244,12 +257,10 @@ export function DeckShelfPage({
     >
       {quests && <QuestStrip source={quests} place="edge" />}
       {playing &&
+        play &&
         play({
           deck: playing,
-          onFriends: () =>
-            void navigate(
-              `${mode === "open" ? "/open-play/lobby" : "/collection/lobby"}?deck=${playing.id}`,
-            ),
+          onCreateTable: () => hostTable(playing),
           onClose: () => setPlaying(null),
         })}
       {isImporting && shelf && (

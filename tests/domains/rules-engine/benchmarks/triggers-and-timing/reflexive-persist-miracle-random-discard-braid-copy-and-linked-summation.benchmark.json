@@ -3,8 +3,12 @@
   "id": "triggers-and-timing/reflexive-persist-miracle-random-discard-braid-copy-and-linked-summation",
   "title": "Felothar reflexive trigger under Persist destroying Solemnity first, Zurzoth plus Terminus Miracle through random discard, copying Braid of Fire Cumulative Upkeep, and CR 607.3 linked summation",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

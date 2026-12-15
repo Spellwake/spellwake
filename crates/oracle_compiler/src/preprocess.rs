@@ -337,6 +337,50 @@ fn replace_outside_named(text: &str, pat: &str, repl: &str, word_boundary: bool)
     out
 }
 
+/// Preserve CR 201.5 / 201.5b granting-source card-name references inside quoted granted abilities.
+fn replace_effective_name_in_quoted_abilities(text: &str, effective_name: &str) -> String {
+    // CR 201.5 / 201.5b: Inside a quoted granted activated ability (`"cost: effect"`), the outer
+    // granting card's own name after `:` refers to the granting permanent (e.g. `Rakdos Riteknife`,
+    // `Archery Training`, `Hankyu`), whereas the recipient permanent uses `"this creature"` /
+    // `"this permanent"`. Rewrite the outer name to `"granting source"` BEFORE `normalize_self`
+    // conflates both into `~`.
+    let mut out = String::with_capacity(text.len() + 32);
+    let mut rest = text;
+    while let Some(open) = rest.find('"') {
+        out.push_str(&rest[..=open]);
+        let after_open = &rest[open + 1..];
+        let Some(close) = after_open.find('"') else {
+            out.push_str(after_open);
+            return out;
+        };
+        let inner = &after_open[..close];
+        if let Some(colon) = inner.find(':')
+            && inner[colon..].contains(effective_name)
+        {
+            out.push_str(&inner[..colon]);
+            let rewritten =
+                replace_outside_named(&inner[colon..], effective_name, "granting source", false);
+            out.push_str(&rewritten);
+        } else if (inner.starts_with("When ")
+            || inner.starts_with("Whenever ")
+            || inner.starts_with("At "))
+            && let Some(comma) = inner.find(',')
+            && inner[comma..].contains(effective_name)
+        {
+            out.push_str(&inner[..comma]);
+            let rewritten =
+                replace_outside_named(&inner[comma..], effective_name, "granting source", false);
+            out.push_str(&rewritten);
+        } else {
+            out.push_str(inner);
+        }
+        out.push('"');
+        rest = &after_open[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Strip Unicode combining-strikethrough sequences (`<char>\u{0336}`) used on playtest cards
 /// (e.g. `Double b̶r̶e̶a̶k̶e̶r̶ strike` -> `Double strike`) and collapse resulting double spaces.
 fn strip_unicode_strikethrough(text: &str) -> String {
@@ -380,8 +424,13 @@ pub fn normalize_self(text: &str, face_name: &str, type_line: &str) -> String {
     } else {
         ""
     };
+    let pre_quoted = if !effective_name.is_empty() && text.contains('"') {
+        replace_effective_name_in_quoted_abilities(text, effective_name)
+    } else {
+        text.to_string()
+    };
     let mut s = if !effective_name.is_empty() {
-        let replaced = replace_outside_named(text, effective_name, "~", false);
+        let replaced = replace_outside_named(&pre_quoted, effective_name, "~", false);
         if matches!(
             face_name,
             "Regenerate"

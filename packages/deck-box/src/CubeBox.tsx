@@ -1,7 +1,6 @@
 import {
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -24,7 +23,7 @@ export type CubeBoxProps = {
   name: string;
   /** Showcase card artwork URL (automatically framed across the curved flap), or null for the Spellwake crest. */
   faceArt: string | null;
-  modelUrl: string;
+  assetBaseUrl: string;
   trimMode?: CubeTrimMode;
   /** Omit for a focusable, non-navigating preview in Draft rules. */
   onInspect?: () => void;
@@ -34,35 +33,33 @@ export type CubeBoxProps = {
 };
 
 /** Accessible cube shelf trigger around the viewport-bounded 3D leather Cube case renderer. */
-export function CubeBox({
+export function CubeBox(props: CubeBoxProps): ReactElement {
+  // Bind each drawing surface to one appearance. A late frame from a previous
+  // request can never populate the selected artwork's snapshot.
+  const snapshotKey = cubeBoxSnapshotKey(props.assetBaseUrl, props.faceArt, props.trimMode);
+  return <MountedCubeBox key={snapshotKey} {...props} snapshotKey={snapshotKey} />;
+}
+
+function MountedCubeBox({
+  snapshotKey,
   name,
   faceArt,
-  modelUrl,
+  assetBaseUrl,
   trimMode = DEFAULT_CUBE_TRIM,
   onInspect,
   className,
   stageClassName,
   statusClassName,
-}: CubeBoxProps): ReactElement {
+}: CubeBoxProps & { snapshotKey: string }): ReactElement {
   const statusId = useId();
   const host = useRef<HTMLSpanElement>(null);
   const lifetime = useRef<ViewportResource<CubeBoxMotion> | null>(null);
   const hoverMountTimer = useRef<number | null>(null);
   const isOpen = useRef(false);
-  const faceArtRef = useRef(faceArt);
-  faceArtRef.current = faceArt;
-  const trimModeRef = useRef(trimMode);
-  trimModeRef.current = trimMode;
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
   const [hasPainted, setHasPainted] = useState(false);
-  const snapshotKey = useMemo(
-    () => cubeBoxSnapshotKey(modelUrl, faceArt, trimMode),
-    [modelUrl, trimMode, faceArt],
-  );
-  const snapshotKeyRef = useRef(snapshotKey);
-  snapshotKeyRef.current = snapshotKey;
   const [cachedSnapshot, setCachedSnapshot] = useState<string | null>(() =>
     getBoxSnapshot(snapshotKey),
   );
@@ -70,12 +67,6 @@ export function CubeBox({
   const [wants3D, setWants3D] = useState<boolean>(
     () => !getBoxSnapshot(snapshotKey),
   );
-  useEffect(() => {
-    const snap = getBoxSnapshot(snapshotKey);
-    setCachedSnapshot(snap);
-    if (!snap) setWants3D(true);
-  }, [snapshotKey]);
-
   useEffect(() => {
     if (!wants3D) {
       setHasPainted(false);
@@ -85,16 +76,17 @@ export function CubeBox({
     setHasPainted(false);
     const element = host.current;
     if (!element) return;
-    let initialFaceArt: string | null = null;
-    let initialTrimMode: CubeTrimMode = trimModeRef.current;
     // Resizing a canvas clears it. Read the closed frame in the same draw
     // callback so a later resize can't put a transparent frame in the cache.
-    const saveSnapshot = (): void => {
+    let capturing = false;
+    const saveSnapshot = async (signal: AbortSignal): Promise<void> => {
       if (isOpen.current || element.dataset.openProgress !== "0.0000") return;
-      const key = snapshotKeyRef.current;
-      if (getBoxSnapshot(key)) return;
-      const url = captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
-      if (url) {
+      const key = snapshotKey;
+      if (capturing || getBoxSnapshot(key)) return;
+      capturing = true;
+      const url = await captureBoxSnapshot(element, BOX_SNAPSHOT_WIDTH);
+      capturing = false;
+      if (url && !signal.aborted) {
         setBoxSnapshot(key, url);
         setCachedSnapshot(url);
       }
@@ -104,15 +96,14 @@ export function CubeBox({
       load: async (signal) => {
         const { mountCubeBoxMotion } = await import("./cube-box-motion");
         signal.throwIfAborted();
-        initialFaceArt = faceArtRef.current;
-        initialTrimMode = trimModeRef.current;
-        return mountCubeBoxMotion(element, modelUrl, {
-          faceArt: initialFaceArt,
-          trimMode: initialTrimMode,
+        return mountCubeBoxMotion(element, assetBaseUrl, {
+          faceArt,
+          trimMode,
           signal,
           onDraw: (cacheable) => {
+            if (signal.aborted) return;
             setHasPainted(true);
-            if (cacheable) saveSnapshot();
+            if (cacheable) void saveSnapshot(signal);
           },
         });
       },
@@ -121,12 +112,6 @@ export function CubeBox({
         setHasPainted(false);
       },
       onReady: (handle) => {
-        if (trimModeRef.current !== initialTrimMode) {
-          handle.setTrimMode(trimModeRef.current);
-        }
-        if (faceArtRef.current !== initialFaceArt) {
-          handle.setFaceArt(faceArtRef.current);
-        }
         if (isOpen.current) handle.setOpen(true);
         setStatus("ready");
       },
@@ -149,15 +134,7 @@ export function CubeBox({
       resource.dispose();
       lifetime.current = null;
     };
-  }, [wants3D, modelUrl]);
-
-  useEffect(() => {
-    lifetime.current?.current()?.setFaceArt(faceArt);
-  }, [faceArt]);
-
-  useEffect(() => {
-    lifetime.current?.current()?.setTrimMode(trimMode);
-  }, [trimMode]);
+  }, [wants3D, assetBaseUrl]);
 
   useEffect(() => {
     return () => {

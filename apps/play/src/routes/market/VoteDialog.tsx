@@ -22,6 +22,8 @@ import {
   type Ballot,
   type BallotBucket,
   type BallotCandidate,
+  type BallotResult,
+  type CrucibleAutoDropSet,
 } from "../../market/supply-sources";
 import { useSetBallotArt, useSetSymbol } from "../packs/pack-assets";
 import * as s from "./supply.css";
@@ -153,9 +155,96 @@ function BallotSlotPill({
   );
 }
 
+function BallotResultCard({ row }: { row: BallotResult }): ReactElement {
+  const [artLoaded, setArtLoaded] = useState(false);
+  const fetchedArt = useSetBallotArt(row.code, !row.artUrl);
+  const artUrl = row.artUrl ?? fetchedArt;
+  const symbol = useSetSymbol(row.code, row.name);
+  const bucketLabel =
+    !row.isCrucibleAuto && row.bucket
+      ? BALLOT_BUCKET_META[row.bucket].shortLabel
+      : null;
+
+  return (
+    <li className={v.resultCard}>
+      {artUrl && (
+        <img
+          src={artUrl}
+          alt=""
+          aria-hidden="true"
+          className={v.cardArt}
+          data-loaded={artLoaded ? "true" : "false"}
+          onLoad={() => setArtLoaded(true)}
+        />
+      )}
+      <span className={v.cardScrim} aria-hidden="true" />
+      <div className={v.resultCardTop}>
+        {bucketLabel ? (
+          <span className={v.resultBucketTag}>{bucketLabel}</span>
+        ) : (
+          <span />
+        )}
+        {row.votes !== null && (
+          <span className={v.resultVotes}>
+            {row.votes.toLocaleString()} votes
+          </span>
+        )}
+      </div>
+      <div className={v.resultCardFooter}>
+        <span className={v.resultCardName}>{row.name}</span>
+        <div className={v.resultCardMetaRow}>
+          <span className={v.cardMeta}>
+            {symbol.url && (
+              <span
+                className={v.cardSymbol}
+                aria-hidden="true"
+                style={{
+                  maskImage: `url("${symbol.url}")`,
+                  WebkitMaskImage: `url("${symbol.url}")`,
+                }}
+              />
+            )}
+            <span>
+              {[row.code, row.releaseYear].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          {row.packs !== null && (
+            <span className={v.resultPacks}>
+              {row.packs.toLocaleString()} packs
+            </span>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function CrucibleSlotPill({ item }: { item: CrucibleAutoDropSet }): ReactElement {
+  const symbol = useSetSymbol(item.code, item.name);
+  return (
+    <span
+      className={v.crucibleSlot}
+      title={`${item.name} (${item.blockName}) — Auto-included for Crucible`}
+    >
+      {symbol.url && (
+        <span
+          className={v.slotSymbol}
+          aria-hidden="true"
+          style={{
+            maskImage: `url("${symbol.url}")`,
+            WebkitMaskImage: `url("${symbol.url}")`,
+          }}
+        />
+      )}
+      <span>{item.code}</span>
+    </span>
+  );
+}
+
 /**
  * Guided 3-step Quarterly Historical Supply Ballot:
- * 1. Premier (pick 3) -> 2. Supplemental (pick 2) -> 3. Deep-Cut (pick 2).
+ * 1. Premier (pick 2) -> 2. Supplemental (pick 2) -> 3. Deep-Cut (pick 1),
+ * paired with automatic Crucible rotation drops when a new Crucible unit enters.
  */
 export function VoteDialog({
   open,
@@ -180,15 +269,6 @@ export function VoteDialog({
   const [isReadNoticeDismissed, setIsReadNoticeDismissed] = useState(false);
   const gridScrollRef = useRef<HTMLDivElement>(null);
 
-  const savedKey = saved.join(",");
-  useEffect(() => {
-    if (!open) return;
-    setChoices(savedKey ? savedKey.split(",") : []);
-    setActiveBucket("premier");
-    setQuery("");
-    setIsReadNoticeDismissed(false);
-  }, [open, savedKey]);
-
   const ready = ballot.status === "ready" ? ballot : null;
   const save = ready?.save ?? null;
   const isUnconfirmed = save?.kind === "unconfirmed";
@@ -201,6 +281,40 @@ export function VoteDialog({
       new Map((ready?.candidates ?? []).map((c) => [c.setId, c] as const)),
     [ready?.candidates],
   );
+
+  // Prune any previously saved set ID that was later excluded from votable candidates
+  // (e.g., an embargoed Crucible set that was revealed mid-ballot) so voters are never ghost-locked.
+  const eligibleSaved = useMemo(
+    () =>
+      candidateById.size > 0
+        ? saved.filter((id) => candidateById.has(id))
+        : saved,
+    [saved, candidateById],
+  );
+  const eligibleSavedKey = eligibleSaved.join(",");
+  const initializedForOpenRef = useRef(false);
+  useEffect(() => {
+    if (!open) {
+      initializedForOpenRef.current = false;
+      return;
+    }
+    if (!ready || initializedForOpenRef.current) return;
+    initializedForOpenRef.current = true;
+    setChoices(eligibleSavedKey ? eligibleSavedKey.split(",") : []);
+    setActiveBucket("premier");
+    setQuery("");
+    setIsReadNoticeDismissed(false);
+  }, [open, ready, eligibleSavedKey]);
+
+  // If a mid-ballot Crucible reveal removes a previously chosen set from votable candidates
+  // while the dialog is open, prune that ID from active choices without wiping other picks.
+  useEffect(() => {
+    if (!open || !ready || candidateById.size === 0) return;
+    setChoices((current) => {
+      const pruned = current.filter((id) => candidateById.has(id));
+      return pruned.length === current.length ? current : pruned;
+    });
+  }, [open, ready, candidateById]);
 
   const candidatesByBucket = useMemo(() => {
     const map: Record<BallotBucket, BallotCandidate[]> = {
@@ -271,16 +385,37 @@ export function VoteDialog({
   };
 
   const seasonLabel = ready?.seasonLabel ?? null;
-  const dialogTitle = seasonLabel
-    ? `${seasonLabel} Supply Drop Vote`
-    : "Supply Drop Vote";
+  const dialogTitle = isResults
+    ? seasonLabel
+      ? `${seasonLabel} Supply Drop`
+      : "Supply Drop"
+    : seasonLabel
+      ? `${seasonLabel} Supply Drop Vote`
+      : "Supply Drop Vote";
   const badgeText = ready
-    ? isResults
-      ? "Results published"
-      : ready.isOpen
-        ? `Drops on ${ready.nextDrop}`
-        : "Voting closed"
+    ? isResults || ready.isOpen
+      ? `Drops on ${ready.nextDrop}`
+      : "Voting closed"
     : null;
+
+  const votedResults = useMemo(() => {
+    const bucketRank = (bucket?: BallotBucket) => {
+      const idx = bucket ? BALLOT_BUCKET_ORDER.indexOf(bucket) : -1;
+      return idx === -1 ? BALLOT_BUCKET_ORDER.length : idx;
+    };
+    return (ready?.results ?? [])
+      .filter((row) => !row.isCrucibleAuto)
+      .sort(
+        (a, b) =>
+          bucketRank(a.bucket) - bucketRank(b.bucket) ||
+          (b.votes ?? -1) - (a.votes ?? -1) ||
+          a.name.localeCompare(b.name),
+      );
+  }, [ready?.results]);
+  const includedResults = useMemo(
+    () => (ready?.results ?? []).filter((row) => row.isCrucibleAuto),
+    [ready?.results],
+  );
 
   const atTotalLimit = choices.length >= BALLOT_LIMIT;
   const canSave =
@@ -356,28 +491,32 @@ export function VoteDialog({
           </div>
         ) : ready && isResults ? (
           <div className={v.resultsWrap}>
-            <table className={v.resultsTable}>
-              <thead>
-                <tr>
-                  <th className={v.resultsTh}>Winning Set</th>
-                  <th className={v.resultsTh}>Votes</th>
-                  <th className={v.resultsTh}>Packs</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ready.results?.map((row) => (
-                  <tr key={row.name}>
-                    <td className={v.resultsTd}>{row.name}</td>
-                    <td className={v.resultsTd}>
-                      {row.votes !== null ? row.votes.toLocaleString() : "—"}
-                    </td>
-                    <td className={v.resultsTd}>
-                      {row.packs !== null ? row.packs.toLocaleString() : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            {votedResults.length > 0 && (
+              <section className={v.resultsSection} aria-label="Voted sets">
+                <span className={v.resultsSectionLabel}>Community picks</span>
+                <ul className={v.resultsGrid}>
+                  {votedResults.map((row) => (
+                    <BallotResultCard key={row.setId ?? row.name} row={row} />
+                  ))}
+                </ul>
+              </section>
+            )}
+            {includedResults.length > 0 && (
+              <section
+                className={v.resultsIncludedSection}
+                aria-label="Included sets"
+              >
+                <span className={v.resultsSectionLabel}>Included</span>
+                <ul className={v.resultsGrid}>
+                  {includedResults.map((row) => (
+                    <BallotResultCard
+                      key={row.code ?? row.name}
+                      row={row}
+                    />
+                  ))}
+                </ul>
+              </section>
+            )}
           </div>
         ) : ready && !ready.qualifies && ready.isOpen ? (
           <div className={v.quietState}>
@@ -500,6 +639,16 @@ export function VoteDialog({
                     </div>
                   );
                 })}
+                {ready.crucibleAutoDrop && (
+                  <div className={v.dockGroup}>
+                    <span className={v.dockLabel}>Included</span>
+                    <div className={v.dockSlots}>
+                      {ready.crucibleAutoDrop.sets.map((autoSet) => (
+                        <CrucibleSlotPill key={autoSet.code} item={autoSet} />
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {isUnconfirmed ? (

@@ -394,7 +394,12 @@ impl EffectWindow {
         cursor: Option<&crate::effects::ResolutionCursor>,
     ) -> Result<Vec<u8>, EffectError> {
         let avail = self.available_option_indices(source_id, labels, exclude_used_on_source);
-        if spec.option_branches.len() != labels.len() || avail.len() < 2 {
+        // CR 701.55b: A player facing a villainous choice may choose an impossible option
+        // (e.g., discarding when their hand is empty), explicitly overriding CR 608.2d.
+        if spec.category == crate::toolbox::ChoiceCategory::VillainousChoice
+            || spec.option_branches.len() != labels.len()
+            || avail.len() < 2
+        {
             return Ok(avail);
         }
         let mut feasible = Vec::with_capacity(avail.len());
@@ -930,6 +935,7 @@ impl EffectWindow {
                 prompt: prompt.clone(),
             },
             PromptDomain::RandomOption { .. }
+            | PromptDomain::RandomNumber { .. }
             | PromptDomain::ManaPayment { .. }
             | PromptDomain::SnowManaPayment { .. } => {
                 return Err(EffectError::InconsistentProgram);
@@ -1087,7 +1093,11 @@ impl EffectWindow {
                 if spec.category == crate::toolbox::ChoiceCategory::SourceChosenPermanent
                     && let [chosen_id] = chosen.as_slice()
                     && self.window.cards().get(*chosen_id).is_some_and(|card| {
-                        card.zone() == crate::object_identity::ObjectZone::Battlefield
+                        matches!(
+                            card.zone(),
+                            crate::object_identity::ObjectZone::Battlefield
+                                | crate::object_identity::ObjectZone::Exile
+                        )
                     })
                     && let crate::stack_window::StackKind::ActivatedAbility { source }
                     | crate::stack_window::StackKind::TriggeredAbility { source } = entry.kind()
@@ -1116,6 +1126,30 @@ impl EffectWindow {
                 }
             }
             PromptChoiceReply::Players(seats) => {
+                if spec.category == crate::toolbox::ChoiceCategory::LifeRedistribution
+                    && let ResolvedPromptDomain::Players { candidates, .. } = resolved_domain
+                    && seats.len() == candidates.len()
+                {
+                    // CR 119.7 / CR 608.2d: When redistributing life totals, a player who can't
+                    // gain, lose, or change life cannot legally be assigned a forbidden total.
+                    let evaluated = self.evaluated_characteristics()?;
+                    let gain_prohibited = self.life_gain_prohibitions(&evaluated)?;
+                    let loss_prohibited = self.life_loss_prohibitions();
+                    let cant_change = self.life_total_cant_change_players(&evaluated);
+                    for (&recipient, &donor) in candidates.iter().zip(seats.iter()) {
+                        if let (Some(old_life), Some(new_life)) =
+                            (self.life.get(recipient), self.life.get(donor))
+                        {
+                            let illegal = (new_life != old_life
+                                && cant_change.contains(&recipient))
+                                || (new_life > old_life && gain_prohibited.contains(&recipient))
+                                || (new_life < old_life && loss_prohibited.contains(&recipient));
+                            if illegal {
+                                return Err(EffectError::SelectionOutsideDomain);
+                            }
+                        }
+                    }
+                }
                 let append_to = match &spec.domain {
                     PromptDomain::Players { append_to, .. } => *append_to,
                     _ => None,
@@ -1323,10 +1357,15 @@ impl EffectWindow {
                             .insert((src, chooser), first);
                     }
                     if let Some(cur) = self.resolution_cursor_mut() {
-                        cur.results.last_action_count =
-                            Some(RulesInteger::from_usize(chosen_count));
+                        if spec.bind_to != super::super::control_flow::REPEAT_LOOP_SENTINEL_BINDING
+                        {
+                            cur.results.last_action_count =
+                                Some(RulesInteger::from_usize(chosen_count));
+                            if let Some(&first) = mapped_indices.first() {
+                                cur.results.chosen_option_index = Some(first);
+                            }
+                        }
                         if let Some(&first) = mapped_indices.first() {
-                            cur.results.chosen_option_index = Some(first);
                             cur.env.bind(spec.bind_to, ExecValue::OptionIndex(first));
                         }
                     }
@@ -1495,10 +1534,16 @@ impl EffectWindow {
             PromptChoiceReply::Partition(piles) => {
                 chosen_count = piles.iter().map(Vec::len).sum();
                 if let Some(tag_key) = &spec.tag_partition {
+                    let resolved_key = tag_key
+                        .resolve_for_context(
+                            self.entry_source_object(Some(entry)),
+                            Some(entry.id().raw()),
+                        )
+                        .unwrap_or_else(|| tag_key.clone());
                     for (pile_idx, pile) in piles.iter().enumerate() {
                         let val = TagValue::Int(RulesInteger::from_usize(pile_idx));
                         for &id in pile {
-                            self.object_tags.set(id, tag_key.clone(), val.clone());
+                            self.object_tags.set(id, resolved_key.clone(), val.clone());
                         }
                     }
                 }

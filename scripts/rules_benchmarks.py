@@ -65,6 +65,7 @@ VALID_ZONES = {
     "STACK",
     "EXILE",
     "COMMAND",
+    "STICKER_DECK",
 }
 VALID_ACTION_KINDS = {
     "play-land",

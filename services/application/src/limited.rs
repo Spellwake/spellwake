@@ -529,9 +529,52 @@ pub struct ParsedCubeList {
 /// inline `#` comments, foil markers, and trailing `(SET) 123` annotations.
 pub fn parse_cubecobra_list(raw: &str) -> Result<ParsedCubeList, LimitedError> {
     let mut card_names = Vec::new();
+    let mut in_metadata = false;
+    let mut in_maybeboard = false;
     for raw_line in raw.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
+        let trimmed = raw_line.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() || trimmed.starts_with("//") {
+            continue;
+        }
+        if let Some(inner) = trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            match inner.trim().to_ascii_lowercase().as_str() {
+                "metadata" => {
+                    in_metadata = true;
+                    continue;
+                }
+                "maybeboard" | "considering" => {
+                    in_metadata = false;
+                    in_maybeboard = true;
+                    continue;
+                }
+                "main" | "mainboard" | "deck" | "cube" | "commander" | "sideboard" => {
+                    in_metadata = false;
+                    in_maybeboard = false;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        let header_norm = trimmed
+            .trim_start_matches('#')
+            .trim()
+            .trim_end_matches(':')
+            .trim()
+            .to_ascii_lowercase();
+        if matches!(header_norm.as_str(), "maybeboard" | "considering") {
+            in_metadata = false;
+            in_maybeboard = true;
+            continue;
+        }
+        if matches!(header_norm.as_str(), "main" | "mainboard" | "cube" | "deck") {
+            in_metadata = false;
+            in_maybeboard = false;
+            continue;
+        }
+        if in_metadata || in_maybeboard || trimmed.starts_with('#') {
             continue;
         }
         // Strip inline '#' comments only (never split on '//' which is part of MTG split/DFC names).
@@ -543,6 +586,7 @@ pub fn parse_cubecobra_list(raw: &str) -> Result<ParsedCubeList, LimitedError> {
             // Explicit 0-quantity line: skip cleanly.
             continue;
         };
+        let rest = strip_leading_bracket_prefix(rest);
         let clean_name = strip_trailing_annotations(rest).trim();
         if clean_name.is_empty() {
             continue;
@@ -606,6 +650,18 @@ fn parse_optional_leading_qty(line: &str) -> Option<(usize, &str)> {
     Some((1, line))
 }
 
+fn strip_leading_bracket_prefix(line: &str) -> &str {
+    if let Some(rest) = line.strip_prefix('[')
+        && let Some((inside, after)) = rest.split_once(']')
+    {
+        let code = inside.split_once(':').map(|(s, _)| s).unwrap_or(inside);
+        if (2..=8).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+            return after.trim_start();
+        }
+    }
+    line
+}
+
 fn strip_trailing_annotations(mut name: &str) -> &str {
     loop {
         let before = name;
@@ -613,6 +669,15 @@ fn strip_trailing_annotations(mut name: &str) -> &str {
         for suffix in ["*F*", "*E*", "*f*", "*e*", "*Foil*", "*Etched*"] {
             if let Some(stripped) = name.strip_suffix(suffix) {
                 name = stripped.trim();
+            }
+        }
+        if let Some((head, tail)) = name.split_once('|') {
+            let set_code = tail.split('|').next().unwrap_or("").trim();
+            if (2..=8).contains(&set_code.len())
+                && set_code.bytes().all(|b| b.is_ascii_alphanumeric())
+                && !head.trim().is_empty()
+            {
+                name = head.trim();
             }
         }
         if let Some(idx) = name.rfind(" (") {

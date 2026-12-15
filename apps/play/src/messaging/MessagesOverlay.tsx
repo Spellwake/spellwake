@@ -8,17 +8,24 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { parseAsString, useQueryStates } from "nuqs";
-import { Dialog } from "@spellwake/ui";
+import type { ActiveSessionResponse } from "@spellwake/application-contracts";
+import { Dialog, toast } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
+import { ownerBearer } from "../data/account";
+import { tableInviteLocation } from "../data/table-invite";
 import {
   preloadImageUrl,
   usePrefetchPublicPlayerIdentities,
 } from "../account/player-portrait";
 import { useSocialPeople, useSocialStatus } from "../data/social";
 import { useDeviceClass } from "../lib/display-scale";
-import type { MessagesView } from "../routes/messages/MessagesPanel";
+import type {
+  ActiveLobbyInviteTarget,
+  MessagesView,
+} from "../routes/messages/MessagesPanel";
 import { useConnectedMessaging } from "./connected-messaging";
 import type { MessagingSource } from "./messaging-sources";
 import { useConnectedUpdates } from "./connected-updates";
@@ -65,11 +72,15 @@ function Host({
   source,
   updates,
   trigger,
+  activeLobby,
+  onInviteToTable,
 }: {
   value: string;
   source: MessagingSource;
   updates: UpdatesSource;
   trigger: RefObject<HTMLElement | null>;
+  activeLobby: ActiveLobbyInviteTarget | null;
+  onInviteToTable: ((personId: string, personName: string) => Promise<void>) | null;
 }): ReactElement {
   const [, setValue] = useMessagesParam();
   const [, setOverlayParams] = useQueryStates({
@@ -79,6 +90,9 @@ function Host({
   const navigate = useNavigate();
   const location = useLocation();
   const isPhone = useDeviceClass() === "phone";
+  const inLiveSession =
+    location.pathname.startsWith("/match") ||
+    location.pathname.startsWith("/events/");
   const view = viewOf(value, source);
   const panel = useRef<HTMLDivElement>(null);
   // "open" becomes the first friend once the friends are known, so their thread loads.
@@ -98,7 +112,7 @@ function Host({
     void setValue(null);
     trigger.current?.focus();
   }, [setValue, trigger]);
-  // A press outside the panel closes it, unless a modal dialog (like Public Profile) is open above it.
+  // A press outside the panel or Escape closes it, unless a modal dialog/menu is open above it.
   useEffect(() => {
     if (isPhone) return;
     const onPress = (event: PointerEvent) => {
@@ -116,8 +130,29 @@ function Host({
       )
         close();
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const blockingOverlay = Array.from(
+        document.querySelectorAll(
+          'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"]',
+        ),
+      ).some(
+        (el) =>
+          el.matches('dialog[open], [role="alertdialog"], [role="menu"]') ||
+          !panel.current?.contains(el),
+      );
+      if (blockingOverlay) {
+        return;
+      }
+      event.preventDefault();
+      close();
+    };
     document.addEventListener("pointerdown", onPress);
-    return () => document.removeEventListener("pointerdown", onPress);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPress);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [isPhone, close, trigger]);
   const handleView = useCallback(
     (next: MessagesView) =>
@@ -133,12 +168,19 @@ function Host({
     [navigate, location.pathname],
   );
   const handleJoin = useCallback(
-    (roomId?: string) =>
+    (target?: { roomId?: string; eventId?: string }) => {
+      if (target?.eventId) {
+        void navigate(
+          tableInviteLocation({ eventId: target.eventId, inviteCode: null }),
+        );
+        return;
+      }
       void navigate(
-        roomId
-          ? `/open-play/lobby?room=${encodeURIComponent(roomId)}`
+        target?.roomId
+          ? `/open-play/lobby?room=${encodeURIComponent(target.roomId)}`
           : "/open-play/lobby",
-      ),
+      );
+    },
     [navigate],
   );
   const handleOpenProfile = useCallback(
@@ -156,6 +198,9 @@ function Host({
         onTrade={handleTrade}
         onJoin={handleJoin}
         onOpenProfile={handleOpenProfile}
+        activeLobby={activeLobby}
+        onInviteToTable={onInviteToTable}
+        inLiveSession={inLiveSession}
         presentation={isPhone ? "sheet" : "panel"}
       />
     </Suspense>
@@ -181,6 +226,14 @@ function AccountHost(props: {
   updates: UpdatesSource;
   trigger: RefObject<HTMLElement | null>;
 }) {
+  const { state, services } = useAccount();
+  const queryClient = useQueryClient();
+  const owner =
+    state.status === "ready" &&
+    state.session.state !== "needs_registration" &&
+    state.session.accountId
+      ? { ...state.session, accountId: state.session.accountId }
+      : null;
   const view = props.value;
   const source = useConnectedMessaging(OTHER_VIEWS.has(view) ? null : view);
   const readyFriends = source.status === "ready" ? source.friends : null;
@@ -189,7 +242,51 @@ function AccountHost(props: {
     [readyFriends],
   );
   usePrefetchPublicPlayerIdentities(visibleFriendIds);
-  return <Host {...props} source={source} />;
+
+  const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
+    queryKey: ["my-active-session", owner?.accountId],
+    enabled: Boolean(owner && services),
+    staleTime: 0,
+    refetchOnMount: "always",
+    queryFn: async ({ signal }) => {
+      if (!owner || !services) return null;
+      const res = await services.api.readMyActiveSession(
+        await ownerBearer(services, owner),
+        signal,
+      );
+      return res.status === "success" ? res.data : null;
+    },
+  });
+
+  const syncEvent = activeSessionQuery.data?.activeSyncEvent ?? null;
+  const activeLobby: ActiveLobbyInviteTarget | null =
+    syncEvent && syncEvent.state === "lobby" && syncEvent.isHost
+      ? { eventId: syncEvent.eventId, title: syncEvent.title }
+      : null;
+
+  const handleInviteToTable = useCallback(
+    async (personId: string, personName: string) => {
+      if (!services || !activeLobby) return;
+      try {
+        await services.tableInvites.send(activeLobby.eventId, personId);
+        void queryClient.invalidateQueries({ queryKey: ["table-invites-dm"] });
+        void queryClient.invalidateQueries({ queryKey: ["table-invite"] });
+        toast.success(`Invited ${personName} to ${activeLobby.title}`);
+      } catch {
+        toast.error("Couldn’t send the invitation.");
+      }
+    },
+    [services, activeLobby, queryClient],
+  );
+
+  return (
+    <Host
+      {...props}
+      source={source}
+      activeLobby={activeLobby}
+      onInviteToTable={activeLobby ? handleInviteToTable : null}
+    />
+  );
 }
 
 /** Messages over whatever screen is open, while the address names it. */

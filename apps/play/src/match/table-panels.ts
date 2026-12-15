@@ -5,7 +5,7 @@ import {
   parseGraphicsQuality,
   type CameraAngleMode,
   type GraphicsQuality,
-} from "@spellwake/game-scene";
+} from "@spellwake/game-scene/graphics";
 import type { MatchChatEntry } from "./match-sources";
 
 /**
@@ -25,8 +25,6 @@ export interface MatchPreferences {
   graphicsQuality: GraphicsQuality;
   /** Gameplay camera tilt: classic overhead-tilt or deeper room framing. */
   cameraAngle: CameraAngleMode;
-  /** Selected 3D room ID, or "auto" to pick the default hosted room. */
-  roomId: string;
   /** Spike Fast Mode: trims VFX, card travel, and camera impulse durations. */
   spikeFastMode: boolean;
 }
@@ -38,7 +36,6 @@ export const DEFAULT_PREFERENCES: MatchPreferences = {
   autoTap: true,
   graphicsQuality: "high",
   cameraAngle: "room",
-  roomId: "auto",
   spikeFastMode: false,
 };
 
@@ -56,10 +53,6 @@ export function readPreferences(
     typeof stored === "object" && stored !== null
       ? (stored as Record<string, unknown>)
       : {};
-  const roomId =
-    typeof record.roomId === "string" && record.roomId.trim().length > 0
-      ? record.roomId.trim()
-      : DEFAULT_PREFERENCES.roomId;
   return {
     master: level(record.master, DEFAULT_PREFERENCES.master),
     music: level(record.music, DEFAULT_PREFERENCES.music),
@@ -80,7 +73,6 @@ export function readPreferences(
           record.cameraAngle,
           DEFAULT_PREFERENCES.cameraAngle,
         ),
-    roomId: allowSceneOverrides ? roomId : DEFAULT_PREFERENCES.roomId,
     spikeFastMode:
       typeof record.spikeFastMode === "boolean"
         ? record.spikeFastMode

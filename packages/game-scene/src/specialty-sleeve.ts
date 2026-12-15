@@ -1,5 +1,9 @@
 import * as THREE from "three";
+import { wearShader, type WearSurface } from "spellwake-renderer-benchmark/wear-effects";
 import type { PremiumSleeveSlug } from "./cosmetic-sleeve-3d";
+
+export const sleeveAssetBase =
+  (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
 
 const finishes: Partial<Record<PremiumSleeveSlug, number>> = {
   ruby_mirror_gloss: 0,
@@ -14,7 +18,7 @@ export function specialtyFinish(slug?: PremiumSleeveSlug) {
   if (!slug) return null;
   const mode = finishes[slug];
   if (mode === undefined) return null;
-  return { mode, path: "/cosmetics/sleeves/" + slug };
+  return { mode, path: `${sleeveAssetBase}cosmetics/sleeves/${slug}` };
 }
 
 // The light is fixed in camera space. A stationary foil always reflects the same glints.
@@ -24,9 +28,20 @@ varying vec2 st;
 varying vec3 eye,nrm,ax,ay;
 void main(){
  st=uv;
- vec4 p=modelViewMatrix*vec4(position,1.);
- eye=-p.xyz;nrm=normalize(normalMatrix*normal);
- ax=normalMatrix*vec3(1.,0.,0.);ay=normalMatrix*vec3(0.,1.,0.);
+ vec4 mvPos=vec4(position,1.);
+ vec3 locN=normal;
+ vec3 locAx=vec3(1.,0.,0.);
+ vec3 locAy=vec3(0.,1.,0.);
+ #ifdef USE_INSTANCING
+  mvPos=instanceMatrix*mvPos;
+  mat3 instM=mat3(instanceMatrix);
+  locN=instM*locN;
+  locAx=instM*locAx;
+  locAy=instM*locAy;
+ #endif
+ vec4 p=modelViewMatrix*mvPos;
+ eye=-p.xyz;nrm=normalize(normalMatrix*locN);
+ ax=normalMatrix*locAx;ay=normalMatrix*locAy;
  gl_Position=projectionMatrix*p;
 }`;
 const shaderF = `
@@ -180,6 +195,7 @@ export function specialtyMaterial(
   mode: number,
   lines: THREE.Texture,
   relief: THREE.Texture,
+  wear?: WearSurface | null,
 ) {
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -187,9 +203,18 @@ export function specialtyMaterial(
       mode: { value: mode },
       lines: { value: lines },
       relief: { value: relief },
+      ...wear?.uniforms,
     },
     vertexShader: shaderV,
-    fragmentShader: shaderF,
+    fragmentShader: wear
+      ? wearShader("film", true) +
+        shaderF.replace("gl_FragColor=vec4(col,1.);", `
+          vec4 diffuseColor = vec4(col,1.);
+          float depthWear, matteWear;
+          swWear(st, diffuseColor, depthWear, matteWear);
+          gl_FragColor = diffuseColor;
+        `)
+      : shaderF,
   });
 }
 

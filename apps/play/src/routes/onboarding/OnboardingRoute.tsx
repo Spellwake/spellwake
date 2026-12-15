@@ -163,7 +163,7 @@ export function OnboardingRoute(): ReactElement | null {
             toast.error(
               error instanceof Error
                 ? error.message
-                : "Couldn't claim your starter deck.",
+                : "Couldn't claim your starter decks.",
             );
             return;
           }
@@ -217,7 +217,7 @@ export function OnboardingRoute(): ReactElement | null {
     },
     starter: {
       title: "Pick two starter halves",
-      subtitle: "Combine two colors into your 60-card Collection deck.",
+      subtitle: "Combine two colors into two 60-card Collection decks.",
     },
     referral: {
       title: "How did you hear about Spellwake?",

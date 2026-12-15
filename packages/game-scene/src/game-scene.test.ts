@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { usesFlame } from "./playable-rim";
 import * as THREE from "three";
 import {
   CARD_WIDTH,
@@ -17,15 +18,16 @@ import {
   createBeveledD6Geometry,
   createDoubleSidedCoinGeometry,
   dirnameUrl,
+  fetchRoomCatalog,
   foldedFan,
   joinAssetUrl,
   parseCameraAngleMode,
   parseGraphicsQuality,
   parseHarnessScreenshotRequest,
-  PROCEDURAL_FELT_ROOM_ID,
   resolveDice3DSpec,
   resolveGraphicsProfile,
   RoomCatalogSchema,
+  type RoomManifest,
   RoomManifestSchema,
   SceneVfxManager,
   stageToHandLocal,
@@ -35,6 +37,13 @@ import {
 } from "./index";
 
 describe("@spellwake/game-scene core contracts and geometry", () => {
+  test("playable cards use steady light at lower tiers and under reduced motion", () => {
+    for (const tier of ["potato", "medium", "high", "ultra"] as const) {
+      expect(usesFlame(tier, true)).toBe(false);
+      expect(usesFlame(tier, false)).toBe(tier === "high" || tier === "ultra");
+    }
+  });
+
   test("approved card, pressed sleeve, rim, and deck geometries construct finite vertices", () => {
     const shape = createCardSilhouette();
     const face = createMappedFaceGeometry(shape, CARD_WIDTH, 3.49);
@@ -113,12 +122,41 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     expect(parseCameraAngleMode("room", "classic")).toBe("room");
   });
 
+  test("table window reflections are opt-in and require finite, positive pane sizes", () => {
+    const room = {
+      glbFile: "table.glb",
+      probeFile: "lighting.hdr",
+      tableCenterThree: [0, 0.72, 0],
+      atlases: {},
+      meshToAtlas: {},
+    };
+    const skylight = {
+      center: [-1, 1, -1],
+      size: [0.8, 1],
+      intensity: 0.12,
+    } satisfies NonNullable<RoomManifest["hero"]>["skylight"];
+    const parse = (size: number[], intensity = skylight.intensity) =>
+      RoomManifestSchema.safeParse({
+        ...room,
+        hero: { skylight: { ...skylight, size, intensity } },
+      });
+    expect(RoomManifestSchema.parse(room).hero?.skylight).toBeUndefined();
+    expect(parse(skylight.size).data?.hero?.skylight).toEqual(skylight);
+    expect(parse([0, 1]).success).toBe(false);
+    expect(parse([1, Infinity]).success).toBe(false);
+    expect(parse([1, 1], -1).success).toBe(false);
+  });
+
+  test("a room host is required", async () => {
+    expect((await fetchRoomCatalog("   ")).status).toBe("fail");
+  });
+
   test("room manifest and catalog schemas validate Cycles room packs and URL helpers", () => {
     const manifest = RoomManifestSchema.parse({
-      sceneName: "Cozy Attic Lounge",
-      glbFile: "cozy-attic-lounge.glb",
+      sceneName: "Window Seat · Café",
+      glbFile: "table.glb",
       glbSizeMB: 17.27,
-      probeFile: "cozy-attic-probe.hdr",
+      probeFile: "window.hdr",
       tableCenterThree: [-3.81, 1.01, -2.23],
       recommendedYawRad: Math.PI / 2,
       lightmapHeadroom: 1.0,
@@ -142,20 +180,20 @@ describe("@spellwake/game-scene core contracts and geometry", () => {
     const catalog = RoomCatalogSchema.parse({
       rooms: [
         {
-          id: "cozy-attic",
-          name: "Cozy Attic Lounge",
-          manifestPath: "cozy-attic/manifest.json",
+          id: "window-seat",
+          name: "Window Seat · Café",
+          manifestPath: "window-seat/manifest.json",
         },
       ],
     });
-    expect(catalog.rooms[0]?.id).toBe("cozy-attic");
-    expect(joinAssetUrl("/__rooms/", "cozy-attic/manifest.json")).toBe(
-      "/__rooms/cozy-attic/manifest.json",
+    expect(RoomCatalogSchema.safeParse({ rooms: [] }).success).toBe(false);
+    expect(catalog.rooms[0]?.id).toBe("window-seat");
+    expect(joinAssetUrl("/__rooms/", "window-seat/manifest.json")).toBe(
+      "/__rooms/window-seat/manifest.json",
     );
-    expect(dirnameUrl("/__rooms/cozy-attic/manifest.json?t=1")).toBe(
-      "/__rooms/cozy-attic",
+    expect(dirnameUrl("/__rooms/window-seat/manifest.json?t=1")).toBe(
+      "/__rooms/window-seat",
     );
-    expect(PROCEDURAL_FELT_ROOM_ID).toBe("procedural-felt");
   });
 
   test("VFX manager supports impact-scaled stack, counterspell, turn-start, and Spike Fast Mode", () => {

@@ -36,15 +36,11 @@ import {
   petForId,
   type PetSpec,
   createCosmeticDiceTileSubject,
-  paintCosmeticSleeve2D,
   renderCosmeticSleeveTile3D,
+  sleeveFilmKind,
   resolveDice3DSpec,
 } from "@spellwake/game-scene";
 import { Model3D } from "@spellwake/stage-3d";
-import {
-  paintPlaymatCanvas,
-  resolvePlaymat,
-} from "spellwake-renderer-benchmark/playmats";
 import type { PlaymatEffectId } from "spellwake-renderer-benchmark/playmat-effects";
 import {
   renderCosmeticEffectTile3D,
@@ -52,7 +48,6 @@ import {
 } from "spellwake-renderer-benchmark/cosmetic-effect-3d";
 import type { WearTierId } from "spellwake-renderer-benchmark/wear-effects";
 import {
-  cardBackUrl,
   MAGIC_CARD_BACK_URL,
   resolveSleeveFinish,
 } from "../../cosmetics/card-backs";
@@ -63,14 +58,10 @@ import {
   type CosmeticKind,
 } from "../../cosmetics/cosmetic-sources";
 import { usePlaymatEffectSeeds } from "../../cosmetics/playmat-effects";
-import { resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
+import { resolveDeckSleeve, resolveSleeve3DSpec } from "../../cosmetics/sleeve-catalog";
 import { useActivePlaymat } from "../../cosmetics/use-active-playmat";
-import {
-  resolveCardBack3DStyle,
-  useCardBackUrl,
-  useEquippedCardBackStyle,
-  useEquippedSleeveSpec,
-} from "../../cosmetics/use-card-back-url";
+import { useAccountSummary } from "../../data/account";
+import { usePaintedSleeveDataUrl } from "../../cosmetics/use-painted-sleeve";
 import { useWearSeeds, type WearTarget } from "../../cosmetics/wear-effects";
 import { BrowseTile } from "../../components/stage";
 import { CosmeticDice3D } from "./CosmeticDice3D";
@@ -99,8 +90,7 @@ const FIVE: readonly (readonly [number, number])[] = [
 ];
 
 const WEAR_TILE_CACHE = new Map<string, string>();
-const SLEEVE_WEAR_BACK_CACHE = new Map<string, string>();
-const FALLBACK_SLEEVE_COLOR_HEX = 0x16181e;
+const CHARCOAL_SLEEVE_COLOR_HEX = 0x16181e;
 
 /**
  * Latch true once a tile canvas approaches the viewport (140px margin) so
@@ -137,64 +127,7 @@ function useTileNearViewport(
   return disabled || near;
 }
 
-function usePaintedSleeveDataUrl(
-  spec: ReturnType<typeof resolveSleeve3DSpec>,
-  magicBackUrl: string,
-  enabled: boolean,
-): string | undefined {
-  const key = enabled && spec ? `${spec.id}:${magicBackUrl}` : null;
-  const [url, setUrl] = useState<string | undefined>(() =>
-    key ? SLEEVE_WEAR_BACK_CACHE.get(key) : undefined,
-  );
-
-  useEffect(() => {
-    if (!key || !spec) {
-      setUrl(undefined);
-      return;
-    }
-    const cached = SLEEVE_WEAR_BACK_CACHE.get(key);
-    if (cached) {
-      setUrl(cached);
-      return;
-    }
-    if (typeof document === "undefined") return;
-    let cancelled = false;
-    const canvas = document.createElement("canvas");
-    canvas.width = 256;
-    canvas.height = 358;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const publish = (): void => {
-      if (cancelled) return;
-      try {
-        const dataUrl = canvas.toDataURL("image/png");
-        SLEEVE_WEAR_BACK_CACHE.set(key, dataUrl);
-        setUrl(dataUrl);
-      } catch {
-        // Ignore tainted canvas in non-CORS test environments.
-      }
-    };
-    const cancel = paintCosmeticSleeve2D(ctx, 256, 358, spec, {
-      magicBackUrl,
-      drawBorder: false,
-      onReady: publish,
-    });
-    return () => {
-      cancelled = true;
-      cancel();
-    };
-  }, [key, spec, magicBackUrl]);
-
-  return url;
-}
-
-/**
- * Optional deck/cube appearance context for effect & sleeve previews:
- * - `cardFaceUrl`: deck/cube showcase card front face (falls back to Lightning Bolt)
- * - `backId`: deck/cube selected card back (falls back to account default -> Magic back)
- * - `sleeveId`: deck/cube selected sleeve (falls back to account default -> Obsidian)
- * - `playmatId`: deck/cube selected playmat (falls back to account default -> Gilded Sunburst)
- */
+/** A deck or cube can supply its own card face, back, sleeve and playmat. */
 export type CosmeticPreviewContextValue = {
   cardFaceUrl?: string | null;
   backId?: string | null;
@@ -211,8 +144,14 @@ export function CosmeticPreviewProvider({
   value: CosmeticPreviewContextValue;
   children: ReactNode;
 }): ReactElement {
+  const defaults = useAccountSummary().data?.defaults;
+  const selection = useMemo(() => ({
+    backId: defaults?.backId ?? null,
+    sleeveId: defaults?.sleeveId ?? null,
+    ...value,
+  }), [defaults?.backId, defaults?.sleeveId, value]);
   return (
-    <CosmeticPreviewContext.Provider value={value}>
+    <CosmeticPreviewContext.Provider value={selection}>
       {children}
     </CosmeticPreviewContext.Provider>
   );
@@ -231,39 +170,40 @@ function WearLookCanvas({
   const nearViewport = useTileNearViewport(canvasRef, size === "preview");
   const previewCtx = useContext(CosmeticPreviewContext);
   const { seedFor } = useWearSeeds();
-  const equippedBackUrl = useCardBackUrl();
-  const equippedSleeve = useEquippedSleeveSpec();
   const seed = seedFor(target, tier);
-  const activeSleeve =
-    (previewCtx.sleeveId ? resolveSleeve3DSpec(previewCtx.sleeveId) : null) ??
-    equippedSleeve;
+  const backId = previewCtx.backId ?? null;
+  const sleeveId = previewCtx.sleeveId ?? null;
+  const activeSleeve = resolveSleeve3DSpec(sleeveId);
+  const activeBack = resolveDeckSleeve({ sleeveId: null, backId });
+  const reverse = resolveDeckSleeve({ sleeveId, backId });
   const sleeveColorHex =
     activeSleeve?.solidHex ??
     (activeSleeve?.finishKind?.startsWith("charcoal")
-      ? FALLBACK_SLEEVE_COLOR_HEX
+      ? CHARCOAL_SLEEVE_COLOR_HEX
       : activeSleeve
         ? 0x172540
-        : FALLBACK_SLEEVE_COLOR_HEX);
-  const magicBackUrl =
-    (previewCtx.backId ? cardBackUrl(previewCtx.backId) : null) ||
-    equippedBackUrl ||
-    MAGIC_CARD_BACK_URL;
+        : CHARCOAL_SLEEVE_COLOR_HEX);
+  const visible = size === "preview" || nearViewport;
+  const magicBackUrl = usePaintedSleeveDataUrl(activeBack, visible, 512);
+  const sleeveFilm = sleeveFilmKind(activeSleeve);
   const sleeveFinish = resolveSleeveFinish(activeSleeve?.id);
   const sleeveBackUrl = usePaintedSleeveDataUrl(
-    activeSleeve,
-    magicBackUrl,
-    target === "sleeve" && (size === "preview" || nearViewport),
+    reverse,
+    target === "sleeve" && visible,
+    sleeveFilm ? 768 : 256,
+    Boolean(sleeveFilm),
   );
   const cardFaceUrl = previewCtx.cardFaceUrl || DEFAULT_PREVIEW_CARD_FACE_URL;
   const width = 200;
   const height = 280;
-  const cacheKey = `${target}:${tier}:${seed}:${cardFaceUrl}:${magicBackUrl}:${target === "sleeve" ? `${activeSleeve?.id ?? sleeveColorHex}:${sleeveFinish}:${sleeveBackUrl ? "1" : "0"}` : ""}`;
+  const cacheKey = `${target}:${tier}:${seed}:${cardFaceUrl}:${activeBack?.id}:${target === "sleeve" ? `${activeSleeve?.id ?? sleeveColorHex}:${sleeveFinish}:${sleeveBackUrl ? "1" : "0"}` : ""}`;
 
   useEffect(() => {
     if (size === "preview") return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, width, height);
 
     let cancelled = false;
     const paintDataUrl = (url: string): void => {
@@ -285,7 +225,7 @@ function WearLookCanvas({
     }
 
     if (!nearViewport) return;
-    if (target === "sleeve" && activeSleeve && !sleeveBackUrl) return;
+    if (!magicBackUrl || (target === "sleeve" && !sleeveBackUrl)) return;
 
     const controller = new AbortController();
     const tileSpec =
@@ -304,6 +244,7 @@ function WearLookCanvas({
             cardFaceUrl,
             magicBackUrl,
             sleeveColorHex,
+            sleeveFilm,
             sleeveFinish,
             ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
           } as const);
@@ -333,11 +274,13 @@ function WearLookCanvas({
     cardFaceUrl,
     magicBackUrl,
     sleeveColorHex,
+    sleeveFilm,
     sleeveFinish,
     sleeveBackUrl,
   ]);
 
   if (size === "preview") {
+    if (!magicBackUrl || (target === "sleeve" && !sleeveBackUrl)) return <span />;
     return (
       <CosmeticEffect3D
         spec={
@@ -356,6 +299,7 @@ function WearLookCanvas({
                 cardFaceUrl,
                 magicBackUrl,
                 sleeveColorHex,
+                sleeveFilm,
                 sleeveFinish,
                 ...(sleeveBackUrl ? { sleeveBackUrl } : {}),
               }
@@ -424,86 +368,59 @@ const PLAYMAT_TILE_CACHE = new Map<string, string>();
 
 function PlaymatLookCanvas({
   playmatId,
+  effectId,
+  effectSeed,
   size,
 }: {
   playmatId: string;
+  effectId?: PlaymatEffectId;
+  effectSeed?: number;
   size: "tile" | "preview";
 }): ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const nearViewport = useTileNearViewport(canvasRef, size === "preview");
-  const spec = resolvePlaymat(playmatId);
   const width = 260;
   const height = 164;
-  const cacheKey = `3d:${playmatId}:${width}x${height}`;
+  const cacheKey = `3d:${playmatId}:${effectId ?? "clean"}:${effectSeed ?? 0}`;
+  const spec = useMemo(() => ({
+    mode: "playmat" as const,
+    playmatId,
+    effectId,
+    effectSeed,
+    assetBaseUrl: import.meta.env.BASE_URL,
+  }), [playmatId, effectId, effectSeed]);
 
   useEffect(() => {
     if (size === "preview") return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !spec) return;
-
-    let cancelled = false;
-    const paintDataUrl = (url: string): void => {
-      const img = new Image();
-      img.onload = () => {
-        if (cancelled) return;
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-      };
-      img.src = url;
-    };
-
+    const ctx = canvasRef.current?.getContext("2d");
+    if (!ctx) return;
+    ctx.clearRect(0, 0, width, height);
     const cached = PLAYMAT_TILE_CACHE.get(cacheKey);
-    if (cached) {
-      paintDataUrl(cached);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    if (!nearViewport) return;
+    if (!cached && !nearViewport) return;
 
     const controller = new AbortController();
-    let cancelFallback: (() => void) | undefined;
-    void renderCosmeticPlaymatTile3D(
-      {
-        mode: "playmat",
-        playmatId,
-        assetBaseUrl: import.meta.env.BASE_URL,
-      },
-      width,
-      height,
-      controller.signal,
-    ).then((rendered) => {
-      if (cancelled) return;
-      if (rendered) {
-        PLAYMAT_TILE_CACHE.set(cacheKey, rendered);
-        paintDataUrl(rendered);
+    const { signal } = controller;
+    const paint = async () => {
+      const rendered = cached ?? await renderCosmeticPlaymatTile3D(spec, width, height, signal);
+      if (signal.aborted) return;
+      if (!rendered) {
+        console.error("Unable to render playmat", spec.playmatId);
         return;
       }
-      cancelFallback = paintPlaymatCanvas(ctx, width, height, spec, {
-        assetBaseUrl: import.meta.env.BASE_URL,
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      cancelFallback?.();
+      PLAYMAT_TILE_CACHE.set(cacheKey, rendered);
+      const img = new Image();
+      img.onload = () => {
+        if (!signal.aborted) ctx.drawImage(img, 0, 0, width, height);
+      };
+      img.src = rendered;
     };
-  }, [spec, playmatId, size, nearViewport, cacheKey]);
+    void paint();
+
+    return () => controller.abort();
+  }, [spec, size, nearViewport, cacheKey]);
 
   if (size === "preview") {
-    return (
-      <CosmeticEffect3D
-        spec={{
-          mode: "playmat",
-          playmatId,
-          assetBaseUrl: import.meta.env.BASE_URL,
-        }}
-        height={292}
-      />
-    );
+    return <CosmeticEffect3D spec={spec} height={292} />;
   }
 
   return (
@@ -525,106 +442,18 @@ function PlaymatEffectLookCanvas({
   effectId: PlaymatEffectId;
   size: "tile" | "preview";
 }): ReactElement {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const nearViewport = useTileNearViewport(canvasRef, size === "preview");
   const previewCtx = useContext(CosmeticPreviewContext);
   const equippedPlaymatId = useActivePlaymat();
   const { seedFor } = usePlaymatEffectSeeds();
-  const seed = seedFor(effectId);
-  const width = 260;
-  const height = 164;
-  const fallbackPlaymatId = "gilded-sunburst";
-  const baseSpec =
-    (previewCtx.playmatId ? resolvePlaymat(previewCtx.playmatId) : null) ??
-    resolvePlaymat(equippedPlaymatId) ??
-    resolvePlaymat(fallbackPlaymatId);
-  const resolvedPlaymatId = baseSpec?.slug ?? fallbackPlaymatId;
-  const cacheKey = `3d-fx:${resolvedPlaymatId}:${effectId}:${seed}:${width}x${height}`;
-
-  useEffect(() => {
-    if (size === "preview") return;
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !baseSpec) return;
-
-    let cancelled = false;
-    const paintDataUrl = (url: string): void => {
-      const img = new Image();
-      img.onload = () => {
-        if (cancelled) return;
-        ctx.clearRect(0, 0, width, height);
-        ctx.drawImage(img, 0, 0, width, height);
-      };
-      img.src = url;
-    };
-
-    const cached = PLAYMAT_TILE_CACHE.get(cacheKey);
-    if (cached) {
-      paintDataUrl(cached);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    if (!nearViewport) return;
-
-    const controller = new AbortController();
-    let cancelFallback: (() => void) | undefined;
-    void renderCosmeticPlaymatTile3D(
-      {
-        mode: "playmat",
-        playmatId: resolvedPlaymatId,
-        effectId,
-        effectSeed: seed,
-        assetBaseUrl: import.meta.env.BASE_URL,
-      },
-      width,
-      height,
-      controller.signal,
-    ).then((rendered) => {
-      if (cancelled) return;
-      if (rendered) {
-        PLAYMAT_TILE_CACHE.set(cacheKey, rendered);
-        paintDataUrl(rendered);
-        return;
-      }
-      cancelFallback = paintPlaymatCanvas(ctx, width, height, baseSpec, {
-        assetBaseUrl: import.meta.env.BASE_URL,
-        effect: { id: effectId, seed },
-      });
-    });
-
-    return () => {
-      cancelled = true;
-      controller.abort();
-      cancelFallback?.();
-    };
-  }, [baseSpec, resolvedPlaymatId, effectId, seed, size, nearViewport, cacheKey]);
-
-  if (size === "preview") {
-    return (
-      <CosmeticEffect3D
-        spec={{
-          mode: "playmat",
-          playmatId: resolvedPlaymatId,
-          effectId,
-          effectSeed: seed,
-          assetBaseUrl: import.meta.env.BASE_URL,
-        }}
-        height={292}
-      />
-    );
-  }
-
+  // A bare table has no surface to demonstrate wear on. Use a sample only in this preview.
+  const playmatId = previewCtx.playmatId ?? equippedPlaymatId ?? "gilded-sunburst";
   return (
-    <span className={s.playmatFrame} aria-hidden="true">
-      <canvas
-        ref={canvasRef}
-        width={width}
-        height={height}
-        className={s.playmatCanvas}
-      />
-    </span>
+    <PlaymatLookCanvas
+      playmatId={playmatId}
+      effectId={effectId}
+      effectSeed={seedFor(effectId)}
+      size={size}
+    />
   );
 }
 
@@ -640,13 +469,10 @@ function Sleeve3DLookCanvas({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const nearViewport = useTileNearViewport(canvasRef, false);
   const previewCtx = useContext(CosmeticPreviewContext);
-  const equippedBackStyle = useEquippedCardBackStyle();
   const spec = resolveSleeve3DSpec(sleeveId);
   const cardBackStyle =
     spec?.defaultBackStyle ??
-    (previewCtx.backId
-      ? resolveCardBack3DStyle(previewCtx.backId)
-      : equippedBackStyle);
+    resolveSleeve3DSpec(previewCtx.backId)?.defaultBackStyle;
   const width = 200;
   const height = 280;
   const cacheKey = `3d:${sleeveId}:${cardBackStyle}:${width}x${height}`;
@@ -654,7 +480,9 @@ function Sleeve3DLookCanvas({
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || !spec) return;
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, width, height);
+    if (!spec || !cardBackStyle) return;
 
     let cancelled = false;
     const paintDataUrl = (url: string): void => {
@@ -678,7 +506,6 @@ function Sleeve3DLookCanvas({
     if (!nearViewport) return;
 
     const controller = new AbortController();
-    let cancelFallback: (() => void) | null = null;
     void renderCosmeticSleeveTile3D(spec, {
       cardFaceUrl: DEFAULT_PREVIEW_CARD_FACE_URL,
       magicBackUrl: MAGIC_CARD_BACK_URL,
@@ -693,16 +520,12 @@ function Sleeve3DLookCanvas({
         paintDataUrl(rendered);
         return;
       }
-      // Non-WebGL fallback only.
-      cancelFallback = paintCosmeticSleeve2D(ctx, width, height, spec, {
-        magicBackUrl: MAGIC_CARD_BACK_URL,
-      });
+      console.error("Unable to render cosmetic", spec.id);
     });
 
     return () => {
       cancelled = true;
       controller.abort();
-      cancelFallback?.();
     };
   }, [spec, cardBackStyle, nearViewport, cacheKey]);
 
@@ -830,12 +653,11 @@ export function ItemLook({
   size?: "tile" | "preview";
 }): ReactElement {
   const previewCtx = useContext(CosmeticPreviewContext);
-  const equippedBackStyle = useEquippedCardBackStyle();
   const previewCardFaceUrl =
     previewCtx.cardFaceUrl || DEFAULT_PREVIEW_CARD_FACE_URL;
-  const activeBackStyle = previewCtx.backId
-    ? resolveCardBack3DStyle(previewCtx.backId)
-    : equippedBackStyle;
+  const activeBackStyle = resolveSleeve3DSpec(
+    previewCtx.backId,
+  )?.defaultBackStyle;
   if (kind === "pet" && item) {
     const pet = petForId(item.id);
     if (pet) return <PetLook pet={pet} preview={size === "preview"} />;
@@ -843,11 +665,13 @@ export function ItemLook({
   if (item?.look && "sleeve3d" in item.look) {
     const spec = resolveSleeve3DSpec(item.look.sleeve3d.id);
     if (spec && size === "preview") {
+      const cardBackStyle = spec.defaultBackStyle ?? activeBackStyle;
+      if (!cardBackStyle) return <span />;
       return (
         <CosmeticSleeve3D
           spec={spec}
           cardFaceUrl={previewCardFaceUrl}
-          cardBackStyle={spec.defaultBackStyle ?? activeBackStyle}
+          cardBackStyle={cardBackStyle}
           magicBackUrl={MAGIC_CARD_BACK_URL}
           cameraPreset="back"
           autoRotate={false}
@@ -865,16 +689,7 @@ export function ItemLook({
   if (item?.look && "dice3d" in item.look) {
     const spec = resolveDice3DSpec(item.look.dice3d.id);
     if (spec && size === "preview") {
-      return (
-        <CosmeticDice3D
-          spec={spec}
-          autoRotate
-          height={340}
-          transparent
-          showPedestal={false}
-          showCoinButton={false}
-        />
-      );
+      return <CosmeticDice3D key={spec.id} spec={spec} />;
     }
     if (spec) {
       return <Dice3DLookCanvas diceId={spec.id} />;
@@ -963,6 +778,9 @@ export function ItemPreview({
   kind: CosmeticKind;
   showBackdrop?: boolean;
 }): ReactElement {
+  if (kind === "dice" && item?.look && "dice3d" in item.look) {
+    return <ItemLook item={item} kind={kind} size="preview" />;
+  }
   if (kind === "pet" && item) {
     const pet = petForId(item.id);
     if (pet) return <PetLook pet={pet} preview />;

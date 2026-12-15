@@ -1,0 +1,27 @@
+{
+  "sourceDeckRef": "crucible:s1:nykthos-elves",
+  "name": "Nykthos Elves & Titans",
+  "tier": "competitive",
+  "archetypeTags": ["ramp", "elves", "devotion", "hybrid", "mono-green"],
+  "cards": [
+    { "name": "Llanowar Elves", "quantity": 4, "section": "main" },
+    { "name": "Nettle Sentinel", "quantity": 4, "section": "main" },
+    { "name": "Heritage Druid", "quantity": 4, "section": "main" },
+    { "name": "Elvish Archdruid", "quantity": 4, "section": "main" },
+    { "name": "Imperious Perfect", "quantity": 4, "section": "main" },
+    { "name": "Wistful Selkie", "quantity": 4, "section": "main" },
+    { "name": "Courser of Kruphix", "quantity": 3, "section": "main" },
+    { "name": "Garruk Wildspeaker", "quantity": 3, "section": "main" },
+    { "name": "Polukranos, World Eater", "quantity": 2, "section": "main" },
+    { "name": "Primal Command", "quantity": 2, "section": "main" },
+    { "name": "Primeval Titan", "quantity": 3, "section": "main" },
+    { "name": "Regal Force", "quantity": 2, "section": "main" },
+    { "name": "Nykthos, Shrine to Nyx", "quantity": 4, "section": "main" },
+    { "name": "Forest", "quantity": 17, "section": "main" },
+    { "name": "Unravel the Aether", "quantity": 4, "section": "sideboard" },
+    { "name": "Mistcutter Hydra", "quantity": 3, "section": "sideboard" },
+    { "name": "Chameleon Colossus", "quantity": 3, "section": "sideboard" },
+    { "name": "Vexing Shusher", "quantity": 3, "section": "sideboard" },
+    { "name": "Kitchen Finks", "quantity": 2, "section": "sideboard" }
+  ]
+}

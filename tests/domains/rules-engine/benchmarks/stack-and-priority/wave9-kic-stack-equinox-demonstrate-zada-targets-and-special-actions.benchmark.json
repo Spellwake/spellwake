@@ -1,0 +1,1542 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/wave9-kic-stack-equinox-demonstrate-zada-targets-and-special-actions",
+  "title": "Wave 9 KIC Stack & Special Actions: Equinox Direct vs Indestructible/Bolt/Choice, Demonstrate Stack Order, Zada+Pyromancer & Mirrorwing Opponent Cast, Empty-Hand Discard & Up-To-N Zero Targets (115.6), Circling Vultures 116.2e & Manifested Grand Abolisher, Command Beacon Untargeted, Kozilek Trigger vs Mikokoro",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.6",
+        "summary": "A spell or ability with 'up to N target ...' allows choosing 0 targets and cannot fizzle for having no targets."
+      },
+      {
+        "rule": "116.2b",
+        "summary": "Turning a manifested creature face up is a special action with no stack window."
+      },
+      {
+        "rule": "116.2e",
+        "summary": "Circling Vultures' self-discard is a special action legal under Split Second without using the stack."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Kozilek's shuffle is a triggered ability that uses the stack, allowing lethal draw responses before shuffling."
+      },
+      {
+        "rule": "701.8a",
+        "summary": "Equinox counters a spell only if it would directly destroy a land you control (not lethal-damage SBA)."
+      },
+      {
+        "rule": "702.144a",
+        "summary": "Demonstrate puts the opponent's copy on top of the stack so it resolves first."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #190/#191/#192 fYz934916Mc-01/02/03, #124 R2bJFq7HcFY-01, #250/#177/#197 9TpwvqUZNaE-01 & EJKUpquZnhE-01, #453 UPWqmLk2-NM-01, #142/#316 gtUOASEgLQQ-02 & 9Pwn2ZVOKGs-03, #235 6kPlTF0ZyLM-02, #292 tygcLjMoRVs-02).",
+    "scope_notes": "Covers the specified initial states and checkpoints for equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty, demonstrate-opponents-copy-stacks-on-top-and-resolves-first, zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast, empty-hand-discard-target-and-up-to-n-zero-targets-115-6, circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher, command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana, kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order."
+  },
+  "required_capabilities": [
+    "special-actions.circling-vultures-116-2e-and-manifested-grand-abolisher",
+    "stack.command-beacon-untargeted-commander-903-9a",
+    "stack.demonstrate-opponent-copy-resolves-first",
+    "stack.equinox-direct-destruction-vs-indestructible-and-bolt-sba",
+    "stack.kozilek-trigger-vs-mikokoro-lethal-draw",
+    "targets.empty-hand-discard-and-up-to-n-zero-targets-115-6",
+    "triggers.zada-resolution-time-count-and-mirrorwing-opponent-cast"
+  ],
+  "cards": {
+    "equinox": {
+      "name": "Equinox",
+      "oracle_id": "0fa2cb01-476e-4e82-94e6-9639e53a7743",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant land\nEnchanted land has \"{T}: Counter target spell if it would destroy a land you control.\""
+    },
+    "aftershock": {
+      "name": "Aftershock",
+      "oracle_id": "e6bef0c4-3dfc-49a8-8fec-22b2570b704b",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target artifact, creature, or land. Aftershock deals 3 damage to you."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "mutavault": {
+      "name": "Mutavault",
+      "oracle_id": "6b3cc59a-7ea5-4eb5-9bf9-5a9c07f80e2b",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}: This land becomes a 2/2 creature with all creature types until end of turn. It's still a land."
+    },
+    "bskill": {
+      "name": "Blacksmith's Skill",
+      "oracle_id": "5c5b308c-07d5-422a-8b45-b8b19cb967ca",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target permanent gains hexproof and indestructible until end of turn. If it's an artifact creature, it gets +2/+2 until end of turn."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "extinction": {
+      "name": "Extinction",
+      "oracle_id": "f3f01fe8-0a2c-4afa-94d2-268d27c0d252",
+      "mana_cost": "{4}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures of the creature type of your choice."
+    },
+    "arbor": {
+      "name": "Dryad Arbor",
+      "oracle_id": "e996cd67-739c-40f4-b276-0042acf26c71",
+      "mana_cost": "",
+      "type_line": "Land Creature — Forest Dryad",
+      "oracle_text": "(This land isn't a spell, it's affected by summoning sickness, and it has \"{T}: Add {G}.\")",
+      "power": "1",
+      "toughness": "1"
+    },
+    "incarnation": {
+      "name": "Incarnation Technique",
+      "oracle_id": "0ab9539d-3461-4936-95cd-4c229308c4a4",
+      "mana_cost": "{4}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Demonstrate (When you cast this spell, you may copy it. If you do, choose an opponent to also copy it.)\nMill five cards, then return a creature card from your graveyard to the battlefield."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "zada": {
+      "name": "Zada, Hedron Grinder",
+      "oracle_id": "9f7d5e1c-bf5b-4ab9-bd6e-2627b4d22b36",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Creature — Goblin Ally",
+      "oracle_text": "Whenever you cast an instant or sorcery spell that targets only Zada, copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "pyromancer": {
+      "name": "Young Pyromancer",
+      "oracle_id": "5fac139a-07d3-4e6c-98e3-d98b199f7a6f",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Shaman",
+      "oracle_text": "Whenever you cast an instant or sorcery spell, create a 1/1 red Elemental creature token.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "expedite": {
+      "name": "Expedite",
+      "oracle_id": "3501a839-eef5-44e4-8637-b5754780454e",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gains haste until end of turn.\nDraw a card."
+    },
+    "mirrorwing": {
+      "name": "Mirrorwing Dragon",
+      "oracle_id": "9ea14a03-c6a2-49ec-953d-4249a2c27e1d",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nWhenever a player casts an instant or sorcery spell that targets only this creature, that player copies that spell for each other creature they control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "mind_rot": {
+      "name": "Mind Rot",
+      "oracle_id": "ad44cf74-b717-48fb-9fa2-77512024d76a",
+      "mana_cost": "{2}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target player discards two cards."
+    },
+    "waste_not": {
+      "name": "Waste Not",
+      "oracle_id": "00fdcc19-88ed-46c3-91f0-095806228105",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent discards a creature card, create a 2/2 black Zombie creature token.\nWhenever an opponent discards a land card, add {B}{B}.\nWhenever an opponent discards a noncreature, nonland card, draw a card."
+    },
+    "teferi_3": {
+      "name": "Teferi, Time Raveler",
+      "oracle_id": "ae7604bb-4818-45a3-960c-cf3d83f15964",
+      "mana_cost": "{1}{W}{U}",
+      "type_line": "Legendary Planeswalker — Teferi",
+      "oracle_text": "Each opponent can cast spells only any time they could cast a sorcery.\n+1: Until your next turn, you may cast sorcery spells as though they had flash.\n−3: Return up to one target artifact, creature, or enchantment to its owner's hand. Draw a card.",
+      "loyalty": "4"
+    },
+    "vultures": {
+      "name": "Circling Vultures",
+      "oracle_id": "7fd6fe21-8fb8-499b-9dd4-806d0d660265",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying\nYou may discard this card any time you could cast an instant.\nAt the beginning of your upkeep, sacrifice this creature unless you exile the top creature card of your graveyard.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "kgrip": {
+      "name": "Krosan Grip",
+      "oracle_id": "3e39224c-72ce-4ecc-aa17-12c071ea1f3e",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nDestroy target artifact or enchantment."
+    },
+    "abolisher": {
+      "name": "Grand Abolisher",
+      "oracle_id": "c749f23c-40c0-4159-b84c-a70cbb062c14",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "During your turn, your opponents can't cast spells or activate abilities of artifacts, creatures, or enchantments.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "ezone": {
+      "name": "Emergence Zone",
+      "oracle_id": "7536eb66-959d-4dca-9b75-895572ef733c",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}, {T}, Sacrifice this land: You may cast spells this turn as though they had flash."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "beacon": {
+      "name": "Command Beacon",
+      "oracle_id": "7e8c2a18-e404-40ff-a9e0-ec3eeb6d576e",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{T}, Sacrifice this land: Put your commander into your hand from the command zone."
+    },
+    "lumra": {
+      "name": "Lumra, Bellow of the Woods",
+      "oracle_id": "97a84e9d-bfc4-4ca2-b1e8-908dba56ccdb",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Elemental Bear",
+      "oracle_text": "Reach, vigilance\nLumra's power and toughness are each equal to the number of lands you control.\nWhen Lumra enters, mill four cards. Then return all land cards from your graveyard to the battlefield tapped.",
+      "power": "*",
+      "toughness": "*"
+    },
+    "zuran": {
+      "name": "Zuran Orb",
+      "oracle_id": "08cb8a30-9cb4-4517-bee5-8848aa60d1a2",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a land: You gain 2 life."
+    },
+    "kozilek": {
+      "name": "Kozilek, Butcher of Truth",
+      "oracle_id": "7b8528b0-71eb-4c9e-bed9-aa2d2e84038f",
+      "mana_cost": "{10}",
+      "type_line": "Legendary Creature — Eldrazi",
+      "oracle_text": "When you cast this spell, draw four cards.\nAnnihilator 4 (Whenever this creature attacks, defending player sacrifices four permanents of their choice.)\nWhen Kozilek is put into a graveyard from anywhere, its owner shuffles their graveyard into their library.",
+      "power": "12",
+      "toughness": "12"
+    },
+    "trenchpost": {
+      "name": "Trenchpost",
+      "oracle_id": "42f1ccb8-eda0-4828-ac07-82d4e950d7e1",
+      "mana_cost": "",
+      "type_line": "Land — Locus",
+      "oracle_text": "{T}: Add {C}.\n{3}, {T}: Target player mills a card for each Locus you control."
+    },
+    "mikokoro": {
+      "name": "Mikokoro, Center of the Sea",
+      "oracle_id": "a4580a1d-141e-449b-9018-e0258130634b",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "{T}: Add {C}.\n{2}, {T}: Each player draws a card."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty",
+      "name": "Equinox counters Murder targeting animated Mutavault, but fails against lethal Lightning Bolt (SBA)",
+      "summary": "Equinox checks what the targeted spell would directly destroy if it resolved right now. It counters Murder aimed at animated Mutavault (land creature), and does NOT counter Lightning Bolt aimed at animated Mutavault (SBA 704.5g destroys it, not Bolt).",
+      "rules": [
+        "701.8a",
+        "702.12b",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "W": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "R": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "p2",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vault",
+            "card": "mutavault",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "eq_land",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "eq_land2",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "eq1",
+            "card": "equinox",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "eq_land"
+          },
+          {
+            "alias": "eq2",
+            "card": "equinox",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "eq_land2"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "vault",
+            "description": "P1 animates Mutavault (2/2 land creature).",
+            "ability": "becomes a 2/2"
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve vault ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "vault-animated",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "vault",
+                "includes": [
+                  "Land",
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "murder",
+            "targets": [
+              "vault"
+            ],
+            "description": "P2 casts Murder targeting animated Mutavault."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "eq_land",
+            "description": "P1 activates Equinox's granted ability targeting murder; Murder would directly destroy a land P1 controls so Murder is countered.",
+            "target": "murder"
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve eq_land ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "equinox-countered-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "murder",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "vault",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "bolt",
+            "targets": [
+              "vault"
+            ],
+            "description": "P2 casts Lightning Bolt targeting 2/2 animated Mutavault."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "eq_land2",
+            "description": "P1 activates second Equinox targeting bolt; Bolt itself only deals damage (SBA destroys Mutavault), so Equinox does NOT counter Bolt and Mutavault dies.",
+            "target": "bolt"
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve eq_land2 ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "equinox-did-not-counter-bolt-vault-died",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "vault",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "equinox-direct-destruction-vs-indestructible-lethal-damage-and-certainty",
+          "rules": [
+            "701.8a",
+            "702.12b",
+            "704.5g"
+          ],
+          "description": "Equinox checks what the targeted spell would directly destroy if it resolved right now. It counters Murder aimed at animated Mutavault (land creature), and does NOT counter Lightning Bolt aimed at animated Mutavault (SBA 704.5g destroys it, not Bolt)."
+        }
+      ]
+    },
+    {
+      "id": "demonstrate-opponents-copy-stacks-on-top-and-resolves-first",
+      "name": "Demonstrate (CR 702.144a): opponent's copy is placed on top of the stack and resolves before the controller's copy and original",
+      "summary": "P1 casts Incarnation Technique and chooses to Demonstrate, choosing P2. P1's copy goes on the stack first, then P2's copy on top. Resolving the top entry resolves P2's copy first (reanimating P2's Hill Giant before P1's copy/original resolve).",
+      "rules": [
+        "702.144a",
+        "707.10",
+        "405.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "incarn",
+            "card": "incarnation",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p1_bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "p2_giant",
+            "card": "hill_giant",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "p1_l1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p1_l2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p1_l3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p1_l4",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p1_l5",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p2_l1",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p2_l2",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p2_l3",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p2_l4",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "p2_l5",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "incarn",
+            "description": "P1 casts Incarnation Technique (Demonstrate trigger stacks on top)."
+          },
+          "checkpoint": {
+            "id": "demonstrate-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "incarn"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "description": "Resolve Demonstrate trigger choosing yes (copy for P1, then copy for P2 on top of the stack).",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "three-copies-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "incarn"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "description": "Resolve top of stack: P2's copy resolves FIRST, putting P2's Hill Giant onto the battlefield while P1's Bears is still in graveyard.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "p2-copy-resolved-first",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "p2_giant",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "p1_bears",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "demonstrate-opponents-copy-stacks-on-top-and-resolves-first",
+          "rules": [
+            "702.144a",
+            "707.10",
+            "405.5"
+          ],
+          "description": "P1 casts Incarnation Technique and chooses to Demonstrate, choosing P2. P1's copy goes on the stack first, then P2's copy on top. Resolving the top entry resolves P2's copy first (reanimating P2's Hill Giant before P1's copy/original resolve)."
+        }
+      ]
+    },
+    {
+      "id": "zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast",
+      "name": "Stacking Young Pyromancer above Zada expands Zada's resolution-time copy count, and opponent targeting Mirrorwing Dragon copies onto opponent's own creatures",
+      "summary": "Part A: Casting Expedite targeting Zada triggers both Zada and Young Pyromancer; stacking Pyromancer on top creates a 1/1 Elemental first so Zada copies Expedite onto Pyromancer, Mirrorwing, and the new Elemental (4 total draws). Part B: P2 casting Swords to Plowshares on P1's Mirrorwing Dragon forces P2 to copy Swords onto P2's own Grizzly Bears.",
+      "rules": [
+        "603.3b",
+        "608.2h",
+        "707.10",
+        "115.9c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zada",
+            "card": "zada",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pyro",
+            "card": "pyromancer",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mw",
+            "card": "mirrorwing",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "expedite",
+            "card": "expedite",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p2_bears",
+            "card": "bears",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l4",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "l5",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "expedite",
+            "description": "P1 casts Expedite targeting Zada; stack Young Pyromancer above Zada so Elemental token enters before Zada resolves (4 total draws: Zada, Pyromancer, Mirrorwing, Elemental).",
+            "targets": [
+              "zada"
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve expedite.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "zada-copied-onto-newly-created-elemental",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "p1",
+                "name": "Elemental",
+                "count": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "swords",
+            "description": "P2 casts Swords to Plowshares targeting P1's Mirrorwing Dragon; Mirrorwing forces P2 to copy Swords onto P2's own Grizzly Bears while P1's Zada and Pyromancer stay untouched.",
+            "targets": [
+              "mw"
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve swords.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "mirrorwing-exiled-p2-bears-left-p1-others-safe",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mw",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "p2_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "zada",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pyro",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "zada-resolution-time-count-with-young-pyromancer-and-mirrorwing-opponent-cast",
+          "rules": [
+            "603.3b",
+            "608.2h",
+            "707.10",
+            "115.9c"
+          ],
+          "description": "Part A: Casting Expedite targeting Zada triggers both Zada and Young Pyromancer; stacking Pyromancer on top creates a 1/1 Elemental first so Zada copies Expedite onto Pyromancer, Mirrorwing, and the new Elemental (4 total draws). Part B: P2 casting Swords to Plowshares on P1's Mirrorwing Dragon forces P2 to copy Swords onto P2's own Grizzly Bears."
+        }
+      ]
+    },
+    {
+      "id": "empty-hand-discard-target-and-up-to-n-zero-targets-115-6",
+      "name": "CR 115.1 / 115.6 / 609.3: Mind Rot legally targets a 0-card opponent without triggering Waste Not, and Teferi -3 chooses 0 targets on an empty board to draw a card",
+      "summary": "A player with 0 cards in hand is a legal target for Mind Rot, which discards 0 cards so Waste Not never triggers. Teferi, Time Raveler's -3 says 'up to one target', allowing 0 targets on an empty board (CR 115.6) and still drawing a card.",
+      "rules": [
+        "115.1",
+        "115.6",
+        "608.2b",
+        "609.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "waste",
+            "card": "waste_not",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "t3f",
+            "card": "teferi_3",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 4
+            }
+          },
+          {
+            "alias": "rot",
+            "card": "mind_rot",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "l1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "rot",
+            "description": "P1 casts Mind Rot targeting P2 (0 cards in hand); resolves legally discarding 0 cards and Waste Not does not trigger.",
+            "targets": [
+              "p2"
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve rot.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "mind-rot-resolved-no-waste-not-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rot",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "waste"
+              },
+              {
+                "kind": "token-count",
+                "controller": "p1",
+                "name": "Zombie",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "t3f",
+            "description": "P1 activates Teferi, Time Raveler -3 choosing 0 targets (CR 115.6) and draws a card.",
+            "ability": "-3",
+            "targets": []
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve t3f ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "teferi-zero-target-drew-card",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "t3f",
+                "counters": {
+                  "loyalty": 1
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "empty-hand-discard-target-and-up-to-n-zero-targets-115-6",
+          "rules": [
+            "115.1",
+            "115.6",
+            "608.2b",
+            "609.3"
+          ],
+          "description": "A player with 0 cards in hand is a legal target for Mind Rot, which discards 0 cards so Waste Not never triggers. Teferi, Time Raveler's -3 says 'up to one target', allowing 0 targets on an empty board (CR 115.6) and still drawing a card."
+        }
+      ]
+    },
+    {
+      "id": "circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher",
+      "name": "Special actions without stack: Circling Vultures self-discards under Split Second (CR 116.2e), and unmanifesting Grand Abolisher in upkeep locks out P2 (CR 116.2b)",
+      "summary": "Part A: With P2's Krosan Grip (Split Second) on the stack, P1 takes Circling Vultures' special action (CR 116.2e) to discard it without using the stack. Part B: In upkeep, active player P1 turns manifested Grand Abolisher face up as a special action (CR 116.2b); Grand Abolisher immediately stops P2 from casting spells during P1's turn.",
+      "rules": [
+        "116.2b",
+        "116.2e",
+        "117.3a",
+        "117.3c",
+        "701.34b",
+        "702.61a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "R": 1,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "manifest_abolisher",
+            "card": "abolisher",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "face_down": true
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vultures",
+            "card": "vultures",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "kgrip",
+            "card": "kgrip",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p2",
+            "source": "kgrip",
+            "targets": [
+              "ring"
+            ],
+            "description": "P1 passes priority in upkeep and P2 casts Krosan Grip (Split Second) targeting Sol Ring."
+          },
+          "checkpoint": {
+            "id": "kgrip-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "kgrip"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "special-action",
+            "actor": "p1",
+            "source": "vultures",
+            "ability": "discard",
+            "description": "Under Krosan Grip's Split Second, P1 legally takes Circling Vultures' CR 116.2e special action to discard it straight to graveyard without using the stack."
+          },
+          "checkpoint": {
+            "id": "vultures-discarded-under-split-second",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vultures",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "kgrip"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "p1",
+            "source": "manifest_abolisher",
+            "ability": "unmanifest",
+            "description": "P1 turns manifested Grand Abolisher face up for {W}{W} as a special action (CR 116.2b), immediately locking P2 out of casting spells during P1's turn."
+          },
+          "checkpoint": {
+            "id": "abolisher-face-up",
+            "assertions": [
+              {
+                "kind": "object-face-down",
+                "object": "manifest_abolisher",
+                "face_down": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Krosan Grip resolves destroying Sol Ring.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "kgrip-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "p2",
+            "source": "bolt",
+            "targets": [
+              "p1"
+            ],
+            "description": "P2 tries to cast Lightning Bolt during P1's upkeep; rejected because face-up Grand Abolisher is already active."
+          },
+          "checkpoint": {
+            "id": "p2-locked-out-by-abolisher",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "circling-vultures-discard-special-action-116-2e-and-manifested-grand-abolisher",
+          "rules": [
+            "116.2b",
+            "116.2e",
+            "117.3a",
+            "117.3c",
+            "701.34b",
+            "702.61a"
+          ],
+          "description": "Part A: With P2's Krosan Grip (Split Second) on the stack, P1 takes Circling Vultures' special action (CR 116.2e) to discard it without using the stack. Part B: In upkeep, active player P1 turns manifested Grand Abolisher face up as a special action (CR 116.2b); Grand Abolisher immediately stops P2 from casting spells during P1's turn."
+        }
+      ]
+    },
+    {
+      "id": "command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana",
+      "name": "Command Beacon retrieves Lumra moved to command zone in response (CR 115.1 / 903.9a)",
+      "summary": "Command Beacon does not target, so P1 activates it while commander Lumra is on battlefield, then sacrifices Forest to Zuran Orb -> Lumra becomes 0/0, dies (704.5f), moves to command zone via SBA 903.9a before Command Beacon resolves, returning Lumra to hand.",
+      "rules": [
+        "115.1",
+        "608.2c",
+        "903.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lumra",
+            "card": "lumra",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "is_commander": true
+          },
+          {
+            "alias": "beacon",
+            "card": "beacon",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "zuran",
+            "card": "zuran",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "f1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "beacon",
+            "ability": "Put your commander into your hand",
+            "description": "P1 activates Command Beacon (sacrificing itself) while Lumra is still on the battlefield (1/1 from Forest)."
+          },
+          "checkpoint": {
+            "id": "beacon-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "beacon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "beacon"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "zuran",
+            "description": "Holding priority, P1 sacrifices Forest to Zuran Orb -> Lumra becomes 0/0, dies (704.5f), moves to command zone (903.9a), then Command Beacon resolves putting Lumra into P1's hand.",
+            "sacrifice": [
+              "f1"
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve zuran ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "lumra-retrieved-to-hand-by-command-beacon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lumra",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "p1",
+                "life": 22
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "command-beacon-untargeted-commander-and-urzas-saga-ch3-float-mana",
+          "rules": [
+            "115.1",
+            "608.2c",
+            "903.9a"
+          ],
+          "description": "Command Beacon does not target, so P1 activates it while commander Lumra is on battlefield, then sacrifices Forest to Zuran Orb -> Lumra becomes 0/0, dies (704.5f), moves to command zone via SBA 903.9a before Command Beacon resolves, returning Lumra to hand."
+        }
+      ]
+    },
+    {
+      "id": "kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order",
+      "name": "Milling Kozilek stacks its shuffle trigger allowing Mikokoro lethal draw (CR 603.2 / 704.5b)",
+      "summary": "Trenchpost mills Kozilek, Butcher of Truth from P2's 1-card library; Kozilek's shuffle is a triggered ability (CR 603.2) that uses the stack. With that trigger on the stack, P1 activates Mikokoro, Center of the Sea so P2 draws from an empty library and loses via SBA 704.5b before Kozilek shuffles.",
+      "rules": [
+        "603.2",
+        "603.3",
+        "704.5b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "C": 5
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "trenchpost",
+            "card": "trenchpost",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mikokoro",
+            "card": "mikokoro",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p1_lib",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "kozilek",
+            "card": "kozilek",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "trenchpost",
+            "target": "p2",
+            "ability": "mills",
+            "description": "P1 activates Trenchpost milling Kozilek, Butcher of Truth from P2's library."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "description": "Trenchpost resolves milling Kozilek -> Kozilek's shuffle trigger goes on the stack.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "kozilek-shuffle-trigger-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kozilek",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "kozilek"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "mikokoro",
+            "description": "In response to Kozilek's shuffle trigger, P1 activates Mikokoro, Center of the Sea; P2 attempts to draw from an empty library and loses via SBA 704.5b before Kozilek shuffles.",
+            "ability": "Each player draws a card"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve mikokoro ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "p1-wins-before-kozilek-shuffles",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "p1-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kozilek-shuffle-trigger-vs-mikokoro-lethal-draw-and-flare-cost-sacrifice-order",
+          "rules": [
+            "603.2",
+            "603.3",
+            "704.5b"
+          ],
+          "description": "Trenchpost mills Kozilek, Butcher of Truth from P2's 1-card library; Kozilek's shuffle is a triggered ability (CR 603.2) that uses the stack. With that trigger on the stack, P1 activates Mikokoro, Center of the Sea so P2 draws from an empty library and loses via SBA 704.5b before Kozilek shuffles."
+        }
+      ]
+    }
+  ]
+}

@@ -35,6 +35,13 @@ describe("openingScript", () => {
     const script = openingScript(beats, 14);
     const tearEnd = script.tear.start + script.tear.length;
     expect(script.tear.start).toBeGreaterThan(0);
+    expect(script.release.start).toBe(tearEnd);
+    expect(script.deal.start).toBeGreaterThan(
+      script.exit.start + script.exit.length,
+    );
+    expect(script.deal.start).toBeGreaterThan(
+      script.rise.start + script.rise.length,
+    );
     expect(script.rise.start).toBeGreaterThan(tearEnd);
     expect(script.exit.start).toBeGreaterThan(script.rise.start);
     expect(script.deal.start).toBeGreaterThan(script.rise.start);

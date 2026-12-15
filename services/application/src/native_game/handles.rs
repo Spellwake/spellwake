@@ -357,6 +357,7 @@ impl NativeScope<'_> {
             }
             NativeReference::ManaColor(color) => {
                 matches!(self.frame()?, RuleFrame::ManaColor(frame) if frame.colors().contains(&color))
+                    || matches!(self.frame()?, RuleFrame::ResolutionManaColor(frame) if frame.colors().contains(&color))
                     || matches!(self.frame()?, RuleFrame::PromptChoice(frame) if matches!(&frame.domain, spellwake_engine::toolbox::ResolvedPromptDomain::Color { allowed } if allowed.contains(&color)))
                     || matches!(self.frame()?, RuleFrame::EntryChoice(frame) if match frame.rule() {
                         spellwake_engine::land::EntryTap::AlwaysChooseColorExcept(excluded)

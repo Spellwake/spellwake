@@ -38,6 +38,9 @@ pub(crate) struct CastCopySource {
     )>,
     body: Option<ExecutableBody>,
     permanent: Option<Box<Program>>,
+    permanent_split_half: Option<crate::program::SplitHalf>,
+    permanent_prototype: bool,
+    permanent_bestowed: bool,
     target_controllers: BTreeMap<TargetId, SeatId>,
     splice_target_bodies: BTreeMap<TargetId, ExecutableBody>,
     modes: Vec<modes::SelectedMode>,
@@ -279,16 +282,35 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?
             .clone();
         let body = self.stack_body(original).cloned();
+        let mut permanent_split_half = None;
+        let mut permanent_prototype = false;
+        let mut permanent_bestowed = false;
         let permanent = if matches!(self.payloads.get(&original), Some(StackPayload::Permanent)) {
             let object = self
                 .window
                 .spell_object(&entry)
                 .ok_or(EffectError::InconsistentProgram)?;
-            Some(Box::new(
+            let obj = self
+                .window
+                .cards()
+                .get(object)
+                .ok_or(EffectError::InconsistentProgram)?;
+            permanent_split_half = obj.split_half();
+            permanent_prototype = obj.prototype();
+            permanent_bestowed = self.characteristics.bestowed_spells.contains(&object);
+            let def = if permanent_split_half.is_some() {
+                // CR 709.5e: Preserve the full dual-door Room definition on the permanent spell copy
+                // while carrying `split_half` so the cast door unlocks on entry.
+                obj.front_program(&self.programs)
+                    .cloned()
+                    .or_else(|| self.copiable_program(object).cloned())
+                    .ok_or(EffectError::InconsistentProgram)?
+            } else {
                 self.copiable_program(object)
                     .cloned()
-                    .ok_or(EffectError::InconsistentProgram)?,
-            ))
+                    .ok_or(EffectError::InconsistentProgram)?
+            };
+            Some(Box::new(def))
         } else {
             None
         };
@@ -363,6 +385,9 @@ impl EffectWindow {
             entry,
             body,
             permanent,
+            permanent_split_half,
+            permanent_prototype,
+            permanent_bestowed,
             splice_target_bodies: payload
                 .map(|p| p.splice_target_bodies.clone())
                 .unwrap_or_default(),
@@ -885,7 +910,15 @@ impl EffectWindow {
                     resolving.as_ref(),
                 );
             }
-            self.window.give_copy_permanent_definition(id, perm_def)?;
+            let copy_obj_id = self.window.give_copy_permanent_definition(
+                id,
+                perm_def,
+                source.permanent_split_half,
+                source.permanent_prototype,
+            )?;
+            if source.permanent_bestowed {
+                self.characteristics.bestowed_spells.insert(copy_obj_id);
+            }
             StackPayload::Permanent
         } else {
             StackPayload::from_body(
