@@ -353,7 +353,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Initiate Compass Matte Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier I",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-01-initiate",
     notes:
       "Dusk-indigo micro-pebbled matte sleeve with parchment interior lip and debossed compass crest (Patreon Tier I).",
@@ -374,7 +374,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Adept Moonlit Rune Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier II",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-02-adept",
     notes:
       "Twilight-teal dual-matte sleeve with brushed-silver collar and etched silver rune circles (Patreon Tier II).",
@@ -395,7 +395,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Mage Stormglass Foil Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier III",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-03-mage",
     notes:
       "Midnight-cobalt satin-gloss sleeve with selective antique-brass and cyan-violet lightning foil (Patreon Tier III).",
@@ -416,7 +416,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Archmage Astral Astrolabe Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier IV",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-04-archmage",
     notes:
       "Obsidian-amethyst velvet-matte sleeve with prismatic foil-stamped planetary orbits and star glints (Patreon Tier IV).",
@@ -437,7 +437,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Benefactor Eternal Forge Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier V",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-05-benefactor",
     notes:
       "Crushed burgundy-obsidian velvet sleeve with embossed 24k gold sovereign crown and sunburst (Patreon Tier V).",

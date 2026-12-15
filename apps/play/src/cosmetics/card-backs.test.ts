@@ -223,7 +223,7 @@ describe("locked 53-item store catalog + 10 Patreon exclusives", () => {
     for (const [id, tier, badge] of patreonSleeves) {
       const spec = resolveSleeve3DSpec(id);
       expect(spec).not.toBeNull();
-      expect(spec?.finishKind).toBe("patreon-procedural");
+      expect(spec?.finishKind).toBe("patreon-print");
       expect(spec?.patreonTier).toBe(tier);
       expect(spec?.category).toBe("Patreon Sleeve");
       expect(spec?.price).toBe(badge);

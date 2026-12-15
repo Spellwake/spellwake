@@ -17,6 +17,18 @@ test("every packaged runtime path has exactly one SHA-256 entry", () => {
   for (const hash of Object.values(runtimeHashes)) expect(hash).toMatch(/^[0-9a-f]{64}$/);
 });
 
+test("each Patreon tier ships separate sleeve and card back prints", () => {
+  const expected = [];
+  for (const tier of ["01-initiate", "02-adept", "03-mage", "04-archmage", "05-benefactor"]) {
+    for (const surface of ["sleeve", "back"]) {
+      for (const map of ["ink", "relief", "leaf"]) {
+        expected.push(`cosmetics/patreon/${tier}/${surface}-${map}.webp`);
+      }
+    }
+  }
+  expect(appAssets.filter((path) => path.startsWith("cosmetics/patreon/")).sort()).toEqual(expected.sort());
+});
+
 test("missing and mismatched artwork stop preparation", () => {
   const path = "cosmetics/pets/bracken/model.bin";
   expect(() => checkRuntimeAsset(import.meta.path + ".missing", path)).toThrow("missing");

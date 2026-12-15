@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { loadSleeveFilm } from "spellwake-renderer-benchmark/sleeve-film";
-import { applyOpaqueSleeve, type CosmeticSleeve3DSpec } from "./cosmetic-sleeve-3d";
+import { isPatreonTierSlug, PATREON_SLEEVE_CONFIGS, patreonPrintPaths } from "./patreon-prints";
+import { applyOpaqueSleeve, applyPatreonPrint, sleeveFilmKind, type CosmeticSleeve3DSpec } from "./cosmetic-sleeve-3d";
 import { applyWear, createSleeveWearProfile, filmWear, sleeveWearTierSpec } from "spellwake-renderer-benchmark/wear-effects";
 
 for (const kind of ["matte", "gloss"] as const) {
@@ -17,7 +18,7 @@ for (const kind of ["matte", "gloss"] as const) {
       category: "Classic Color Sleeve", solidHex: 0x16377a,
       finishKind: `solid-color-${kind}`,
     };
-    applyOpaqueSleeve(material, spec, film, (texture) => texture, { uTime: { value: 0 } });
+    applyOpaqueSleeve(material, spec, film, (texture) => texture, { uTime: { value: 0 } }, () => { throw new Error("Unexpected print"); });
     expect(material.color.getHex()).toBe(spec.solidHex!);
     expect(film.normal.name).toEndWith(`/materials/sleeves/film/${kind}-normal.webp`);
     expect(film.surface.name).toEndWith(`/materials/sleeves/film/${kind}-surface.webp`);
@@ -39,5 +40,46 @@ for (const kind of ["matte", "gloss"] as const) {
     film.normal.dispose();
     film.surface.dispose();
     wear.dispose();
+  });
+}
+
+for (const tier of Object.keys(PATREON_SLEEVE_CONFIGS).filter(isPatreonTierSlug)) {
+  test(`${tier} keeps its print relief and metal leaf on both surfaces`, () => {
+    const textures: THREE.Texture[] = [];
+    const load = (url: string) => {
+      const texture = new THREE.Texture();
+      texture.name = url;
+      textures.push(texture);
+      return texture;
+    };
+    const spec: CosmeticSleeve3DSpec = {
+      id: tier + "-sleeve", name: tier, price: "", notes: "",
+      category: "Patreon Sleeve", finishKind: "patreon-print", patreonTier: tier,
+    };
+    const kind = tier === "patreon-03-mage" ? "gloss" : "matte";
+    expect(sleeveFilmKind(spec)).toBe(kind);
+    const film = loadSleeveFilm(kind, load);
+    const light = { uTime: { value: 0 } };
+    for (const surface of ["sleeve", "back"] as const) {
+      const material = new THREE.MeshPhysicalMaterial();
+      if (surface === "sleeve") {
+        applyOpaqueSleeve(material, spec, film, (texture) => texture, light, load);
+        applyWear(material, filmWear(load("wear"), createSleeveWearProfile(523), sleeveWearTierSpec("hp")), true);
+        expect(material.aoMap).toBe(film.surface);
+      } else {
+        applyPatreonPrint(material, tier, surface, load, light);
+        expect(material.aoMap).toBeNull();
+      }
+      const paths = patreonPrintPaths(tier, surface);
+      expect(material.map?.name).toEndWith(paths.ink);
+      expect(material.map?.colorSpace).toBe(THREE.SRGBColorSpace);
+      expect(material.normalMap?.name).toEndWith(paths.relief);
+      expect(material.normalMap?.colorSpace).toBe(THREE.NoColorSpace);
+      expect(material.metalnessMap?.name).toEndWith(paths.leaf);
+      expect(material.metalnessMap?.colorSpace).toBe(THREE.NoColorSpace);
+      expect(material.roughnessMap).toBe(material.metalnessMap);
+      material.dispose();
+    }
+    for (const texture of textures) texture.dispose();
   });
 }

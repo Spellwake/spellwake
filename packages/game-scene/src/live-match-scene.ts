@@ -103,6 +103,7 @@ import {
   createSeamlessRigidToploaderGroup,
   isPatreonTierSlug,
   applyOpaqueSleeve,
+  applyPatreonPrint,
   sleeveFilmKind,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
@@ -1360,7 +1361,7 @@ export function mountLiveMatchScene(
         return spec.premiumSlug
           ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug].stockHex
           : 0x11141d;
-      case "patreon-procedural":
+      case "patreon-print":
         return spec.patreonTier
           ? PATREON_SLEEVE_CONFIGS[spec.patreonTier].stockHex
           : 0x171d2c;
@@ -1391,6 +1392,16 @@ export function mountLiveMatchScene(
     const film = loadSleeveFilm(kind, (url) => ownTex(panelLoader.load(url)));
     films.set(kind, film);
     return film;
+  }
+
+  const printTextures = new Map<string, THREE.Texture>();
+  function loadPrint(url: string) {
+    const cached = printTextures.get(url);
+    if (cached) return cached;
+    const texture = ownTex(panelLoader.load(url));
+    texture.anisotropy = maxAnisotropy;
+    printTextures.set(url, texture);
+    return texture;
   }
 
   const wearMaps = new Map<WearStock, THREE.Texture>();
@@ -1578,7 +1589,7 @@ export function mountLiveMatchScene(
         ? PREMIUM_SLEEVE_CONFIGS[spec.premiumSlug]
         : null;
     const patreonCfg =
-      fk === "patreon-procedural" && spec?.patreonTier
+      fk === "patreon-print" && spec?.patreonTier
         ? PATREON_SLEEVE_CONFIGS[spec.patreonTier]
         : fk === "bare-card" && isPatreonTierSlug(spec?.defaultBackStyle)
           ? PATREON_SLEEVE_CONFIGS[spec.defaultBackStyle]
@@ -1590,7 +1601,7 @@ export function mountLiveMatchScene(
       Boolean(patreonCfg?.isHolo);
     const isMetallic =
       fk === "premium-pbr" ||
-      fk === "patreon-procedural" ||
+      fk === "patreon-print" ||
       spec?.defaultBackStyle === "spellwake-gilded-store" ||
       isPatreonTierSlug(spec?.defaultBackStyle);
     const isGloss =
@@ -1653,7 +1664,7 @@ export function mountLiveMatchScene(
         sleeveBackMat.visible = false;
       } else if (filmKind) {
         sleeveBackMat.iridescence = 0;
-        applyOpaqueSleeve(sleeveBackMat, spec, filmFor(filmKind), ownTex, collectorLight);
+        applyOpaqueSleeve(sleeveBackMat, spec, filmFor(filmKind), ownTex, collectorLight, loadPrint);
       } else if (pressed) {
         const load = (url: string) => {
           const texture = ownTex(panelLoader.load(url));
@@ -1667,6 +1678,8 @@ export function mountLiveMatchScene(
           wear,
         ));
         Object.assign(reverse, printedBackDepth);
+      } else if (isPatreonTierSlug(spec.defaultBackStyle)) {
+        applyPatreonPrint(sleeveBackMat, spec.defaultBackStyle, "back", loadPrint, collectorLight);
       } else if (isCardBackPrint(spec.defaultBackStyle)) {
         applyCardBackPrint(sleeveBackMat, spec.defaultBackStyle, panelLoader, ownTex);
       } else if (collector) {
