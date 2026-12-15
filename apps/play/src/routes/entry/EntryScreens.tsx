@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { TAGLINE } from "../../../scripts/product-copy";
 import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -180,6 +181,7 @@ export function SignInScreen({
       <EntryCard
         cardRef={card}
         title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
+        lede={TAGLINE}
         below={
           <button type="button" className={s.link} onClick={onSwitchMode}>
             {isSignUp

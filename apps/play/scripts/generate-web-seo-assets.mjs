@@ -4,7 +4,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { DESCRIPTION } from "./product-copy.ts";
+import { TAGLINE } from "./product-copy.ts";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("@playwright/test");
@@ -64,131 +64,67 @@ const iconHtml = (size, rounded) => `<!doctype html>
 <body><div class="tile">${logoSvg}</div></body>
 </html>`;
 
+// Use the same local typefaces as the website so rendering never depends on a font CDN.
+const lora = await readFile(
+  new URL("../../control-gallery/fixtures/fonts/lora.woff2", import.meta.url),
+  "base64",
+);
+const jakarta = await readFile(
+  require.resolve("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2"),
+  "base64",
+);
+
 const ogHtml = `<!doctype html>
-<html>
+<html lang="en">
 <head>
-<meta charset="utf-8" />
-<link rel="preconnect" href="https://fonts.googleapis.com" />
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Lora:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" />
+<meta charset="utf-8">
 <style>
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 1200px;
-    height: 630px;
-    overflow: hidden;
-    background: #070d14;
-    color: #f7f1e6;
-    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  @font-face {
+    font-family: Lora;
+    src: url(data:font/woff2;base64,${lora}) format("woff2");
+    font-weight: 400 700;
   }
-  .canvas {
-    position: relative;
-    width: 1200px;
-    height: 630px;
+  @font-face {
+    font-family: "Plus Jakarta Sans";
+    src: url(data:font/woff2;base64,${jakarta}) format("woff2");
+    font-weight: 200 800;
+  }
+  body {
+    margin: 0;
+    height: 100vh;
     display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
     background:
-      radial-gradient(ellipse 68% 64% at 24% 48%, rgba(215, 168, 92, 0.16), transparent 68%),
-      radial-gradient(ellipse 58% 58% at 82% 24%, rgba(56, 86, 138, 0.26), transparent 70%),
-      radial-gradient(ellipse 52% 48% at 74% 86%, rgba(112, 74, 34, 0.22), transparent 72%),
-      linear-gradient(155deg, #0b121d 0%, #070d14 58%, #0a1018 100%);
+      radial-gradient(ellipse 50% 55% at 50% 99%, #88613880, transparent),
+      radial-gradient(ellipse 64% 94% at 50% 120%, #2a445b, #101d2a 72%, transparent),
+      radial-gradient(ellipse 32% 65% at 50% 0%, #45301f75, transparent),
+      #070d14;
   }
-  .frame {
-    position: absolute;
-    inset: 28px;
-    border-radius: 22px;
-    border: 1px solid rgba(248, 234, 204, 0.16);
-    background: linear-gradient(180deg, rgba(16, 22, 34, 0.48) 0%, rgba(9, 13, 21, 0.42) 100%);
-    box-shadow: inset 0 1px 0 rgba(255, 248, 228, 0.16), 0 28px 80px rgba(0, 0, 0, 0.55);
-  }
-  .content {
-    position: relative;
-    z-index: 2;
+  h1 {
     display: flex;
     align-items: center;
-    gap: 56px;
-    padding: 0 92px;
-    width: 100%;
-  }
-  .mark {
-    width: 184px;
-    height: 214px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    filter: drop-shadow(0 18px 42px rgba(239, 156, 60, 0.24));
-  }
-  .mark svg {
-    width: 184px;
-    height: 214px;
-    display: block;
-  }
-  .copy {
-    display: flex;
-    flex-direction: column;
-    gap: 18px;
-    max-width: 760px;
-  }
-  .title {
-    font-family: "Lora", Georgia, serif;
-    font-size: 86px;
-    font-weight: 500;
-    line-height: 1.02;
+    gap: 24px;
+    margin: 0;
+    font: 500 180px/1.12 Lora, serif;
     letter-spacing: -0.02em;
     color: #f7f1e6;
-    margin: 0;
   }
-  .tagline {
-    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
-    font-size: 30px;
-    font-weight: 400;
-    line-height: 1.38;
-    color: #d9d0c0;
-    margin: 0;
+  h1 img {
+    width: 136px;
+    transform: translateY(-4px);
   }
-  .meta {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    margin-top: 8px;
-  }
-  .pill {
-    font-family: "IBM Plex Mono", ui-monospace, monospace;
-    font-size: 18px;
-    font-weight: 500;
-    color: #f7e2bb;
-    background: rgba(65, 48, 29, 0.42);
-    border: 1px solid rgba(232, 196, 122, 0.45);
-    border-radius: 999px;
-    padding: 8px 18px;
-    letter-spacing: 0.01em;
-  }
-  .subpill {
-    font-family: "Plus Jakarta Sans", system-ui, sans-serif;
-    font-size: 18px;
-    font-weight: 500;
-    color: #a69f92;
+  p {
+    margin: 24px 0 18px;
+    font: 450 23.8px/1.5 "Plus Jakarta Sans", sans-serif;
+    color: #d2d0cf;
   }
 </style>
 </head>
 <body>
-  <div class="canvas">
-    <div class="frame"></div>
-    <div class="content">
-      <div class="mark">${logoSvg}</div>
-      <div class="copy">
-        <h1 class="title">Spellwake</h1>
-        <p class="tagline">${DESCRIPTION}</p>
-        <div class="meta">
-          <span class="pill">app.spellwake.com</span>
-        </div>
-      </div>
-    </div>
-  </div>
+  <h1><img alt="" src="data:image/svg+xml;base64,${Buffer.from(logoSvg).toString("base64")}">Spellwake</h1>
+  <p>${TAGLINE}</p>
 </body>
 </html>`;
 
@@ -226,7 +162,7 @@ try {
     viewport: { width: 1200, height: 630 },
     deviceScaleFactor: 1,
   });
-  await ogPage.setContent(ogHtml, { waitUntil: "networkidle" });
+  await ogPage.setContent(ogHtml, { waitUntil: "load" });
   await ogPage.evaluate(() => document.fonts.ready);
   await ogPage.screenshot({ path: join(outDir, "og-image.png") });
   await ogPage.close();
