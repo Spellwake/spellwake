@@ -11,7 +11,7 @@ import {
   specialtyFinish,
   specialtyMaterial,
 } from "./specialty-sleeve";
-import { spellwakePaths } from "./spellwake-paths";
+import { midnightPrintPaths, type MidnightSurface } from "./midnight-prints";
 import * as THREE from "three";
 import {
   cleanCardCornerWedges,
@@ -406,6 +406,70 @@ function sleevePigment(spec: CosmeticSleeve3DSpec): number {
   return spec.solidHex;
 }
 
+function bindEngravedPrint(
+  material: THREE.MeshPhysicalMaterial,
+  paths: { ink: string; relief: string; leaf: string },
+  load: (url: string) => THREE.Texture,
+): void {
+  const ink = load(sleeveAssetBase + paths.ink);
+  const normal = load(sleeveAssetBase + paths.relief);
+  const leaf = load(sleeveAssetBase + paths.leaf);
+  ink.colorSpace = THREE.SRGBColorSpace;
+  material.color.setHex(0xffffff);
+  material.map = ink;
+  material.normalMap = normal;
+  // Green holds roughness and blue holds metal coverage.
+  material.roughnessMap = material.metalnessMap = leaf;
+}
+
+function addFilmGrain(
+  material: THREE.MeshPhysicalMaterial,
+  stock: THREE.Texture,
+  stockScale: number,
+  grainMask: number,
+): void {
+  // Add the shared film grain in tangent space. Keep the normal chunk
+  // available for the deck's optional wear pass.
+  const optics = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    optics.call(material, shader, renderer);
+    shader.uniforms.stockTexture = { value: stock };
+    shader.uniforms.stockScale = { value: stockScale };
+    shader.uniforms.grainMask = { value: grainMask };
+    shader.fragmentShader =
+      "uniform sampler2D stockTexture;\nuniform float stockScale; uniform float grainMask;\n" +
+      shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        vec2 grain = texture2D(stockTexture, vNormalMapUv).xy * 2.0 - 1.0;
+        grain *= stockScale * (1.0 - grainMask * metalnessFactor);
+        normal = normalize(normal * length(mapN) + tbn * vec3(grain, 0.0));`,
+      );
+  };
+}
+
+export function applyMidnightPrint(
+  material: THREE.MeshPhysicalMaterial,
+  surface: MidnightSurface,
+  load: (url: string) => THREE.Texture,
+): void {
+  const matte = surface === "matte";
+  const sleeve = surface !== "back";
+  if (sleeve && material.normalMap) {
+    addFilmGrain(material, material.normalMap, material.normalScale.x * (matte ? 1.21 : 1), 0.93);
+  }
+  bindEngravedPrint(material, midnightPrintPaths(surface), load);
+  if (!sleeve) material.aoMap = material.metalnessMap;
+  material.normalScale.setScalar(0.94);
+  material.metalness = 0.89;
+  material.roughness = 1;
+  material.specularIntensity = matte ? 0.66 : sleeve ? 0.18 : 0.37;
+  material.clearcoat = matte ? 0.02 : sleeve ? 0.14 : 0.055;
+  material.clearcoatRoughness = matte ? 0.65 : sleeve ? 0.77 : 0.48;
+  material.envMapIntensity = 1.18;
+  material.needsUpdate = true;
+}
+
 /** Apply the same engraved print in the picker and on the table.
  * Opaque sleeves already carry film normals. Bare cards use only the paper relief. */
 export function applyPatreonPrint(
@@ -421,16 +485,8 @@ export function applyPatreonPrint(
   const stock = sleeve ? material.normalMap : null;
   const stockScale = material.normalScale.x;
   const paths = patreonPrintPaths(tier, surface);
-  const ink = load(sleeveAssetBase + paths.ink);
-  const normal = load(sleeveAssetBase + paths.relief);
-  const leaf = load(sleeveAssetBase + paths.leaf);
-  ink.colorSpace = THREE.SRGBColorSpace;
-  material.color.setHex(0xffffff);
-  material.map = ink;
-  material.normalMap = normal;
+  bindEngravedPrint(material, paths, load);
   material.normalScale.setScalar(0.88);
-  // Green holds roughness and blue holds metal coverage.
-  material.roughnessMap = material.metalnessMap = leaf;
   material.metalness = 0.91;
   material.roughness = glass ? 1.22 : 0.94;
   material.iridescence = 0;
@@ -442,25 +498,7 @@ export function applyPatreonPrint(
   material.sheenColor.setHex(cfg.sheenColor);
   material.envMapIntensity = sleeve ? 1.2 : 1.25;
   patchPremiumSleeveOpticalShader(material, tier + "-" + surface, cfg.fxMode, light);
-  if (stock) {
-    // Add the shared film grain in tangent space. Keep the normal chunk
-    // available for the deck's optional wear pass.
-    const optics = material.onBeforeCompile;
-    material.onBeforeCompile = (shader, renderer) => {
-      optics.call(material, shader, renderer);
-      shader.uniforms.stockTexture = { value: stock };
-      shader.uniforms.stockScale = { value: stockScale };
-      shader.fragmentShader =
-        "uniform sampler2D stockTexture;\nuniform float stockScale;\n" +
-        shader.fragmentShader.replace(
-          "#include <normal_fragment_maps>",
-          `#include <normal_fragment_maps>
-          vec2 grain = texture2D(stockTexture, vNormalMapUv).xy * 2.0 - 1.0;
-          grain *= stockScale * (1.0 - 0.90 * metalnessFactor);
-          normal = normalize(normal * length(mapN) + tbn * vec3(grain, 0.0));`,
-        );
-    };
-  }
+  if (stock) addFilmGrain(material, stock, stockScale, 0.90);
   material.needsUpdate = true;
 }
 
@@ -469,21 +507,15 @@ export function applyOpaqueSleeve(
   material: THREE.MeshPhysicalMaterial,
   spec: CosmeticSleeve3DSpec,
   film: SleeveFilm,
-  own: <T extends THREE.Texture>(texture: T) => T,
   light: Pick<DynamicFoilUniforms, "uTime">,
   loadPrint: (url: string) => THREE.Texture,
 ): void {
-  const matte = film.kind === "matte";
   applySleeveFilm(material, film);
   material.color.setHex(0xffffff);
   if (spec.finishKind === "patreon-print" && spec.patreonTier) {
     applyPatreonPrint(material, spec.patreonTier, "sleeve", loadPrint, light);
   } else if (spec.finishKind.startsWith("midnight-default-")) {
-    const maps = createSpellwakeMidnightDefaultTexture();
-    material.map = own(maps.albedo);
-    material.metalnessMap = own(maps.metallicMask);
-    maps.roughnessMask.dispose();
-    material.metalness = matte ? 0.52 : 0.42;
+    applyMidnightPrint(material, film.kind, loadPrint);
   } else {
     material.color.setHex(sleevePigment(spec));
     material.metalness = spec.finishKind === "charcoal-default-matte" ? 0.04 : 0.03;
@@ -504,10 +536,7 @@ function sleeveStill(
     const material = new THREE.MeshPhysicalMaterial();
     const pending: Promise<void>[] = [];
     const loader = new THREE.TextureLoader();
-    applyOpaqueSleeve(material, spec, film, (texture) => {
-      textures.push(texture);
-      return texture;
-    }, { uTime: { value: 0 } }, (url) => {
+    applyOpaqueSleeve(material, spec, film, { uTime: { value: 0 } }, (url) => {
       let texture!: THREE.Texture;
       pending.push(new Promise<void>((resolve, reject) => {
         texture = loader.load(url, () => resolve(), undefined, reject);
@@ -576,132 +605,6 @@ type DynamicFoilUniforms = {
   uViewT: { value: THREE.Vector3 };
   uViewB: { value: THREE.Vector3 };
 };
-
-function drawCanonicalSpellwakeLogo(
-  ctx: CanvasRenderingContext2D,
-  cx: number,
-  cy: number,
-  scale: number,
-  asMask = false,
-  maskFill = "#ffffff",
-): void {
-  const mark = spellwakePaths();
-  if (!mark) return;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(scale, scale);
-  ctx.translate(-30, -35);
-
-  const { upper, lower, upperEdge, lowerEdge } = mark;
-  if (asMask) {
-    ctx.fillStyle = maskFill;
-    ctx.fill(upper, "evenodd");
-    ctx.fill(lower, "evenodd");
-    ctx.restore();
-    return;
-  }
-
-  const upperGrad = ctx.createLinearGradient(23, 7, 47, 53);
-  upperGrad.addColorStop(0, "#ffd686");
-  upperGrad.addColorStop(0.4, "#ffbd5f");
-  upperGrad.addColorStop(0.75, "#ef9c3c");
-  upperGrad.addColorStop(1, "#dc973b");
-  ctx.fillStyle = upperGrad;
-  ctx.fill(upper, "evenodd");
-
-  const lowerGrad = ctx.createLinearGradient(10, 19, 29, 59);
-  lowerGrad.addColorStop(0, "#ffd98e");
-  lowerGrad.addColorStop(0.34, "#f5b256");
-  lowerGrad.addColorStop(0.66, "#ef9c3e");
-  lowerGrad.addColorStop(1, "#d8822a");
-  ctx.fillStyle = lowerGrad;
-  ctx.fill(lower, "evenodd");
-
-  const highlight = ctx.createLinearGradient(30, 5, 30, 65);
-  highlight.addColorStop(0, "#fffdd2");
-  highlight.addColorStop(0.52, "#ffe59f");
-  highlight.addColorStop(1, "#ffc253");
-  ctx.globalAlpha *= 0.55;
-  ctx.fillStyle = highlight;
-  ctx.fill(upperEdge);
-  ctx.fill(lowerEdge);
-
-  ctx.restore();
-}
-
-function createSpellwakeMidnightDefaultTexture(): {
-  albedo: THREE.CanvasTexture;
-  metallicMask: THREE.CanvasTexture;
-  roughnessMask: THREE.CanvasTexture;
-} {
-  const w = 1024;
-  const h = 1430;
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const ctx = c.getContext("2d")!;
-
-  const m = document.createElement("canvas");
-  m.width = w;
-  m.height = h;
-  const mctx = m.getContext("2d")!;
-  mctx.fillStyle = "#080808";
-  mctx.fillRect(0, 0, w, h);
-
-  const r = document.createElement("canvas");
-  r.width = w;
-  r.height = h;
-  const rctx = r.getContext("2d")!;
-  rctx.fillStyle = "#a8a8a8";
-  rctx.fillRect(0, 0, w, h);
-
-  const bg = ctx.createRadialGradient(
-    w * 0.5,
-    h * 0.48,
-    90,
-    w * 0.5,
-    h * 0.5,
-    h * 0.68,
-  );
-  bg.addColorStop(0, "#1c2944");
-  bg.addColorStop(0.62, "#131d32");
-  bg.addColorStop(1, "#0d1424");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, w, h);
-
-  const pad = 34;
-  const radius = 34;
-  ctx.strokeStyle = "rgba(205, 166, 94, 0.55)";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.roundRect(pad, pad, w - pad * 2, h - pad * 2, radius);
-  ctx.stroke();
-
-  ctx.strokeStyle = "rgba(116, 132, 162, 0.34)";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.roundRect(pad + 14, pad + 14, w - (pad + 14) * 2, h - (pad + 14) * 2, 26);
-  ctx.stroke();
-
-  mctx.strokeStyle = "#808080";
-  mctx.lineWidth = 5;
-  mctx.beginPath();
-  mctx.roundRect(pad, pad, w - pad * 2, h - pad * 2, radius);
-  mctx.stroke();
-
-  drawCanonicalSpellwakeLogo(ctx, w / 2, h / 2, 7.2, false);
-  drawCanonicalSpellwakeLogo(mctx, w / 2, h / 2, 7.2, true, "#c8c8c8");
-  drawCanonicalSpellwakeLogo(rctx, w / 2, h / 2, 7.2, true, "#4a4a4a");
-
-  const albedo = new THREE.CanvasTexture(c);
-  albedo.colorSpace = THREE.SRGBColorSpace;
-  albedo.anisotropy = 8;
-  const metallicMask = new THREE.CanvasTexture(m);
-  metallicMask.colorSpace = THREE.NoColorSpace;
-  const roughnessMask = new THREE.CanvasTexture(r);
-  roughnessMask.colorSpace = THREE.NoColorSpace;
-  return { albedo, metallicMask, roughnessMask };
-}
 
 /**
  * Seamless cohesive rigid polycarbonate Toploader 3D shell:
@@ -855,20 +758,6 @@ function shadeHex(hex: number, factor: number): number {
   return c.getHex();
 }
 
-const PROCEDURAL_2D_CACHE = new Map<string, HTMLCanvasElement>();
-
-function getCachedProceduralCanvas(key: "midnight"): HTMLCanvasElement {
-  const existing = PROCEDURAL_2D_CACHE.get(key);
-  if (existing) return existing;
-  const pack = createSpellwakeMidnightDefaultTexture();
-  const canvas = pack.albedo.image as HTMLCanvasElement;
-  pack.albedo.dispose();
-  pack.metallicMask.dispose();
-  pack.roughnessMask.dispose();
-  PROCEDURAL_2D_CACHE.set(key, canvas);
-  return canvas;
-}
-
 function hexToCss(hex: number): string {
   return `#${hex.toString(16).padStart(6, "0")}`;
 }
@@ -963,13 +852,19 @@ export function paintCosmeticSleeve2D(
       cancelled = true;
     };
   }
-  const print = fk === "bare-card" && isPatreonTierSlug(spec.defaultBackStyle)
-    ? patreonPrintPaths(spec.defaultBackStyle, "back").ink
-    : fk === "patreon-print" && spec.patreonTier && options?.albedoOnly
-      ? patreonPrintPaths(spec.patreonTier, "sleeve").ink
-      : isCardBackPrint(spec.defaultBackStyle) && fk === "bare-card"
-        ? printPaths(spec.defaultBackStyle).color
-        : null;
+  let print: string | undefined;
+  if (fk === "bare-card") {
+    const style = spec.defaultBackStyle;
+    if (style === "spellwake-midnight-default") print = midnightPrintPaths("back").ink;
+    else if (isPatreonTierSlug(style)) print = patreonPrintPaths(style, "back").ink;
+    else if (isCardBackPrint(style)) print = printPaths(style).color;
+  } else if (options?.albedoOnly) {
+    if (fk === "patreon-print" && spec.patreonTier) {
+      print = patreonPrintPaths(spec.patreonTier, "sleeve").ink;
+    } else if (fk === "midnight-default-matte" || fk === "midnight-default-gloss") {
+      print = midnightPrintPaths(fk === "midnight-default-matte" ? "matte" : "gloss").ink;
+    }
+  }
   if (print) {
     ctx.restore();
     const img = new Image();
@@ -1005,12 +900,8 @@ export function paintCosmeticSleeve2D(
         options?.onReady?.();
       });
     } else {
-      if (fk === "midnight-default-matte" || fk === "midnight-default-gloss") {
-        ctx.drawImage(getCachedProceduralCanvas("midnight"), 0, 0, width, height);
-      } else {
-        ctx.fillStyle = hexToCss(sleevePigment(spec));
-        ctx.fillRect(0, 0, width, height);
-      }
+      ctx.fillStyle = hexToCss(sleevePigment(spec));
+      ctx.fillRect(0, 0, width, height);
       ctx.restore();
       options.onReady?.();
     }
@@ -1020,15 +911,6 @@ export function paintCosmeticSleeve2D(
   if (fk === "bare-card") {
     const backStyle = spec.defaultBackStyle;
     if (!backStyle) throw new Error("Missing card back style for " + spec.id);
-    if (backStyle === "spellwake-midnight-default") {
-      ctx.drawImage(getCachedProceduralCanvas("midnight"), 0, 0, width, height);
-      ctx.restore();
-      drawOuterBorder("rgba(218, 182, 108, 0.48)");
-      options?.onReady?.();
-      return () => {
-        cancelled = true;
-      };
-    }
     if (backStyle === "spellwake-gilded-store") {
       ctx.fillStyle = "#101420";
       ctx.fillRect(0, 0, width, height);
@@ -1438,71 +1320,56 @@ export function mountCosmeticSleeve3D(
   cardFrontMesh.position.z = 0.0072 * CARD_THICKNESS_SCALE + 0.002;
   root.add(cardFrontMesh);
 
-  const cardBackMat = trackMat(
-    new THREE.MeshPhysicalMaterial({
-      color: 0xffffff,
-      roughness: 0.34,
-      metalness: 0.04,
-      clearcoat: 0.16,
-      clearcoatRoughness: 0.28,
-      envMapIntensity: 1.1,
-    }),
-  );
+  // Opaque sleeves have a full backing panel. Only load exposed card prints.
+  if (spec.finishKind === "bare-card" || spec.finishKind === "clear-rigid-toploader") {
+    const cardBackMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness: 0.34,
+        metalness: 0.04,
+        clearcoat: 0.16,
+        clearcoatRoughness: 0.28,
+        envMapIntensity: 1.1,
+      }),
+    );
 
-  const effectiveBackStyle: CardBack3DStyle =
-    spec.finishKind === "bare-card" && spec.defaultBackStyle
-      ? spec.defaultBackStyle
-      : cardBackStyle;
+    const effectiveBackStyle: CardBack3DStyle =
+      spec.finishKind === "bare-card" && spec.defaultBackStyle
+        ? spec.defaultBackStyle
+        : cardBackStyle;
 
-  if (isCardBackPrint(effectiveBackStyle)) {
-    applyCardBackPrint(cardBackMat, effectiveBackStyle, loader, trackTex);
-  } else if (effectiveBackStyle === "classic-magic") {
-    const corsMagicUrl = magicBackUrl.includes("?")
-      ? `${magicBackUrl}&cors=1`
-      : `${magicBackUrl}?cors=1`;
-    loader.load(corsMagicUrl, (rawTex: THREE.Texture) => {
-      if (disposed) {
-        rawTex.dispose();
-        return;
-      }
-      const tex = cleanThreeTextureCorners(rawTex);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 8;
-      trackTex(tex);
-      cardBackMat.map = tex;
-      cardBackMat.needsUpdate = true;
-      bumpActive(350);
-    });
-  } else if (effectiveBackStyle === "spellwake-gilded-store") {
-    applyCollectorPbr(cardBackMat, "spellwake_gilded_flagship", loader, trackTex, dynUniforms);
-  } else if (isPatreonTierSlug(effectiveBackStyle)) {
-    applyPatreonPrint(cardBackMat, effectiveBackStyle, "back", loadPanel, dynUniforms);
-  } else if (spec.finishKind === "clear-rigid-toploader") {
-    cardBackMat.map = loadPanel(`${sleeveAssetBase}cosmetics/sleeves/clear.svg`);
-    cardBackMat.map.colorSpace = THREE.SRGBColorSpace;
-    cardBackMat.roughness = 0.8;
-    cardBackMat.envMapIntensity = 0.22;
-    cardBackMat.clearcoat = 0;
-  } else {
-    const { albedo, metallicMask, roughnessMask } =
-      createSpellwakeMidnightDefaultTexture();
-    trackTex(albedo);
-    trackTex(metallicMask);
-    trackTex(roughnessMask);
-    cardBackMat.map = albedo;
-    cardBackMat.metalnessMap = metallicMask;
-    cardBackMat.roughnessMap = roughnessMask;
-    cardBackMat.metalness = 0.42;
-    cardBackMat.roughness = 0.54;
-    cardBackMat.clearcoat = 0.22;
-    cardBackMat.clearcoatRoughness = 0.28;
-    cardBackMat.needsUpdate = true;
+    if (isCardBackPrint(effectiveBackStyle)) {
+      applyCardBackPrint(cardBackMat, effectiveBackStyle, loader, trackTex);
+    } else if (effectiveBackStyle === "classic-magic") {
+      const corsMagicUrl = magicBackUrl.includes("?")
+        ? `${magicBackUrl}&cors=1`
+        : `${magicBackUrl}?cors=1`;
+      loader.load(corsMagicUrl, (rawTex: THREE.Texture) => {
+        if (disposed) {
+          rawTex.dispose();
+          return;
+        }
+        const tex = cleanThreeTextureCorners(rawTex);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        trackTex(tex);
+        cardBackMat.map = tex;
+        cardBackMat.needsUpdate = true;
+        bumpActive(350);
+      });
+    } else if (effectiveBackStyle === "spellwake-gilded-store") {
+      applyCollectorPbr(cardBackMat, "spellwake_gilded_flagship", loader, trackTex, dynUniforms);
+    } else if (isPatreonTierSlug(effectiveBackStyle)) {
+      applyPatreonPrint(cardBackMat, effectiveBackStyle, "back", loadPanel, dynUniforms);
+    } else if (effectiveBackStyle === "spellwake-midnight-default") {
+      applyMidnightPrint(cardBackMat, "back", loadPanel);
+    }
+
+    const cardBackMesh = new THREE.Mesh(cardFaceGeo, cardBackMat);
+    cardBackMesh.rotation.y = Math.PI;
+    cardBackMesh.position.z = -(0.0072 * CARD_THICKNESS_SCALE + 0.002);
+    root.add(cardBackMesh);
   }
-
-  const cardBackMesh = new THREE.Mesh(cardFaceGeo, cardBackMat);
-  cardBackMesh.rotation.y = Math.PI;
-  cardBackMesh.position.z = -(0.0072 * CARD_THICKNESS_SCALE + 0.002);
-  root.add(cardBackMesh);
 
   // 2. REAL 3D SLEEVE SHELL
   if (spec.finishKind === "clear-rigid-toploader") {
@@ -1693,7 +1560,7 @@ export function mountCosmeticSleeve3D(
             loadingManager.itemEnd(key);
           },
         );
-        applyOpaqueSleeve(backMat, spec, film, trackTex, dynUniforms, loadPanel);
+        applyOpaqueSleeve(backMat, spec, film, dynUniforms, loadPanel);
       }
       backPanel = backMat;
     }

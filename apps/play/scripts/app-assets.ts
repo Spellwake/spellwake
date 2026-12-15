@@ -1,3 +1,4 @@
+import { midnightPrintAssets } from "@spellwake/game-scene/midnight-prints";
 import { patreonPrintAssets } from "@spellwake/game-scene/patreon-prints";
 import { PLAYMAT_EFFECT_MAPS } from "spellwake-renderer-benchmark/playmat-effects";
 import { cardBackPrintAssets } from "@spellwake/game-scene/card-back-prints";
@@ -59,6 +60,7 @@ const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merro
 
 export const appAssets = [
   ...sleeveAssets,
+  ...midnightPrintAssets,
   ...patreonPrintAssets,
   "cosmetics/wear/paper.webp",
   "cosmetics/wear/film.webp",
@@ -99,7 +101,6 @@ export const appAssets = [
   "models/sealed/starter_kit_box.glb",
   "models/sealed/theme_booster.glb",
   "models/sealed/vintage_deck_box.glb",
-  "cosmetics/sleeves/clear.svg",
   "cosmetics/sleeves/clear.webp",
   ...(
     [

@@ -104,6 +104,7 @@ import {
   isPatreonTierSlug,
   applyOpaqueSleeve,
   applyPatreonPrint,
+  applyMidnightPrint,
   sleeveFilmKind,
   paintCosmeticSleeve2D,
   type CosmeticSleeve3DSpec,
@@ -1408,7 +1409,7 @@ export function mountLiveMatchScene(
   function wearMap(stock: WearStock) {
     const cached = wearMaps.get(stock);
     if (cached) return cached;
-    const texture = ownTex(configureWearMap(panelLoader.load(wearMapUrl(stock))));
+    const texture = ownTex(panelLoader.load(wearMapUrl(stock), configureWearMap));
     wearMaps.set(stock, texture);
     return texture;
   }
@@ -1664,7 +1665,7 @@ export function mountLiveMatchScene(
         sleeveBackMat.visible = false;
       } else if (filmKind) {
         sleeveBackMat.iridescence = 0;
-        applyOpaqueSleeve(sleeveBackMat, spec, filmFor(filmKind), ownTex, collectorLight, loadPrint);
+        applyOpaqueSleeve(sleeveBackMat, spec, filmFor(filmKind), collectorLight, loadPrint);
       } else if (pressed) {
         const load = (url: string) => {
           const texture = ownTex(panelLoader.load(url));
@@ -1678,6 +1679,8 @@ export function mountLiveMatchScene(
           wear,
         ));
         Object.assign(reverse, printedBackDepth);
+      } else if (spec.defaultBackStyle === "spellwake-midnight-default") {
+        applyMidnightPrint(sleeveBackMat, "back", loadPrint);
       } else if (isPatreonTierSlug(spec.defaultBackStyle)) {
         applyPatreonPrint(sleeveBackMat, spec.defaultBackStyle, "back", loadPrint, collectorLight);
       } else if (isCardBackPrint(spec.defaultBackStyle)) {

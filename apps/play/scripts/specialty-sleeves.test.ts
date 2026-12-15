@@ -7,7 +7,7 @@ import { appAssets } from "./app-assets";
 import { sleeveAssets } from "./sleeve-assets";
 
 test("every Specialty finish ships its studio maps and flat artwork", () => {
-  const paths = ["cosmetics/sleeves/clear.svg", "cosmetics/sleeves/clear.webp"];
+  const paths = ["cosmetics/sleeves/clear.webp"];
   const modes = new Set<number>();
   for (const spec of LOCKED_SLEEVE_AND_BACK_SPECS) {
     const finish = specialtyFinish(spec.premiumSlug);
@@ -19,7 +19,7 @@ test("every Specialty finish ships its studio maps and flat artwork", () => {
     }
   }
   expect(modes.size).toBe(5);
-  expect(paths).toHaveLength(17);
+  expect(paths).toHaveLength(16);
   expect(paths.sort()).toEqual(
     appAssets.filter((path) => path.startsWith("cosmetics/sleeves/")).sort(),
   );
@@ -60,4 +60,16 @@ test("only the 28 standard and five supporter sleeves use the common film", () =
     if (kind) counts[kind]++;
   }
   expect(counts).toEqual({ matte: 18, gloss: 15 });
+});
+
+test("Midnight ships one shared sleeve plate, two finishes and the engraved paper back", () => {
+  expect(appAssets.filter((path) => path.startsWith("cosmetics/midnight/")).sort()).toEqual([
+    "cosmetics/midnight/back-ink.webp",
+    "cosmetics/midnight/back-leaf.webp",
+    "cosmetics/midnight/back-relief.webp",
+    "cosmetics/midnight/gloss-leaf.webp",
+    "cosmetics/midnight/matte-leaf.webp",
+    "cosmetics/midnight/sleeve-ink.webp",
+    "cosmetics/midnight/sleeve-relief.webp",
+  ]);
 });
