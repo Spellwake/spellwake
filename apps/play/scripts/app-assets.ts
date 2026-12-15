@@ -146,7 +146,7 @@ export const appAssets = [
   "cosmetics/pets/thistle/model.bin",
   "cosmetics/pets/thistle/shadow.bin",
   "cosmetics/pets/hollow/flow.bin",
-  "cosmetics/pets/morrow/model.bin",
+  "cosmetics/pets/bracken/model.bin",
   "cosmetics/pets/opal/model.bin",
   "cosmetics/pets/vesper/model.bin",
   ...siteBrandAssets,

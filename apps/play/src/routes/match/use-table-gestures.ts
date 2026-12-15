@@ -117,7 +117,10 @@ export function useTableGestures(
       const { x, y } = local(e);
       const { moved, landing } = pull;
       const direct =
-        !moved && !subject && e.target instanceof HTMLCanvasElement;
+        !e.defaultPrevented &&
+        !moved &&
+        !subject &&
+        e.target instanceof HTMLCanvasElement;
       const target = direct ? seatUnder(x, y) : landing;
       reset();
       if (target && target !== subject)

@@ -148,13 +148,13 @@ test("Pets equip independently and never substitute for a revoked pet", () => {
   expect(petForId("unrecognized")).toBeUndefined();
   const batch: CosmeticItem[] = [
     { ...wick, id: "e0000007-0006-4000-8000-000000000001", name: "Hollow" },
-    { ...wick, id: "e0000007-0007-4000-8000-000000000001", name: "Morrow" },
+    { ...wick, id: "e0000007-0007-4000-8000-000000000001", name: "Bracken" },
     { ...wick, id: "e0000007-0008-4000-8000-000000000001", name: "Opal" },
     { ...wick, id: "e0000007-0009-4000-8000-000000000001", name: "Vesper" },
   ];
   expect(batch.map((pet) => petForId(pet.id)?.action)).toEqual([
     "Draw in Hollow’s disk",
-    "Send Morrow flying",
+    "Have Bracken cast a spell",
     "Make Opal wobble",
     "Turn Vesper into stardust",
   ]);

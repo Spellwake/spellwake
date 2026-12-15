@@ -18,7 +18,7 @@ test("every packaged runtime path has exactly one SHA-256 entry", () => {
 });
 
 test("missing and mismatched artwork stop preparation", () => {
-  const path = "cosmetics/pets/morrow/model.bin";
+  const path = "cosmetics/pets/bracken/model.bin";
   expect(() => checkRuntimeAsset(import.meta.path + ".missing", path)).toThrow("missing");
   expect(() => checkRuntimeAsset(import.meta.path, path)).toThrow("Stale runtime asset");
 });
