@@ -81,7 +81,15 @@ class Handler(BaseHTTPRequestHandler):
                 purchase = str(uuid.UUID(form['client_reference_id'][0]))
                 identifier = uuid.UUID(purchase).hex
                 key = self.headers.get('Idempotency-Key', '')
-                if key != 'spellwake-purchase-' + purchase or form['line_items[0][price]'] != ['price_synthetic'] or form['line_items[0][quantity]'] != ['1'] or form['payment_intent_data[metadata][spellwake_purchase_id]'] != [purchase] or len(form) != 8:
+                if (key != 'spellwake-purchase-' + purchase
+                        or form['line_items[0][price]'] != ['price_synthetic']
+                        or form['line_items[0][quantity]'] != ['1']
+                        or form['payment_intent_data[metadata][spellwake_purchase_id]'] != [purchase]
+                        or form.get('custom_text[submit][message]') != [
+                            'Original Spellwake artwork supporting free, ad-free servers. '
+                            'Unofficial Fan Content, not affiliated with or endorsed by Wizards of the Coast.'
+                        ]
+                        or len(form) != 9):
                     raise RuntimeError('Provider creation terms differ')
                 if key in provider.keys and provider.keys[key] != (identifier, body):
                     raise RuntimeError('Idempotency key parameters changed')
