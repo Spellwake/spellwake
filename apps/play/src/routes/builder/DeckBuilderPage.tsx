@@ -39,6 +39,7 @@ import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { deckPrintingChoices, printingChoice } from "../../data/printing-choice";
 import { cardKey, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
@@ -282,9 +283,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     choice: PrintingChoice;
     choices: readonly PrintingChoice[];
   } | null>(null);
-  const [printingFaces, setPrintingFaces] = useState<Record<string, string>>(
-    {},
-  );
   const [choicesByDefId, setChoicesByDefId] = useState<
     Record<string, readonly PrintingChoice[]>
   >({});
@@ -439,14 +437,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     return [];
   };
 
-  const deckPrintingIdsRef = useRef<ReadonlySet<string>>(new Set());
-  deckPrintingIdsRef.current = useMemo(() => {
-    const ids = new Set<string>();
-    for (const line of draft.lines) {
-      if (line.card?.printingId) ids.add(line.card.printingId);
-    }
-    return ids;
-  }, [draft.lines]);
+  // A definition's default printing can be different from the one in the deck.
+  // Resolve by printing ID from the first render, including the finish and set.
+  const savedPrintings = useMemo(
+    () => new Map(deck.printings.map((p) => [p.id, printingChoice(p, null)])),
+    [deck.printings],
+  );
+  const deckPrintings = useMemo(
+    () => deckPrintingChoices(draft.lines, savedPrintings, choicesByDefId),
+    [savedPrintings, draft.lines, choicesByDefId],
+  );
 
   const cachePrintingChoices = (
     definitionId: string,
@@ -457,21 +457,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ? prev
         : { ...prev, [definitionId]: choices },
     );
-    setPrintingFaces((prev) => {
-      let next: Record<string, string> | null = null;
-      const inDeck = deckPrintingIdsRef.current;
-      for (const c of choices) {
-        if (
-          c.faceUrl &&
-          inDeck.has(c.printingId) &&
-          prev[c.printingId] !== c.faceUrl
-        ) {
-          if (!next) next = { ...prev };
-          next[c.printingId] = c.faceUrl;
-        }
-      }
-      return next ?? prev;
-    });
   };
 
   const isDirty = useMemo(
@@ -1106,7 +1091,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           entries: group.entries.map((entry) => {
             const card = find(entry.name);
             const printingFace = entry.card?.printingId
-              ? printingFaces[entry.card.printingId]
+              ? deckPrintings.get(entry.card.printingId)?.faceUrl
               : null;
             const artUrl =
               (printingFace ? toArtCropUrl(printingFace) : null) ??
@@ -1141,11 +1126,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             };
           }),
         })),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [
         shownGroups,
         find,
-        printingFaces,
+        deckPrintings,
         section,
         format,
         draft.lines,
@@ -1172,14 +1156,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const matchedPrinting =
     selectionKey && activePrinting?.key === selectionKey
       ? activePrinting.choice
-      : null;
+      : previewEntry?.card?.printingId
+        ? deckPrintings.get(previewEntry.card.printingId)
+        : null;
   const inspectorCardUrl =
-    matchedPrinting?.faceUrl ??
-    (previewEntry?.card?.printingId
-      ? printingFaces[previewEntry.card.printingId]
-      : null) ??
-    previewCard?.faceUrl ??
-    null;
+    matchedPrinting?.faceUrl ?? previewCard?.faceUrl ?? null;
   const previewName =
     previewEntry?.name ??
     (previewSelection?.origin === "search" ? previewSelection.name : null);
@@ -1438,7 +1419,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 (draft.facePrintingId ?? null),
           ) ?? draft.lines.find((line) => line.name === faceCard);
         const printingFace = faceLine?.card?.printingId
-          ? (printingFaces[faceLine.card.printingId] ?? null)
+          ? deckPrintings.get(faceLine.card.printingId)?.faceUrl
           : null;
         return printingFace ?? find(faceCard)?.faceUrl ?? null;
       })()}
@@ -1479,13 +1460,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       <BuilderInspectorPane
         ariaLabel="Selected card"
         backdropUrl={
-          matchedPrinting?.faceUrl ??
-          (previewEntry?.card?.printingId
-            ? printingFaces[previewEntry.card.printingId]
-            : null) ??
-          previewCard?.artUrl ??
-          previewCard?.faceUrl ??
-          null
+          matchedPrinting?.faceUrl ?? previewCard?.artUrl ?? inspectorCardUrl
         }
         showcase={
           selectedEntry &&
@@ -1683,18 +1658,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               printingId: chosenPrinting.printingId,
                             }
                           : selection.card;
-                      if (chosenPrinting?.faceUrl) {
-                        setPrintingFaces((prev) =>
-                          prev[chosenPrinting.printingId] ===
-                          chosenPrinting.faceUrl
-                            ? prev
-                            : {
-                                ...prev,
-                                [chosenPrinting.printingId]:
-                                  chosenPrinting.faceUrl!,
-                              },
-                        );
-                      }
                       add(selection.name, target, cardRef);
                     }}
                   >
@@ -1721,13 +1684,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             }}
             onSelect={(choice, choices) => {
               cachePrintingChoices(inspectorDefId, choices);
-              if (choice.faceUrl) {
-                setPrintingFaces((prev) =>
-                  prev[choice.printingId] === choice.faceUrl
-                    ? prev
-                    : { ...prev, [choice.printingId]: choice.faceUrl! },
-                );
-              }
               const targetEntry = previewEntry;
               if (!targetEntry) {
                 setActivePrinting({ key: selectionKey, choice, choices });
