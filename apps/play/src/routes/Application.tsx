@@ -284,6 +284,11 @@ const router = createBrowserRouter(
           element: lazyRoute(<PolicyPage section="privacy" />),
         },
         {
+          path: "privacy/index.html",
+          handle: entry,
+          element: <Navigate to="/privacy" replace />,
+        },
+        {
           path: "terms",
           handle: entry,
           element: lazyRoute(<PolicyPage section="terms" />),

@@ -11,6 +11,7 @@
  * 6. Account deletion requires confirmation, sends one deletion request, holds the account outside
  *    the app while pending, polls status without bearer credentials, and clears storage once deleted.
  * 7. Mobile viewport (390x844) sign-in renders with zero horizontal overflow.
+ * 8. Signed-out visitors can open the previous privacy document and follow policy tabs.
  *
  * Usage: node apps/play/scripts/qualify-auth.ts
  */
@@ -536,6 +537,31 @@ await withPlayE2eRuntime(
               !overflow,
               "Horizontal overflow detected on /sign-in at 390x844",
             );
+          },
+        );
+      },
+    );
+
+    await runtime.withGuestPage(
+      { answer, serveAuth: makeServeAuth() },
+      async ({ page }) => {
+        await runtime.runCheck(
+          "public policy: legacy privacy links and tab history work without signing in",
+          async () => {
+            await page.goto(`${runtime.origin}/privacy/index.html`);
+            await page.waitForURL(`${runtime.origin}/privacy`);
+            const privacy = page.getByRole("tab", {
+              name: "Privacy policy",
+              selected: true,
+            });
+            await privacy.waitFor();
+            await page.getByRole("tab", { name: "Terms & conditions" }).click();
+            await page.waitForURL(`${runtime.origin}/terms`);
+            await page
+              .getByRole("tab", { name: "Terms & conditions", selected: true })
+              .waitFor();
+            await page.goBack();
+            await privacy.waitFor();
           },
         );
       },
