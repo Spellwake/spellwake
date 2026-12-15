@@ -8,7 +8,7 @@ const COIN_TOKEN_PATTERN = /(\+?\d[\d,]*)\s*¤|¤/g;
 
 /**
  * Renders any `¤` token in a toast or notice string as the approved inline
- * `coin.svg` symbol so UI copy never uses the word "coin" or "coins".
+ * `coin.webp` symbol so UI copy never uses the word "coin" or "coins".
  */
 export function formatCoinText(text: string): ReactNode {
   if (!text.includes(COIN_TOKEN)) return text;

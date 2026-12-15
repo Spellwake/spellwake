@@ -1,3 +1,4 @@
+import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import {
   memo,
   useEffect,
@@ -79,8 +80,6 @@ export type ActiveLobbyInviteTarget = {
   eventId: string;
   title: string;
 };
-
-const COIN_ICON_SRC = `${import.meta.env.BASE_URL}coin.svg`;
 
 /** Renders a player's live portrait artwork + chosen framing (Rank, Patreon, or Default). */
 function PersonPortrait({

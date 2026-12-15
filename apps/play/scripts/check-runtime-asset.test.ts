@@ -69,13 +69,17 @@ test("every playmat ships its complete surface maps with no unused finishes", ()
   expect<string[]>(files.sort()).toEqual([...expected].sort());
 });
 
+test("currency uses the rendered Gold icon", () => {
+  expect(appAssets).toContain("coin.webp");
+});
+
 test("all 18 sets ship matching surfaces, coins and volume fields", () => {
   const paths = new Set<string>(runtimeAssets);
   expect(ALL_COSMETIC_DICE_3D_SPECS).toHaveLength(18);
   for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
     expect(resolveDice3DSpec(STORE_DICE_CANONICAL_IDS[spec.id] ?? spec.id)).toBe(spec);
     const surfaces = spec.cage ? ["badges", "chasing"] : ["cube", "poly"];
-    for (const label of [...surfaces, "heads", "tails"]) {
+    for (const label of [...surfaces, "coin/heads", "coin/tails"]) {
       for (const map of ["color", "normal", "orm"]) {
         expect(paths.has(`dice/${spec.id}/${label}-${map}.webp`)).toBe(true);
       }

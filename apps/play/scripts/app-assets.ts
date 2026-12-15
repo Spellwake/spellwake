@@ -150,7 +150,7 @@ export const appAssets = [
   "cosmetics/pets/opal/model.bin",
   "cosmetics/pets/vesper/model.bin",
   ...siteBrandAssets,
-  "coin.svg",
+  "coin.webp",
   "models/deck-box-leather.glb",
   // What the deck box paints its faces from; without them every box is blank.
   "materials/leather-color.jpg",

@@ -1,3 +1,4 @@
+import { ALL_COSMETIC_DICE_3D_SPECS, buildDice3DAssembly } from "./cosmetic-dice-3d";
 import { expect, test } from "bun:test";
 import * as THREE from "three";
 import { specialtyMaterial } from "./specialty-sleeve";
@@ -65,4 +66,22 @@ test("gilded specialty sleeves retain the foil shader and scope light to the boa
   expect(fragmentShader.indexOf("gl_FragColor.rgb +=")).toBeLessThan(
     fragmentShader.indexOf("#include <colorspace_fragment>"),
   );
+});
+
+test("both faces of every coin retain the metal finish under room lighting", async () => {
+  const light = new TableAtmosphere();
+  for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
+    const set = buildDice3DAssembly(spec);
+    light.attachGroup(set.coin!);
+    await set.ready;
+    const pivot = set.coin!.userData.flipPivot as THREE.Group;
+    const faces = pivot.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material[]>;
+    expect(faces.geometry.groups.map((group) => group.materialIndex)).toEqual([1, 2]);
+    for (const material of faces.material.slice(1)) {
+      const shader = compile(material);
+      expect(shader.fragmentShader).toContain("float edgeMask");
+      expect(shader.uniforms.uSpillFill).toBeDefined();
+    }
+    set.dispose();
+  }
 });
