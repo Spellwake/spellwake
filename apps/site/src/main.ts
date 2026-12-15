@@ -300,6 +300,7 @@ function openNavigation() {
   if (!menu.open) {
     select(".drawer-head").append(tools);
     menu.showModal();
+    select(".drawer-items").scrollTop = 0;
     // Establish the offscreen panel and unfolded bars before the opening transition.
     drawer.getBoundingClientRect();
   }

@@ -5,12 +5,6 @@
   font-display: swap;
 }
 @font-face {
-  font-family: "Libre Baskerville";
-  src: url(@asset(fonts/libre-baskerville.woff2)) format("woff2");
-  font-weight: 400;
-  font-display: swap;
-}
-@font-face {
   font-family: "Plus Jakarta Sans";
   src: url(@asset(fonts/plus-jakarta-sans.woff2)) format("woff2");
   font-weight: 200 800;
@@ -341,11 +335,8 @@ main {
   left: 0;
 }
 .end h2 {
-  font:
-    400 clamp(68px, min(10vw, 15vh), 190px)/1.12 Baskerville,
-    "Libre Baskerville",
-    Georgia,
-    serif;
+  font: 500 clamp(68px, min(10vw, 15vh), 190px)/1.12 var(--serif);
+  letter-spacing: -0.02em;
   color: #f7f1e6;
 }
 .end .tagline {
@@ -750,8 +741,6 @@ dialog nav {
   padding: calc(var(--gutter) + var(--header-height) + 12px + env(safe-area-inset-top))
     calc(var(--gutter) + env(safe-area-inset-right)) calc(var(--gutter) + env(safe-area-inset-bottom))
     calc(var(--gutter) + env(safe-area-inset-left));
-  overflow: auto;
-  overscroll-behavior: contain;
   background: radial-gradient(ellipse at top right, #1b1d23, #0c1017 58%, #07090e);
   border-left: 1px solid #eee7db24;
   transform: translateX(100%);
@@ -761,21 +750,65 @@ dialog.shown nav {
   transform: translateX(0);
   transition: transform 0.44s cubic-bezier(0.22, 0.8, 0.24, 1);
 }
-dialog nav button {
+.drawer-items {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: -8px;
+  padding: 8px;
+}
+.drawer-items > * {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex: none;
-  height: clamp(44px, 10vh, 92px);
-  font: 500 clamp(24px, min(9.5cqi, 6.4vh), 52px)/1.2 var(--serif);
-  letter-spacing: -0.018em;
   white-space: nowrap;
   transition: color 0.2s;
 }
-dialog nav button + button {
-  border-top: 1px solid #eee7db24;
+.drawer-items > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--divider-cut-x);
+  pointer-events: none;
 }
-dialog nav svg {
+.drawer-items button {
+  justify-content: space-between;
+  height: clamp(44px, 10vh, 92px);
+  font: 500 clamp(24px, min(9.5cqi, 6.4vh), 52px)/1.2 var(--serif);
+  letter-spacing: -0.018em;
+}
+.drawer-items a {
+  gap: 0.75em;
+  height: clamp(44px, 6.8vh, 64px);
+  font-size: clamp(16px, 3.6cqi, 19px);
+  font-weight: 500;
+}
+.drawer-items button + a {
+  margin-top: clamp(12px, 2vh, 24px);
+}
+@media (max-height: 440px) {
+  .drawer-items > * {
+    flex-shrink: 1;
+    min-height: 36px;
+  }
+  .drawer-items button + a {
+    margin-top: 0;
+  }
+}
+.drawer-items a svg:first-child {
+  width: 1.25em;
+  height: 1.25em;
+}
+.drawer-items a svg:last-child {
+  width: 0.9em;
+  height: 0.9em;
+  margin-left: auto;
+  opacity: 0.65;
+}
+.drawer-items button svg {
   width: 0.6em;
   height: 0.6em;
   opacity: 0;
@@ -784,10 +817,10 @@ dialog nav svg {
     transform 0.25s,
     opacity 0.25s;
 }
-dialog nav button:is(:hover, :focus-visible, [aria-current="true"]) {
+.drawer-items > :is(:hover, :focus-visible, [aria-current="true"]) {
   color: var(--gold);
 }
-dialog nav button:is(:hover, :focus-visible, [aria-current="true"]) svg {
+.drawer-items button:is(:hover, :focus-visible, [aria-current="true"]) svg {
   transform: translateX(0);
   opacity: 1;
 }

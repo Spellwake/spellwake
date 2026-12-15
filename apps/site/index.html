@@ -87,11 +87,11 @@
  <footer>
    <button id="sound" aria-label="Sound" title="Turn sound on" aria-pressed="false">@icon(VolumeMuted)@icon(Volume2)</button>
    <nav class="progress" aria-label="Chapters">
-    <button data-jump="0" aria-label="Opening"></button>
+    <button data-jump="0" aria-label="Spellwake"></button>
     <button data-jump="1" aria-label="For everyone"></button>
     <button data-jump="2" aria-label="Free forever"></button>
     <button data-jump="3" aria-label="Open source"></button>
-    <button data-jump="4" aria-label="Get Spellwake"></button>
+    <button data-jump="4" aria-label="Download"></button>
    </nav>
    <div class="credits">
      <template id="artist-credit">
@@ -104,7 +104,7 @@
        <span aria-hidden="true">Scroll</span>
        <span aria-hidden="true">Free forever</span>
        <span aria-hidden="true">Open source</span>
-       <span aria-hidden="true">Get Spellwake</span>
+       <span aria-hidden="true">Download</span>
        <span aria-hidden="true">Back to top</span>
      </span>
      @icon(ArrowDown)@icon(ArrowUp)
@@ -113,12 +113,23 @@
 </div>
 <dialog id="navigation" aria-label="Navigation">
   <div class="drawer-head"></div>
-  <nav aria-label="Go to chapter">
-    <button data-jump="0">Opening @icon(ArrowRight)</button>
-    <button data-jump="1">For everyone @icon(ArrowRight)</button>
-    <button data-jump="2">Free forever @icon(ArrowRight)</button>
-    <button data-jump="3">Open source @icon(ArrowRight)</button>
-    <button data-jump="4">Get Spellwake @icon(ArrowRight)</button>
+  <nav aria-label="Site navigation">
+    <div class="drawer-items">
+      <button data-jump="0">Spellwake @icon(ArrowRight)</button>
+      <button data-jump="1">For everyone @icon(ArrowRight)</button>
+      <button data-jump="2">Free forever @icon(ArrowRight)</button>
+      <button data-jump="3">Open source @icon(ArrowRight)</button>
+      <button data-jump="4">Download @icon(ArrowRight)</button>
+      <a href="https://app.spellwake.com/policy" target="_blank" rel="noopener noreferrer">
+        @icon(Handshake)Policy &amp; Terms @icon(ArrowUpRight)
+      </a>
+      <a href="https://discord.gg/KBquKDGFuA" target="_blank" rel="noopener noreferrer">
+        @icon(Discord)Discord @icon(ArrowUpRight)
+      </a>
+      <a href="https://patreon.spellwake.com/membership" target="_blank" rel="noopener noreferrer">
+        @icon(Patreon)Patreon @icon(ArrowUpRight)
+      </a>
+    </div>
   </nav>
 </dialog>
 <noscript>

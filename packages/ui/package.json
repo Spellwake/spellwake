@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./dividers": "./src/divider-tokens.ts",
     "./icons": "./src/icons.tsx",
     "./tokens": "./src/controls.css.ts",
     "./motion": "./src/control-motion.ts"

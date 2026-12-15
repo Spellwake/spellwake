@@ -14,7 +14,7 @@ Open http://127.0.0.1:6236/ for the local preview. Run the build again after edi
 ## Inputs and output
 
 - The build reads the runtime asset directory from `SPELLWAKE_RUNTIME_ASSETS`, defaulting to `~/.cache/sw-app-runtime`.
-- The build embeds the application’s icons and logo animation and bundles Lora and Plus Jakarta Sans locally. Only the closing wordmark uses Baskerville, with bundled Libre Baskerville on devices without it.
+- The build embeds the application’s icons and logo animation and bundles Lora and Plus Jakarta Sans locally.
 - Supply a browser-compatible MP4 as `apps/site/media/gameplay.mp4` or set `SITE_VIDEO` to its path. Choose a clear first frame. The particles sample it while the video is loading.
 - `bun run site:build` writes the static website to `apps/site/dist/`. Serve it at the web root. It requires no application server or account configuration.
 - `bun run site:portable` produces a self-contained `apps/site/review/Spellwake.html` for offline review. The review copy stays outside the web root.

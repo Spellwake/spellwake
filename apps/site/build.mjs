@@ -4,14 +4,18 @@ import { homedir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { dividerTokens } from "@spellwake/ui/dividers";
 import {
   ArrowDown,
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
+  Discord,
   Download,
   Globe,
+  Handshake,
   Paintbrush,
+  Patreon,
   Volume2,
 } from "@spellwake/ui/icons";
 import { faVolumeXmark } from "@fortawesome/free-solid-svg-icons/faVolumeXmark";
@@ -35,11 +39,6 @@ if (release) {
 }
 function runtimePath(name) {
   if (!release && name.startsWith("backgrounds/")) return join(tmp, name);
-  if (name === "fonts/libre-baskerville.woff2") {
-    return import.meta.resolveSync(
-      "@fontsource/libre-baskerville/files/libre-baskerville-latin-400-normal.woff2",
-    );
-  }
   if (name === "fonts/plus-jakarta-sans.woff2") {
     return import.meta.resolveSync(
       "@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
@@ -119,7 +118,6 @@ function chapterImage({ review, standard }) {
 // Keep the font notices with both distributions, including the single-file copy.
 const notices = [
   readFileSync(runtimePath("fonts/lora-OFL.txt"), "utf8"),
-  readFileSync(import.meta.resolveSync("@fontsource/libre-baskerville/LICENSE"), "utf8"),
   readFileSync(import.meta.resolveSync("@fontsource-variable/plus-jakarta-sans/LICENSE"), "utf8"),
   "Volume Xmark by Fonticons, Inc. · Font Awesome Free https://fontawesome.com/icons/volume-xmark · CC BY 4.0 https://creativecommons.org/licenses/by/4.0/",
 ];
@@ -142,15 +140,24 @@ const icons = {
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
+  Discord,
   Download,
   Globe,
+  Handshake,
   Paintbrush,
+  Patreon,
   Volume2,
   VolumeMuted,
 };
 // The same animation data is available offline without a separate fetch on first hover.
 const brandMotion = readFileSync(runtimePath("logo-morph.json"), "utf8").replaceAll("<", "\\u003c");
-const css = readFileSync(join(root, "src/style.css"), "utf8") + "\n/*!\n" + notices.join("\n") + "\n*/";
+const css = [
+  `:root { --divider-cut-x: ${dividerTokens.cutX}; }`,
+  readFileSync(join(root, "src/style.css"), "utf8"),
+  "/*!",
+  ...notices,
+  "*/",
+].join("\n");
 const html = readFileSync(join(root, "index.html"), "utf8")
   .replace(/@art\((\w+)\)/g, (_, chapter) => chapterImage(chapterArt[chapter]))
   .replace(/@icon\((\w+)\)/g, (_, name) => renderToStaticMarkup(createElement(icons[name])))

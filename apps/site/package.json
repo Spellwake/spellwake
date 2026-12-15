@@ -4,7 +4,6 @@
   "type": "module",
   "devDependencies": {
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
-    "@fontsource/libre-baskerville": "5.3.1",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
     "@spellwake/ui": "workspace:*",
     "lottie-web": "^5.13.0",

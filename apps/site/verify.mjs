@@ -184,11 +184,7 @@ try {
     if (useGL) await checkPlayback();
     else await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1");
     assert.ok(await page.isVisible(".interface"));
-    // Hosts with Baskerville installed do not automatically load the bundled fallback.
-    await page.evaluate(async () => {
-      await document.fonts.load('400 32px "Libre Baskerville"');
-      await document.fonts.ready;
-    });
+    await page.evaluate(() => document.fonts.ready);
     const gaps = await page.evaluate(() => {
       const header = document.querySelector("header").getBoundingClientRect();
       const footer = document.querySelector("footer").getBoundingClientRect();
@@ -214,7 +210,7 @@ try {
     assert.ok(header.logo && header.filter.includes("invert(1)"));
     assert.equal(header.buttonFont, "Plus Jakarta Sans");
     assert.equal(header.buttonColor, "rgb(239, 233, 216)");
-    assert.deepEqual(header.fonts, ["Libre Baskerville", "Lora", "Plus Jakarta Sans"]);
+    assert.deepEqual(header.fonts, ["Lora", "Plus Jakarta Sans"]);
     assert.equal(await page.isVisible(".tagline"), false);
     assert.equal(await page.getByRole("button", { name: /replay/i }).count(), 0);
     assert.equal(await page.locator("#pause").count(), 0);
@@ -393,6 +389,32 @@ try {
       );
       const panel = await page.locator("dialog nav").boundingBox();
       assert.ok(Math.abs(panel.x + panel.width - width) < 1);
+      if (method === "toggle") {
+        assert.equal((await page.locator('dialog nav [data-jump="0"]').innerText()).trim(), "Spellwake");
+        assert.equal(await page.locator('.progress [data-jump="0"]').getAttribute("aria-label"), "Spellwake");
+        const links = page.locator("dialog nav a");
+        assert.deepEqual(
+          await links.evaluateAll((entries) =>
+            entries.map((link) => [link.innerText.trim(), link.href, link.target]),
+          ),
+          [
+            ["Policy & Terms", "https://app.spellwake.com/policy", "_blank"],
+            ["Discord", "https://discord.gg/KBquKDGFuA", "_blank"],
+            ["Patreon", "https://patreon.spellwake.com/membership", "_blank"],
+          ],
+        );
+        const cuts = page.locator(".drawer-items > * + *");
+        assert.equal(await cuts.count(), 7);
+        assert.ok(
+          await cuts.evaluateAll((items) =>
+            items.every((item) => {
+              const cut = getComputedStyle(item, "::before");
+              return cut.height === "1px" && cut.backgroundImage.startsWith("linear-gradient");
+            }),
+          ),
+        );
+        for (const link of await links.all()) await link.click({ trial: true });
+      }
       if (method === "escape") await page.keyboard.press("Escape");
       else await press("#menu");
       await waitForClose();
@@ -403,8 +425,8 @@ try {
     const chapters = [
       ["everyone", "For everyone", "Free forever", "https://discord.gg/KBquKDGFuA"],
       ["free", "Free forever", "Open source"],
-      ["open", "Open source", "Get Spellwake", "https://github.com/Spellwake/spellwake"],
-      ["end", "Get Spellwake", "Back to top"],
+      ["open", "Open source", "Download", "https://github.com/Spellwake/spellwake"],
+      ["end", "Download", "Back to top"],
     ];
     for (const [i, [name, label, next, href]] of chapters.entries()) {
       await press("#menu");
@@ -512,14 +534,8 @@ try {
       await page.locator(".end .tagline").innerText(),
       "An unofficial open-source digital tabletop for MTG.",
     );
-    assert.deepEqual(
-      await page.locator(".end h2").evaluate((el) =>
-        getComputedStyle(el).fontFamily.split(",").map((family) => family.trim().replaceAll('"', "")),
-      ),
-      ["Baskerville", "Libre Baskerville", "Georgia", "serif"],
-    );
     assert.equal(
-      await page.locator(".everyone h2").evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0]),
+      await page.locator(".end h2").evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0]),
       "Lora",
     );
     assert.equal(await page.isVisible("#download-jump"), false);
