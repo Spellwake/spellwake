@@ -8,7 +8,9 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { ArrowLeft } from "@spellwake/ui/icons";
 import { Dialog } from "@spellwake/ui";
 import { motionLanguage as m } from "../../lib/motion";
 import * as s from "./policy.css";
@@ -547,22 +549,18 @@ function TermsAndConditions(): ReactElement {
   );
 }
 
-/**
- * Policy & Commitment: Spellwake's community agreement, privacy policy, and
- * terms & conditions (including required third-party notices) on the shared
- * two-tone obsidian Split-Stage modal shell.
- */
-export function PolicyCommitmentDialog({
+const SECTION_PATH: Record<PolicySection, string> = {
+  agreement: "/policy",
+  privacy: "/privacy",
+  terms: "/terms",
+};
+
+function PolicyReader({
   section,
   onSectionChange,
-  onClose,
-  returnFocusRef,
 }: {
   section: PolicySection;
   onSectionChange: (section: PolicySection) => void;
-  onClose: () => void;
-  /** The control to return focus to on closing, when the opener is gone. */
-  returnFocusRef?: RefObject<HTMLElement | null>;
 }): ReactElement {
   const id = useId();
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -691,16 +689,8 @@ export function PolicyCommitmentDialog({
     : { type: "spring" as const, stiffness: 420, damping: 34, mass: 0.8 };
 
   return (
-    <Dialog
-      open
-      title="Policy & Terms"
-      chrome="bare"
-      className={s.modalShell}
-      onClose={onClose}
-      {...(returnFocusRef ? { returnFocusRef } : {})}
-    >
-      <div className={s.splitContainer}>
-        <div className={s.splitRoot} data-policy-commitment={section}>
+    <div className={s.splitContainer}>
+      <div className={s.splitRoot} data-policy-commitment={section}>
           <aside className={s.rail} aria-label="Policy navigation">
             <div className={s.logoWrap}>
               <img
@@ -864,8 +854,70 @@ export function PolicyCommitmentDialog({
               </AnimatePresence>
             </div>
           </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Policy & Commitment: Spellwake's community agreement, privacy policy, and
+ * terms & conditions (including required third-party notices) on the shared
+ * two-tone obsidian Split-Stage modal shell.
+ */
+export function PolicyCommitmentDialog({
+  section,
+  onSectionChange,
+  onClose,
+  returnFocusRef,
+}: {
+  section: PolicySection;
+  onSectionChange: (section: PolicySection) => void;
+  onClose: () => void;
+  /** The control to return focus to on closing, when the opener is gone. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
+}): ReactElement {
+  return (
+    <Dialog
+      open
+      title="Policy & Terms"
+      chrome="bare"
+      className={s.modalShell}
+      onClose={onClose}
+      {...(returnFocusRef ? { returnFocusRef } : {})}
+    >
+      <PolicyReader section={section} onSectionChange={onSectionChange} />
+    </Dialog>
+  );
+}
+
+/**
+ * Public standalone Policy & Terms route (`/privacy`, `/terms`, `/policy`).
+ * Shares the exact same single-source policy content as `PolicyCommitmentDialog`.
+ */
+export function PolicyPage({
+  section,
+}: {
+  section: PolicySection;
+}): ReactElement {
+  const navigate = useNavigate();
+  return (
+    <section className={s.pageScene} aria-label={SECTION_LABEL[section]}>
+      <div className={s.pageFrame}>
+        <div className={s.pageTopBar}>
+          <Link to="/" className={s.pageBackLink}>
+            <ArrowLeft size={15} aria-hidden="true" />
+            <span>Return to Spellwake</span>
+          </Link>
+        </div>
+        <div className={s.pageShell}>
+          <PolicyReader
+            section={section}
+            onSectionChange={(next) => {
+              void navigate(SECTION_PATH[next]);
+            }}
+          />
         </div>
       </div>
-    </Dialog>
+    </section>
   );
 }

@@ -105,6 +105,9 @@ const ModerationPage = lazy(() =>
 const CrucibleFormatPage = lazy(() =>
   routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
 );
+const PolicyPage = lazy(() =>
+  routeLoaders.policy().then((m) => ({ default: m.PolicyPage })),
+);
 
 /** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
 const lazyRoute = (element: ReactElement): ReactElement => (
@@ -274,6 +277,21 @@ const router = createBrowserRouter(
           path: "crucible",
           handle: immersive,
           element: lazyRoute(<CrucibleFormatPage />),
+        },
+        {
+          path: "privacy",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="privacy" />),
+        },
+        {
+          path: "terms",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="terms" />),
+        },
+        {
+          path: "policy",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="agreement" />),
         },
         {
           path: "sign-in",

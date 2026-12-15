@@ -264,9 +264,6 @@ export default defineConfig(({ mode, isPreview }) => ({
     rollupOptions: {
       input: {
         app: mainEntry,
-        privacy: fileURLToPath(
-          new URL("./privacy/index.html", import.meta.url),
-        ),
       },
     },
   },
