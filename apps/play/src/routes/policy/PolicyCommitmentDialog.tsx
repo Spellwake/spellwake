@@ -267,9 +267,10 @@ function PrivacyPolicy(): ReactElement {
             <span className={s.itemTitle}>
               Purchases and supporter links (optional):
             </span>{" "}
-            Stripe processes individual cosmetic purchases; Spellwake never sees
-            or stores your card number, only the transaction and entitlement
-            records needed to grant or reverse items. If you link Patreon, we
+            Stripe or Ko-fi handles checkout. Spellwake never receives your
+            card number. We keep order and ownership records to grant or
+            reverse items. For Ko-fi orders, we use your checkout email to
+            match your account or send you a claim link. If you link Patreon, we
             store only minimal membership and entitlement identifiers to apply
             your frame, cosmetics and AI bot allowance, never your Patreon name
             or email.
@@ -315,7 +316,7 @@ function PrivacyPolicy(): ReactElement {
           </li>
           <li className={s.promise}>
             <span className={s.itemTitle}>Payments and memberships:</span>{" "}
-            Stripe processes cosmetic checkout, and Patreon manages supporter
+            Stripe or Ko-fi handles cosmetic checkout, and Patreon manages supporter
             memberships and Discord supporter roles.
           </li>
           <li className={s.promise}>
@@ -432,7 +433,7 @@ function TermsAndConditions(): ReactElement {
         <MaterialCommitment />
         <ul className={s.promises}>
           <li className={s.promise}>
-            Optional cosmetics are sold individually through Stripe in real
+            Optional cosmetics are sold individually through Stripe or Ko-fi in real
             money, with no premium currency. Optional supporter memberships are
             managed through Patreon.
           </li>

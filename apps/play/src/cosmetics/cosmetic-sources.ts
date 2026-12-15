@@ -1,4 +1,5 @@
 import type { Outcome, SourceGap } from "../decks/deck-sources";
+import type { RichCosmetic } from "@spellwake/application-contracts";
 import type { PlaymatEffectId } from "spellwake-renderer-benchmark/playmat-effects";
 import type { WearTierId } from "spellwake-renderer-benchmark/wear-effects";
 
@@ -71,11 +72,31 @@ export type ShopItem = CosmeticItem & {
   isOwned: boolean;
   /** True for an item sold by itself for cash. */
   isSold: boolean;
+  /** Only an explicit server offer may start an external shop order. */
+  kofiListingId?: string;
   /** The listed price, such as "$4.99", or null where the source has none to show. */
   price: string | null;
   /** External Patreon tier URL for supporter-exclusive cosmetics (never sold via Stripe). */
   patreonUrl?: string | null;
 };
+
+/** An absent offer, including from an older API, cannot start a checkout. */
+export function purchaseOffer(
+  rich: RichCosmetic | undefined,
+  native: boolean,
+): Pick<ShopItem, "isSold" | "price" | "kofiListingId"> {
+  const offer = rich?.offer;
+  const unavailable = { isSold: false, price: null };
+  if (!rich || rich.owned || !offer || (native && offer.kind === "kofi"))
+    return unavailable;
+  const cents = offer.kind === "kofi" ? offer.priceCents : rich.priceCents;
+  if (!cents || cents < 1) return unavailable;
+  return {
+    isSold: true,
+    price: `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`,
+    ...(offer.kind === "kofi" ? { kofiListingId: offer.listingId } : {}),
+  };
+}
 
 /** One line of passive status about the chosen item's purchase. */
 export type CheckoutNotice = {
@@ -113,7 +134,7 @@ export type CosmeticsSource =
         isBusy: boolean;
         notice: CheckoutNotice | null;
         /** Opens hosted checkout for the chosen item. It never grants ownership itself. */
-        buy: () => void;
+        buy: (itemId: string, listingId?: string) => void;
       } | null;
     };
 

@@ -14,6 +14,13 @@
     ]
   },
   {
+    "name": "ack_kofi_mail",
+    "arguments": "p_ref text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "ack_stripe_checkout",
     "arguments": "p_purchase uuid, p_checkout text, p_payment text, p_url text, p_expires timestamp with time zone, p_terms_hash text",
     "roles": [
@@ -266,6 +273,13 @@
     ]
   },
   {
+    "name": "capture_kofi_order",
+    "arguments": "p_ref text, p_message text, p_paid timestamp with time zone, p_currency text, p_total bigint, p_items jsonb, p_email_hash text, p_claim_hash text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "capture_patreon_notification",
     "arguments": "p_delivery uuid, p_capture jsonb",
     "roles": [
@@ -326,6 +340,13 @@
     "arguments": "p_asset uuid, p_unit_price numeric",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "claim_kofi_order",
+    "arguments": "p_hash text, p_confirm boolean",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -3180,6 +3201,13 @@
     ]
   },
   {
+    "name": "reverse_kofi_order",
+    "arguments": "p_ref text, p_evidence text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "revoke_room_invitation_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_invitation uuid",
     "roles": [
@@ -3366,6 +3394,13 @@
   {
     "name": "start_event",
     "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "start_kofi_checkout",
+    "arguments": "p_listing uuid, p_cosmetic uuid",
     "roles": [
       "authenticated"
     ]

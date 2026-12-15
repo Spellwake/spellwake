@@ -169,26 +169,37 @@ await withPlayE2eRuntime(
         }
         if (method === "GET" && path === "/v1/cosmetics/catalogue") {
           return apiSuccess({
+            accountId: ACCOUNT,
             items: [
               {
                 id: MIDNIGHT_SLEEVE,
                 kind: "sleeve",
                 name: "Midnight sleeve",
                 description: "Midnight sleeve",
-                previewUrl: null,
+                previewUrl: "",
+                assetRef: "test-midnight",
+                state: "active",
+                rarity: null,
+                priceCoins: null,
+                equipped: false,
                 priceCents: 299,
                 owned: true,
-                purchasable: false,
+                offer: null,
               },
               {
                 id: EMBER_SLEEVE,
                 kind: "sleeve",
                 name: "Ember sleeve",
                 description: "Ember sleeve",
-                previewUrl: null,
+                previewUrl: "",
+                assetRef: "test-ember",
+                state: "active",
+                rarity: null,
+                priceCoins: null,
+                equipped: false,
                 priceCents: 299,
                 owned: isEmberOwned,
-                purchasable: !isEmberOwned,
+                offer: isEmberOwned ? null : { kind: "stripe" },
               },
             ],
             nextCursor: null,
@@ -491,7 +502,7 @@ await withPlayE2eRuntime(
               .getByRole("button", { name: /Ember sleeve/ })
               .click();
             const buyBtn = dialog.getByRole("button", {
-              name: "Buy",
+              name: "Support to unlock · $2.99",
               exact: true,
             });
             await buyBtn.waitFor();

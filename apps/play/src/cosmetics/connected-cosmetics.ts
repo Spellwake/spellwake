@@ -51,6 +51,7 @@ import {
   firstChoice,
   type AppearanceOptions,
   type CheckoutNotice,
+  purchaseOffer,
   type CosmeticItem,
   type CosmeticKind,
   type CosmeticsSource,
@@ -401,11 +402,43 @@ function useHostedCheckout(
   checkout: NonNullable<
     Extract<CosmeticsSource, { status: "ready" }>["checkout"]
   >;
-  isPaid: boolean;
 } {
   const itemId = chosen?.id ?? "";
-  const { intent, purchase, reserve } = useCheckout(itemId);
+  const { state: account, services } = useAccount();
+  const owner = account.status === "ready" ? account.session : null;
+  const queries = useQueryClient();
   const [notice, setNotice] = useState<CheckoutNotice | null>(null);
+  const [external, setExternal] = useState<string | null>(null);
+  useEffect(() => {
+    if (!external || !owner) return;
+    if (external === itemId && chosen?.isOwned) {
+      setExternal(null);
+      setNotice({ text: "Cosmetic added.", kind: "result" });
+      return;
+    }
+    let retry = 0;
+    const refresh = () => {
+      for (const key of ["cosmetics", "cosmetics-rich", "purchases"]) {
+        void queries.invalidateQueries({
+          queryKey: [key, owner.accountId, owner.sessionId],
+        });
+      }
+    };
+    const returned = () => {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(retry);
+      refresh();
+      retry = window.setTimeout(refresh, 3500);
+    };
+    window.addEventListener("focus", returned);
+    document.addEventListener("visibilitychange", returned);
+    return () => {
+      window.clearTimeout(retry);
+      window.removeEventListener("focus", returned);
+      document.removeEventListener("visibilitychange", returned);
+    };
+  }, [external, itemId, chosen?.isOwned, owner, queries]);
+  const { intent, purchase, reserve } = useCheckout(itemId);
   const [isBusy, setIsBusy] = useState(false);
   /** The browser tab opened on the click, waiting for the hosted address. */
   const tab = useRef<Window | null>(null);
@@ -436,8 +469,9 @@ function useHostedCheckout(
       setWatching(null);
       setIsBusy(false);
       setNotice(null);
+      setExternal(null);
     },
-    [itemId],
+    [itemId, owner?.sessionId],
   );
 
   const data = purchase.data;
@@ -525,8 +559,40 @@ function useHostedCheckout(
     return () => window.clearTimeout(timer);
   }, [watching, state]);
 
-  const buy = (): void => {
+  const buy = (expectedItem: string, expectedListing?: string): void => {
     if (!chosen || chosen.isOwned || !chosen.isSold || isBusy) return;
+    if (expectedItem !== itemId || expectedListing !== chosen.kofiListingId) return;
+    const listingId = chosen.kofiListingId;
+    if (listingId) {
+      if (!owner || !services || isTauri()) return;
+      const opened = window.open("", "_blank");
+      if (!opened) return giveUpOpening();
+      opened.opener = null;
+      tab.current = opened;
+      setIsBusy(true);
+      void ownerBearer(services, owner)
+        .then((bearer) => services.api.startKofi(bearer, {
+          cosmeticId: itemId, listingId, adultConfirmed: true,
+        }))
+        .then((result) => {
+          if (tab.current !== opened) return;
+          if (result.status !== "success" || opened.closed) {
+            void queries.invalidateQueries({
+              queryKey: ["cosmetics-rich", owner.accountId, owner.sessionId],
+            });
+            return giveUpOpening();
+          }
+          opened.location.replace(result.data.url);
+          tab.current = null;
+          setIsBusy(false);
+          setExternal(itemId);
+          setNotice({ text: "Check your checkout email if the item stays locked.", kind: "result" });
+        })
+        .catch(() => {
+          if (tab.current === opened) giveUpOpening();
+        });
+      return;
+    }
     if (intent.status === "unavailable") {
       setNotice({ text: "Couldn’t open checkout.", kind: "result" });
       return;
@@ -559,16 +625,7 @@ function useHostedCheckout(
       notice,
       buy,
     },
-    isPaid: state === "paid" && data?.cosmeticId === itemId,
   };
-}
-
-function formatUsdCents(cents: number | null): string | null {
-  if (cents === null || !Number.isFinite(cents)) return null;
-  const dollars = cents / 100;
-  return dollars % 1 === 0
-    ? `$${dollars.toFixed(0)}`
-    : `$${dollars.toFixed(2)}`;
 }
 
 export function useConnectedCosmetics(): CosmeticsSource {
@@ -589,6 +646,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
   const richQuery = useQuery({
     queryKey: ["cosmetics-rich", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
+    refetchOnWindowFocus: "always",
+    refetchInterval: 30_000,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return null;
       const bearer = await ownerBearer(services, owner);
@@ -618,7 +677,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
   );
   const items = useMemo((): ShopItem[] => {
     const base: ShopItem[] = catalogue.items.map(
-      ({ id, name, kind, isOwned, isFree }): ShopItem => {
+      ({ id, name, kind, isOwned, isFree, includedWithPatreon }): ShopItem => {
         const rich = richById.get(id);
         const sleeveSpec =
           kind === "sleeve" || kind === "back"
@@ -681,16 +740,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
                         ? { imageUrl: rich.previewUrl }
                         : null),
           isOwned: rich ? rich.owned : isOwned,
-          isSold: patreonInfo
-            ? false
-            : rich
-              ? rich.priceCents !== null && rich.priceCents > 0
-              : !isFree,
-          price: patreonInfo
-            ? null
-            : rich
-              ? formatUsdCents(rich.priceCents)
-              : null,
+          ...purchaseOffer(patreonInfo || includedWithPatreon || isFree ? undefined : rich, isTauri()),
         };
       },
     );
@@ -758,10 +808,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
                     ? { imageUrl: rich.previewUrl }
                     : null,
         isOwned: rich.owned,
-        isSold: patreonInfo
-          ? false
-          : rich.priceCents !== null && rich.priceCents > 0,
-        price: patreonInfo ? null : formatUsdCents(rich.priceCents),
+        ...purchaseOffer(patreonInfo ? undefined : rich, isTauri()),
       });
     }
 
@@ -799,8 +846,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
         subtitle: spec.notes,
         look: { sleeve3d: { id: spec.id } },
         isOwned: false,
-        isSold: true,
-        price: spec.price,
+        isSold: false,
+        price: null,
       });
     }
 
@@ -818,8 +865,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
         badge: spec.badge,
         look: { dice3d: { id: spec.id } },
         isOwned: false,
-        isSold: true,
-        price: spec.price,
+        isSold: false,
+        price: null,
       });
     }
 
@@ -834,8 +881,8 @@ export function useConnectedCosmetics(): CosmeticsSource {
         subtitle: mat.subtitle,
         look: { playmat: { id: mat.slug } },
         isOwned: false,
-        isSold: true,
-        price: mat.priceLabel,
+        isSold: false,
+        price: null,
       });
     }
 
@@ -913,14 +960,9 @@ export function useConnectedCosmetics(): CosmeticsSource {
     ? ([...baseCategories, "pet"] as const)
     : baseCategories;
   const chosen = items.find((item) => item.id === chosenId) ?? null;
-  const { checkout, isPaid } = useHostedCheckout(chosen, setChosenId);
+  const { checkout } = useHostedCheckout(chosen, setChosenId);
   if (gap) return { status: gap };
-  const resolvedItems = isPaid
-    ? items.map((item) =>
-        item.id === chosenId ? { ...item, isOwned: true } : item,
-      )
-    : items;
-  const ownedItems = resolvedItems.filter((item) => item.isOwned);
+  const ownedItems = items.filter((item) => item.isOwned);
   const currentDefaults = summary.data?.defaults ?? null;
   const defaults = currentDefaults
     ? {
@@ -1012,7 +1054,7 @@ export function useConnectedCosmetics(): CosmeticsSource {
     status: "ready",
     categories,
     state: catalogue.state,
-    items: resolvedItems,
+    items,
     defaults,
     checkout,
   };

@@ -177,6 +177,10 @@ import {
   richCardSearchPageSchema,
   duplicateDeckAckSchema,
   richCosmeticPageSchema,
+  kofiStartSchema,
+  kofiCheckoutSchema,
+  kofiClaimSchema,
+  kofiClaimResultSchema,
   profileBadgeResultSchema,
   patreonAccountStatusSchema,
   billingPortalSessionSchema,
@@ -2940,6 +2944,29 @@ export class ApplicationApi {
       bearer,
       duplicateDeckAckSchema,
       input,
+      signal,
+    );
+  }
+
+  startKofi(bearer: string, input: z.infer<typeof kofiStartSchema>) {
+    return this.request(
+      "/v1/cosmetics/kofi/start",
+      bearer,
+      kofiCheckoutSchema,
+      kofiStartSchema.parse(input),
+    );
+  }
+
+  claimKofi(
+    bearer: string,
+    input: z.infer<typeof kofiClaimSchema>,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/cosmetics/kofi/claim",
+      bearer,
+      kofiClaimResultSchema,
+      kofiClaimSchema.parse(input),
       signal,
     );
   }

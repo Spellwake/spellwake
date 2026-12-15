@@ -47,6 +47,7 @@ mod feature_routes;
 mod history_routes;
 mod import_routes;
 mod invitation_routes;
+mod kofi_routes;
 mod matchmaking_routes;
 mod moderation_routes;
 mod native_ai_probe_routes;
@@ -95,6 +96,7 @@ pub struct ApiConfig {
     defaults: [Uuid; 3],
     origins: Vec<HeaderValue>,
     stripe: Option<StripeConfig>,
+    kofi: Option<kofi_routes::Settings>,
     temporal: Option<crate::temporal_runtime::TemporalConfig>,
     patreon: Option<Arc<crate::patreon::oauth::OAuthConfig>>,
     patreon_intake: Option<Arc<crate::patreon::intake::IntakeConfig>>,
@@ -156,6 +158,7 @@ impl ApiConfig {
             defaults,
             origins,
             stripe: None,
+            kofi: None,
             temporal: None,
             patreon: None,
             patreon_intake: None,
@@ -202,6 +205,7 @@ impl ApiConfig {
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {
             config.stripe = Some(StripeConfig::from_env().map_err(|_| ActorError::Configuration)?);
         }
+        config.kofi = kofi_routes::Settings::from_env(&config.origins)?;
         if [
             "SPELLWAKE_TEMPORAL_ADDRESS",
             "SPELLWAKE_TEMPORAL_NAMESPACE",
@@ -1187,6 +1191,8 @@ fn router_with_state(state: ApiState) -> Router {
             get(economy_routes::pack_outcome),
         )
         .route("/v1/cosmetics", get(cosmetic_catalogue))
+        .route("/v1/cosmetics/kofi/start", post(kofi_routes::start))
+        .route("/v1/cosmetics/kofi/claim", post(kofi_routes::claim))
         .route("/v1/purchases", post(checkout).get(purchases))
         .route("/v1/purchases/{purchase}", get(purchase))
         // UI-surface completion endpoints
@@ -1573,6 +1579,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(feature_routes::abandon_milestone_questline),
         )
         .route("/v1/webhooks/stripe", post(stripe_webhook))
+        .route(
+            "/v1/webhooks/kofi",
+            post(kofi_routes::webhook).layer(axum::extract::DefaultBodyLimit::max(65_536)),
+        )
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))
         .route("/v1/internal/reconcile", post(reconcile_routes::reconcile))
         .route(

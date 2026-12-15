@@ -203,6 +203,7 @@ def main() -> None:
         bearer = object_json(signed)['access_token']
         free = [str(uuid.uuid4()) for _ in range(3)]
         cosmetic = str(uuid.uuid4())
+        realm.sql("UPDATE app.cosmetic_checkout SET provider='stripe'")
         for identifier, kind in zip(free, ('back', 'sleeve', 'dice'), strict=True):
             realm.sql(f"INSERT INTO app.cosmetic(id,kind,asset_ref,state,is_free) VALUES('{identifier}','{kind}','test-only:stripe','active',true)")
         realm.sql(f"INSERT INTO app.cosmetic(id,kind,asset_ref,state,is_free,display_name) VALUES('{cosmetic}','back','test-only:stripe-paid','active',false,'Owned qualification back')")

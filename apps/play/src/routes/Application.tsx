@@ -10,6 +10,7 @@ import { AppShell } from "../components/shell/AppShell";
 import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { DeletionRecovery } from "../account/DeletionRecovery";
 import { AccountProvider } from "../auth/AccountProvider";
+import { KofiClaimRoute } from "./cosmetics/KofiClaimRoute";
 import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
 import {
   AccountGate,
@@ -298,6 +299,11 @@ const router = createBrowserRouter(
           path: "onboarding",
           handle: entry,
           element: lazyRoute(<OnboardingRoute />),
+        },
+        {
+          path: "claim/kofi",
+          handle: entry,
+          element: <KofiClaimRoute />,
         },
         // Where Patreon returns a person. It only reopens Account settings.
         {
