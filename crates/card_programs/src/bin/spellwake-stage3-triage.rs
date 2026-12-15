@@ -2359,6 +2359,110 @@ fn run_static_ir_lints(
         });
     }
 
+    // Lint 69 (Ratchet: Chaotic Transformation class — inside an object `ForEach` loop,
+    // `shares a <property> with it` must lower to `RelationReference::Bound(bind_item)`, not
+    // `SHARES_*_WITH_TARGET` which drifts onto an outer target slot or fails MultiTarget validation):
+    fn filter_uses_shares_with_target(filter: &spellwake_engine::program::ObjectFilter) -> bool {
+        use spellwake_engine::program::ObjectFilterFlags as F;
+        filter.any_clause(|c| {
+            c.flags.contains(F::SHARES_COLOR_WITH_TARGET)
+                || c.flags.contains(F::SHARES_CREATURE_TYPE_WITH_TARGET)
+                || c.flags.contains(F::SHARES_CARD_TYPE_WITH_TARGET)
+                || c.relation_predicate.is_some_and(|rp| {
+                    rp.reference == spellwake_engine::program::RelationReference::Target
+                })
+        })
+    }
+    fn query_uses_shares_with_target(query: &spellwake_engine::toolbox::ObjectQuery) -> bool {
+        use spellwake_engine::toolbox::{ObjectQuery as OQ, QuerySlice};
+        match query {
+            OQ::ZoneScan { filter, slice, .. } => {
+                filter_uses_shares_with_target(filter)
+                    || matches!(
+                        slice,
+                        QuerySlice::UntilMatch { filter: match_flt, .. }
+                            if filter_uses_shares_with_target(match_flt)
+                    )
+            }
+            OQ::BoundFiltered { filter, .. } => filter_uses_shares_with_target(filter),
+            OQ::Filtered { source, filter } => {
+                filter_uses_shares_with_target(filter) || query_uses_shares_with_target(source)
+            }
+            OQ::Union(items) => items.iter().any(query_uses_shares_with_target),
+            OQ::Difference(base, exclude) => {
+                query_uses_shares_with_target(base) || query_uses_shares_with_target(exclude)
+            }
+            _ => false,
+        }
+    }
+    fn has_foreach_shares_with_target(insns: &[Instruction]) -> bool {
+        fn inner_has(insns: &[Instruction]) -> bool {
+            insns.iter().any(|ins| match ins {
+                Instruction::ZoneOp(spec) => query_uses_shares_with_target(&spec.source),
+                Instruction::MutateObject(spec) => query_uses_shares_with_target(&spec.source),
+                Instruction::ForEach { body, .. }
+                | Instruction::ForEachPlayerQuery { body, .. } => inner_has(&body.instructions),
+                _ => false,
+            })
+        }
+        insns.iter().any(|ins| match ins {
+            Instruction::ForEach { body, .. } => inner_has(&body.instructions),
+            Instruction::ForEachPlayerQuery { body, .. } => {
+                has_foreach_shares_with_target(&body.instructions)
+            }
+            _ => false,
+        })
+    }
+    if body_slices
+        .iter()
+        .any(|insns| has_foreach_shares_with_target(insns))
+    {
+        hits.push(LintHit {
+            bug_tag: "foreach_object_loop_shares_property_with_target",
+            summary: "Object filter inside an object ForEach loop uses SHARES_*_WITH_TARGET / RelationReference::Target instead of RelationReference::Bound(bind_item).".to_owned(),
+            ir_clue: "ForEach { bind_item } -> ObjectFilter(SHARES_*_WITH_TARGET)".to_owned(),
+        });
+    }
+
+    // Lint 70 (Ratchet: Scarlet Spider class — Web-slinging / Sneak permanent referencing
+    // "the returned creature/permanent/card" in enters-with counters must read ReturnedCostObject,
+    // not AbilitySource):
+    let mentions_returned_cost_obj = oracle_clean_lower.contains("the returned creature")
+        || oracle_clean_lower.contains("the returned permanent")
+        || oracle_clean_lower.contains("the returned card");
+    if mentions_returned_cost_obj
+        && all_programs.iter().any(|p| {
+            matches!(
+                p.conditional_cost,
+                Some(
+                    spellwake_engine::program::ConditionalCastCost::WebSlinging(_)
+                        | spellwake_engine::program::ConditionalCastCost::Sneak { .. }
+                )
+            ) && p.entry_counter_abilities.iter().any(|ec| match ec {
+                spellwake_engine::program::EntryCounterAbility::DynamicCounter {
+                    amount, ..
+                }
+                | spellwake_engine::program::EntryCounterAbility::ConditionalCounter {
+                    amount,
+                    ..
+                } => matches!(
+                    amount,
+                    spellwake_engine::program::ValueExpr::ObjectStat {
+                        subject: spellwake_engine::program::ValueObjectRef::AbilitySource,
+                        ..
+                    }
+                ),
+                _ => false,
+            })
+        })
+    {
+        hits.push(LintHit {
+            bug_tag: "returned_cost_object_stat_drifted_to_source",
+            summary: "Web-slinging/Sneak card referencing 'the returned creature/permanent/card' lowered its entry-counter ValueExpr to ValueObjectRef::AbilitySource instead of ReturnedCostObject.".to_owned(),
+            ir_clue: "EntryCounterAbility(ObjectStat { subject: AbilitySource }) on WebSlinging/Sneak card".to_owned(),
+        });
+    }
+
     hits
 }
 

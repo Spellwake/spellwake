@@ -266,6 +266,17 @@ pub(crate) fn lower_value_object_ref(
                     Ok(ValueObjectRef::SacrificedCreature)
                 }
             }
+            v2::AnaphoraRef::ReturnedObject => {
+                if let Some(slot) = ctx.in_loop_object {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if let Some(slot) = ctx.last_moved_binding {
+                    Ok(ValueObjectRef::BoundObject(slot))
+                } else if ctx.last_zone_put.is_some() {
+                    Ok(ValueObjectRef::LastMoved)
+                } else {
+                    Ok(ValueObjectRef::ReturnedCostObject)
+                }
+            }
             v2::AnaphoraRef::ExiledObject | v2::AnaphoraRef::TheExiledCard => {
                 if let Some(slot) = ctx.last_moved_binding {
                     Ok(ValueObjectRef::BoundObject(slot))

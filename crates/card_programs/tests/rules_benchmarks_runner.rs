@@ -7938,7 +7938,17 @@ impl BenchmarkSession {
                 combined_hint.contains("mayhem")
             }
             Some(ConditionalCastCost::Awaken { .. }) => combined_hint.contains("awaken"),
-            Some(ConditionalCastCost::Harmonize(_)) => combined_hint.contains("harmonize"),
+            Some(ConditionalCastCost::Harmonize(_)) => {
+                combined_hint.contains("harmonize") || action.get("harmonize_tap").is_some()
+            }
+            Some(ConditionalCastCost::WebSlinging(_)) => {
+                combined_hint.contains("web-slinging")
+                    || combined_hint.contains("web slinging")
+                    || action.get("web_slinging_return").is_some()
+            }
+            Some(ConditionalCastCost::Sneak { .. }) => {
+                combined_hint.contains("sneak") || action.get("sneak_return").is_some()
+            }
             Some(ConditionalCastCost::ControlsCommander(_)) => {
                 combined_hint.contains("commander")
                     || combined_hint.contains("free")
@@ -7971,7 +7981,13 @@ impl BenchmarkSession {
             .unwrap_or_default();
         let is_external_or_zone_alt = matches!(
             alt_cost_field.as_str(),
-            "airbend" | "flashback" | "freecast" | "omniscience" | "fist-of-suns" | "waterbend"
+            "airbend"
+                | "beam-me-up"
+                | "flashback"
+                | "freecast"
+                | "omniscience"
+                | "fist-of-suns"
+                | "waterbend"
         );
         let has_escape_alt = matches!(
             prog.conditional_cost,
@@ -8207,6 +8223,50 @@ impl BenchmarkSession {
                     cp.objects.push(res);
                 }
             }
+        }
+
+        if let Some(ws_alias) = action.get("web_slinging_return").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(ws_alias)
+        {
+            cp.use_alternative = true;
+            cp.objects.push(CastResource::WebSlinging(obj.id()));
+        }
+        if let Some(sn_alias) = action.get("sneak_return").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(sn_alias)
+        {
+            cp.use_alternative = true;
+            cp.objects.push(CastResource::Sneak(obj.id()));
+        }
+        if let Some(harm_alias) = action.get("harmonize_tap").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(harm_alias)
+        {
+            cp.use_alternative = true;
+            cp.objects.push(CastResource::TapCreatureForSpell(obj.id()));
+        }
+        if let Some(tw_v) = action.get("teamwork_tap") {
+            if let Some(s) = tw_v.as_str()
+                && let Ok(obj) = self.object_of(s)
+            {
+                cp.objects.push(CastResource::TapCreatureForSpell(obj.id()));
+            } else if let Some(arr) = tw_v.as_array() {
+                for v in arr {
+                    if let Some(s) = v.as_str()
+                        && let Ok(obj) = self.object_of(s)
+                    {
+                        cp.objects.push(CastResource::TapCreatureForSpell(obj.id()));
+                    }
+                }
+            }
+        }
+        if let Some(beh_alias) = action.get("behold_object").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(beh_alias)
+        {
+            cp.objects.push(CastResource::ExtraCost(obj.id()));
+        }
+        if let Some(bounce_alias) = action.get("bounce").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(bounce_alias)
+        {
+            cp.objects.push(CastResource::ExtraCost(obj.id()));
         }
 
         // Delve graveyard exile resources (CR 702.66a).
@@ -9206,7 +9266,89 @@ impl BenchmarkSession {
                 cp.permanent_targets = base_targets.to_vec();
                 None
             } else if is_multi_target {
-                cp.slot_targets = base_targets.iter().copied().map(|t| vec![t]).collect();
+                if let Some(BodyTarget::MultiTarget(spec)) = spell_bt
+                    && spec.slots.len() > base_targets.len()
+                {
+                    let mut slots_vec: Vec<Vec<TargetRef>> = vec![Vec::new(); spec.slots.len()];
+                    let eval_mt = self.game.execution().evaluated_characteristics().ok();
+                    for &t in base_targets {
+                        let mut placed = false;
+                        for (si, slot) in spec.slots.iter().enumerate() {
+                            if !slots_vec[si].is_empty() {
+                                continue;
+                            }
+                            let matches_slot = match (&slot.kind, t) {
+                                (
+                                    spellwake_engine::program::SingleTargetKind::Object {
+                                        zone,
+                                        filter,
+                                    },
+                                    TargetRef::Object(oid),
+                                ) => {
+                                    let zone_ok = self
+                                        .game
+                                        .execution()
+                                        .window()
+                                        .cards()
+                                        .get(oid)
+                                        .is_some_and(|o| match zone {
+                                            TargetZone::Battlefield => {
+                                                o.zone() == ObjectZone::Battlefield
+                                            }
+                                            TargetZone::AnyGraveyard { opponents_only, .. } => {
+                                                if *opponents_only {
+                                                    matches!(
+                                                        o.zone(),
+                                                        ObjectZone::Graveyard(s) if s != actor
+                                                    )
+                                                } else {
+                                                    matches!(o.zone(), ObjectZone::Graveyard(_))
+                                                }
+                                            }
+                                            TargetZone::OwnGraveyard => {
+                                                o.zone() == ObjectZone::Graveyard(actor)
+                                            }
+                                            TargetZone::Exile { .. } => {
+                                                o.zone() == ObjectZone::Exile
+                                            }
+                                            TargetZone::Stack => o.zone() == ObjectZone::Stack,
+                                            _ => true,
+                                        });
+                                    zone_ok
+                                        && eval_mt.as_ref().is_none_or(|_| {
+                                            self.game.execution().object_matches_filter_preview(
+                                                *filter,
+                                                oid,
+                                                actor,
+                                                Some(spell_obj),
+                                            )
+                                        })
+                                }
+                                (
+                                    spellwake_engine::program::SingleTargetKind::Player { .. },
+                                    TargetRef::Player(_),
+                                ) => true,
+                                (spellwake_engine::program::SingleTargetKind::AnyTarget(_), _) => {
+                                    true
+                                }
+                                _ => false,
+                            };
+                            if matches_slot {
+                                slots_vec[si].push(t);
+                                placed = true;
+                                break;
+                            }
+                        }
+                        if !placed
+                            && let Some(empty_slot) = slots_vec.iter_mut().find(|v| v.is_empty())
+                        {
+                            empty_slot.push(t);
+                        }
+                    }
+                    cp.slot_targets = slots_vec;
+                } else {
+                    cp.slot_targets = base_targets.iter().copied().map(|t| vec![t]).collect();
+                }
                 None
             } else if base_targets.len() == 1 {
                 Some(base_targets[0])
@@ -9667,6 +9809,19 @@ impl BenchmarkSession {
                 {
                     is_flashback_extra_x = true;
                 }
+            } else if from_graveyard
+                && !cp.use_alternative
+                && let Some(
+                    spellwake_engine::program::GraveyardSelfCast::WithAlternativeCost {
+                        mana, ..
+                    }
+                    | spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
+                        mana,
+                        ..
+                    },
+                ) = &prog.graveyard_self_cast
+            {
+                primary_cost = mana.clone();
             }
             if let Some(x) = chosen_x
                 && primary_cost != *base_cost
@@ -12375,7 +12530,15 @@ impl BenchmarkSession {
                         .execution()
                         .power_up_mana_cost(src_id, &chosen_ab.mana_cost)
                 } else {
-                    chosen_ab.mana_cost.clone()
+                    self.game
+                        .execution()
+                        .effective_activated_ability_mana_cost(
+                            src_id,
+                            chosen_ab.id,
+                            actor,
+                            target_opt,
+                        )
+                        .unwrap_or_else(|| chosen_ab.mana_cost.clone())
                 };
                 if let Some(x) = chosen_x {
                     let x_syms = match chosen_ab.source_cost {

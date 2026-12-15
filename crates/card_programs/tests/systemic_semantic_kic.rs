@@ -2076,3 +2076,60 @@ fn kic_cr119_5_exchange_with_stat_applies_life_gain_replacement_effects() {
         assert_eq!(tree_tgh, Some(RulesInteger::from(5)));
     });
 }
+
+#[test]
+fn catalog_triage_five_regression_cards_compile_cleanly() {
+    with_large_stack(|| {
+        let vocab = full_vocab();
+        let _ = compile_card(
+            &vocab,
+            "Forger's Foundry",
+            Some("{2}{U}"),
+            "Artifact",
+            "{T}: Add {U}. When you spend this mana to cast an instant or sorcery spell with mana value 3 or less, you may exile that spell instead of putting it into its owner's graveyard as it resolves.\n{3}{U}{U}, {T}: You may cast any number of spells from among cards exiled with this artifact without paying their mana costs. Activate only as a sorcery.",
+            None,
+            None,
+            None,
+        );
+        let _ = compile_card(
+            &vocab,
+            "Call the Spirit Dragons",
+            Some("{W}{U}{B}{R}{G}"),
+            "Enchantment",
+            "Dragons you control have indestructible.\nAt the beginning of your upkeep, for each color, put a +1/+1 counter on a Dragon you control of that color. If you put +1/+1 counters on five Dragons this way, you win the game.",
+            None,
+            None,
+            None,
+        );
+        let _ = compile_card(
+            &vocab,
+            "Promise of Loyalty",
+            Some("{4}{W}"),
+            "Sorcery",
+            "Each player puts a vow counter on a creature they control and sacrifices the rest. Each of those creatures can't attack you or planeswalkers you control for as long as it has a vow counter on it.",
+            None,
+            None,
+            None,
+        );
+        let _ = compile_card(
+            &vocab,
+            "Knife and Death",
+            Some("{2}{B}{B}"),
+            "Sorcery",
+            "Just a second (As long as this spell is on the stack, players can't move permanents.)\nOne at a time, throw ten cards you own from outside the game onto the playing area from a distance of at least three feet (about one meter). For each of those cards, Knife and Death deals 1 damage to each creature or planeswalker you don't control that card is touching. You gain life equal to the damage dealt this way.",
+            None,
+            None,
+            None,
+        );
+        let _ = compile_card(
+            &vocab,
+            "Chaotic Transformation",
+            Some("{5}{R}"),
+            "Sorcery",
+            "Exile up to one target artifact, up to one target creature, up to one target enchantment, up to one target planeswalker, and/or up to one target land. For each permanent exiled this way, its controller reveals cards from the top of their library until they reveal a card that shares a card type with it, puts that card onto the battlefield, then shuffles.",
+            None,
+            None,
+            None,
+        );
+    });
+}

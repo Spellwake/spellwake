@@ -25,6 +25,18 @@
       }
     ]
   },
+  "00c1788d-c52f-4839-9cd8-11fb86c418b6": {
+    "layout": "class",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Stormchaser's Talent",
+        "typeLine": "Enchantment — Class",
+        "oracleText": "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, create a 1/1 blue and red Otter creature token with prowess.\n{3}{U}: Level 2\nWhen this Class becomes level 2, return target instant or sorcery card from your graveyard to your hand.\n{5}{U}: Level 3\nWhenever you cast an instant or sorcery spell, create a 1/1 blue and red Otter creature token with prowess.",
+        "manaCost": "{U}"
+      }
+    ]
+  },
   "00fdcc19-88ed-46c3-91f0-095806228105": {
     "layout": "normal",
     "rarity": "rare",
@@ -395,6 +407,18 @@
         "oracleText": "Other creatures have base power and toughness 2/2 and are Bears in addition to their other types.",
         "power": "2",
         "toughness": "2"
+      }
+    ]
+  },
+  "07617648-6490-4719-acec-7705671f7e01": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Protege's Awakening",
+        "typeLine": "Sorcery",
+        "oracleText": "Empower Jace 6. (Put six loyalty counters on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[−1]: Surveil 1\" and \"[−3]: Draw a card.\")\nDraw a card.",
+        "manaCost": "{3}{U}"
       }
     ]
   },
@@ -869,6 +893,18 @@
       }
     ]
   },
+  "0efe1357-bfbb-42c0-9cc9-6a919d686c66": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Go Nuts!",
+        "typeLine": "Sorcery",
+        "oracleText": "Teamwork 3 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 3 or more.)\nChoose one. If this spell was cast using teamwork, choose both instead.\n• Put a +1/+1 counter on target creature.\n• Target creature you control fights target creature an opponent controls.",
+        "manaCost": "{G}"
+      }
+    ]
+  },
   "0f1afedd-c60f-454f-b84a-c8117aec0128": {
     "layout": "normal",
     "rarity": "rare",
@@ -878,6 +914,20 @@
         "manaCost": "{3}{R}",
         "typeLine": "Enchantment",
         "oracleText": "Whenever a player taps a land for mana, this enchantment deals 1 damage to that player."
+      }
+    ]
+  },
+  "0f35cf85-6783-4d69-b5e6-a81f7c1f21e7": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Turncoat Kunoichi",
+        "typeLine": "Creature — Mutant Ninja Fox",
+        "oracleText": "Sneak {2}{W}{B} (You may cast this spell for {2}{W}{B} if you also return an unblocked attacker you control to hand during the declare blockers step. It enters tapped and attacking.)\nWhen this creature enters, choose target creature an opponent controls. Exile that creature until this creature leaves the battlefield. If this creature's sneak cost was paid, instead exile the chosen creature.",
+        "manaCost": "{2}{W}",
+        "power": "3",
+        "toughness": "2"
       }
     ]
   },
@@ -902,6 +952,26 @@
         "manaCost": "{W}",
         "typeLine": "Instant",
         "oracleText": "Exile target creature you control, then return it to the battlefield under its owner's control.\nRebound (If you cast this spell from your hand, exile it as it resolves. At the beginning of your next upkeep, you may cast this card from exile without paying its mana cost.)"
+      }
+    ]
+  },
+  "1080c5b5-6651-4c6a-93e6-099fbe389e26": {
+    "layout": "adventure",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Murderous Rider",
+        "typeLine": "Creature — Zombie Knight",
+        "oracleText": "Lifelink\nWhen this creature dies, put it on the bottom of its owner's library.",
+        "manaCost": "{1}{B}{B}",
+        "power": "2",
+        "toughness": "3"
+      },
+      {
+        "name": "Swift End",
+        "typeLine": "Instant — Adventure",
+        "oracleText": "Destroy target creature or planeswalker. You lose 2 life. (Then exile this card. You may cast the creature later from exile.)",
+        "manaCost": "{1}{B}{B}"
       }
     ]
   },
@@ -999,6 +1069,20 @@
       }
     ]
   },
+  "13ab2f3f-f65e-42b5-b743-39b30a4c4751": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Scarlet Spider, Ben Reilly",
+        "typeLine": "Legendary Creature — Spider Human Hero",
+        "oracleText": "Web-slinging {R}{G} (You may cast this spell for {R}{G} if you also return a tapped creature you control to its owner's hand.)\nTrample\nSensational Save — If Scarlet Spider was cast using web-slinging, he enters with X +1/+1 counters on him, where X is the mana value of the returned creature.",
+        "manaCost": "{1}{R}{G}",
+        "power": "4",
+        "toughness": "3"
+      }
+    ]
+  },
   "13c1ca1e-cd17-49ef-bc31-97bff99ec1e3": {
     "layout": "normal",
     "rarity": "common",
@@ -1048,6 +1132,20 @@
         "oracleText": "When this creature enters, you may goad target creature. (Until your next turn, that creature attacks each combat if able and attacks a player other than you if able.)",
         "power": "0",
         "toughness": "4"
+      }
+    ]
+  },
+  "14878a5f-7983-4133-a1a7-9d539531e092": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Angel of the Ruins",
+        "typeLine": "Artifact Creature — Angel",
+        "oracleText": "Flying\nWhen this creature enters, exile up to two target artifacts and/or enchantments.\nPlainscycling {2} ({2}, Discard this card: Search your library for a Plains card, reveal it, put it into your hand, then shuffle.)",
+        "manaCost": "{5}{W}{W}",
+        "power": "5",
+        "toughness": "7"
       }
     ]
   },
@@ -1123,6 +1221,18 @@
         "colorIndicator": [
           "U"
         ]
+      }
+    ]
+  },
+  "150f920c-c942-4feb-824f-79dd9b531687": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Repulsor Blast",
+        "typeLine": "Sorcery",
+        "oracleText": "Teamwork 2 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 2 or more.)\nRepulsor Blast deals 5 damage to target creature. If this spell was cast using teamwork, it also deals 2 damage to that creature's controller.",
+        "manaCost": "{3}{R}"
       }
     ]
   },
@@ -1321,6 +1431,20 @@
       }
     ]
   },
+  "18832d7a-9a1f-45f1-a0f9-8e768a36af07": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Assault Drone",
+        "typeLine": "Artifact Creature — Borg",
+        "oracleText": "Artifact creatures you control get +1/+0.",
+        "manaCost": "{3}{B}",
+        "power": "2",
+        "toughness": "4"
+      }
+    ]
+  },
   "188da0ad-8524-4fb2-915e-1876dc9df89f": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -1346,6 +1470,18 @@
         "oracleText": "When you cast this spell, you may return target creature card from your graveyard to the battlefield.\nAnnihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents of their choice.)",
         "power": "10",
         "toughness": "9"
+      }
+    ]
+  },
+  "194284f7-cf92-4d9f-a8ce-e4dc3505ab7a": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Donatello's Technique",
+        "typeLine": "Sorcery",
+        "oracleText": "Sneak {U} (You may cast this spell for {U} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nDraw two cards.",
+        "manaCost": "{2}{U}"
       }
     ]
   },
@@ -1707,6 +1843,20 @@
       }
     ]
   },
+  "2043fbde-48c4-4a77-8911-8991d77de1eb": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Foot Mystic",
+        "typeLine": "Creature — Human Ninja Warlock",
+        "oracleText": "Lifelink\nDisappear — When this creature enters, if a permanent left the battlefield under your control this turn, create a 1/1 black Ninja creature token.",
+        "manaCost": "{3}{B}",
+        "power": "2",
+        "toughness": "4"
+      }
+    ]
+  },
   "20ec130f-05b4-4fbf-a54f-5874ae7ef90f": {
     "layout": "normal",
     "rarity": "mythic",
@@ -2023,6 +2173,18 @@
         "manaCost": "{3}{W}{W}",
         "typeLine": "Enchantment",
         "oracleText": "Whenever a nontoken, non-Angel creature you control dies, return that card to the battlefield under its owner's control with a +1/+1 counter on it. It has flying and is an Angel in addition to its other types."
+      }
+    ]
+  },
+  "275257ea-3c72-4ca9-b2fc-e50efa071bdb": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Energize",
+        "typeLine": "Sorcery",
+        "oracleText": "Return target creature an opponent controls to its owner's hand.\nBeam me up {3}{U} (You may cast this card from your graveyard for {3}{U} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+        "manaCost": "{1}{U}"
       }
     ]
   },
@@ -2901,6 +3063,20 @@
       }
     ]
   },
+  "330e8a18-d224-4416-b59d-02b749c3a674": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Christine Chapel, Combat Medic",
+        "typeLine": "Legendary Creature — Human Doctor",
+        "oracleText": "Strange new worlds — When Christine Chapel enters, you gain life equal to the number of differently named lands you control.\nWhenever you gain life, put two +1/+1 counters on Christine Chapel.",
+        "manaCost": "{3}{G}",
+        "power": "2",
+        "toughness": "2"
+      }
+    ]
+  },
   "33761c1a-9848-45bf-b934-123cebab566b": {
     "layout": "normal",
     "rarity": "rare",
@@ -3098,6 +3274,17 @@
         "manaCost": "{4}",
         "typeLine": "Artifact — Equipment",
         "oracleText": "As long as this Equipment is attached to a creature, the first time you would create one or more tokens each turn, you may instead create that many tokens that are copies of equipped creature.\nEquip {2}"
+      }
+    ]
+  },
+  "3589bcfc-42b0-414a-adce-bc690dc631c8": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Windbrisk Heights",
+        "typeLine": "Land",
+        "oracleText": "Hideaway 4 (When this land enters, look at the top four cards of your library, exile one face down, then put the rest on the bottom in a random order.)\nThis land enters tapped.\n{T}: Add {W}.\n{W}, {T}: You may play the exiled card without paying its mana cost if you attacked with three or more creatures this turn."
       }
     ]
   },
@@ -3306,6 +3493,18 @@
         "oracleText": "Mutate {3}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nFlash\nWhenever this creature mutates, you may return target creature an opponent controls to its owner's hand.",
         "power": "4",
         "toughness": "3"
+      }
+    ]
+  },
+  "38877c68-b69b-4ee1-8e8f-5137a184a8f7": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Spell Snare",
+        "typeLine": "Instant",
+        "oracleText": "Counter target spell with mana value 2.",
+        "manaCost": "{U}"
       }
     ]
   },
@@ -3596,6 +3795,20 @@
         "manaCost": "{4}{W}{W}",
         "typeLine": "Sorcery",
         "oracleText": "Put all creatures on the bottom of their owners' libraries.\nMiracle {W} (You may cast this card for its miracle cost when you draw it if it's the first card you drew this turn.)"
+      }
+    ]
+  },
+  "3dfb0c0a-b68f-43b9-8475-28d0192fc4ed": {
+    "layout": "mutate",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Gemrazer",
+        "typeLine": "Creature — Beast",
+        "oracleText": "Mutate {1}{G}{G} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nReach, trample\nWhenever this creature mutates, destroy target artifact or enchantment an opponent controls.",
+        "manaCost": "{3}{G}",
+        "power": "4",
+        "toughness": "4"
       }
     ]
   },
@@ -4090,6 +4303,18 @@
         "oracleText": "Whenever you cast a creature spell, create X 1/1 black Thrull creature tokens, where X is that spell's mana value.\nWhen you control seven or more Thrulls, sacrifice Endrek Sahr.",
         "power": "2",
         "toughness": "2"
+      }
+    ]
+  },
+  "481c3bfe-2293-447d-aa03-3ea6ed9321aa": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Ancestral Hot Dog Minotaur",
+        "manaCost": "",
+        "typeLine": "Stickers",
+        "oracleText": "{TK}{TK} — Afflict 2 (Whenever this creature becomes blocked, defending player loses 2 life.)\n{TK}{TK}{TK} — Flying\n{TK}{TK} — 1/4\n{TK}{TK}{TK}{TK}{TK} — 8/6"
       }
     ]
   },
@@ -4626,6 +4851,19 @@
       }
     ]
   },
+  "5277a68e-1ceb-4b40-8e10-3d0564f5d7be": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Jace, Wielder of Mysteries",
+        "typeLine": "Legendary Planeswalker — Jace",
+        "oracleText": "If you would draw a card while your library has no cards in it, you win the game instead.\n+1: Target player mills two cards. Draw a card.\n−8: Draw seven cards. Then if your library has no cards in it, you win the game.",
+        "manaCost": "{1}{U}{U}{U}",
+        "loyalty": "4"
+      }
+    ]
+  },
   "52d14717-0cbc-4d7e-b546-54ea91580338": {
     "layout": "normal",
     "rarity": "common",
@@ -4647,6 +4885,20 @@
         "manaCost": "{2}{U}",
         "typeLine": "Enchantment",
         "oracleText": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+      }
+    ]
+  },
+  "53aaa919-d08f-4b76-8583-bc2d4635f991": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Saavik, Stoic Student",
+        "typeLine": "Legendary Creature — Vulcan Advisor",
+        "oracleText": "Flash\nFederation — When Saavik enters, she deals X damage to target attacking or blocking creature an opponent controls, where X is the number of creature types among non-Borg creatures you control.",
+        "manaCost": "{4}{W}",
+        "power": "2",
+        "toughness": "2"
       }
     ]
   },
@@ -4685,6 +4937,52 @@
         "oracleText": "Banding (Any creatures with banding, and up to one without, can attack in a band. Bands are blocked as a group. If any creatures with banding you control are blocking or being blocked by a creature, you divide that creature's combat damage, not its controller, among any of the creatures it's being blocked by or is blocking.)",
         "power": "1",
         "toughness": "3"
+      }
+    ]
+  },
+  "54ca5904-9099-497a-9684-101656025487": {
+    "layout": "transform",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Terra, Magical Adept",
+        "typeLine": "Legendary Creature — Human Wizard Warrior",
+        "oracleText": "When Terra enters, mill five cards. Put up to one enchantment card milled this way into your hand.\nTrance — {4}{R}{G}, {T}: Exile Terra, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
+        "manaCost": "{1}{R}{G}",
+        "power": "4",
+        "toughness": "2"
+      },
+      {
+        "name": "Esper Terra",
+        "typeLine": "Legendary Enchantment Creature — Saga Wizard",
+        "oracleText": "(As this Saga enters and after your draw step, add a lore counter.)\nI, II, III — Create a token that's a copy of target nonlegendary enchantment you control. It gains haste. If it's a Saga, put up to three lore counters on it. Sacrifice it at the beginning of your next end step.\nIV — Add {W}{W}, {U}{U}, {B}{B}, {R}{R}, and {G}{G}. Exile Esper Terra, then return it to the battlefield (front face up).\nFlying",
+        "manaCost": "",
+        "power": "6",
+        "toughness": "6",
+        "colorIndicator": [
+          "G",
+          "R"
+        ]
+      }
+    ]
+  },
+  "555df32f-f8e9-49af-bc4a-1194ea325a97": {
+    "layout": "adventure",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Questing Druid",
+        "typeLine": "Creature — Human Druid",
+        "oracleText": "Whenever you cast a spell that's white, blue, black, or red, put a +1/+1 counter on this creature.",
+        "manaCost": "{1}{G}",
+        "power": "1",
+        "toughness": "1"
+      },
+      {
+        "name": "Seek the Beast",
+        "typeLine": "Instant — Adventure",
+        "oracleText": "Exile the top two cards of your library. Until your next end step, you may play those cards.",
+        "manaCost": "{1}{R}"
       }
     ]
   },
@@ -5205,6 +5503,28 @@
       }
     ]
   },
+  "5f143d87-35fb-40e3-94ae-f85cfff9adb5": {
+    "layout": "modal_dfc",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Gwen Stacy",
+        "typeLine": "Legendary Creature — Human Performer Hero",
+        "oracleText": "When Gwen Stacy enters, exile the top card of your library. You may play that card for as long as you control this creature.\n{2}{U}{R}{W}: Transform Gwen Stacy. Activate only as a sorcery.",
+        "manaCost": "{1}{R}",
+        "power": "2",
+        "toughness": "1"
+      },
+      {
+        "name": "Ghost-Spider",
+        "typeLine": "Legendary Creature — Spider Human Hero",
+        "oracleText": "Flying, vigilance, haste\nWhenever you play a land from exile or cast a spell from exile, put a +1/+1 counter on Ghost-Spider.\nRemove two counters from Ghost-Spider: Exile the top card of your library. You may play that card this turn.",
+        "manaCost": "{2}{U}{R}{W}",
+        "power": "4",
+        "toughness": "4"
+      }
+    ]
+  },
   "5f5e0b10-c8cf-450c-bfd3-bcb0528ec330": {
     "layout": "normal",
     "rarity": "common",
@@ -5297,6 +5617,18 @@
       }
     ]
   },
+  "61978202-538b-4f92-acfc-e95f4a6ce466": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Wild Ride",
+        "typeLine": "Sorcery",
+        "oracleText": "Target creature gets +3/+0 and gains haste until end of turn.\nHarmonize {4}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+        "manaCost": "{R}"
+      }
+    ]
+  },
   "619d8d81-9e10-4353-b30d-a0f9c3451cd2": {
     "layout": "normal",
     "rarity": "rare",
@@ -5320,6 +5652,18 @@
         "oracleText": "Flying, haste\nEach instant and sorcery card in your hand has miracle {2}. (You may cast a card for its miracle cost when you draw it if it's the first card you drew this turn.)\nAt the beginning of each opponent's upkeep, you may discard a card. If you do, draw a card.",
         "power": "5",
         "toughness": "5"
+      }
+    ]
+  },
+  "623c1873-cd83-4a5f-b391-fd0d2bb89061": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Thunder Magic",
+        "typeLine": "Instant",
+        "oracleText": "Tiered (Choose one additional cost.)\n• Thunder — {0} — Thunder Magic deals 2 damage to target creature.\n• Thundara — {3} — Thunder Magic deals 4 damage to target creature.\n• Thundaga — {5}{R} — Thunder Magic deals 8 damage to target creature.",
+        "manaCost": "{R}"
       }
     ]
   },
@@ -5478,6 +5822,20 @@
         "manaCost": "{2}{W}",
         "typeLine": "Enchantment",
         "oracleText": "You don't lose the game for having 0 or less life.\nAs long as you have 0 or less life, all damage is dealt to you as though its source had infect. (Damage is dealt to you in the form of poison counters.)"
+      }
+    ]
+  },
+  "659bc01c-fa60-4d00-bdad-5bca1d2a978f": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Anafenza, Unyielding Lineage",
+        "typeLine": "Legendary Creature — Spirit Soldier",
+        "oracleText": "Flash\nFirst strike\nWhenever another nontoken creature you control dies, Anafenza endures 2. (Put two +1/+1 counters on it or create a 2/2 white Spirit creature token.)",
+        "manaCost": "{2}{W}",
+        "power": "2",
+        "toughness": "2"
       }
     ]
   },
@@ -5929,6 +6287,24 @@
       }
     ]
   },
+  "6dd7e861-7ae2-49e6-a9ab-8fd761939e22": {
+    "layout": "split",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Spring",
+        "typeLine": "Sorcery",
+        "oracleText": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
+        "manaCost": "{2}{G}"
+      },
+      {
+        "name": "Mind",
+        "typeLine": "Instant",
+        "oracleText": "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nDraw two cards.",
+        "manaCost": "{4}{U}{U}"
+      }
+    ]
+  },
   "6df6e834-1917-4bf4-b0b7-09834bf90fb2": {
     "layout": "normal",
     "rarity": "uncommon",
@@ -5977,6 +6353,18 @@
       }
     ]
   },
+  "6fd5e591-fae8-4128-a4d3-a848c8a8ffda": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Fist of Suns",
+        "typeLine": "Artifact",
+        "oracleText": "You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells you cast.",
+        "manaCost": "{3}"
+      }
+    ]
+  },
   "700ef9c8-698b-45f7-a1fd-dec74e553224": {
     "layout": "normal",
     "rarity": "mythic",
@@ -5991,6 +6379,31 @@
       }
     ]
   },
+  "70113003-be5e-406a-9aec-cb480468c36d": {
+    "layout": "transform",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Sephiroth, Fabled SOLDIER",
+        "typeLine": "Legendary Creature — Human Avatar Soldier",
+        "oracleText": "Whenever Sephiroth enters or attacks, you may sacrifice another creature. If you do, draw a card.\nWhenever another creature dies, target opponent loses 1 life and you gain 1 life. If this is the fourth time this ability has resolved this turn, transform Sephiroth.",
+        "manaCost": "{2}{B}",
+        "power": "3",
+        "toughness": "3"
+      },
+      {
+        "name": "Sephiroth, One-Winged Angel",
+        "typeLine": "Legendary Creature — Angel Nightmare Avatar",
+        "oracleText": "Flying\nSuper Nova — As this creature transforms into Sephiroth, One-Winged Angel, you get an emblem with \"Whenever a creature dies, target opponent loses 1 life and you gain 1 life.\"\nWhenever Sephiroth attacks, you may sacrifice any number of other creatures. If you do, draw that many cards.",
+        "manaCost": "",
+        "power": "5",
+        "toughness": "5",
+        "colorIndicator": [
+          "B"
+        ]
+      }
+    ]
+  },
   "704723f3-0490-4d96-930a-aacc6d19ba8d": {
     "layout": "normal",
     "rarity": "common",
@@ -6002,6 +6415,32 @@
         "oracleText": "{T}: Untap target creature.",
         "power": "2",
         "toughness": "1"
+      }
+    ]
+  },
+  "70773879-b773-4e81-99ca-8f4bba478962": {
+    "layout": "transform",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Ultimecia, Time Sorceress",
+        "typeLine": "Legendary Creature — Human Warlock",
+        "oracleText": "Whenever Ultimecia enters or attacks, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nAt the beginning of your end step, you may pay {4}{U}{U}{B}{B} and exile eight cards from your graveyard. If you do, transform Ultimecia.",
+        "manaCost": "{3}{U}{B}",
+        "power": "4",
+        "toughness": "5"
+      },
+      {
+        "name": "Ultimecia, Omnipotent",
+        "typeLine": "Legendary Creature — Nightmare Warlock",
+        "oracleText": "Menace (This creature can't be blocked except by two or more creatures.)\nTime Compression — When this creature transforms into Ultimecia, Omnipotent, take an extra turn after this one.",
+        "manaCost": "",
+        "power": "7",
+        "toughness": "7",
+        "colorIndicator": [
+          "B",
+          "U"
+        ]
       }
     ]
   },
@@ -6244,6 +6683,18 @@
         "oracleText": "Spells you cast from anywhere other than your hand cost {1} less to cast.\nWhenever Bilbo attacks, you may cast an artifact, instant, or sorcery spell from your graveyard. If an instant or sorcery spell cast this way would be put into your graveyard, exile it instead.",
         "power": "2",
         "toughness": "2"
+      }
+    ]
+  },
+  "72e8d67a-41e6-4074-bcbd-b54ead995237": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Pentad Prism",
+        "typeLine": "Artifact",
+        "oracleText": "Sunburst (This artifact enters with a charge counter on it for each color of mana spent to cast it.)\nRemove a charge counter from this artifact: Add one mana of any color.",
+        "manaCost": "{2}"
       }
     ]
   },
@@ -6639,6 +7090,31 @@
         "manaCost": "{3}",
         "typeLine": "Artifact",
         "oracleText": "Nonartifact spells you cast have improvise. (Your artifacts can help cast those spells. Each artifact you tap after you're done activating mana abilities pays for {1}.)"
+      }
+    ]
+  },
+  "78b86f23-650b-4347-917c-3ee8c6007e4e": {
+    "layout": "transform",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Elusive Tormentor",
+        "typeLine": "Creature — Vampire Wizard",
+        "oracleText": "{1}, Discard a card: Transform this creature.",
+        "manaCost": "{2}{B}{B}",
+        "power": "4",
+        "toughness": "4"
+      },
+      {
+        "name": "Insidious Mist",
+        "typeLine": "Creature — Elemental",
+        "oracleText": "Hexproof, indestructible\nThis creature can't block and can't be blocked.\nWhenever this creature attacks and isn't blocked, you may pay {2}{B}. If you do, transform it.",
+        "manaCost": "",
+        "power": "0",
+        "toughness": "1",
+        "colorIndicator": [
+          "U"
+        ]
       }
     ]
   },
@@ -7347,6 +7823,18 @@
       }
     ]
   },
+  "88b0bd3b-d832-4059-b0d9-04630917ae94": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Ice Magic",
+        "typeLine": "Instant",
+        "oracleText": "Tiered (Choose one additional cost.)\n• Blizzard — {0} — Return target creature to its owner's hand.\n• Blizzara — {2} — Target creature's owner puts it on their choice of the top or bottom of their library.\n• Blizzaga — {5}{U} — Target creature's owner shuffles it into their library.",
+        "manaCost": "{1}{U}"
+      }
+    ]
+  },
   "88cf4c1a-5863-45fc-b76d-7ad33b175b2b": {
     "layout": "normal",
     "rarity": "rare",
@@ -7655,6 +8143,25 @@
       }
     ]
   },
+  "8faa4330-07bb-4b65-810a-bbce29d3cd42": {
+    "layout": "transform",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Invasion of Alara",
+        "typeLine": "Battle — Siege",
+        "oracleText": "When this Siege enters, exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. You may cast one of those two cards without paying its mana cost. Put one of them into your hand. Then put the other cards exiled this way on the bottom of your library in a random order.",
+        "manaCost": "{W}{U}{B}{R}{G}",
+        "defense": "7"
+      },
+      {
+        "name": "Awaken the Maelstrom",
+        "typeLine": "Sorcery",
+        "oracleText": "Awaken the Maelstrom is all colors.\nTarget player draws two cards. You may put an artifact card from your hand onto the battlefield. Create a token that's a copy of a permanent you control. Distribute three +1/+1 counters among one, two, or three creatures you control. Destroy target permanent an opponent controls.",
+        "manaCost": ""
+      }
+    ]
+  },
   "905610cd-1461-4f5a-b9c8-19b193b9d513": {
     "layout": "normal",
     "rarity": "rare",
@@ -7839,6 +8346,19 @@
         "manaCost": "{W}",
         "typeLine": "Enchantment — Aura",
         "oracleText": "Enchant creature\nEnchanted creature gets +1/+2."
+      }
+    ]
+  },
+  "93723b12-db34-4047-885e-8606415b1553": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Ashiok, Dream Render",
+        "typeLine": "Legendary Planeswalker — Ashiok",
+        "oracleText": "Spells and abilities your opponents control can't cause their controller to search their library.\n−1: Target player mills four cards. Then exile each opponent's graveyard.",
+        "manaCost": "{1}{U/B}{U/B}",
+        "loyalty": "5"
       }
     ]
   },
@@ -8409,6 +8929,20 @@
       }
     ]
   },
+  "9da50130-3f83-4968-983c-7dcba257cf1b": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Basal Thrull",
+        "manaCost": "{B}{B}",
+        "typeLine": "Creature — Thrull",
+        "oracleText": "{T}, Sacrifice this creature: Add {B}{B}.",
+        "power": "1",
+        "toughness": "2"
+      }
+    ]
+  },
   "9da896e1-2256-425b-b801-1ae6f0470559": {
     "layout": "normal",
     "rarity": "mythic",
@@ -8597,6 +9131,28 @@
       }
     ]
   },
+  "a0e85762-e433-4a23-bbee-69daeebb5898": {
+    "layout": "modal_dfc",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Plargg, Dean of Chaos",
+        "typeLine": "Legendary Creature — Orc Shaman",
+        "oracleText": "{T}, Discard a card: Draw a card.\n{4}{R}, {T}: Reveal cards from the top of your library until you reveal a nonlegendary, nonland card with mana value 3 or less. You may cast that card without paying its mana cost. Put all revealed cards not cast this way on the bottom of your library in a random order.",
+        "manaCost": "{1}{R}",
+        "power": "2",
+        "toughness": "2"
+      },
+      {
+        "name": "Augusta, Dean of Order",
+        "typeLine": "Legendary Creature — Human Cleric",
+        "oracleText": "Other tapped creatures you control get +1/+0.\nOther untapped creatures you control get +0/+1.\nWhenever you attack, untap each creature you control, then tap any number of creatures you control.",
+        "manaCost": "{2}{W}",
+        "power": "1",
+        "toughness": "3"
+      }
+    ]
+  },
   "a177295e-3b58-4e46-a1cb-fc003a7a0848": {
     "layout": "normal",
     "rarity": "mythic",
@@ -8608,6 +9164,18 @@
         "oracleText": "At the beginning of each end step, if you gained 3 or more life this turn, draw a card.",
         "power": "2",
         "toughness": "3"
+      }
+    ]
+  },
+  "a188fe7e-68de-4c7c-806c-bfe8fc7b44bf": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Pithing Needle",
+        "typeLine": "Artifact",
+        "oracleText": "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+        "manaCost": "{1}"
       }
     ]
   },
@@ -8774,6 +9342,18 @@
         "manaCost": "",
         "typeLine": "Legendary Land",
         "oracleText": "{T}: Add {C}.\n{2}, {T}: Each player draws a card."
+      }
+    ]
+  },
+  "a468338f-635e-4206-89d6-72d723071d45": {
+    "layout": "token",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Food",
+        "typeLine": "Token Artifact — Food",
+        "oracleText": "{2}, {T}, Sacrifice this token: You gain 3 life.",
+        "manaCost": ""
       }
     ]
   },
@@ -8967,6 +9547,18 @@
       }
     ]
   },
+  "a754458d-55b5-44c2-98de-8bf26b82c1b1": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Chaotic Transformation",
+        "typeLine": "Sorcery",
+        "oracleText": "Exile up to one target artifact, up to one target creature, up to one target enchantment, up to one target planeswalker, and/or up to one target land. For each permanent exiled this way, its controller reveals cards from the top of their library until they reveal a card that shares a card type with it, puts that card onto the battlefield, then shuffles.",
+        "manaCost": "{5}{R}"
+      }
+    ]
+  },
   "a7da9ec5-f82f-4a6d-9737-06a1556e2dd6": {
     "layout": "normal",
     "rarity": "rare",
@@ -9094,6 +9686,20 @@
         "oracleText": "Flying, menace\nSpells you cast from your graveyard cost {2} less to cast.\nGoblin Formula — Each nonland card in your graveyard has mayhem. The mayhem cost is equal to its mana cost. (You may cast a card from your graveyard for its mayhem cost if you discarded it this turn. Timing rules still apply.)",
         "power": "3",
         "toughness": "3"
+      }
+    ]
+  },
+  "aa6cdcc7-f5ea-47bf-9448-1c63e36b18d1": {
+    "layout": "normal",
+    "rarity": "special",
+    "faces": [
+      {
+        "name": "Squire",
+        "typeLine": "Creature — Human Soldier",
+        "oracleText": "",
+        "manaCost": "{1}{W}",
+        "power": "1",
+        "toughness": "2"
       }
     ]
   },
@@ -9389,6 +9995,18 @@
       }
     ]
   },
+  "af1acf07-39e2-441e-a1e0-1db535535e2e": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "White Mage's Staff",
+        "typeLine": "Artifact — Equipment",
+        "oracleText": "Job select (When this Equipment enters, create a 1/1 colorless Hero creature token, then attach this to it.)\nEquipped creature gets +1/+1, has \"Whenever this creature attacks, you gain 1 life,\" and is a Cleric in addition to its other types.\nEquip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)",
+        "manaCost": "{1}{W}"
+      }
+    ]
+  },
   "af471455-6b9f-4c14-bb90-a74a44ecd247": {
     "layout": "normal",
     "rarity": "rare",
@@ -9559,6 +10177,28 @@
       }
     ]
   },
+  "b4872bac-5822-4c35-9b73-38c4e3ffa477": {
+    "layout": "transform",
+    "rarity": "mythic",
+    "faces": [
+      {
+        "name": "Avatar Aang",
+        "typeLine": "Legendary Creature — Human Avatar Ally",
+        "oracleText": "Flying, firebending 2\nWhenever you waterbend, earthbend, firebend, or airbend, draw a card. Then if you've done all four this turn, transform Avatar Aang.",
+        "manaCost": "{R}{G}{W}{U}",
+        "power": "4",
+        "toughness": "4"
+      },
+      {
+        "name": "Aang, Master of Elements",
+        "typeLine": "Legendary Creature — Avatar Ally",
+        "oracleText": "Flying\nSpells you cast cost {W}{U}{B}{R}{G} less to cast. (This can reduce generic costs.)\nAt the beginning of each upkeep, you may transform Aang, Master of Elements. If you do, you gain 4 life, draw four cards, put four +1/+1 counters on him, and he deals 4 damage to each opponent.",
+        "manaCost": "",
+        "power": "6",
+        "toughness": "6"
+      }
+    ]
+  },
   "b48a149c-aead-43b2-a99e-c964d6d28aa0": {
     "layout": "normal",
     "rarity": "rare",
@@ -9622,6 +10262,20 @@
         "oracleText": "Vigilance, deathtouch, haste\nQuesting Beast can't be blocked by creatures with power 2 or less.\nCombat damage that would be dealt by creatures you control can't be prevented.\nWhenever Questing Beast deals combat damage to an opponent, it deals that much damage to target planeswalker that player controls.",
         "power": "4",
         "toughness": "4"
+      }
+    ]
+  },
+  "b6ca7bd1-d72e-4260-8b52-997ee1377279": {
+    "layout": "token",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Servo",
+        "typeLine": "Token Artifact Creature — Servo",
+        "oracleText": "",
+        "manaCost": "",
+        "power": "1",
+        "toughness": "1"
       }
     ]
   },
@@ -9943,6 +10597,17 @@
       }
     ]
   },
+  "bf1341dd-41a3-49f6-87ec-63170dde4324": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Boseiju, Who Endures",
+        "typeLine": "Legendary Land",
+        "oracleText": "{T}: Add {G}.\nChannel — {1}{G}, Discard this card: Destroy target artifact, enchantment, or nonbasic land an opponent controls. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle. This ability costs {1} less to activate for each legendary creature you control."
+      }
+    ]
+  },
   "bf75a3d1-f184-4b48-a913-21caee1db084": {
     "layout": "normal",
     "rarity": "common",
@@ -10004,6 +10669,49 @@
         "oracleText": "Whenever you attack with one or more Gods and whenever a God dies, you get an experience counter.\nAt the beginning of your end step, put a number of +1/+1 counters on target creature equal to the number of experience counters you have.\nPartner—Father & son (You can have two commanders if both have this ability.)",
         "power": "4",
         "toughness": "4"
+      }
+    ]
+  },
+  "c0957e5e-c71b-439c-931c-9f55d2f76ace": {
+    "layout": "transform",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Fable of the Mirror-Breaker",
+        "typeLine": "Enchantment — Saga",
+        "oracleText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Create a 2/2 red Goblin Shaman creature token with \"Whenever this token attacks, create a Treasure token.\"\nII — You may discard up to two cards. If you do, draw that many cards.\nIII — Exile this Saga, then return it to the battlefield transformed under your control.",
+        "manaCost": "{2}{R}"
+      },
+      {
+        "name": "Reflection of Kiki-Jiki",
+        "typeLine": "Enchantment Creature — Goblin Shaman",
+        "oracleText": "{1}, {T}: Create a token that's a copy of another target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
+        "manaCost": "",
+        "power": "2",
+        "toughness": "2",
+        "colorIndicator": [
+          "R"
+        ]
+      }
+    ]
+  },
+  "c0abbed2-d213-47ef-8d6c-4a21efb9a55f": {
+    "layout": "adventure",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Fae of Wishes",
+        "typeLine": "Creature — Faerie Wizard",
+        "oracleText": "Flying\n{1}{U}, Discard two cards: Return this creature to its owner's hand.",
+        "manaCost": "{1}{U}",
+        "power": "1",
+        "toughness": "4"
+      },
+      {
+        "name": "Granted",
+        "typeLine": "Sorcery — Adventure",
+        "oracleText": "You may reveal a noncreature card you own from outside the game and put it into your hand.",
+        "manaCost": "{3}{U}"
       }
     ]
   },
@@ -10226,6 +10934,18 @@
         "oracleText": "Vigilance\nAt the beginning of your end step, exile target noncreature, nonland card from your graveyard. Create a 3/2 red and white Spirit creature token.\n{1}{R}{W}, {T}, Sacrifice a Spirit: Choose target card exiled with Quintorius. You may cast that card this turn without paying its mana cost. If that spell would be put into a graveyard, put it on the bottom of its owner's library instead.",
         "power": "3",
         "toughness": "5"
+      }
+    ]
+  },
+  "c4023e1f-26e3-4225-98d0-3d33f6654616": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Caustic Exhale",
+        "typeLine": "Instant",
+        "oracleText": "As an additional cost to cast this spell, behold a Dragon or pay {1}. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)\nTarget creature gets -3/-3 until end of turn.",
+        "manaCost": "{B}"
       }
     ]
   },
@@ -11137,6 +11857,18 @@
       }
     ]
   },
+  "d64687e4-ec37-4db2-9e60-4626c7a3b011": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Winternight Stories",
+        "typeLine": "Sorcery",
+        "oracleText": "Draw three cards. Then discard two cards unless you discard a creature card.\nHarmonize {4}{U} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+        "manaCost": "{2}{U}"
+      }
+    ]
+  },
   "d6911456-42cb-4b23-a560-dc98784530f5": {
     "layout": "normal",
     "rarity": "common",
@@ -11298,6 +12030,18 @@
         "manaCost": "{1}{W}",
         "typeLine": "Artifact",
         "oracleText": "When this artifact enters, exile target creature an opponent controls with mana value 3 or less until this artifact leaves the battlefield."
+      }
+    ]
+  },
+  "d91b3c6f-f8a1-4859-90ca-22cd79517552": {
+    "layout": "normal",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Minor Misstep",
+        "typeLine": "Instant",
+        "oracleText": "Counter target spell with mana value 1 or less.",
+        "manaCost": "{U}"
       }
     ]
   },
@@ -11517,6 +12261,20 @@
         "typeLine": "Legendary Creature — Human Knight",
         "oracleText": "Melee (Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)\nOther creatures you control have melee. (If a creature has multiple instances of melee, each triggers separately.)",
         "power": "4",
+        "toughness": "4"
+      }
+    ]
+  },
+  "de83b309-ac31-4a57-95e6-ccd3659e6c1f": {
+    "layout": "mutate",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Parcelbeast",
+        "typeLine": "Creature — Elemental Beast",
+        "oracleText": "Mutate {G}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\n{1}, {T}: Look at the top card of your library. If it's a land card, you may put it onto the battlefield. If you don't put the card onto the battlefield, put it into your hand.",
+        "manaCost": "{2}{G}{U}",
+        "power": "2",
         "toughness": "4"
       }
     ]
@@ -11864,6 +12622,20 @@
         "oracleText": "Vigilance\nGeist-Honored Monk's power and toughness are each equal to the number of creatures you control.\nWhen this creature enters, create two 1/1 white Spirit creature tokens with flying.",
         "power": "*",
         "toughness": "*"
+      }
+    ]
+  },
+  "e666bae7-dd51-4921-8b89-7e8d423caba0": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Gigantosaurus",
+        "typeLine": "Creature — Dinosaur",
+        "oracleText": "",
+        "manaCost": "{G}{G}{G}{G}{G}",
+        "power": "10",
+        "toughness": "10"
       }
     ]
   },
@@ -12432,6 +13204,17 @@
       }
     ]
   },
+  "f1750962-a87c-49f6-b731-02ae971ac6ea": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Hallowed Fountain",
+        "typeLine": "Land — Plains Island",
+        "oracleText": "({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped."
+      }
+    ]
+  },
   "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786": {
     "layout": "normal",
     "rarity": "rare",
@@ -12547,6 +13330,26 @@
         "manaCost": "",
         "typeLine": "Land",
         "oracleText": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle."
+      }
+    ]
+  },
+  "f3d48efa-910a-4872-a5b1-a353c5dbce99": {
+    "layout": "modal_dfc",
+    "rarity": "uncommon",
+    "faces": [
+      {
+        "name": "Pinnacle Monk",
+        "typeLine": "Creature — Djinn Monk",
+        "oracleText": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhen this creature enters, return target instant or sorcery card from your graveyard to your hand.",
+        "manaCost": "{3}{R}{R}",
+        "power": "2",
+        "toughness": "2"
+      },
+      {
+        "name": "Mystic Peak",
+        "typeLine": "Land",
+        "oracleText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
+        "manaCost": ""
       }
     ]
   },
@@ -12896,6 +13699,32 @@
       }
     ]
   },
+  "fb3f5097-0da0-458c-8508-60823567e2da": {
+    "layout": "normal",
+    "rarity": "rare",
+    "faces": [
+      {
+        "name": "Sunfall",
+        "typeLine": "Sorcery",
+        "oracleText": "Exile all creatures. Incubate X, where X is the number of creatures exiled this way. (Create an Incubator token with X +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)",
+        "manaCost": "{3}{W}{W}"
+      }
+    ]
+  },
+  "fb49c7d2-d750-4676-b90e-76e7fae70a25": {
+    "layout": "normal",
+    "rarity": "common",
+    "faces": [
+      {
+        "name": "Adorned Crocodile",
+        "typeLine": "Creature — Crocodile",
+        "oracleText": "When this creature dies, create a 2/2 black Zombie Druid creature token.\nRenew — {B}, Exile this card from your graveyard: Put a +1/+1 counter on target creature. Activate only as a sorcery.",
+        "manaCost": "{4}{B}",
+        "power": "5",
+        "toughness": "3"
+      }
+    ]
+  },
   "fb68c1ae-a129-4c17-81fa-be5da2c32ec5": {
     "layout": "normal",
     "rarity": "mythic",
@@ -13149,419 +13978,6 @@
         "manaCost": "{1}{B}{R}",
         "typeLine": "Enchantment",
         "oracleText": "All Goblins get +1/+1.\nAll Goblins are black and are Zombies in addition to their other creature types."
-      }
-    ]
-  },
-  "9da50130-3f83-4968-983c-7dcba257cf1b": {
-    "layout": "normal",
-    "rarity": "common",
-    "faces": [
-      {
-        "name": "Basal Thrull",
-        "manaCost": "{B}{B}",
-        "typeLine": "Creature — Thrull",
-        "oracleText": "{T}, Sacrifice this creature: Add {B}{B}.",
-        "power": "1",
-        "toughness": "2"
-      }
-    ]
-  },
-  "481c3bfe-2293-447d-aa03-3ea6ed9321aa": {
-    "layout": "normal",
-    "rarity": "common",
-    "faces": [
-      {
-        "name": "Ancestral Hot Dog Minotaur",
-        "manaCost": "",
-        "typeLine": "Stickers",
-        "oracleText": "{TK}{TK} — Afflict 2 (Whenever this creature becomes blocked, defending player loses 2 life.)\n{TK}{TK}{TK} — Flying\n{TK}{TK} — 1/4\n{TK}{TK}{TK}{TK}{TK} — 8/6"
-      }
-    ]
-  },
-  "555df32f-f8e9-49af-bc4a-1194ea325a97": {
-    "layout": "adventure",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Questing Druid",
-        "typeLine": "Creature — Human Druid",
-        "oracleText": "Whenever you cast a spell that's white, blue, black, or red, put a +1/+1 counter on this creature.",
-        "manaCost": "{1}{G}",
-        "power": "1",
-        "toughness": "1"
-      },
-      {
-        "name": "Seek the Beast",
-        "typeLine": "Instant — Adventure",
-        "oracleText": "Exile the top two cards of your library. Until your next end step, you may play those cards.",
-        "manaCost": "{1}{R}"
-      }
-    ]
-  },
-  "a0e85762-e433-4a23-bbee-69daeebb5898": {
-    "layout": "modal_dfc",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Plargg, Dean of Chaos",
-        "typeLine": "Legendary Creature — Orc Shaman",
-        "oracleText": "{T}, Discard a card: Draw a card.\n{4}{R}, {T}: Reveal cards from the top of your library until you reveal a nonlegendary, nonland card with mana value 3 or less. You may cast that card without paying its mana cost. Put all revealed cards not cast this way on the bottom of your library in a random order.",
-        "manaCost": "{1}{R}",
-        "power": "2",
-        "toughness": "2"
-      },
-      {
-        "name": "Augusta, Dean of Order",
-        "typeLine": "Legendary Creature — Human Cleric",
-        "oracleText": "Other tapped creatures you control get +1/+0.\nOther untapped creatures you control get +0/+1.\nWhenever you attack, untap each creature you control, then tap any number of creatures you control.",
-        "manaCost": "{2}{W}",
-        "power": "1",
-        "toughness": "3"
-      }
-    ]
-  },
-  "8faa4330-07bb-4b65-810a-bbce29d3cd42": {
-    "layout": "transform",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Invasion of Alara",
-        "typeLine": "Battle — Siege",
-        "oracleText": "When this Siege enters, exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. You may cast one of those two cards without paying its mana cost. Put one of them into your hand. Then put the other cards exiled this way on the bottom of your library in a random order.",
-        "manaCost": "{W}{U}{B}{R}{G}",
-        "defense": "7"
-      },
-      {
-        "name": "Awaken the Maelstrom",
-        "typeLine": "Sorcery",
-        "oracleText": "Awaken the Maelstrom is all colors.\nTarget player draws two cards. You may put an artifact card from your hand onto the battlefield. Create a token that's a copy of a permanent you control. Distribute three +1/+1 counters among one, two, or three creatures you control. Destroy target permanent an opponent controls.",
-        "manaCost": ""
-      }
-    ]
-  },
-  "54ca5904-9099-497a-9684-101656025487": {
-    "layout": "transform",
-    "rarity": "mythic",
-    "faces": [
-      {
-        "name": "Terra, Magical Adept",
-        "typeLine": "Legendary Creature — Human Wizard Warrior",
-        "oracleText": "When Terra enters, mill five cards. Put up to one enchantment card milled this way into your hand.\nTrance — {4}{R}{G}, {T}: Exile Terra, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.",
-        "manaCost": "{1}{R}{G}",
-        "power": "4",
-        "toughness": "2"
-      },
-      {
-        "name": "Esper Terra",
-        "typeLine": "Legendary Enchantment Creature — Saga Wizard",
-        "oracleText": "(As this Saga enters and after your draw step, add a lore counter.)\nI, II, III — Create a token that's a copy of target nonlegendary enchantment you control. It gains haste. If it's a Saga, put up to three lore counters on it. Sacrifice it at the beginning of your next end step.\nIV — Add {W}{W}, {U}{U}, {B}{B}, {R}{R}, and {G}{G}. Exile Esper Terra, then return it to the battlefield (front face up).\nFlying",
-        "manaCost": "",
-        "power": "6",
-        "toughness": "6",
-        "colorIndicator": [
-          "G",
-          "R"
-        ]
-      }
-    ]
-  },
-  "a468338f-635e-4206-89d6-72d723071d45": {
-    "layout": "token",
-    "rarity": "common",
-    "faces": [
-      {
-        "name": "Food",
-        "typeLine": "Token Artifact — Food",
-        "oracleText": "{2}, {T}, Sacrifice this token: You gain 3 life.",
-        "manaCost": ""
-      }
-    ]
-  },
-  "00c1788d-c52f-4839-9cd8-11fb86c418b6": {
-    "layout": "class",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Stormchaser's Talent",
-        "typeLine": "Enchantment — Class",
-        "oracleText": "(Gain the next level as a sorcery to add its ability.)\nWhen this Class enters, create a 1/1 blue and red Otter creature token with prowess.\n{3}{U}: Level 2\nWhen this Class becomes level 2, return target instant or sorcery card from your graveyard to your hand.\n{5}{U}: Level 3\nWhenever you cast an instant or sorcery spell, create a 1/1 blue and red Otter creature token with prowess.",
-        "manaCost": "{U}"
-      }
-    ]
-  },
-  "c0957e5e-c71b-439c-931c-9f55d2f76ace": {
-    "layout": "transform",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Fable of the Mirror-Breaker",
-        "typeLine": "Enchantment — Saga",
-        "oracleText": "(As this Saga enters and after your draw step, add a lore counter.)\nI — Create a 2/2 red Goblin Shaman creature token with \"Whenever this token attacks, create a Treasure token.\"\nII — You may discard up to two cards. If you do, draw that many cards.\nIII — Exile this Saga, then return it to the battlefield transformed under your control.",
-        "manaCost": "{2}{R}"
-      },
-      {
-        "name": "Reflection of Kiki-Jiki",
-        "typeLine": "Enchantment Creature — Goblin Shaman",
-        "oracleText": "{1}, {T}: Create a token that's a copy of another target nonlegendary creature you control, except it has haste. Sacrifice it at the beginning of the next end step.",
-        "manaCost": "",
-        "power": "2",
-        "toughness": "2",
-        "colorIndicator": [
-          "R"
-        ]
-      }
-    ]
-  },
-  "b6ca7bd1-d72e-4260-8b52-997ee1377279": {
-    "layout": "token",
-    "rarity": "common",
-    "faces": [
-      {
-        "name": "Servo",
-        "typeLine": "Token Artifact Creature — Servo",
-        "oracleText": "",
-        "manaCost": "",
-        "power": "1",
-        "toughness": "1"
-      }
-    ]
-  },
-  "5277a68e-1ceb-4b40-8e10-3d0564f5d7be": {
-    "layout": "normal",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Jace, Wielder of Mysteries",
-        "typeLine": "Legendary Planeswalker — Jace",
-        "oracleText": "If you would draw a card while your library has no cards in it, you win the game instead.\n+1: Target player mills two cards. Draw a card.\n−8: Draw seven cards. Then if your library has no cards in it, you win the game.",
-        "manaCost": "{1}{U}{U}{U}",
-        "loyalty": "4"
-      }
-    ]
-  },
-  "78b86f23-650b-4347-917c-3ee8c6007e4e": {
-    "layout": "transform",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Elusive Tormentor",
-        "typeLine": "Creature — Vampire Wizard",
-        "oracleText": "{1}, Discard a card: Transform this creature.",
-        "manaCost": "{2}{B}{B}",
-        "power": "4",
-        "toughness": "4"
-      },
-      {
-        "name": "Insidious Mist",
-        "typeLine": "Creature — Elemental",
-        "oracleText": "Hexproof, indestructible\nThis creature can't block and can't be blocked.\nWhenever this creature attacks and isn't blocked, you may pay {2}{B}. If you do, transform it.",
-        "manaCost": "",
-        "power": "0",
-        "toughness": "1",
-        "colorIndicator": [
-          "U"
-        ]
-      }
-    ]
-  },
-  "70773879-b773-4e81-99ca-8f4bba478962": {
-    "layout": "transform",
-    "rarity": "uncommon",
-    "faces": [
-      {
-        "name": "Ultimecia, Time Sorceress",
-        "typeLine": "Legendary Creature — Human Warlock",
-        "oracleText": "Whenever Ultimecia enters or attacks, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nAt the beginning of your end step, you may pay {4}{U}{U}{B}{B} and exile eight cards from your graveyard. If you do, transform Ultimecia.",
-        "manaCost": "{3}{U}{B}",
-        "power": "4",
-        "toughness": "5"
-      },
-      {
-        "name": "Ultimecia, Omnipotent",
-        "typeLine": "Legendary Creature — Nightmare Warlock",
-        "oracleText": "Menace (This creature can't be blocked except by two or more creatures.)\nTime Compression — When this creature transforms into Ultimecia, Omnipotent, take an extra turn after this one.",
-        "manaCost": "",
-        "power": "7",
-        "toughness": "7",
-        "colorIndicator": [
-          "B",
-          "U"
-        ]
-      }
-    ]
-  },
-  "de83b309-ac31-4a57-95e6-ccd3659e6c1f": {
-    "layout": "mutate",
-    "rarity": "uncommon",
-    "faces": [
-      {
-        "name": "Parcelbeast",
-        "typeLine": "Creature — Elemental Beast",
-        "oracleText": "Mutate {G}{U} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\n{1}, {T}: Look at the top card of your library. If it's a land card, you may put it onto the battlefield. If you don't put the card onto the battlefield, put it into your hand.",
-        "manaCost": "{2}{G}{U}",
-        "power": "2",
-        "toughness": "4"
-      }
-    ]
-  },
-  "6dd7e861-7ae2-49e6-a9ab-8fd761939e22": {
-    "layout": "split",
-    "rarity": "uncommon",
-    "faces": [
-      {
-        "name": "Spring",
-        "typeLine": "Sorcery",
-        "oracleText": "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle.",
-        "manaCost": "{2}{G}"
-      },
-      {
-        "name": "Mind",
-        "typeLine": "Instant",
-        "oracleText": "Aftermath (Cast this spell only from your graveyard. Then exile it.)\nDraw two cards.",
-        "manaCost": "{4}{U}{U}"
-      }
-    ]
-  },
-  "b4872bac-5822-4c35-9b73-38c4e3ffa477": {
-    "layout": "transform",
-    "rarity": "mythic",
-    "faces": [
-      {
-        "name": "Avatar Aang",
-        "typeLine": "Legendary Creature — Human Avatar Ally",
-        "oracleText": "Flying, firebending 2\nWhenever you waterbend, earthbend, firebend, or airbend, draw a card. Then if you've done all four this turn, transform Avatar Aang.",
-        "manaCost": "{R}{G}{W}{U}",
-        "power": "4",
-        "toughness": "4"
-      },
-      {
-        "name": "Aang, Master of Elements",
-        "typeLine": "Legendary Creature — Avatar Ally",
-        "oracleText": "Flying\nSpells you cast cost {W}{U}{B}{R}{G} less to cast. (This can reduce generic costs.)\nAt the beginning of each upkeep, you may transform Aang, Master of Elements. If you do, you gain 4 life, draw four cards, put four +1/+1 counters on him, and he deals 4 damage to each opponent.",
-        "manaCost": "",
-        "power": "6",
-        "toughness": "6"
-      }
-    ]
-  },
-  "c0abbed2-d213-47ef-8d6c-4a21efb9a55f": {
-    "layout": "adventure",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Fae of Wishes",
-        "typeLine": "Creature — Faerie Wizard",
-        "oracleText": "Flying\n{1}{U}, Discard two cards: Return this creature to its owner's hand.",
-        "manaCost": "{1}{U}",
-        "power": "1",
-        "toughness": "4"
-      },
-      {
-        "name": "Granted",
-        "typeLine": "Sorcery — Adventure",
-        "oracleText": "You may reveal a noncreature card you own from outside the game and put it into your hand.",
-        "manaCost": "{3}{U}"
-      }
-    ]
-  },
-  "1080c5b5-6651-4c6a-93e6-099fbe389e26": {
-    "layout": "adventure",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Murderous Rider",
-        "typeLine": "Creature — Zombie Knight",
-        "oracleText": "Lifelink\nWhen this creature dies, put it on the bottom of its owner's library.",
-        "manaCost": "{1}{B}{B}",
-        "power": "2",
-        "toughness": "3"
-      },
-      {
-        "name": "Swift End",
-        "typeLine": "Instant — Adventure",
-        "oracleText": "Destroy target creature or planeswalker. You lose 2 life. (Then exile this card. You may cast the creature later from exile.)",
-        "manaCost": "{1}{B}{B}"
-      }
-    ]
-  },
-  "5f143d87-35fb-40e3-94ae-f85cfff9adb5": {
-    "layout": "modal_dfc",
-    "rarity": "mythic",
-    "faces": [
-      {
-        "name": "Gwen Stacy",
-        "typeLine": "Legendary Creature — Human Performer Hero",
-        "oracleText": "When Gwen Stacy enters, exile the top card of your library. You may play that card for as long as you control this creature.\n{2}{U}{R}{W}: Transform Gwen Stacy. Activate only as a sorcery.",
-        "manaCost": "{1}{R}",
-        "power": "2",
-        "toughness": "1"
-      },
-      {
-        "name": "Ghost-Spider",
-        "typeLine": "Legendary Creature — Spider Human Hero",
-        "oracleText": "Flying, vigilance, haste\nWhenever you play a land from exile or cast a spell from exile, put a +1/+1 counter on Ghost-Spider.\nRemove two counters from Ghost-Spider: Exile the top card of your library. You may play that card this turn.",
-        "manaCost": "{2}{U}{R}{W}",
-        "power": "4",
-        "toughness": "4"
-      }
-    ]
-  },
-  "70113003-be5e-406a-9aec-cb480468c36d": {
-    "layout": "transform",
-    "rarity": "mythic",
-    "faces": [
-      {
-        "name": "Sephiroth, Fabled SOLDIER",
-        "typeLine": "Legendary Creature — Human Avatar Soldier",
-        "oracleText": "Whenever Sephiroth enters or attacks, you may sacrifice another creature. If you do, draw a card.\nWhenever another creature dies, target opponent loses 1 life and you gain 1 life. If this is the fourth time this ability has resolved this turn, transform Sephiroth.",
-        "manaCost": "{2}{B}",
-        "power": "3",
-        "toughness": "3"
-      },
-      {
-        "name": "Sephiroth, One-Winged Angel",
-        "typeLine": "Legendary Creature — Angel Nightmare Avatar",
-        "oracleText": "Flying\nSuper Nova — As this creature transforms into Sephiroth, One-Winged Angel, you get an emblem with \"Whenever a creature dies, target opponent loses 1 life and you gain 1 life.\"\nWhenever Sephiroth attacks, you may sacrifice any number of other creatures. If you do, draw that many cards.",
-        "manaCost": "",
-        "power": "5",
-        "toughness": "5",
-        "colorIndicator": [
-          "B"
-        ]
-      }
-    ]
-  },
-  "3dfb0c0a-b68f-43b9-8475-28d0192fc4ed": {
-    "layout": "mutate",
-    "rarity": "rare",
-    "faces": [
-      {
-        "name": "Gemrazer",
-        "typeLine": "Creature — Beast",
-        "oracleText": "Mutate {1}{G}{G} (If you cast this spell for its mutate cost, put it over or under target non-Human creature you own. They mutate into the creature on top plus all abilities from under it.)\nReach, trample\nWhenever this creature mutates, destroy target artifact or enchantment an opponent controls.",
-        "manaCost": "{3}{G}",
-        "power": "4",
-        "toughness": "4"
-      }
-    ]
-  },
-  "f3d48efa-910a-4872-a5b1-a353c5dbce99": {
-    "layout": "modal_dfc",
-    "rarity": "uncommon",
-    "faces": [
-      {
-        "name": "Pinnacle Monk",
-        "typeLine": "Creature — Djinn Monk",
-        "oracleText": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nWhen this creature enters, return target instant or sorcery card from your graveyard to your hand.",
-        "manaCost": "{3}{R}{R}",
-        "power": "2",
-        "toughness": "2"
-      },
-      {
-        "name": "Mystic Peak",
-        "typeLine": "Land",
-        "oracleText": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {R}.",
-        "manaCost": ""
       }
     ]
   }

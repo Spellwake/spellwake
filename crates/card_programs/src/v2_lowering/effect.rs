@@ -13560,6 +13560,8 @@ pub(crate) struct CtxFlowSnapshot {
     has_object_target: bool,
     has_spell_target: bool,
     last_moved_binding: Option<BindingId>,
+    last_exiled_pool_binding: Option<BindingId>,
+    all_exiled_bindings: Vec<BindingId>,
     last_unchosen_binding: Option<BindingId>,
     last_succeeded_binding: Option<BindingId>,
     self_antecedent: bool,
@@ -13581,6 +13583,8 @@ impl CtxFlowSnapshot {
             has_object_target: ctx.has_object_target,
             has_spell_target: ctx.has_spell_target,
             last_moved_binding: ctx.last_moved_binding,
+            last_exiled_pool_binding: ctx.last_exiled_pool_binding,
+            all_exiled_bindings: ctx.all_exiled_bindings.clone(),
             last_unchosen_binding: ctx.last_unchosen_binding,
             last_succeeded_binding: ctx.last_succeeded_binding,
             self_antecedent: ctx.self_antecedent,
@@ -13601,6 +13605,8 @@ impl CtxFlowSnapshot {
         ctx.has_object_target = self.has_object_target;
         ctx.has_spell_target = self.has_spell_target;
         ctx.last_moved_binding = self.last_moved_binding;
+        ctx.last_exiled_pool_binding = self.last_exiled_pool_binding;
+        ctx.all_exiled_bindings = self.all_exiled_bindings.clone();
         ctx.last_unchosen_binding = self.last_unchosen_binding;
         ctx.last_succeeded_binding = self.last_succeeded_binding;
         ctx.self_antecedent = self.self_antecedent;
@@ -29405,24 +29411,28 @@ fn lower_for_each(
                     }
                 }
             } else {
-                register_filter_player_targets(obj_filter, acc, ctx)?;
+                let mut cleaned_for_each = obj_filter.clone();
+                cleaned_for_each
+                    .predicates
+                    .retain(|p| !matches!(p, v2::FilterPredicate::AmongPriorCards));
+                register_filter_player_targets(&cleaned_for_each, acc, ctx)?;
                 let clear_in_place_moved =
                     ctx.last_moved_binding.is_some_and(|slot| {
                         binding_origin_is_in_place_mutation(&acc.instructions, slot)
-                    }) && zone_op::filter_has_attached_to_anaphora(obj_filter, false);
+                    }) && zone_op::filter_has_attached_to_anaphora(&cleaned_for_each, false);
                 let prev_moved = ctx.last_moved_binding;
                 if clear_in_place_moved {
                     ctx.last_moved_binding = None;
                 }
-                let ef_res = filter::lower_object_filter(obj_filter, ctx);
+                let ef_res = filter::lower_object_filter(&cleaned_for_each, ctx);
                 if clear_in_place_moved {
                     ctx.last_moved_binding = prev_moved;
                 }
                 let ef = ef_res?;
-                let zone = if obj_filter.zones.is_empty() {
+                let zone = if cleaned_for_each.zones.is_empty() {
                     QueryZone::Battlefield
-                } else if obj_filter.zones.len() == 1 {
-                    atoms::lower_zone_ref(obj_filter.zones[0], acc, ctx)?
+                } else if cleaned_for_each.zones.len() == 1 {
+                    atoms::lower_zone_ref(cleaned_for_each.zones[0], acc, ctx)?
                 } else {
                     return Err(LoweringError::Unsupported("v2:for-each-multi-zone"));
                 };
@@ -44438,6 +44448,13 @@ fn lower_for_each_color_among(
                         subject: v2::SubjectRef::Each(_),
                         ..
                     } => v2::SubjectRef::Each(cf),
+                    v2::Effect::MutateObject {
+                        subject: v2::SubjectRef::Counted { count, .. },
+                        ..
+                    } => v2::SubjectRef::Counted {
+                        filter: cf,
+                        count: count.clone(),
+                    },
                     _ => v2::SubjectRef::Group(cf),
                 };
                 let step = v2::Effect::MutateObject {

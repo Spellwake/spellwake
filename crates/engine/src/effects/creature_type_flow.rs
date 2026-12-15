@@ -3261,6 +3261,44 @@ impl EffectWindow {
                     }
                     Err(EffectError::InconsistentProgram)
                 }
+                (ValueObjectRef::ReturnedCostObject, stat) => {
+                    let snap = self
+                        .window
+                        .resolving()
+                        .and_then(|e| e.cast_summary().returned_cost_lki.as_deref())
+                        .or_else(|| {
+                            explicit_source
+                                .or_else(|| {
+                                    self.window
+                                        .resolving()
+                                        .and_then(|e| self.entry_source_object(Some(e)))
+                                })
+                                .and_then(|sid| self.characteristics.cast_summaries.get(&sid))
+                                .and_then(|s| s.returned_cost_lki.as_deref())
+                        });
+                    let Some(snap) = snap else {
+                        return Ok(0.into());
+                    };
+                    let val = match stat {
+                        ObjectStatKind::ManaValue => snap.mana_value.clone(),
+                        ObjectStatKind::Power | ObjectStatKind::BasePower => {
+                            snap.power.clone().unwrap_or_else(|| 0.into())
+                        }
+                        ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => {
+                            snap.toughness.clone().unwrap_or_else(|| 0.into())
+                        }
+                        ObjectStatKind::ColorCount => {
+                            RulesInteger::from(i64::from(snap.colors.bits().count_ones()))
+                        }
+                        ObjectStatKind::Loyalty => snap
+                            .counters
+                            .get(&CounterKind::Loyalty)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()),
+                        _ => 0.into(),
+                    };
+                    Ok(val)
+                }
                 (ValueObjectRef::ExiledCostCreature, ObjectStatKind::Power) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;
                     let Some(StackPayload::Instructions(payload)) = self.payloads.get(&entry)

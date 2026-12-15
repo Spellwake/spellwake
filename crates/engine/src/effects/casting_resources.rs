@@ -477,10 +477,17 @@ impl EffectWindow {
                         spell.printed_text.cast_reductions.iter().any(|r| {
                             matches!(r, crate::program::CastReduction::TapCreatures { .. })
                         });
+                    let has_harmonize = matches!(
+                        spell.printed_text.conditional_cost,
+                        Some(crate::program::ConditionalCastCost::Harmonize(_))
+                    ) || spell
+                        .has_keyword(KeywordAbility::HarmonizeEqualToManaCost);
                     if (!spell.printed_text.tap_creatures_cast_cost
                         && spell.printed_text.teamwork.is_none()
-                        && !has_tap_reduction)
+                        && !has_tap_reduction
+                        && !has_harmonize)
                         || !untapped
+                        || subject.cant_become_tapped_except_attacking
                         || !subject.is_creature()
                     {
                         return Err(EffectError::InvalidCastResource);

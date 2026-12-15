@@ -1,0 +1,1305 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/release-notes-spm-tmt-msh-fra-trk-recent-mechanics",
+  "title": "2025-2026 Release Notes: Web-Slinging, Sneak, Disappear, Teamwork, Empower Jace, Beam Me Up, Strange New Worlds, and Federation",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "509.1",
+        "summary": "During the declare blockers step after blockers are declared, unblocked attackers can be returned to pay Sneak alternative costs."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost starts with alternative cost (Web-slinging, Sneak, Beam me up) and applies Trinisphere last."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Returning a tapped creature for Web-slinging, returning an unblocked attacker for Sneak, or tapping creatures for Teamwork are paid as casting costs before opponents can respond."
+      },
+      {
+        "rule": "603.4",
+        "summary": "Disappear abilities use an intervening-if clause checking whether a permanent left the battlefield under your control this turn."
+      },
+      {
+        "rule": "702.188a",
+        "summary": "Web-slinging is an alternative cost paid with mana and returning a tapped creature you control to its owner's hand."
+      },
+      {
+        "rule": "702.190a",
+        "summary": "Sneak is an alternative cost castable during the declare blockers step by returning an unblocked attacker you control to hand; permanent spells cast via Sneak enter tapped and attacking."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from official 2025-2026 Spider-Man, TMNT, Marvel Super Heroes, Reality Fracture, and Star Trek Release Notes verified against Comprehensive Rules (2026-09-25).",
+    "scope_notes": "Covers Web-slinging tapped-creature cost payment and Scarlet Spider X counters; Sneak declare-blockers timing, sorcery Sneak casting, Turncoat Kunoichi permanent-vs-temporary exile, and counterability; Disappear intervening-if; Teamwork total-power tapping cost; Empower Jace token creation and loyalty stacking; and Star Trek Beam me up, Strange new worlds, and Federation."
+  },
+  "required_capabilities": [
+    "casting.web-slinging-tapped-bounce-and-mv-counters",
+    "casting.sneak-declare-blockers-timing-and-paid-condition",
+    "triggers.disappear-intervening-if-permanent-left",
+    "casting.teamwork-total-power-tap-upgrade",
+    "tokens.empower-jace-planeswalker-loyalty",
+    "mechanics.beam-me-up-strange-new-worlds-and-federation"
+  ],
+  "cards": {
+    "scarlet_spider": {
+      "name": "Scarlet Spider, Ben Reilly",
+      "oracle_id": "13ab2f3f-f65e-42b5-b743-39b30a4c4751",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Legendary Creature — Spider Human Hero",
+      "oracle_text": "Web-slinging {R}{G} (You may cast this spell for {R}{G} if you also return a tapped creature you control to its owner's hand.)\nTrample\nSensational Save — If Scarlet Spider was cast using web-slinging, he enters with X +1/+1 counters on him, where X is the mana value of the returned creature.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "turncoat_kunoichi": {
+      "name": "Turncoat Kunoichi",
+      "oracle_id": "0f35cf85-6783-4d69-b5e6-a81f7c1f21e7",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Mutant Ninja Fox",
+      "oracle_text": "Sneak {2}{W}{B} (You may cast this spell for {2}{W}{B} if you also return an unblocked attacker you control to hand during the declare blockers step. It enters tapped and attacking.)\nWhen this creature enters, choose target creature an opponent controls. Exile that creature until this creature leaves the battlefield. If this creature's sneak cost was paid, instead exile the chosen creature.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "donatellos_technique": {
+      "name": "Donatello's Technique",
+      "oracle_id": "194284f7-cf92-4d9f-a8ce-e4dc3505ab7a",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Sneak {U} (You may cast this spell for {U} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nDraw two cards."
+    },
+    "raging_goblin": {
+      "name": "Raging Goblin",
+      "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goblin Berserker",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "foot_mystic": {
+      "name": "Foot Mystic",
+      "oracle_id": "2043fbde-48c4-4a77-8911-8991d77de1eb",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Human Ninja Warlock",
+      "oracle_text": "Lifelink\nDisappear — When this creature enters, if a permanent left the battlefield under your control this turn, create a 1/1 black Ninja creature token.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "repulsor_blast": {
+      "name": "Repulsor Blast",
+      "oracle_id": "150f920c-c942-4feb-824f-79dd9b531687",
+      "mana_cost": "{3}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Teamwork 2 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 2 or more.)\nRepulsor Blast deals 5 damage to target creature. If this spell was cast using teamwork, it also deals 2 damage to that creature's controller."
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "proteges_awakening": {
+      "name": "Protege's Awakening",
+      "oracle_id": "07617648-6490-4719-acec-7705671f7e01",
+      "mana_cost": "{3}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Empower Jace 6. (Put six loyalty counters on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[−1]: Surveil 1\" and \"[−3]: Draw a card.\")\nDraw a card."
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "energize": {
+      "name": "Energize",
+      "oracle_id": "275257ea-3c72-4ca9-b2fc-e50efa071bdb",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target creature an opponent controls to its owner's hand.\nBeam me up {3}{U} (You may cast this card from your graveyard for {3}{U} if you also return a creature you control to its owner's hand. Then exile this spell.)"
+    },
+    "christine_chapel": {
+      "name": "Christine Chapel, Combat Medic",
+      "oracle_id": "330e8a18-d224-4416-b59d-02b749c3a674",
+      "mana_cost": "{3}{G}",
+      "type_line": "Legendary Creature — Human Doctor",
+      "oracle_text": "Strange new worlds — When Christine Chapel enters, you gain life equal to the number of differently named lands you control.\nWhenever you gain life, put two +1/+1 counters on Christine Chapel.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "saavik": {
+      "name": "Saavik, Stoic Student",
+      "oracle_id": "53aaa919-d08f-4b76-8583-bc2d4635f991",
+      "mana_cost": "{4}{W}",
+      "type_line": "Legendary Creature — Vulcan Advisor",
+      "oracle_text": "Flash\nFederation — When Saavik enters, she deals X damage to target attacking or blocking creature an opponent controls, where X is the number of creature types among non-Borg creatures you control.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "assault_drone": {
+      "name": "Assault Drone",
+      "oracle_id": "18832d7a-9a1f-45f1-a0f9-8e768a36af07",
+      "mana_cost": "{3}{B}",
+      "type_line": "Artifact Creature — Borg",
+      "oracle_text": "Artifact creatures you control get +1/+0.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "shivan_dragon": {
+      "name": "Shivan Dragon",
+      "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)\n{R}: This creature gets +1/+0 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    }
+  },
+  "cases": [
+    {
+      "id": "web-slinging-scarlet-spider-returns-tapped-hill-giant-and-enters-with-four-counters",
+      "name": "Scarlet Spider cast via Web-slinging returns tapped Hill Giant (MV 4) as a cost and enters with four +1/+1 counters (8/7)",
+      "summary": "Under CR 702.188a and CR 601.2h, casting Scarlet Spider, Ben Reilly for its Web-slinging {R}{G} cost returns a tapped Hill Giant (mana value 4) to hand as part of paying costs, and Scarlet Spider enters with four +1/+1 counters (becoming an 8/7).",
+      "rules": [
+        "601.2h",
+        "702.188a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "scarlet",
+            "card": "scarlet_spider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giant",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "scarlet",
+            "alternative_cost": "web-slinging",
+            "web_slinging_return": "giant",
+            "description": "Player A casts Scarlet Spider via Web-slinging {R}{G}, returning tapped Hill Giant to hand."
+          },
+          "checkpoint": {
+            "id": "giant-returned-before-resolution",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "giant",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "scarlet"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Scarlet Spider resolves with four +1/+1 counters."
+          },
+          "checkpoint": {
+            "id": "scarlet-spider-is-8-7",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "scarlet",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "scarlet",
+                "counter": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "scarlet",
+                "power": 8,
+                "toughness": 7
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sneak-turncoat-kunoichi-permanent-exile-even-after-destruction",
+      "name": "Turncoat Kunoichi cast via Sneak enters tapped and attacking and permanently exiles opponent's creature even after Kunoichi dies",
+      "summary": "Under CR 702.190a, returning an unblocked attacker during the declare blockers step casts Turncoat Kunoichi via Sneak {2}{W}{B}. It enters tapped and attacking, its ETB trigger permanently exiles opponent's Grizzly Bears (instead of 'until leaves'), so destroying Turncoat Kunoichi with Murder leaves Grizzly Bears in exile.",
+      "rules": [
+        "509.1",
+        "702.190a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 3,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "goblin",
+            "card": "raging_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "kunoichi",
+            "card": "turncoat_kunoichi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "object": "goblin",
+                "defender": "B"
+              }
+            ],
+            "description": "Player A attacks Player B with Raging Goblin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "Player B declares no blockers; Raging Goblin is unblocked."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "kunoichi",
+            "alternative_cost": "sneak",
+            "sneak_return": "goblin",
+            "description": "Player A casts Turncoat Kunoichi via Sneak {2}{W}{B}, returning unblocked Raging Goblin to hand."
+          },
+          "checkpoint": {
+            "id": "goblin-bounced-kunoichi-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "kunoichi"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "target": "bears",
+            "description": "Turncoat Kunoichi enters tapped and attacking; ETB trigger targets and permanently exiles Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "kunoichi-attacking-bears-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kunoichi",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "kunoichi",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "kunoichi",
+            "description": "Player B casts Murder targeting Turncoat Kunoichi."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Murder resolves, destroying Kunoichi; Bears stays exiled permanently."
+          },
+          "checkpoint": {
+            "id": "bears-remains-exiled-permanently",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "kunoichi",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "disappear-intervening-if-tracks-own-permanent-leaving-battlefield",
+      "name": "Foot Mystic's Disappear ETB creates a 1/1 Ninja token after Player A's creature leaves the battlefield this turn",
+      "summary": "Under CR 603.4, Foot Mystic's Disappear trigger checks whether a permanent left the battlefield under its controller's control this turn. Bouncing Player A's Grizzly Bears with Unsummon satisfies the condition before Foot Mystic enters, creating a 1/1 black Ninja creature token.",
+      "rules": [
+        "603.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mystic",
+            "card": "foot_mystic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "unsummon",
+            "target": "bears",
+            "description": "Player A bounces own Grizzly Bears with Unsummon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Unsummon resolves, returning Bears to hand."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mystic",
+            "description": "Player A casts Foot Mystic."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Foot Mystic enters and Disappear creates a 1/1 Ninja token."
+          },
+          "checkpoint": {
+            "id": "disappear-created-ninja-token",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mystic",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "teamwork-tapping-two-1-1s-satisfies-teamwork-2-on-repulsor-blast",
+      "name": "Repulsor Blast paid with Teamwork 2 by tapping two 1/1 creatures deals 5 to target creature and 2 to its controller",
+      "summary": "Teamwork 2 allows tapping any number of creatures with total power 2 or more as an additional casting cost. Tapping two 1/1 Llanowar Elves satisfies Teamwork 2 on Repulsor Blast, causing it to deal 5 damage to opponent's Hill Giant and 2 damage to Player B.",
+      "rules": [
+        "601.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blast",
+            "card": "repulsor_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "elf_1",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elf_2",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blast",
+            "target": "giant",
+            "teamwork_tap": [
+              "elf_1",
+              "elf_2"
+            ],
+            "description": "Player A casts Repulsor Blast targeting Hill Giant and tapping both 1/1 Llanowar Elves for Teamwork 2."
+          },
+          "checkpoint": {
+            "id": "elves-tapped-as-teamwork-cost",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "elf_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elf_2",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Repulsor Blast resolves dealing 5 to Hill Giant and 2 to Player B."
+          },
+          "checkpoint": {
+            "id": "repulsor-blast-dealt-bonus-player-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "giant",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "strange-new-worlds-counts-differently-named-lands-not-total-lands",
+      "name": "Christine Chapel counts differently named lands (two Islands + one Forest = 2 life and two +1/+1 counters)",
+      "summary": "Christine Chapel's Strange new worlds ETB gains life equal to the number of differently named lands controlled (two Islands and one Forest = 2 differently named lands, not 3), which then triggers her life-gain ability to put two +1/+1 counters on her (making her 4/4).",
+      "rules": [
+        "608.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "chapel",
+            "card": "christine_chapel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chapel",
+            "description": "Player A casts Christine Chapel, Combat Medic."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Christine Chapel enters, gains 2 life, and triggers +2/+2 counters."
+          },
+          "checkpoint": {
+            "id": "chapel-gained-2-life-and-grew",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              },
+              {
+                "kind": "object-counters",
+                "object": "chapel",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "chapel",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "federation-counts-distinct-creature-types-excluding-borg",
+      "name": "Saavik's Federation ETB counts creature types among non-Borg creatures (Vulcan + Advisor + Elf + Druid = 4, excluding Borg)",
+      "summary": "Saavik, Stoic Student (Vulcan Advisor) entering alongside Llanowar Elves (Elf Druid) and Assault Drone (Borg) counts 4 distinct creature types among non-Borg creatures (Vulcan, Advisor, Elf, Druid — excluding Borg), dealing 4 damage to an attacking 5/5 Shivan Dragon (leaving it alive with 4 marked damage, not lethal 5).",
+      "rules": [
+        "608.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 5
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "dragon",
+            "card": "shivan_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "saavik",
+            "card": "saavik",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "elf",
+            "card": "llanowar_elves",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "borg",
+            "card": "assault_drone",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "object": "dragon",
+                "defender": "B"
+              }
+            ],
+            "description": "Player A attacks Player B with 5/5 Shivan Dragon."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "saavik",
+            "description": "Player B flashes in Saavik, Stoic Student."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "target": "dragon",
+            "description": "Saavik enters and deals 4 damage (Vulcan, Advisor, Elf, Druid; Borg excluded) to Shivan Dragon."
+          },
+          "checkpoint": {
+            "id": "saavik-dealt-4-excluding-borg",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "dragon",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "dragon",
+                "damage": 4
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "sneak-sorcery-during-declare-blockers-and-counterspell-keeps-bounced-attacker",
+      "name": "Donatello's Technique (Sorcery with Sneak {U}) is castable during declare blockers, and Counterspell counters it while the returned attacker stays in hand",
+      "summary": "Under CR 702.190a, Sneak permits casting a Sorcery spell during the declare blockers step by returning an unblocked attacker to hand. Unlike Ninjutsu (an activated ability), Sneak casts a spell on the stack so Counterspell can counter it while the returned attacker remains in hand.",
+      "rules": [
+        "509.1",
+        "601.2h",
+        "702.190a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "goblin",
+            "card": "raging_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tech",
+            "card": "donatellos_technique",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              {
+                "object": "goblin",
+                "defender": "B"
+              }
+            ],
+            "description": "Player A attacks Player B with Raging Goblin."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blockers": [],
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tech",
+            "alternative_cost": "sneak",
+            "sneak_return": "goblin",
+            "description": "Player A casts Donatello's Technique (Sorcery) during declare blockers via Sneak {U}, returning Raging Goblin."
+          },
+          "checkpoint": {
+            "id": "sorcery-sneak-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "tech"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "tech",
+            "description": "Player B casts Counterspell targeting Donatello's Technique."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Counterspell counters Donatello's Technique; Raging Goblin stays in hand and no cards are drawn."
+          },
+          "checkpoint": {
+            "id": "sneak-sorcery-countered-goblin-in-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tech",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib1",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "empower-jace-creates-token-and-second-cast-stacks-loyalty-without-new-token",
+      "name": "Protege's Awakening Empower Jace 6 creates a Jace planeswalker token, and a second cast adds loyalty without creating a second token",
+      "summary": "Empower Jace 6 creates a blue Jace planeswalker token with 6 loyalty counters if you don't control one; casting a second Empower Jace 6 puts 6 additional loyalty counters on the existing Jace token (12 total) without creating a second Jace token.",
+      "rules": [
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "awake_1",
+            "card": "proteges_awakening",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "awake_2",
+            "card": "proteges_awakening",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "awake_1",
+            "description": "Player A casts first Protege's Awakening."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "First Protege's Awakening creates Jace token with 6 loyalty and draws a card."
+          },
+          "checkpoint": {
+            "id": "one-jace-token-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib1",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "awake_2",
+            "description": "Player A casts second Protege's Awakening."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Second Protege's Awakening adds 6 loyalty to the existing Jace token (still only 1 token) and draws a card."
+          },
+          "checkpoint": {
+            "id": "still-one-jace-token-after-second-empower",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "beam-me-up-energize-casts-from-graveyard-bouncing-own-creature-and-exiles",
+      "name": "Energize cast from graveyard via Beam me up {3}{U} returns own creature as cost, bounces opponent's creature, and exiles itself",
+      "summary": "Casting Energize from the graveyard using its Beam me up {3}{U} alternative cost returns a creature Player A controls to hand as a casting cost, bounces opponent's Grizzly Bears on resolution, and exiles Energize instead of returning it to the graveyard.",
+      "rules": [
+        "601.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "energize",
+            "card": "energize",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "my_elf",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "energize",
+            "alternative_cost": "beam-me-up",
+            "bounce": "my_elf",
+            "target": "opp_bears",
+            "description": "Player A casts Energize from graveyard via Beam me up {3}{U}, returning Llanowar Elves to hand and targeting opponent's Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "own-elf-returned-as-cost",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "my_elf",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "energize"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Energize bounces opponent's Grizzly Bears and exiles itself."
+          },
+          "checkpoint": {
+            "id": "opp-bears-bounced-and-energize-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "energize",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

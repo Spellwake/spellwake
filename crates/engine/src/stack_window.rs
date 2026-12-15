@@ -113,6 +113,7 @@ pub struct StackEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExileCast {
     Flashback,
+    Harmonize,
     JumpStart,
     Aftermath,
     IfGraveyard,
@@ -2755,6 +2756,8 @@ impl StackWindow {
         entry.cast_summary.additional_cost_paid = original_entry.cast_summary.additional_cost_paid;
         entry.cast_summary.static_entering_counters =
             original_entry.cast_summary.static_entering_counters.clone();
+        entry.cast_summary.returned_cost_lki =
+            original_entry.cast_summary.returned_cost_lki.clone();
         entry.cast_summary.squad_count = original_entry.cast_summary.squad_count;
         entry.targets = original_entry.targets.clone();
         let entry_id = entry.id;
@@ -3422,6 +3425,19 @@ impl StackWindow {
         entry.cast_summary.static_entering_counters = counters;
         Ok(())
     }
+    pub(crate) fn set_returned_cost_lki(
+        &mut self,
+        id: StackEntryId,
+        snap: crate::toolbox::ObjectSnapshot,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.returned_cost_lki = Some(Box::new(snap));
+        Ok(())
+    }
     pub(crate) fn mark_evidence_collected(
         &mut self,
         id: StackEntryId,
@@ -3603,6 +3619,7 @@ impl StackWindow {
         entry.cast_summary.additional_cost_paid = source.cast_summary.additional_cost_paid;
         entry.cast_summary.static_entering_counters =
             source.cast_summary.static_entering_counters.clone();
+        entry.cast_summary.returned_cost_lki = source.cast_summary.returned_cost_lki.clone();
         entry.cast_summary.squad_count = source.cast_summary.squad_count;
         entry.buyback = buyback;
         entry.kicked = kicked;

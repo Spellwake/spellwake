@@ -4142,6 +4142,51 @@ impl EffectWindow {
         if web.next().is_some() {
             return Err(EffectError::InvalidCastResource);
         }
+        let harmonize_paid = payment.use_alternative
+            && !via_flashback
+            && !via_granted_escape
+            && (matches!(
+                current_spell.printed_text.conditional_cost,
+                Some(crate::program::ConditionalCastCost::Harmonize(_))
+            ) || (from_graveyard
+                && current_spell.has_keyword(KeywordAbility::HarmonizeEqualToManaCost)));
+        let harmonize_power_discount: RulesInteger = if harmonize_paid {
+            let mut harmonize_taps = payment.objects.iter().filter_map(|resource| {
+                if let CastResource::TapCreatureForSpell(id) = resource {
+                    Some(*id)
+                } else {
+                    None
+                }
+            });
+            if let Some(tap_id) = harmonize_taps.next() {
+                if harmonize_taps.next().is_some() {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                let Some(creature) = current.get(tap_id) else {
+                    return Err(EffectError::InvalidCastResource);
+                };
+                if !self
+                    .window
+                    .cards()
+                    .get(tap_id)
+                    .is_some_and(|o| o.tapped() == Some(false))
+                    || creature.zone != ObjectZone::Battlefield
+                    || !creature.is_creature()
+                    || creature.controller != Some(actor)
+                    || creature.cant_become_tapped_except_attacking
+                {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                creature
+                    .power_toughness
+                    .as_ref()
+                    .map_or_else(|| 0.into(), |pt| pt.derived.power.clone().max(0.into()))
+            } else {
+                0.into()
+            }
+        } else {
+            0.into()
+        };
         let mut evoke_hybrid_symbols: Vec<crate::mana::HybridSymbol> = Vec::new();
         let mut selected_hybrid_variant = false;
         let mut via_granted_dash = false;
@@ -5618,6 +5663,9 @@ impl EffectWindow {
                 }
                 _ => {}
             }
+        }
+        if harmonize_power_discount.is_positive() {
+            cost.generic = cost.generic.minus(&harmonize_power_discount).max(0.into());
         }
         for reduction in &current_spell.printed_text.cast_reductions {
             let discount = match reduction {
@@ -7214,6 +7262,13 @@ impl EffectWindow {
         if !static_entering_counters.is_empty() {
             window.set_static_entering_counters(entry, static_entering_counters)?;
         }
+        if let Some(returned_id) = payment.objects.iter().find_map(|r| match r {
+            CastResource::WebSlinging(id) | CastResource::Sneak(id) => Some(*id),
+            _ => None,
+        }) && let Some(snap) = self.capture_object_snapshot(returned_id, &current)
+        {
+            window.set_returned_cost_lki(entry, snap)?;
+        }
         if !payment.additional.is_empty()
             || !replicated.is_empty()
             || payment.objects.iter().any(|r| {
@@ -7257,6 +7312,8 @@ impl EffectWindow {
             window.mark_exile_cast(entry, crate::stack_window::ExileCast::IfGraveyard)?;
         } else if via_flashback {
             window.mark_exile_cast(entry, crate::stack_window::ExileCast::Flashback)?;
+        } else if harmonize_paid {
+            window.mark_exile_cast(entry, crate::stack_window::ExileCast::Harmonize)?;
         } else if matches!(graveyard_discard, Some(CastResource::JumpStart(_))) {
             window.mark_exile_cast(entry, crate::stack_window::ExileCast::JumpStart)?;
         }

@@ -7069,6 +7069,7 @@ fn apply_shares_property(
     ) || (!ctx.has_object_target
         && (!ctx.in_trigger || ctx.self_antecedent)
         && ctx.last_moved_binding.is_none()
+        && ctx.in_loop_object.is_none()
         && matches!(
             reference,
             v2::SubjectRef::Anaphora(
@@ -7419,6 +7420,25 @@ fn apply_shares_property(
             count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
             ..
         } if ctx.has_object_target => apply_shares_property_with_target(clause, property, negated),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatObject,
+        ) if ctx.in_loop_object.is_some() => apply_relation_predicate(
+            clause,
+            property,
+            spellwake_engine::program::RelationReference::Bound(
+                ctx.in_loop_object.expect("checked is_some"),
+            ),
+            negated,
+            false,
+            "v2:filter:pred:shares-property-ref",
+        ),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent

@@ -20521,7 +20521,14 @@ impl EffectWindow {
                 RelationReference::Bound(bid) => {
                     if let Some(cursor) = self.resolution_cursor() {
                         for &bid_obj in cursor.env.objects(bid) {
-                            if let Some(o) = evaluated.get(bid_obj) {
+                            if let Some(lki) = cursor
+                                .results
+                                .last_action_lki
+                                .iter()
+                                .find(|c| c.object == bid_obj)
+                            {
+                                refs.push(lki);
+                            } else if let Some(o) = evaluated.get(bid_obj) {
                                 refs.push(o);
                             }
                         }

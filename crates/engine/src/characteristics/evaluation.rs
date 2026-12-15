@@ -4937,6 +4937,54 @@ pub(crate) fn selector_matches_permanent_with_state(
     )
     .contains(&candidate)
 }
+
+/// Match an activated-ability source against a static activation-prevention selector.
+///
+/// Under CR 602.2 / Pithing Needle / Phyrexian Revoker / Sorcerous Spyglass / Disruptor Flute,
+/// restrictions referencing "sources with the chosen name" apply in ANY zone (including hand,
+/// graveyard, exile, and command zone), whereas permanent-type locks (e.g. Cursed Totem
+/// "creatures", Collector Ouphe "artifacts") only apply on the battlefield (CR 109.2).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn selector_matches_activation_source_with_state(
+    cards: &GameObjects,
+    evaluated: &EvaluatedCharacteristics,
+    source: ObjectId,
+    controller: SeatId,
+    selector: &PermanentSelector,
+    candidate: ObjectId,
+    name_rules: &NameRules,
+    state: Option<&super::CharacteristicState>,
+) -> bool {
+    let mut scope_ids: BTreeSet<ObjectId> = cards
+        .iter()
+        .filter(|card| {
+            card.zone() == ObjectZone::Battlefield && evaluated.objects.contains_key(&card.id())
+        })
+        .map(|card| card.id())
+        .collect();
+    let matches_any_zone_by_name = selector.name == NameFilter::MatchesSourceChosenName
+        || selector.extra_filter.is_some_and(|ef| {
+            ef.any_clause(|c| {
+                c.flags
+                    .contains(crate::program::ObjectFilterFlags::MATCHES_CHOSEN_NAME)
+            })
+        });
+    if matches_any_zone_by_name && evaluated.objects.contains_key(&candidate) {
+        scope_ids.insert(candidate);
+    }
+    select_affected(
+        selector,
+        source,
+        controller,
+        &evaluated.objects,
+        &scope_ids,
+        name_rules,
+        None,
+        state,
+        Some(cards),
+    )
+    .contains(&candidate)
+}
 /// Collect all colored mana types present among battlefield permanents matching `selector`.
 pub(crate) fn colors_among_permanents(
     cards: &GameObjects,

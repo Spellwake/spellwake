@@ -6763,6 +6763,7 @@ pub(crate) fn lower_anaphora_to_query(
         | v2::AnaphoraRef::ThatToken
         | v2::AnaphoraRef::ThatLand
         | v2::AnaphoraRef::ThatObject
+        | v2::AnaphoraRef::ReturnedObject
         | v2::AnaphoraRef::ThoseCreatures
         | v2::AnaphoraRef::ThosePermanents
         | v2::AnaphoraRef::ThoseCards => {

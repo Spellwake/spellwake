@@ -2,6 +2,97 @@
 use super::*;
 
 impl EffectWindow {
+    /// Quote the effective mana cost of a printed activated ability on `source`, accounting for
+    /// its printed `cost_reduction`, `mana_cost_reductions`, and `cost_increases` (CR 602.2b).
+    #[must_use]
+    pub fn effective_activated_ability_mana_cost(
+        &self,
+        source: ObjectId,
+        ability_id: ActivatedAbilityId,
+        actor: SeatId,
+        target: Option<TargetRef>,
+    ) -> Option<ManaCost> {
+        let evaluated = self.evaluated_characteristics().ok()?;
+        let current = evaluated.get(source)?;
+        let selected = current
+            .printed_text
+            .activated
+            .iter()
+            .find(|ab| ab.id == ability_id)?;
+        let mut quoted = selected.mana_cost.clone();
+        let trigger_subject = match target {
+            Some(TargetRef::Object(id)) => Some(id),
+            _ => None,
+        };
+        let ctx = crate::characteristics::WorldEvalCtx {
+            active_player: self.window.active_player(),
+            step: self.current_step,
+            participants: self.window.participants(),
+            life: Some(&self.life),
+            combat: self.combat.as_ref(),
+            cards: self.window.cards(),
+            programs: &self.programs,
+            state: &self.characteristics,
+            objects: &evaluated.objects,
+            source,
+            controller: actor,
+            name_rules: &self.name_rules,
+            trigger_subject,
+            related_player: None,
+            defending_player: None,
+            mana: Some(&self.mana),
+        };
+        if let Some(reduction_expr) = current
+            .printed_text
+            .activation_tables
+            .cost_reductions
+            .get(&ability_id)
+        {
+            let discount =
+                crate::characteristics::eval_world_value_expr(&ctx, reduction_expr).max(0.into());
+            quoted.generic = quoted.generic.minus(&discount).max(0.into());
+        }
+        if let Some((discount_mana, cond)) = current
+            .printed_text
+            .activation_tables
+            .mana_cost_reductions
+            .get(&ability_id)
+        {
+            let applies = match cond {
+                None => true,
+                Some(rc) => {
+                    let lhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.left);
+                    let rhs = crate::characteristics::eval_world_value_expr(&ctx, &rc.right);
+                    rc.comparison.evaluate(&lhs, &rhs)
+                }
+            };
+            if applies {
+                quoted.generic = quoted.generic.minus(&discount_mana.generic).max(0.into());
+                for (color, amt) in &discount_mana.required {
+                    if let Some(cur) = quoted.required.get_mut(color) {
+                        let next = cur.minus(amt).max(0.into());
+                        if next == 0.into() {
+                            quoted.required.remove(color);
+                        } else {
+                            *cur = next;
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(increase_expr) = current
+            .printed_text
+            .activation_tables
+            .cost_increases
+            .get(&ability_id)
+        {
+            let increase =
+                crate::characteristics::eval_world_value_expr(&ctx, increase_expr).max(0.into());
+            quoted.generic = quoted.generic.plus(&increase);
+        }
+        Some(quoted)
+    }
+
     #[inline(never)]
     pub(crate) fn activate_ability_on_turn_restricted(
         &self,
@@ -930,7 +1021,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, active.controller, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent_with_state(
+                                crate::characteristics::selector_matches_activation_source_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -970,7 +1061,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, active.controller, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent_with_state(
+                                crate::characteristics::selector_matches_activation_source_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     active.source_object.unwrap_or(ObjectId::SENTINEL),
@@ -1015,7 +1106,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, perm_ctrl, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent_with_state(
+                                crate::characteristics::selector_matches_activation_source_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     permanent.object,
@@ -1051,7 +1142,7 @@ impl EffectWindow {
                             } else if let Some(rel) = players {
                                 self.static_player_relation_matches(*rel, perm_ctrl, actor)
                             } else {
-                                crate::characteristics::selector_matches_permanent_with_state(
+                                crate::characteristics::selector_matches_activation_source_with_state(
                                     self.window.cards(),
                                     &evaluated,
                                     permanent.object,
