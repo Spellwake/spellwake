@@ -1,5 +1,3 @@
-// The same strand has two sets of coordinates. The first sits inside a silk
-// ribbon of the mark. The second follows an edge in the opening video frame.
 export function generator(state: number) {
   return () => {
     state = (Math.imul(1664525, state) + 1013904223) >>> 0;
@@ -17,9 +15,8 @@ function pixels(image: HTMLImageElement, w: number, h: number) {
   return ctx.getImageData(0, 0, w, h);
 }
 
-function ribbonRanges(mark: HTMLImageElement) {
-  // Use one raster of the approved vector for the strand paths, their colors
-  // and the resolved mark. Coordinates are in units of the mark's height.
+export function ribbonRanges(mark: HTMLImageElement) {
+  // Only the alpha mask defines the paths. No filled logo is drawn in WebGL.
   const h = 1050,
     w = Math.round((h * mark.naturalWidth) / mark.naturalHeight);
   const raster = pixels(mark, w, h);
@@ -42,7 +39,16 @@ function ribbonRanges(mark: HTMLImageElement) {
     } else if (ranges.length === 1) bands[y < h / 2 ? 1 : 0].push(ranges[0]);
   }
   if (!bands.every((r) => r.length > 150)) throw new Error("Could not sample the Spellwake mark");
-  return { bands, raster };
+  const rows = 1024;
+  const paths = new Float32Array(rows * 2 * 4);
+  bands.forEach((band, side) => {
+   for(let i=0;i<rows;i++){
+    const t=i/(rows-1)*(band.length-1), a=Math.floor(t), b=Math.min(a+1,band.length-1);
+    for(let axis=0;axis<3;axis++)
+      paths[(side*rows+i)*4+axis]=band[a][axis]*(1-(t-a))+band[b][axis]*(t-a);
+   }
+  });
+  return { rows, paths };
 }
 
 export function contours(frame: HTMLImageElement, w = 900) {
@@ -81,111 +87,65 @@ export function contours(frame: HTMLImageElement, w = 900) {
   return { w, h, dx, dy, seeds, light };
 }
 
-export function makeStrands(mark: HTMLImageElement, frame: HTMLImageElement, compact: boolean) {
-  const random = generator(4812),
-    { bands, raster } = ribbonRanges(mark);
-  const { w, h, dx, dy, seeds, light } = contours(frame);
-  const count = compact ? 2800 : 5400,
-    steps = compact ? 15 : 21;
-  const vertices = new Float32Array(count * steps * 8);
-  const indices = new Uint32Array(count * (steps + 1));
-  if (!seeds.length) throw new Error("The opening image has no contours");
-  let n = 0,
-    k = 0;
-  for (let i = 0; i < count; i++) {
-    const side = i % 2,
-      band = bands[side];
-    const edge = random();
-    const lane = edge < 0.16 ? (random() < 0.5 ? 0.004 : 0.996) : random();
-    const long = random() < 0.085;
-    const len = long ? 0.44 + random() * 0.5 : 0.025 + random() ** 2 * 0.34;
-    const base = random() * (1 - len);
-    const seed = random(),
-      dir = random() < 0.5 ? 1 : -1;
-    const index = seeds[Math.floor(random() * seeds.length)];
-    let x = index % w,
-      y = Math.floor(index / w),
-      lastX = dx[index] * dir,
-      lastY = dy[index] * dir;
-    const speed = 0.52 + random() ** 2 * 2.8;
-    for (let j = 0; j < steps; j++) {
-      const t = j / (steps - 1);
-      const u = (base + len * (side ? t : 1 - t)) * (band.length - 1);
-      const a = Math.floor(u),
-        b = Math.min(a + 1, band.length - 1);
-      const f = clamp(lane + 0.026 * Math.sin(4 * t + seed * 21) * Math.sin(t * Math.PI), 0, 1);
-      const stripe = (row: number) => band[row][0] * (1 - f) + band[row][1] * f;
-      const ax = stripe(a) * (1 - u + a) + stripe(b) * (u - a);
-      const ay = band[a][2] * (1 - u + a) + band[b][2] * (u - a);
-      const cell = Math.round(y) * w + Math.round(x);
-      indices[k++] = n / 8;
-      vertices[n++] = ax;
-      vertices[n++] = ay;
-      vertices[n++] = x / w - 0.5;
-      vertices[n++] = y / h - 0.5;
-      vertices[n++] = seed;
-      vertices[n++] = t;
-      vertices[n++] = side;
-      vertices[n++] = light[cell];
-      // A tangent has two equivalent signs. Pick the one that keeps moving
-      // forward, then damp changes of direction across text and corners.
-      const sign = lastX * dx[cell] + lastY * dy[cell] < 0 ? -1 : 1;
-      const vx = 0.69 * lastX + 0.31 * sign * dx[cell],
-        vy = 0.69 * lastY + 0.31 * sign * dy[cell];
-      const norm = Math.sqrt(vx * vx + vy * vy) || 1;
-      lastX = vx / norm;
-      lastY = vy / norm;
-      x = clamp(x + speed * lastX, 1, w - 2);
-      y = clamp(y + speed * lastY, 1, h - 2);
-    }
-    indices[k++] = 0xffffffff;
-  }
-  return { vertices, indices, raster };
+
+// Each moving line hands its position and velocity to exactly two triangles.
+// Adjacent pairs share every corner at rest, including the slightly irregular
+// interior cuts. Shuffling cell order avoids a visible scan across the screen.
+export const columns=200, rows=150, count=columns*rows;
+export const labelCount=1600;
+export function cutFilm(){
+ const random=generator(4812);
+ const cells=Array.from({length:count},(_,i)=>i);
+ for(let i=cells.length-1;i>0;i--){
+   const j=Math.floor(random()*(i+1));
+   [cells[j],cells[i]]=[cells[i],cells[j]];
+ }
+ const points: [number,number][]=[];
+ for(let y=0;y<=rows;y++)for(let x=0;x<=columns;x++){
+   const jitter=()=>.48*(random()-.5);
+   points.push([(x+(x===0||x===columns?0:jitter()))/columns-.5,(y+(y===0||y===rows?0:jitter()))/rows-.5])
+ }
+ const data=new Float32Array(count*12);
+ cells.forEach((cell,i)=>{
+   const a=cell+Math.floor(cell/columns),b=a+columns+1;
+   const corners=[points[a],points[a+1],points[b+1],points[b]];
+   if(random()<.5)corners.push(corners.shift()!);
+   data.set([random(),random(),random(),random(),...corners.flat()],i*12);
+ })
+ return data;
 }
 
-type Point = [number, number];
-// Cut the video plane into convex Voronoi cells. Every triangle of a shard
-// shares its pivot, initial UVs and impulse so the surface closes on reverse.
-export function shards(aspect: number, compact: boolean) {
-  const rand = generator(836),
-    points: Point[] = [],
-    vertices: number[] = [];
-  for (let i = 0; i < (compact ? 98 : 176); i++) {
-    const r = Math.pow(rand(), 0.78) * 0.37,
-      a = rand() * 6.283;
-    points.push(i % 3 ? [rand(), rand()] : [0.5 + r * Math.cos(a), 0.5 + r * Math.sin(a)]);
-  }
-  for (const p of points) {
-    let cell: Point[] = [
-      [0, 0],
-      [1, 0],
-      [1, 1],
-      [0, 1],
-    ];
-    for (const q of points) {
-      if (p === q) continue;
-      const x = (q[0] - p[0]) * aspect * aspect,
-        y = q[1] - p[1];
-      const dist = (a: Point) => x * (a[0] - (p[0] + q[0]) / 2) + y * (a[1] - (p[1] + q[1]) / 2);
-      const next: Point[] = [];
-      for (let i = 0; i < cell.length; i++) {
-        const a = cell[i],
-          b = cell[(i + 1) % cell.length],
-          da = dist(a),
-          db = dist(b);
-        if (da <= 0) next.push(a);
-        if (da <= 0 !== db <= 0) {
-          const u = da / (da - db);
-          next.push([a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]);
-        }
-      }
-      cell = next;
+// Rasterize the live controls at their measured positions, so the escaping
+// sparks can trace the type and borders before the HTML becomes interactive.
+export function labelTargets(){
+ const w=innerWidth,h=innerHeight;
+ const canvas=document.createElement("canvas");
+ canvas.width=w;canvas.height=h;
+ const ctx=canvas.getContext("2d",{willReadFrequently:true})!;
+ ctx.strokeStyle=ctx.fillStyle="#fff";
+ ctx.textAlign="center";ctx.textBaseline="middle";
+ const random=generator(125);
+ const points:number[][]=[];
+ for(const el of document.querySelectorAll<HTMLElement>(".brand,.tools .action,#menu,.controls button,#advance,.progress button")){
+    const rect=el.getBoundingClientRect();
+    if(!rect.width)continue;
+    const {left:x,top:y,width,height}=rect;
+    const style=getComputedStyle(el);
+    const cx=x+width/2,cy=y+height/2;
+    if(el.matches(".action"))ctx.strokeRect(x+.5,y+.5,width-1,height-1);
+    if(el.matches("#menu,.progress button")){
+       const n=el.id==="menu"?4:0;
+       for(const dy of [-n,n])ctx.fillRect(x+3,cy+dy,width-6,1.2);
+    }else{
+       ctx.font=style.fontWeight+" "+style.fontSize+" "+style.fontFamily;
+       ctx.letterSpacing=style.letterSpacing;
+       const text=el.id==="pause"?"Ⅱ":el.id==="advance"?"SCROLL  ↓":el.textContent!.toUpperCase();
+       ctx.fillText(text,cx,cy+1,width);
     }
-    const seed = rand();
-    cell.forEach((a, i) => {
-      const b = cell[(i + 1) % cell.length];
-      for (const v of [p, a, b]) vertices.push(...v, ...p, seed, v === p ? 1 : 0);
-    });
-  }
-  return new Float32Array(vertices);
+    const rw=Math.ceil(width),rh=Math.ceil(height), mask=ctx.getImageData(x,y,rw,rh).data;
+    for(let i=0;i<rw*rh;i++)if(mask[i*4+3]>64)points.push([(x+i%rw-w/2)/h,(y+Math.floor(i/rw))/h-.5]);
+ }
+ const result=new Float32Array(count*2);
+ for(let i=0;i<labelCount;i++)result.set(points[Math.floor(random()*points.length)]??[0,0],i*2);
+ return result;
 }
