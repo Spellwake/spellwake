@@ -78,23 +78,25 @@ void main(){
    float force=pull(delta,size,pointer[i].z);
    float k=max(0.,force-hit);
    hit=max(hit,force);
-   pos+=spin(.42+.15*sin(clockTime*4.))*delta/(l+.005)*k*size*.245;
+   // Give each strand its own reach so the wake separates into fibers.
+   float bend=.40+.20*sin(clockTime*3.+seed)+.48*(a-.5);
+   pos+=spin(bend)*delta/(l+.005)*k*size*(.08+.23*d);
  }
  float spill=smoothstep(.86,.995,b);
  float wisp=spill*(1.-smoothstep(4.3,4.81,t))*smoothstep(.1,1.,t);
  pos+=wisp*polar(seed+u+clockTime*.34)*(.012+.15*a)*size;
  // Each filament carries the pigment from the point where it belongs.
  vec4 dye=textureLod(logo,markUV(targets.xy),0.);
- vec3 hue=mix(vec3(.94,.62,.30),dye.rgb,smoothstep(.04,.85,dye.a));
+ vec3 hue=mix(vec3(.94,.62,.30),dye.rgb/max(dye.a,.001),smoothstep(.04,.85,dye.a));
  float flicker=.5+.5*sin(15.*s+u*4.-clockTime*2.6);
  float sheen=pow(flicker,7.);
  float flare=smoothstep(4.4,4.7,t)*(1.-smoothstep(4.71,5.65,t));
  vec3 light=mix(vec3(.21,.18,.16),hue*vec3(.97,.82,.78),burn);
- light=mix(light,vec3(1.,.89,.67),min(1.,sheen*.51+hit*.5+flare*.72));
+ light=mix(light,vec3(1.,.89,.67),min(1.,sheen*.51+hit*.16+flare*.65));
  light=mix(light,hue*(.71+.36*strand.w),landing);
  float alpha=mix(.27,.056,smoothstep(0.,.45,b));
  alpha*=.74+.63*flicker;
- alpha*=.32+.71*burn+slip*1.06+hit*1.7+burst*1.24;
+ alpha*=.32+.71*burn+slip*1.06+hit*.20+burst*1.24;
  alpha*=1.-burst*(1.-landing)*.43;
  alpha=mix(alpha,.26+.24*strand.w,landing);
  alpha*=smoothstep(-.16,.65,t-.23*s)*(1.-smoothstep(7.22,8.25,t-.12*b));
@@ -195,9 +197,13 @@ void main(){
   for(int i=0;i<6;i++)force=max(force,pull(point-pointer[i].xy,size,pointer[i].z));
   settle*=1.-smoothstep(.025,.33,force);
  }
- vec3 rgb=(line*1.02+bloom*.85)*(1.-.956*settle)+air;
+ // Compress the brightest overlaps so the amber stays visible at release.
+ vec3 rgb=(line*1.02+bloom*.85)*(1.-.985*settle)+air;
+ vec3 knee=vec3(.70,.57,.38);
+ vec3 span=vec3(.33,.36,.36);
+ rgb=min(knee,rgb)+span*(1.-exp(-max(rgb-knee,0.)/span));
  float a=min(1.,max(max(rgb.r,rgb.g),rgb.b));
  vec4 paint=texture(logo,markUV(local));
- pixel=mix(vec4(rgb,a),vec4(paint.rgb,1.),settle*paint.a);
+ pixel=mix(vec4(rgb,a),vec4(paint.rgb/max(paint.a,.001),1.),settle*paint.a);
 }
 `;

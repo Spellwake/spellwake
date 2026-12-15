@@ -105,7 +105,12 @@ export function createRenderer(
   }
   const filmTexture = texture();
   const logo = texture();
+  // Filter coverage with the pigment to keep tapered tips sharp at small sizes.
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, raster);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
   function buffer() {
     const map = texture(),
       fb = gl!.createFramebuffer();
