@@ -815,6 +815,7 @@ fn collect_object_subtypes(
 
 #[derive(Clone, Default)]
 struct StepHint {
+    kind: String,
     description: String,
     source: Option<String>,
     target: Option<String>,
@@ -904,6 +905,11 @@ impl StepHint {
                 })
             });
         Self {
+            kind: action
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
             description: action
                 .get("description")
                 .and_then(Value::as_str)
@@ -1015,6 +1021,7 @@ struct BenchmarkSession {
     upcoming_step_descriptions: Vec<String>,
     next_step_is_assign_damage: bool,
     next_step_casts_from_exile: bool,
+    next_step_exile_cast_source: Option<String>,
     excluded_multi_tap_aliases: BTreeSet<String>,
     next_step_during_cast: Option<String>,
     next_step_finishes_or_continues_cast: bool,
@@ -2225,6 +2232,7 @@ impl BenchmarkSession {
             upcoming_step_descriptions: Vec::new(),
             next_step_is_assign_damage: false,
             next_step_casts_from_exile: false,
+            next_step_exile_cast_source: None,
             excluded_multi_tap_aliases: BTreeSet::new(),
             next_step_during_cast: None,
             next_step_finishes_or_continues_cast: false,
@@ -4432,65 +4440,89 @@ impl BenchmarkSession {
                             keys
                         })
                         .unwrap_or_default();
-                    let next_choice_target = self.next_step_hint.as_ref().and_then(|nh| {
-                        let pool = if !unpicked_domain.is_empty() {
-                            unpicked_domain.as_slice()
-                        } else {
-                            frame.domain()
-                        };
-                        let nh_desc = nh.description.to_ascii_lowercase();
-                        if !trigger_src_keys.is_empty() && !nh_desc.is_empty() {
-                            for raw_clause in nh_desc.split(&['.', ';', ','][..]) {
-                                for clause in raw_clause.split(" and ") {
-                                    if trigger_src_keys.iter().any(|k| clause.contains(k.as_str()))
-                                    {
-                                        for c in
-                                            nh.choices.iter().chain(&nh.targets).chain(&nh.target)
+                    let next_choice_target = self
+                        .next_step_hint
+                        .as_ref()
+                        .filter(|nh| {
+                            !matches!(
+                                nh.kind.as_str(),
+                                "cast-spell"
+                                    | "cast-from-library"
+                                    | "activate-ability"
+                                    | "activate-mana-ability"
+                                    | "attempt-illegal-cast"
+                                    | "attempt-illegal-activation"
+                            )
+                        })
+                        .and_then(|nh| {
+                            let pool = if !unpicked_domain.is_empty() {
+                                unpicked_domain.as_slice()
+                            } else {
+                                frame.domain()
+                            };
+                            let nh_desc = nh.description.to_ascii_lowercase();
+                            if !trigger_src_keys.is_empty() && !nh_desc.is_empty() {
+                                for raw_clause in nh_desc.split(&['.', ';', ','][..]) {
+                                    for clause in raw_clause.split(" and ") {
+                                        if trigger_src_keys
+                                            .iter()
+                                            .any(|k| clause.contains(k.as_str()))
                                         {
-                                            if let Ok(tr) = self.resolve_target(c)
-                                                && pool.contains(&tr)
+                                            for c in nh
+                                                .choices
+                                                .iter()
+                                                .chain(&nh.targets)
+                                                .chain(&nh.target)
                                             {
-                                                let c_low = c.to_ascii_lowercase();
-                                                let name_match = match tr {
-                                                    TargetRef::Object(oid) => self
-                                                        .game
-                                                        .execution()
-                                                        .window()
-                                                        .cards()
-                                                        .get(oid)
-                                                        .and_then(GameObject::card_id)
-                                                        .and_then(|cid| self.card_names.get(&cid))
-                                                        .is_some_and(|n| {
-                                                            clause.contains(&n.to_ascii_lowercase())
-                                                        }),
-                                                    TargetRef::Player(s) => {
-                                                        self.seat_names.get(&s).is_some_and(|sn| {
-                                                            clause.contains(&format!(
-                                                                "player {}",
-                                                                sn.to_ascii_lowercase()
-                                                            ))
-                                                        })
+                                                if let Ok(tr) = self.resolve_target(c)
+                                                    && pool.contains(&tr)
+                                                {
+                                                    let c_low = c.to_ascii_lowercase();
+                                                    let name_match = match tr {
+                                                        TargetRef::Object(oid) => self
+                                                            .game
+                                                            .execution()
+                                                            .window()
+                                                            .cards()
+                                                            .get(oid)
+                                                            .and_then(GameObject::card_id)
+                                                            .and_then(|cid| {
+                                                                self.card_names.get(&cid)
+                                                            })
+                                                            .is_some_and(|n| {
+                                                                clause.contains(
+                                                                    &n.to_ascii_lowercase(),
+                                                                )
+                                                            }),
+                                                        TargetRef::Player(s) => self
+                                                            .seat_names
+                                                            .get(&s)
+                                                            .is_some_and(|sn| {
+                                                                clause.contains(&format!(
+                                                                    "player {}",
+                                                                    sn.to_ascii_lowercase()
+                                                                ))
+                                                            }),
+                                                        _ => false,
+                                                    };
+                                                    if clause.contains(&c_low) || name_match {
+                                                        return Some(tr);
                                                     }
-                                                    _ => false,
-                                                };
-                                                if clause.contains(&c_low) || name_match {
-                                                    return Some(tr);
                                                 }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                        for c in nh.choices.iter().chain(&nh.targets).chain(&nh.target) {
-                            if let Ok(tr) = self.resolve_target(c)
-                                && pool.contains(&tr)
-                            {
-                                return Some(tr);
+                            for c in nh.choices.iter().chain(&nh.targets).chain(&nh.target) {
+                                if let Ok(tr) = self.resolve_target(c)
+                                    && pool.contains(&tr)
+                                {
+                                    return Some(tr);
+                                }
                             }
-                        }
-                        None
-                    });
+                            None
+                        });
                     let explicit_alias_target = [hint, self.last_step_hint.as_ref()]
                         .into_iter()
                         .flatten()
@@ -4864,7 +4896,12 @@ impl BenchmarkSession {
                             let after = hd
                                 .find("copy of ")
                                 .map(|i| &hd[i + 8..])
-                                .or_else(|| hd.find("copying ").map(|i| &hd[i + 8..]))?;
+                                .or_else(|| hd.find("copying ").map(|i| &hd[i + 8..]))
+                                .or_else(|| {
+                                    hd.contains("copy replacement")
+                                        .then(|| hd.find("chooses ").map(|i| &hd[i + 8..]))
+                                        .flatten()
+                                })?;
                             let end = after.find(&['.', ';', ',', '('][..]).unwrap_or(after.len());
                             let sub = after[..end].trim();
                             let eval_opt = self.game.execution().evaluated_characteristics().ok();
@@ -4917,8 +4954,8 @@ impl BenchmarkSession {
                             DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(None))
                         } else if let Some(picked) = hint
                             .and_then(copy_phrase_donor)
-                            .or_else(|| self.pick_object_from_hint(pool, hint))
                             .or_else(|| self.last_step_hint.as_ref().and_then(copy_phrase_donor))
+                            .or_else(|| self.pick_object_from_hint(pool, hint))
                         {
                             DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(
                                 picked,
@@ -7559,12 +7596,23 @@ impl BenchmarkSession {
                     break;
                 }
                 if self.next_step_casts_from_exile
-                    && matches!(
-                        self.game.pending_decision().map(|d| d.frame()),
-                        Some(RuleFrame::OptionalEffect(f)) if f.exile_cast().is_some()
-                    )
+                    && let Some(RuleFrame::OptionalEffect(f)) =
+                        self.game.pending_decision().map(|d| d.frame())
+                    && let Some(offer) = f.exile_cast()
                 {
-                    break;
+                    let matches_next =
+                        self.next_step_exile_cast_source
+                            .as_deref()
+                            .is_none_or(|next_src| {
+                                self.object_of(next_src)
+                                    .is_ok_and(|o| o.id() == offer.spell)
+                                    || self
+                                        .alias_of_object(offer.spell)
+                                        .is_some_and(|a| a.eq_ignore_ascii_case(next_src))
+                            });
+                    if matches_next {
+                        break;
+                    }
                 }
                 if !self.handle_pending_decision(hint)? {
                     break;
@@ -10983,14 +11031,19 @@ impl BenchmarkSession {
                             }
                             None
                         });
-                    let mut combined_req = if self.last_cast_used_alt_cost {
+                    let desc_low_cast = desc.to_ascii_lowercase();
+                    let mut combined_req = if desc_low_cast.contains("without paying") {
                         BTreeMap::new()
+                    } else if self.last_cast_used_alt_cost
+                        && let Some(cc) = &prog.conditional_cost
+                        && let Some(alt_mana) = conditional_cost_mana(cc)
+                    {
+                        alt_mana.required.clone()
                     } else {
                         cast_face_cost
                             .map(|c| c.required.clone())
                             .unwrap_or_else(|| base_cost.required.clone())
                     };
-                    let desc_low_cast = desc.to_ascii_lowercase();
                     if desc_low_cast.contains("kick")
                         || desc_low_cast.contains("entwine")
                         || desc_low_cast.contains("buyback")
@@ -14799,6 +14852,7 @@ impl BenchmarkSession {
                 }
             }
             "advance-to-next-turn" => {
+                self.last_step_hint = None;
                 let start_turn = self.game.turn().map(|t| t.position().number).unwrap_or(0);
                 let desc_low = desc.to_ascii_lowercase();
                 let target_step = action
@@ -14847,21 +14901,45 @@ impl BenchmarkSession {
                     .iter()
                     .filter_map(|(pid, &seat)| {
                         let pl = pid.to_ascii_lowercase();
-                        let patterns = [
+                        let explicit_dest = [
                             format!("to player {pl}'s"),
+                            format!("into player {pl}'s"),
                             format!("to {pl}'s next"),
-                            format!("player {pl}'s turn"),
-                            format!("player {pl}'s next"),
-                            format!("player {pl}'s "),
+                            format!("into {pl}'s"),
                             format!("of player {pl}'s upkeep"),
                         ];
-                        patterns
+                        explicit_dest
                             .iter()
                             .filter_map(|pat| desc_low.find(pat))
                             .min()
                             .map(|pos| (pos, seat))
                     })
                     .min_by_key(|(pos, _)| *pos)
+                    .or_else(|| {
+                        self.players
+                            .iter()
+                            .filter_map(|(pid, &seat)| {
+                                let pl = pid.to_ascii_lowercase();
+                                let generic = [
+                                    format!("player {pl}'s turn"),
+                                    format!("player {pl}'s next"),
+                                    format!("player {pl}'s "),
+                                ];
+                                generic
+                                    .iter()
+                                    .filter_map(|pat| {
+                                        let pos = desc_low.find(pat)?;
+                                        if desc_low[..pos].ends_with("past ") {
+                                            None
+                                        } else {
+                                            Some(pos)
+                                        }
+                                    })
+                                    .min()
+                                    .map(|pos| (pos, seat))
+                            })
+                            .min_by_key(|(pos, _)| *pos)
+                    })
                     .map(|(_, seat)| seat);
                 let mut seen_target_upkeep_turns: BTreeSet<u64> = BTreeSet::new();
                 let max_iters = if repeat_upkeeps > 1 { 1024 } else { 256 };
@@ -16681,6 +16759,7 @@ impl BenchmarkSession {
             upcoming_step_descriptions: Vec::new(),
             next_step_is_assign_damage: false,
             next_step_casts_from_exile: false,
+            next_step_exile_cast_source: None,
             excluded_multi_tap_aliases: BTreeSet::new(),
             next_step_during_cast: None,
             next_step_finishes_or_continues_cast: false,
@@ -16805,6 +16884,13 @@ impl BenchmarkSession {
                     .and_then(Value::as_str)
                     .is_some_and(|z| z.eq_ignore_ascii_case("EXILE"))
             });
+            session.next_step_exile_cast_source = if session.next_step_casts_from_exile {
+                next_action
+                    .and_then(|na| na.get("source").and_then(Value::as_str))
+                    .map(str::to_owned)
+            } else {
+                None
+            };
             session.next_step_during_cast = next_action.and_then(|na| {
                 (na.get("kind").and_then(Value::as_str) == Some("activate-mana-ability"))
                     .then(|| {

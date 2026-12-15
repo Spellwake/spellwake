@@ -7991,22 +7991,31 @@ fn layer4_subtype_retention_depends(
             } => (change, Some(artifact_subtypes), Some(enchantment_subtypes)),
             _ => continue,
         };
+        let grants_type = |ty: CardType| match &change.types {
+            TypeOperation::Add(set) | TypeOperation::Set(set) => set.contains(&ty),
+            TypeOperation::Keep | TypeOperation::Remove(_) => false,
+        };
         if !matches!(change.subtypes, SubtypeOperation::Keep)
+            && !grants_type(CardType::Creature)
+            && !grants_type(CardType::Kindred)
             && prev.carries_creature_subtypes() != curr.carries_creature_subtypes()
         {
             return true;
         }
         if !matches!(change.land_subtypes, SubtypeOperation::Keep)
+            && !grants_type(CardType::Land)
             && prev.has_type(CardType::Land) != curr.has_type(CardType::Land)
         {
             return true;
         }
         if art_sub.is_some_and(|op| !matches!(op, SubtypeOperation::Keep))
+            && !grants_type(CardType::Artifact)
             && prev.has_type(CardType::Artifact) != curr.has_type(CardType::Artifact)
         {
             return true;
         }
         if ench_sub.is_some_and(|op| !matches!(op, SubtypeOperation::Keep))
+            && !grants_type(CardType::Enchantment)
             && prev.has_type(CardType::Enchantment) != curr.has_type(CardType::Enchantment)
         {
             return true;

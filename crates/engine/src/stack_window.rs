@@ -3543,8 +3543,11 @@ impl StackWindow {
         self.validate_player(controller)?;
         let mut next = self.clone();
         next.revision = revision;
-        let id = next.allocate(controller, source.kind.clone())?.id;
+        let allocated = next.allocate(controller, source.kind.clone())?;
+        let id = allocated.id;
         let mut copy = source.clone();
+        // CR 701.27f checks transformations since this copy was put on the stack.
+        copy.source_last_transformed_at = allocated.source_last_transformed_at;
         copy.controller = controller;
         copy.id = id;
         copy.ability_copy_of = Some(source.id);
