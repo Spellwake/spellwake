@@ -24,7 +24,8 @@ jobs:
   qualify:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    # Allow 20 minutes to install and exercise the packages after the build arrives.
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -51,7 +52,8 @@ jobs:
           def api(path):
               return json.loads(subprocess.check_output(['gh', 'api', path], text=True))
 
-          deadline = time.monotonic() + (900 if expected else 0)
+          # The desktop job allows 60 minutes after the shared preflight.
+          deadline = time.monotonic() + (65 * 60 if expected else 0)
           selected = None
           while selected is None:
               query = ['gh', 'run', 'list', '--repo', repository, '--workflow', 'tauri.yml',
