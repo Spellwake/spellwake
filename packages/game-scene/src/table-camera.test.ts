@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PerspectiveCamera, Vector3 } from "three";
-import { MAT_CENTER } from "./table-dimensions";
+import { dicePlacement, dieRadii, tablePieces } from "./table-dice-layout";
+import { MAT_CENTER, THREE_SEAT_GAP } from "./table-dimensions";
 import { seatLanes } from "./seat-seals-3d";
 import {
   alignedRowDepth,
@@ -18,7 +19,7 @@ function mats(count: number) {
   return Array.from({ length: count }, (_, index) => ({
     seatId: String(index),
     isViewer: index === 0,
-    cx: (Math.floor(index / 2) - (count / 2 - 1) * 0.5) * 21.92,
+    cx: (Math.floor(index / 2) - (count / 2 - 1) * 0.5) * (count === 6 ? 20.74 + THREE_SEAT_GAP : 21.92),
     cz: (index % 2 ? -1 : 1) * MAT_CENTER,
     mw: 20.74,
     mh: 12.1,
@@ -57,6 +58,28 @@ function frame(n: number, id: string | null) {
 }
 
 describe("fixed-compass tabletop camera", () => {
+  test("full size corner dice stay in frame at the middle seat and both ends", () => {
+    const seats = mats(6);
+    for (const stage of [desktop, { width: 390, height: 844 }, { width: 1440, height: 854 }]) {
+      for (const room of ["vampire-study", "the-glasshouse"]) {
+        for (const seat of seats) {
+          const view = { stage, focusedSeatId: seat.seatId, tilted: true };
+          const project = projection(frameTable(seats, view, fov, room), stage);
+          const place = dicePlacement(room, seat, false, seats);
+          for (const key of tablePieces) {
+            const { x, z } = place(key);
+            const radius = dieRadii[key];
+            for (const sign of [-1, 1]) {
+              const pos = project(x + sign * radius, z + radius, radius * 2);
+              expect(pos.x).toBeGreaterThan(0);
+              expect(pos.x).toBeLessThan(stage.width);
+            }
+          }
+        }
+      }
+    }
+  });
+
   test("exile, both piles and overlapping land faces share a projected centerline", () => {
     for (const stage of [desktop, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       const seats = mats(2);
@@ -241,7 +264,8 @@ describe("fixed-compass tabletop camera", () => {
       dx: 3000,
       dy: 0,
     });
-    expect(boundary.x).toBeGreaterThan(-25);
+    expect(boundary.x).toBeLessThan(home.x);
+    expect(boundary.x).toBeGreaterThanOrEqual(home.x - 2.3);
     const map = frame(6, null);
     expect(dragTable(map, mats(6), desktop, fov, drag)).toBe(map);
   });

@@ -2,6 +2,22 @@ import { expect, test } from "bun:test";
 import { Group, Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
 import { mountRoomEffects } from "./room-effects";
 
+test("only the study adds two warm halos to each moving candle", async () => {
+  for (const room of ["arcane-sanctum", "vampire-study"]) {
+    const setting = new Group();
+    setting.userData.spellwakeCandles = [[0, 0.1, 0, 0.04]];
+    const effects = await mountRoomEffects(new Group().add(setting), async () => new Uint8Array(96 ** 3 * 4), room);
+    const flame = setting.getObjectByName("Candle flame")!;
+    expect(flame.children).toHaveLength(room === "vampire-study" ? 2 : 0);
+    effects!.beginFrame(0);
+    for (const halo of flame.children) {
+      const material = (halo as Mesh).material as ShaderMaterial;
+      expect(material.uniforms.strength!.value).toBeGreaterThan(0);
+    }
+    effects!.dispose();
+  }
+});
+
 function prop(kind: string) {
   const pivot = new Group();
   pivot.userData.spellwakeMotion = kind;

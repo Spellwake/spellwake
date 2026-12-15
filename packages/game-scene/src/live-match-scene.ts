@@ -2170,7 +2170,7 @@ export function mountLiveMatchScene(
   function syncCamera(state: LiveMatchSceneState, cut: boolean): void {
     const next = openingRoll
       ? openingRoll.frame(currentStage.width, currentStage.height, activeFovDeg)
-      : frameTable(matPoses, state, activeFovDeg);
+      : frameTable(matPoses, state, activeFovDeg, loadedRoom?.roomId, state.roomReversed);
     const prior = destination;
     destination = next;
     if (openingRoll || cut || reducedMotion || !prior) {
@@ -3498,7 +3498,10 @@ export function mountLiveMatchScene(
 
     try {
       if (opts.tiltedOverride !== undefined && latestState) {
-        const pose = frameTable(matPoses, { ...latestState, tilted: opts.tiltedOverride }, activeFovDeg);
+        const pose = frameTable(
+          matPoses, { ...latestState, tilted: opts.tiltedOverride }, activeFovDeg,
+          loadedRoom?.roomId, latestState.roomReversed,
+        );
         applyCamera(pose);
         alignRearFaces(pose);
         handGroup.visible = opts.tiltedOverride;

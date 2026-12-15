@@ -281,5 +281,8 @@ export const runtimeAssets = [
   "rooms/the-glasshouse/manifest.json",
   "rooms/the-glasshouse/table.glb",
   "rooms/the-glasshouse/vault.hdr",
+  "rooms/vampire-study/manifest.json",
+  "rooms/vampire-study/table.glb",
+  "rooms/vampire-study/vault.hdr",
   ...playmatRuntimeAssets,
 ] as const;

@@ -1,5 +1,6 @@
 import type { LiveMatchSceneState } from "./live-match-scene";
 import type { SeatPlaymatWorldPose } from "./seat-seals-3d";
+import { dicePlacement, dieRadii, tablePieces } from "./table-dice-layout";
 
 type Stage = LiveMatchSceneState["stage"];
 
@@ -66,6 +67,8 @@ export function frameTable(
   mats: readonly SeatPlaymatWorldPose[],
   view: Framing,
   fov: number,
+  roomId?: string,
+  reversed = false,
 ): TablePose {
   const { width, height } = view.stage;
   const focused =
@@ -127,6 +130,17 @@ export function frameTable(
   let lower = -Infinity;
   let upper = Infinity;
   for (const mat of visible) {
+    // A mat can be entirely visible while the dice on its left are clipped.
+    // Use the resting positions so a toss cannot move the camera.
+    if (roomId) {
+      const place = dicePlacement(roomId, mat, reversed, mats);
+      for (const key of tablePieces) {
+        const { x, z } = place(key);
+        const radius = dieRadii[key];
+        const depth = (z - centerZ + radius) * sin + (2 * radius + 0.018) * cos;
+        near = Math.max(near, depth + focal * (Math.abs(x - centerX) + radius) / halfWidth);
+      }
+    }
     const reach = Math.abs(mat.cx - centerX) + mat.mw / 2;
     for (const side of [-1, 1]) {
       // Account for physical hands and seals behind either row. The local

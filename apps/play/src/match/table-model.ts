@@ -1,4 +1,4 @@
-import { MAT_CENTER, MAT_DEPTH } from "@spellwake/game-scene/table-dimensions";
+import { MAT_CENTER, MAT_DEPTH, THREE_SEAT_GAP } from "@spellwake/game-scene/table-dimensions";
 import { isPlayableFromZone } from "./action-wiring";
 import { sameView } from "./snapshot-progress";
 import type {
@@ -807,9 +807,11 @@ export function tableMats(seats: readonly string[], viewer: string, stage: Stage
   const unit = height / MAT_HEIGHT;
   const width = height * PLAYMAT_ASPECT;
   const centerOffset = (MAT_CENTER * stage.height) / 32;
+  // Only the outside seats of a three-abreast row need a wider gutter.
+  const threeSeatPitch = width + THREE_SEAT_GAP * stage.height / 32;
   const playmats: TablePlaymatRect[] = slots.map(({ seatId, top, colOffset }) => ({
     seatId,
-    x: stage.width / 2 + colOffset * (width + unit * 1.36),
+    x: stage.width / 2 + colOffset * (Math.abs(colOffset) === 1 ? threeSeatPitch : width + unit * 1.36),
     y: stage.height / 2 + (top ? -centerOffset : centerOffset),
     width,
     height,

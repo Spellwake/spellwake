@@ -239,6 +239,39 @@ describe("fixed mat geometry", () => {
     }
   });
 
+  test.each([2, 3, 4, 5, 6])("every perspective preserves the approved pile positions at %i seats", count => {
+    const players = Array.from({ length: count }, (_, index) =>
+      snapshot.players[index] ?? { ...snapshot.players[0]!, seatId: `extra-${index}` });
+    const publicCards = players.flatMap(({ seatId }, i) => ["graveyard", "exile"].map(zone => ({
+      ...viewer.hand[0]!, ownerSeatId: seatId, handle: `${zone}-${i}`, zone: zone === "exile" ? "out" : `grave-${i}`,
+    })));
+    const zones: PlayerSnapshot["zones"] = [
+      ...snapshot.zones.filter(zone => zone.zoneType !== "graveyard" && zone.zoneType !== "exile"),
+      ...players.map(({ seatId }, i) => ({
+        zoneType: "graveyard" as const, ownerSeatId: seatId, handle: `grave-${i}`,
+        visibility: "visible" as const, orderKnown: true, objects: [`graveyard-${i}`],
+      })),
+      { zoneType: "exile", ownerSeatId: null, handle: "out", visibility: "visible",
+        orderKnown: false, objects: players.map((_, i) => `exile-${i}`) },
+    ];
+    for (const { seatId: viewerSeatId } of players) {
+      const game = { ...snapshot, players, viewerSeatId, zones, visibleObjects: [...snapshot.visibleObjects, ...publicCards] };
+      for (const viewport of [stage, { width: 390, height: 844 }]) {
+        for (const camera of [{ kind: "overview" }, { kind: "seat", seatId: viewerSeatId }] as const) {
+          const { playmats, placements } = layoutTable(game, camera, viewport);
+          for (const mat of playmats) {
+            const unit = mat.height / 14 * (mat.y > viewport.height / 2 ? 1 : -1);
+            for (const [kind, x] of [["library", -5.74], ["graveyard", -8.58], ["exile", -9.095]] as const) {
+              const pile = placements.find(p => p.seatId === mat.seatId && p.kind === kind)!;
+              expect((pile.x - mat.x) / unit).toBeCloseTo(x, 6);
+              expect((pile.y - mat.y) / unit).toBeCloseTo(4.2625, 6);
+            }
+          }
+        }
+      }
+    }
+  });
+
   test("the duel gap and physical mat dimensions survive viewport changes", () => {
     const duel = { ...snapshot, players: snapshot.players.slice(0, 2) };
     for (const viewport of [

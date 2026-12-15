@@ -372,6 +372,7 @@ function animateProp(node: T.Object3D, dialStart: number): Tick {
 export async function mountRoomEffects(
   model: T.Object3D,
   loadFlow?: () => Promise<Uint8Array>,
+  roomId?: string,
 ): Promise<RoomEffects | undefined> {
   const ticks: Tick[] = [];
   const now = new Date();
@@ -392,6 +393,17 @@ export async function mountRoomEffects(
   if (!ticks.length && !flames) return;
   for (const setting of model.children) {
     for (const flame of setting.children) {
+      if (roomId === "vampire-study" && flame.name === "Candle flame") {
+        const haze = glow(flame, 4.6, 0xff882a);
+        const hot = glow(flame, 1.55, 0xffb43d);
+        const phase = flame.position.x * 41;
+        ticks.push(t => {
+          const f = .76 + .11 * Math.sin(7.12 * t + phase) + .09 * Math.sin(13.6 * t - phase)
+            + .04 * Math.cos(23 * t + phase);
+          haze.value = .33 * f;
+          hot.value = .44 * f;
+        });
+      }
       if (flame.name !== "Spirit flame") continue;
       const light = glow(flame, 2.5, 0x4bdcff);
       const phase = flame.position.x * 3.7;

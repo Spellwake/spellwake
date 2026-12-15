@@ -1,6 +1,6 @@
 import { BatchedMesh, Box3, Mesh, type Material, type Object3D } from "three";
 import type { RoomManifest } from "./room-manifest";
-import { MAT_CENTER, MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH } from "./table-dimensions";
+import { MAT_CENTER, MAT_DEPTH, ROOM_SCALE, TABLE_DEPTH, TABLE_LENGTH, THREE_SEAT_GAP } from "./table-dimensions";
 
 export { ROOM_SCALE, TABLE_DEPTH } from "./table-dimensions";
 
@@ -39,8 +39,18 @@ export function fitRoomTable(model: Object3D, manifest: RoomManifest) {
         setting.position.z = half - lip / 2 - Math.abs(node.position.x - center) - offset * fit;
       }
     } else if (typeof node.userData.spellwakeTableEdge === "number") {
-      // Slide complete place settings inward only when they would overhang.
       bounds.setFromObject(node, true);
+      // The three-seat row needs a little more travel than older rooms
+      // allowed. Only extend the inner setting when it fits inside the rail.
+      if (node.userData.spellwakeEdgeLimit === undefined) {
+        const direction = Math.sign(node.userData.spellwakeTableEdge);
+        const pitch = (MAT_DEPTH * 24 / 14 + THREE_SEAT_GAP) / (ROOM_SCALE * worldScale);
+        const outer = direction < 0 ? tableCenterThree[2] - bounds.min.z : bounds.max.z - tableCenterThree[2];
+        const available = TABLE_LENGTH / (2 * ROOM_SCALE * worldScale) - outer - 0.012;
+        if (available >= pitch && Math.abs(node.userData.spellwakeTableEdge) < pitch) {
+          node.userData.spellwakeTableEdge = direction * pitch;
+        }
+      }
       const edge = half - 0.012;
       node.position.x += Math.max(0, center - edge - bounds.min.x)
         - Math.max(0, bounds.max.x - center - edge);
