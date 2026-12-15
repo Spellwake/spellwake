@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { lobbyDeck, tableIntro } from "../../match/table-intro";
 import { publicLineup, tableLineup } from "../../match/table-lineup";
 import { useAtomValue, useSetAtom } from "jotai";
 import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
@@ -116,6 +117,7 @@ export function UnifiedEventLobbyRoute({
   const { state, services } = useAccount();
   const queryClient = useQueryClient();
   const carryLineup = useSetAtom(tableLineup);
+  const setIntro = useSetAtom(tableIntro);
   const [failedLaunch, setFailedLaunch] = useState<string | null>(null);
 
   const hostParam = searchParams.get("host") === "1";
@@ -720,7 +722,14 @@ export function UnifiedEventLobbyRoute({
       warmTable(queryClient, seatCount, id)).catch(() => {});
     if (!polledHostIsSpectator && owner && eventDetailQuery.data) {
       const players = eventDetailQuery.data.participants.map(parseParticipant);
-      if (players.some((p) => p.accountId === owner.accountId)) {
+      const self = players.find((p) => p.accountId === owner.accountId);
+      if (self) {
+        setIntro({
+          mode: "hosted",
+          matchId: id,
+          accountId: owner.accountId,
+          deck: lobbyDeck(ownDecks.find(deck => deck.revisionId === self.deckRevisionId)),
+        });
         // The start request can predate the first poll containing the dice.
         const latest = queryClient.getQueryData<typeof openingSession.data>(openingKey);
         const roll = launchRoll(latest?.display, eventId, id, gameId);

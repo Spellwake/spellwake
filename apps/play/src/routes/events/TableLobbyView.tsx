@@ -11,6 +11,7 @@ import {
   GlobalUtilities,
   GlobalUtilityCluster,
 } from "../../components/shell/GlobalUtilityCluster";
+import { lobbyDeck } from "../../match/table-intro";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
@@ -998,7 +999,7 @@ export function TableLobbyView({
     return (
       <MatchLoadingScreen
         lineup={publicLineup(table.title, selfAccountId, participants)}
-        subtitle="Starting game"
+        deck={lobbyDeck(selectedDeck)}
       />
     );
   }

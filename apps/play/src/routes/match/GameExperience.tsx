@@ -222,8 +222,8 @@ export function GameExperience({
       {!play?.table.prepared && (
         <MatchLoadingScreen
           ready={ready}
-          viewerLoadProgress={progress}
-          snapshot={snapshot}
+          viewerProgress={ready ? 100 : Math.floor(progress * 100)}
+          snapshot={hidePlayers ? undefined : snapshot}
           seatNames={seatNames}
           seatBadges={seatBadges}
           title={title}

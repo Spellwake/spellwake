@@ -5,13 +5,13 @@ import {
   useState,
   type ReactElement,
 } from "react";
-import { DeckBoxStill } from "@spellwake/deck-box";
+import { SearchHeader, SearchFooter } from "./SearchFrame";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   portraitSealLabel,
   type PortraitSealId,
 } from "@spellwake/rank-emblem/spec";
-import { ActionButton, Divider } from "@spellwake/ui";
+import { ActionButton } from "@spellwake/ui";
 import { Portrait } from "../../account/Portrait";
 import type { Portrait as PortraitData } from "../../account/account-sources";
 import { OptionalGlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
@@ -24,7 +24,7 @@ import {
 import { useFocusTask } from "../frame-mode";
 import { preloadRouteChunk } from "../route-preload";
 import { moveIntoSearch, type PlayOrigin } from "./ranked-motion";
-import { DECK_BOX_MODEL_URL, type PlayProps } from "./DeckShelfPage";
+import type { PlayProps } from "./DeckShelfPage";
 import * as s from "./ranked-search.css";
 
 export type QueuePlayer = {
@@ -113,32 +113,9 @@ export function RankedSearch({
       aria-label="Ranked matchmaking"
       data-found={found}
     >
-      <div aria-hidden="true" className={s.sparks}>
-        {Array.from({ length: 32 }, (_, i) => (
-          <i
-            key={i}
-            style={{
-              left: `${(i * 37) % 99}%`,
-              top: `${16 + ((i * 23) % 70)}%`,
-              animationDelay: `-${(i * 3.7) % 13}s`,
-              animationDuration: `${9 + (i % 8)}s`,
-            }}
-          />
-        ))}
-      </div>
-      <header className={s.header}>
-        <img
-          className={s.mark}
-          src={`${import.meta.env.BASE_URL}logo.svg`}
-          alt="Spellwake"
-        />
-        <Divider orientation="vertical" className={s.markDivider} />
-        <div className={s.terms}>
-          <h1>Ranked</h1>
-          {details && <span>{details}</span>}
-        </div>
+      <SearchHeader title="Ranked" details={details}>
         {focused && <OptionalGlobalUtilityCluster />}
-      </header>
+      </SearchHeader>
       <div className={s.center}>
         <div className={s.crest} data-search-seal="">
           <Portrait
@@ -183,24 +160,11 @@ export function RankedSearch({
           )}
         </div>
       </div>
-      <footer className={s.footer}>
-        {activeDeck && (
-          <>
-            <DeckBoxStill
-              className={s.box}
-              appearance={activeDeck.appearance}
-              modelUrl={DECK_BOX_MODEL_URL}
-              artworkUrl={import.meta.env.BASE_URL}
-            />
-            <div className={s.details}>
-              <span className={s.deck} title={activeDeck.name}>
-                {activeDeck.name}
-              </span>
-              <span>{recovered?.format.name ?? deck.format}</span>
-            </div>
-          </>
-        )}
-      </footer>
+      <SearchFooter deck={activeDeck ? {
+        name: activeDeck.name,
+        appearance: activeDeck.appearance,
+        format: recovered?.format.name ?? deck.format,
+      } : null} />
     </section>
   );
 }

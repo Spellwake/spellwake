@@ -1390,8 +1390,8 @@ function LiveMatch({ source, room, prepared, onBoardReady, arrived = true, deali
         title={source.formatName}
         subtitle={
           source.isSingleGame === false && source.series
-            ? `Game ${source.series.gameNumber} · Preparing table`
-            : "Preparing table"
+            ? `Game ${source.series.gameNumber}`
+            : ""
         }
         faceOf={artFor}
         view={gameView}
@@ -1964,19 +1964,14 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   const reserved = source.status === "opening" ? source : null;
   const game = source.status === "ready" ? source : null;
   const { opening, matchId } = useTableOpening(source);
-  const [progress, setProgress] = useState(0);
-  const [loadedGame, setLoadedGame] = useState<string | null>(null);
   if (source.status === "loading" || (opening && matchId && (reserved || game))) {
-    // Keep the same video and particles mounted through connection, room
-    // selection and GPU warmup. Only the actual table is keyed by game.
-    const loader = (
-      <MatchLoadingScreen
-        key="arrival"
-        ready={!!opening && opening.gameId === loadedGame}
-        viewerLoadProgress={opening ? progress : undefined}
-        subtitle={opening ? "Preparing table" : "Connecting to table"}
-      />
-    );
+    const presentation = {
+      title: reserved?.formatName ?? game?.formatName,
+      structure: reserved?.structure,
+      seatBadges: reserved?.seatBadges ?? game?.seatBadges,
+      viewerSeatId: reserved?.viewerSeatId ?? game?.snapshot.viewerSeatId,
+    };
+    const loader = <MatchLoadingScreen opening={opening} {...presentation} />;
     return (
       <RequiredRoom
         pending={!opening || !matchId}
@@ -1986,18 +1981,13 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
         onBack={reserved?.onLeave ?? game?.onLeave ?? (() => void navigate("/open-play/tables"))}
       >
         {room => !opening ? loader : (
-          <>
-            {loader}
-            <OpeningTable key={opening.gameId} room={room} opening={opening}
-              badges={reserved?.seatBadges ?? game?.seatBadges}
-              viewerSeatId={reserved?.viewerSeatId ?? game?.snapshot.viewerSeatId}
-              onLoadProgress={setProgress} onLoaded={setLoadedGame} refresh={reserved?.refresh}>
-              {game ? (renderer, onBoardReady, arrived, dealing) => (
-                <LiveMatch source={game} room={room} prepared={renderer}
-                  onBoardReady={onBoardReady} arrived={arrived} dealing={dealing} />
-              ) : null}
-            </OpeningTable>
-          </>
+          <OpeningTable key={opening.gameId} room={room} opening={opening}
+            {...presentation} refresh={reserved?.refresh}>
+            {game ? (renderer, onBoardReady, arrived, dealing) => (
+              <LiveMatch source={game} room={room} prepared={renderer}
+                onBoardReady={onBoardReady} arrived={arrived} dealing={dealing} />
+            ) : null}
+          </OpeningTable>
         )}
       </RequiredRoom>
     );

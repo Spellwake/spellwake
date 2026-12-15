@@ -4,6 +4,7 @@ import { ApplicationApi } from "../data/application-api";
 import { matchAppearanceClient } from "../data/match-appearances";
 import { matchSideboardClient } from "../data/match-sideboard";
 import { rankedQueueTimingClient } from "../data/ranked-queue-timing";
+import { openingLoadClient } from "../data/opening-load";
 import { openingThrowClient } from "../data/opening-throw";
 import { announcementClient } from "../data/system-announcements";
 import { tableInvitationClient } from "../data/table-invite";
@@ -17,6 +18,7 @@ export type ApplicationServices = {
   matchAppearances?: ReturnType<typeof matchAppearanceClient>;
   matchSideboard: ReturnType<typeof matchSideboardClient>;
   rankedQueueTiming: ReturnType<typeof rankedQueueTimingClient>;
+  openingLoad?: ReturnType<typeof openingLoadClient>;
   openingThrow?: ReturnType<typeof openingThrowClient>;
   announcements?: ReturnType<typeof announcementClient>;
   tableInvites: ReturnType<typeof tableInvitationClient>;
@@ -87,6 +89,7 @@ export function createApplicationServices(
       matchAppearances: matchAppearanceClient(client),
       matchSideboard: matchSideboardClient(client),
       rankedQueueTiming: rankedQueueTimingClient(client),
+      openingLoad: openingLoadClient(client),
       openingThrow: openingThrowClient(client),
       announcements: announcementClient(client),
       tableInvites: tableInvitationClient(client),

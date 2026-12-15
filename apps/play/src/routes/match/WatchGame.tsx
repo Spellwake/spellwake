@@ -227,7 +227,7 @@ export function WatchGame({
       ready={ready}
       setReady={setReady}
       title={source.title}
-      subtitle={"Game " + (source.gameIndex + 1) + " · Preparing table"}
+      subtitle={"Game " + (source.gameIndex + 1)}
       spectating={!replay}
       hidePlayers={!visible}
       inspected={inspected}

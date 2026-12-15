@@ -106,6 +106,8 @@ export type MatchSource =
   | { status: SourceGap | "idle" }
   | {
       status: "opening";
+      structure?: string | undefined;
+      formatName?: string | undefined;
       matchId: string;
       opening: TableOpening;
       viewerSeatId?: string | undefined;
