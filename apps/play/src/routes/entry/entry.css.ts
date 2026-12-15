@@ -24,14 +24,16 @@ export const scene = style({
   flex: 1,
   minHeight: 0,
   overflowY: "auto",
-  display: "grid",
-  placeItems: "safe center",
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
   padding:
-    "max(24px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(10dvh, 32px) max(16px, env(safe-area-inset-left, 0px))",
+    "max(24px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px))",
 });
 
 export const stack = style({
   width: "min(440px, 100%)",
+  margin: "auto 0",
   display: "flex",
   flexDirection: "column",
   alignItems: "center",
@@ -249,12 +251,24 @@ export const consentLink = style({
   },
 });
 
-/** Quiet legal affiliation notice centered beneath the Sign-In / Sign-Up title. */
-export const affiliationNotice = style({
-  maxWidth: "340px",
-  margin: "-10px auto 20px",
-  color: "#9aa3b4",
-  font: `14px/1.45 ${sans}`,
+/** Quiet footer anchored at the bottom edge of the entry viewport. */
+export const pageFooter = style({
+  width: "100%",
+  paddingTop: "24px",
+  display: "flex",
+  justifyContent: "center",
+});
+
+/** Quiet verbatim Wizards of the Coast Fan Content Policy notice. */
+export const fanContentNotice = style({
+  maxWidth: "740px",
+  margin: 0,
+  color: t.ink.quiet,
+  opacity: 0.72,
+  fontFamily: sans,
+  fontSize: t.type.xs,
+  lineHeight: 1.5,
   textAlign: "center",
   textWrap: "balance",
+  textShadow: "0 1px 4px rgba(0, 0, 0, 0.72)",
 });

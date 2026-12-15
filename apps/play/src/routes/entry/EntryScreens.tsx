@@ -76,6 +76,7 @@ function EntryCard({
   lede,
   children,
   below,
+  footer,
   cardRef,
   focusHeading = true,
   loadingMark = false,
@@ -84,6 +85,7 @@ function EntryCard({
   lede?: ReactNode;
   children?: ReactNode;
   below?: ReactNode;
+  footer?: ReactNode;
   cardRef?: Ref<HTMLDivElement>;
   /** False where the screen sends focus to its field on arrival. */
   focusHeading?: boolean;
@@ -123,6 +125,7 @@ function EntryCard({
         </div>
         {below}
       </div>
+      {footer && <footer className={s.pageFooter}>{footer}</footer>}
     </section>
   );
 }
@@ -188,10 +191,15 @@ export function SignInScreen({
             <ArrowRight aria-hidden="true" size={16} />
           </button>
         }
+        footer={
+          <p className={s.fanContentNotice}>
+            Spellwake is unofficial Fan Content permitted under the Fan Content
+            Policy. Not approved/endorsed by Wizards. Portions of the materials
+            used are property of Wizards of the Coast. ©Wizards of the Coast
+            LLC.
+          </p>
+        }
       >
-        <p className={s.affiliationNotice}>
-          An unofficial digital tabletop for MTG.
-        </p>
         <ProviderActions
           providers={PROVIDERS}
           disabled={isBusy}

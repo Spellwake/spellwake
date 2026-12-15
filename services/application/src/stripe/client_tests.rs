@@ -139,6 +139,13 @@ fn unknown_create_ack_reuses_same_key_and_params_and_deadline_stops_new_dispatch
     let seen = mock.finish();
     assert_eq!(seen.len(), 5);
     assert_eq!(seen[2].2, seen[3].2);
+    assert!(
+        seen[2]
+            .2
+            .contains("custom_text%5Bsubmit%5D%5Bmessage%5D=Original+Spellwake+artwork"),
+        "expected Fan Content submit message in Stripe checkout payload: {}",
+        seen[2].2
+    );
     assert_eq!(
         seen[2].1.get("idempotency-key"),
         seen[3].1.get("idempotency-key")

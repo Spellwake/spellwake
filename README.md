@@ -109,5 +109,5 @@ All 15 domain suites run automatically on `main` and daily CI (`badges` branch),
 
 <p align="center">
   <sub>Source code is licensed under the <a href="LICENSE">MIT License</a>; Spellwake branding, logos, and private artwork repositories are excluded.</sub><br />
-  <sub>Spellwake is an independent project and is not affiliated with, endorsed, or sponsored by Wizards of the Coast.</sub>
+  <sub>Spellwake is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.</sub>
 </p>
