@@ -11,7 +11,11 @@ export type SearchDeck = {
   appearance: BoxAppearance;
 };
 
-export function SearchHeader({ title, details, children }: {
+export function SearchHeader({
+  title,
+  details,
+  children,
+}: {
   title: string;
   details: string;
   children?: ReactNode;

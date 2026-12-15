@@ -9,7 +9,11 @@ const short = "(max-height: 630px)";
 const compact = "(max-height: 470px)";
 const tiny = "(max-height: 335px)";
 const size = createVar();
-const ellipsis = { overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" } as const;
+const ellipsis = {
+  overflow: "hidden",
+  whiteSpace: "nowrap",
+  textOverflow: "ellipsis",
+} as const;
 
 export const stage = style({
   position: "fixed",
@@ -26,28 +30,36 @@ export const stage = style({
     '&[data-motion="true"]': { transition: "opacity 280ms ease-out" },
     '&[data-ready="true"]': { opacity: 0, pointerEvents: "none" },
   },
-  "::before": {
+  "::after": {
     content: "",
     position: "absolute",
     inset: 0,
     zIndex: -1,
-    background: `radial-gradient(ellipse 52% 60% at center, ${glass.panel}, transparent)`,
+    background: `radial-gradient(ellipse 52% 60% at center, ${glass.panel}, transparent), color-mix(in srgb, ${ink.inverse} 12%, transparent)`,
   },
 });
 const moving = stage + '[data-motion="true"]';
-globalStyle(stage + '[data-motion="false"] ' + search.sparks, { display: "none" });
+globalStyle(stage + '[data-motion="false"] ' + search.sparks, {
+  display: "none",
+});
 globalStyle(stage + " " + search.header, {
   position: "absolute",
-  insetInline: "max(4%,env(safe-area-inset-left)) max(4%,env(safe-area-inset-right))",
+  insetInline:
+    "max(4%,env(safe-area-inset-left)) max(4%,env(safe-area-inset-right))",
   "@media": { [short]: { paddingTop: "max(2dvh,env(safe-area-inset-top))" } },
 });
-globalStyle(stage + " " + search.terms, { minWidth: 0, gridTemplateColumns: "minmax(0, 1fr)" });
+globalStyle(stage + " " + search.terms, {
+  minWidth: 0,
+  gridTemplateColumns: "minmax(0, 1fr)",
+});
 globalStyle(stage + " " + search.terms + " h1", {
   ...ellipsis,
   lineHeight: 1.18,
   fontSize: `clamp(${screen(type.xl)}, min(2.42vw,4.45dvh), ${screen(type.hero)})`,
   "@media": {
-    [phone]: { fontSize: `clamp(${screen(type.lg)},5.4vw,${screen(type.display)})` },
+    [phone]: {
+      fontSize: `clamp(${screen(type.lg)},5.4vw,${screen(type.display)})`,
+    },
     [short]: { fontSize: screen(type.lg) },
   },
 });
@@ -61,12 +73,19 @@ globalStyle(stage + " " + search.footer, {
   left: "max(4%,env(safe-area-inset-left))",
   maxWidth: "42%",
   "@media": {
-    [phone]: { maxWidth: "88%", paddingBottom: "max(4.8dvh,env(safe-area-inset-bottom))" },
-    [short]: { maxWidth: "32%", paddingBottom: "max(3dvh,env(safe-area-inset-bottom))" },
+    [phone]: {
+      maxWidth: "88%",
+      paddingBottom: "max(4.8dvh,env(safe-area-inset-bottom))",
+    },
+    [short]: {
+      maxWidth: "32%",
+      paddingBottom: "max(3dvh,env(safe-area-inset-bottom))",
+    },
     [compact]: { display: "none" },
   },
 });
 globalStyle(stage + " " + search.box, { flexShrink: 0 });
+globalStyle(stage + ' [data-box-still="loading"]', { visibility: "hidden" });
 
 export const table = style({
   position: "absolute",
@@ -78,7 +97,9 @@ export const table = style({
   gap: "clamp(10PX,4.75dvh,58PX)",
   vars: { [size]: "min(16vw,21.6dvh,224PX)" },
   selectors: {
-    [stage + '[data-count="2"] &']: { vars: { [size]: "min(24vw,22.3dvh,244PX)" } },
+    [stage + '[data-count="2"] &']: {
+      vars: { [size]: "min(24vw,22.3dvh,244PX)" },
+    },
   },
   "@media": {
     [phone]: {
@@ -102,7 +123,10 @@ export const row = style({
   ":last-child": { alignSelf: "start", paddingTop: "1.9dvh" },
   "@media": {
     [phone]: { width: "96vw" },
-    [compact]: { width: "min(88vw,164dvh)", ":last-child": { paddingTop: ".65dvh" } },
+    [compact]: {
+      width: "min(88vw,164dvh)",
+      ":last-child": { paddingTop: ".65dvh" },
+    },
   },
 });
 export const seat = style({
@@ -154,7 +178,10 @@ export const title = style({
   letterSpacing: "-.037em",
   textShadow: `0 2px 7px ${ink.inverse}, 0 6px 24px ${ink.inverse}`,
   "@media": {
-    [phone]: { gap: "3.45vw", fontSize: `min(7.8vw,${screen("calc(" + type.hero + " * 1.2)")})` },
+    [phone]: {
+      gap: "3.45vw",
+      fontSize: `min(7.8vw,${screen("calc(" + type.hero + " * 1.2)")})`,
+    },
     [short]: { fontSize: `min(7.8vw,5.75dvh,${screen(type.hero)})` },
     [compact]: { fontSize: screen(type.xl) },
     [tiny]: { fontSize: screen(type.lg) },
@@ -165,7 +192,9 @@ globalStyle(title + "::before, " + title + "::after", {
   width: "clamp(88PX,11vw,186PX)",
   height: "8PX",
   background: `radial-gradient(circle,${ink.goldBright} 49%,transparent 63%) right center/8PX 8PX no-repeat,linear-gradient(90deg,transparent,${ink.gold}) left center/100% 1PX no-repeat`,
-  "@media": { [phone]: { width: "min(14vw,104PX)", backgroundSize: "6PX 6PX,100% 1PX" } },
+  "@media": {
+    [phone]: { width: "min(14vw,104PX)", backgroundSize: "6PX 6PX,100% 1PX" },
+  },
 });
 globalStyle(title + "::after", { transform: "scaleX(-1)" });
 
@@ -192,8 +221,14 @@ export const track = style({
   background: `color-mix(in srgb, ${ink.secondary} 25%, transparent)`,
   boxShadow: `0 1px 5px ${glass.recessed}`,
   selectors: {
-    [moving + " &"]: { transition: "transform 172ms ease-in-out 42ms, opacity 111ms ease-in-out 100ms" },
-    [complete + " &"]: { transform: "translateX(-1.36em) scaleX(.07)", opacity: 0 },
+    [moving + " &"]: {
+      transition:
+        "transform 172ms ease-in-out 42ms, opacity 111ms ease-in-out 100ms",
+    },
+    [complete + " &"]: {
+      transform: "translateX(-1.36em) scaleX(.07)",
+      opacity: 0,
+    },
   },
   "@media": { [phone]: { width: "min(21vw,82PX)" } },
 });
@@ -213,7 +248,9 @@ export const pending = style({
   width: "34%",
   height: "100%",
   background: `linear-gradient(90deg,transparent,${ink.gold},transparent)`,
-  selectors: { [moving + " &"]: { animation: `${waiting} 1.45s ease-in-out infinite` } },
+  selectors: {
+    [moving + " &"]: { animation: `${waiting} 1.45s ease-in-out infinite` },
+  },
 });
 export const check = style({
   gridArea: "1 / 1",
@@ -228,7 +265,14 @@ globalStyle(check + " svg", {
   clipPath: "inset(0 100% 0 0)",
 });
 globalStyle(check + " span", { opacity: 0, transform: "translateY(3PX)" });
-globalStyle(moving + " " + check + " svg", { transition: "clip-path 249ms ease-out 144ms" });
-globalStyle(moving + " " + check + " span", { transition: "opacity 244ms ease-out 181ms, transform 244ms ease-out 181ms" });
+globalStyle(moving + " " + check + " svg", {
+  transition: "clip-path 249ms ease-out 144ms",
+});
+globalStyle(moving + " " + check + " span", {
+  transition: "opacity 244ms ease-out 181ms, transform 244ms ease-out 181ms",
+});
 globalStyle(complete + " " + check + " svg", { clipPath: "inset(0)" });
-globalStyle(complete + " " + check + " span", { opacity: 1, transform: "none" });
+globalStyle(complete + " " + check + " span", {
+  opacity: 1,
+  transform: "none",
+});

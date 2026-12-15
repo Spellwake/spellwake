@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import type { PlayerSnapshot, TableOpening } from "@spellwake/application-contracts";
+import type {
+  PlayerSnapshot,
+  TableOpening,
+} from "@spellwake/application-contracts";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
 import { Check } from "@spellwake/ui/icons";
 import { Portrait } from "../../account/Portrait";
@@ -13,25 +16,46 @@ import { loadingRows } from "../../match/opening-load";
 import { useTableIntro } from "../../match/table-intro";
 import { useTableLineup, type LaunchLineup } from "../../match/table-lineup";
 import { LENGTH_LABEL } from "../../play/find-match";
-import { SearchHeader, SearchFooter, type SearchDeck } from "../collection/SearchFrame";
+import {
+  SearchHeader,
+  SearchFooter,
+  type SearchDeck,
+} from "../collection/SearchFrame";
 import { useRankedMotion } from "../collection/ranked-motion";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import * as s from "./match-loading.css";
 
 export type MatchSeatBadge = SeatBadgeDisplay;
 
-function LoadStatus({ name, value }: { name: string; value: number | undefined }) {
+function LoadStatus({
+  name,
+  value,
+}: {
+  name: string;
+  value: number | undefined;
+}) {
   const ready = value === 100;
   return (
     <div className={s.status} data-complete={ready}>
-      <div className={s.track} role="progressbar" aria-label={`${name} loading`}
-        aria-valuenow={value} aria-hidden={ready}>
-        {value === undefined ? <span className={s.pending} /> : (
-          <span className={s.fill} style={{ transform: `scaleX(${value / 100})` }} />
+      <div
+        className={s.track}
+        role="progressbar"
+        aria-label={`${name} loading`}
+        aria-valuenow={value}
+        aria-hidden={ready}
+      >
+        {value === undefined ? (
+          <span className={s.pending} />
+        ) : (
+          <span
+            className={s.fill}
+            style={{ transform: `scaleX(${value / 100})` }}
+          />
         )}
       </div>
       <span className={s.check} aria-hidden={!ready}>
-        <Check aria-hidden="true" /><span>Ready</span>
+        <Check aria-hidden="true" />
+        <span>Ready</span>
       </span>
     </div>
   );
@@ -60,9 +84,20 @@ type Props = {
 };
 
 export function MatchLoadingScreen({
-  ready = false, lineup: launching, opening, viewerSeatId, viewerProgress,
-  seatLoadProgress, snapshot, seatNames, seatBadges, deck, title, structure,
-  subtitle, spectating = false,
+  ready = false,
+  lineup: launching,
+  opening,
+  viewerSeatId,
+  viewerProgress,
+  seatLoadProgress,
+  snapshot,
+  seatNames,
+  seatBadges,
+  deck,
+  title,
+  structure,
+  subtitle,
+  spectating = false,
 }: Props) {
   const overlay = useRef<HTMLDivElement>(null);
   const [faded, setFaded] = useState(false);
@@ -76,27 +111,45 @@ export function MatchLoadingScreen({
     }
     let active = true;
     const transitions = overlay.current?.getAnimations() ?? [];
-    void Promise.allSettled(transitions.map((animation) => animation.finished))
-      .then(() => { if (active) setFaded(true); });
-    return () => { active = false; };
+    void Promise.allSettled(
+      transitions.map((animation) => animation.finished),
+    ).then(() => {
+      if (active) setFaded(true);
+    });
+    return () => {
+      active = false;
+    };
   }, [ready]);
   if (ready && faded) return null;
 
-  const lineup = spectating ? null : launching ?? carried;
+  const lineup = spectating ? null : (launching ?? carried);
   const ranked = !spectating && intro?.mode === "ranked" ? intro : null;
   const seats = opening?.seats ?? snapshot?.players;
-  const ids = seats?.map(seat => seat.seatId) ?? lineup?.seats.map(seat => seat.id) ?? [];
-  const participants = lineup?.seats.length === ids.length ? lineup.seats : undefined;
-  const localIndex = participants?.findIndex(p => p.accountId === lineup?.viewer) ?? -1;
-  const viewer = spectating ? undefined : viewerSeatId ?? snapshot?.viewerSeatId ?? ids[localIndex];
+  const ids =
+    seats?.map((seat) => seat.seatId) ??
+    lineup?.seats.map((seat) => seat.id) ??
+    [];
+  const participants =
+    lineup?.seats.length === ids.length ? lineup.seats : undefined;
+  const localIndex =
+    participants?.findIndex((p) => p.accountId === lineup?.viewer) ?? -1;
+  const viewer = spectating
+    ? undefined
+    : (viewerSeatId ?? snapshot?.viewerSeatId ?? ids[localIndex]);
   const { far, near } = loadingRows(ids, viewer);
   const heading = ranked ? "Ranked" : lineup?.title || title?.trim() || "Match";
-  const length = structure === "bo1" ? LENGTH_LABEL.single :
-    structure === "bo3" ? LENGTH_LABEL.three : ranked?.length;
+  const length =
+    structure === "bo1"
+      ? LENGTH_LABEL.single
+      : structure === "bo3"
+        ? LENGTH_LABEL.three
+        : ranked?.length;
   const details = [
     ranked?.deck?.format ?? (ids.length ? `${ids.length} players` : null),
     subtitle || length,
-  ].filter(Boolean).join(" · ");
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   function seat(id: string) {
     const index = ids.indexOf(id);
@@ -105,30 +158,53 @@ export function MatchLoadingScreen({
     const own = id === viewer;
     const tier = player?.aiTier ?? participant?.aiTier;
     const bot = !!tier || participant?.controllerKind === "ai";
-    const name = own ? "You" : participant?.username || seatNames?.get(id) ||
-      player?.name || (bot ? formatBotName(id, tier) : `Seat ${index + 1}`);
-    const badge = seatBadges?.get(id) ?? (own ? ranked?.badge : undefined);
+    const name = own
+      ? "You"
+      : participant?.username ||
+        seatNames?.get(id) ||
+        player?.name ||
+        (bot ? formatBotName(id, tier) : `Seat ${index + 1}`);
+    const badge = (own ? ranked?.badge : undefined) ?? seatBadges?.get(id);
     const value = own ? viewerProgress : bot ? 100 : seatLoadProgress?.[id];
     return (
       <div className={s.seat} key={id} data-viewer={own}>
         <div className={s.portrait} aria-hidden="true">
-          {bot || (participant && !badge) ? (
-            <TableSeatAvatar accountId={participant?.accountId ?? null}
-              isBot={bot} aiTier={tier ?? null} diameter={220} />
+          {bot || (participant && !badge?.portrait) ? (
+            <TableSeatAvatar
+              accountId={participant?.accountId ?? null}
+              isBot={bot}
+              aiTier={tier ?? null}
+              diameter={220}
+            />
           ) : (
-            <Portrait portrait={badge?.portrait ?? null}
-              sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID} diameter={220} />
+            <Portrait
+              portrait={badge?.portrait ?? null}
+              sealId={badge?.sealId ?? DEFAULT_UNBADGED_SEAL_ID}
+              diameter={220}
+            />
           )}
         </div>
-        <span className={s.name} title={name}>{name}</span>
-        {!spectating && (own || !snapshot) && <LoadStatus name={name} value={value} />}
+        <span className={s.name} title={name}>
+          {name}
+        </span>
+        {!spectating && (own || !snapshot) && (
+          <LoadStatus name={name} value={value} />
+        )}
       </div>
     );
   }
 
   return (
-    <div ref={overlay} className={s.stage} data-ready={ready} data-motion={motion}
-      data-count={ids.length} role="status" aria-hidden={ready} aria-live="polite">
+    <div
+      ref={overlay}
+      className={s.stage}
+      data-ready={ready}
+      data-motion={motion}
+      data-count={ids.length}
+      role="status"
+      aria-hidden={ready}
+      aria-live="polite"
+    >
       <TableBackdrop />
       <SearchHeader title={heading} details={details} />
       <div className={s.table}>
@@ -139,7 +215,7 @@ export function MatchLoadingScreen({
           {!ids.length && <LoadStatus name="Table" value={viewerProgress} />}
         </div>
       </div>
-      <SearchFooter deck={spectating ? null : deck ?? intro?.deck ?? null} />
+      <SearchFooter deck={spectating ? null : (deck ?? intro?.deck ?? null)} />
     </div>
   );
 }

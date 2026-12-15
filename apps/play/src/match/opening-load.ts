@@ -5,8 +5,11 @@ import { tablePerspective } from "./table-model";
 export function loadingRows(ids: readonly string[], viewer?: string) {
   if (ids.length === 0) return { far: [], near: [] };
   const { slots } = tablePerspective(ids, viewer ?? "");
-  const row = (top: boolean) => slots.filter(slot => slot.top === top)
-    .sort((a, b) => a.colOffset - b.colOffset).map(slot => slot.seatId);
+  const row = (top: boolean) =>
+    slots
+      .filter((slot) => slot.top === top)
+      .sort((a, b) => a.colOffset - b.colOffset)
+      .map((slot) => slot.seatId);
   return { far: row(true), near: row(false) };
 }
 
@@ -21,7 +24,9 @@ export function sharedOpeningReady(
   seats: TableOpening["seats"],
   status: OpeningLoad,
 ) {
-  return seats.every(seat => !!seat.aiTier || status.progress[seat.seatId] === 100);
+  return seats.every(
+    (seat) => !!seat.aiTier || status.progress[seat.seatId] === 100,
+  );
 }
 
 export const readyMotionMs = 425;

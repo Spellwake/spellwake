@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -297,11 +298,12 @@ export function OpeningTable({
     | null;
 }) {
   const lineup = useTableLineup();
-  const [viewerIndex] = useState(() =>
-    openingViewerIndex(opening, viewerSeatId,
+  const [arrival] = useState(opening);
+  const [viewerIndex, setViewerIndex] = useState(() =>
+    openingViewerIndex(arrival, viewerSeatId,
       lineup?.seats.findIndex(player => player.accountId === lineup.viewer) ?? -1),
   );
-  const [seats] = useState(() => openingDice(opening, viewerIndex));
+  const seats = useMemo(() => openingDice(arrival, viewerIndex), [arrival, viewerIndex]);
   const { services } = useAccount();
   const [anchor, setAnchor] = useState<OpeningGrip>();
   const [released, setReleased] = useState(false);
@@ -320,15 +322,22 @@ export function OpeningTable({
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
   const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
-  const load = useOpeningLoad(opening, !!refresh && !children, motion && !spikeFastMode);
+  const load = useOpeningLoad(opening, !children, motion && !spikeFastMode);
   const { setLoaded, released: showTable } = load;
   const { host, renderer } = useTableRenderer({}, onFailure, {
     onLoadProgress: load.setFraction,
   });
   const scene = renderer?.scene;
-  const [interactive] = useState(() =>
-    roll && viewerIndex >= 0 && !opening.firstSeatId && !!refresh,
-  );
+  // A multiplayer reservation can precede the seat query. Pin the local
+  // die as soon as either the query or the load report identifies it.
+  const localSeat = load.status?.viewer ?? viewerSeatId;
+  useLayoutEffect(() => {
+    if (showTable || viewerIndex >= 0 || !localSeat) return;
+    const index = arrival.seats.findIndex(seat => seat.seatId === localSeat);
+    if (index >= 0) setViewerIndex(index);
+  }, [arrival, localSeat, viewerIndex, showTable]);
+  const [canThrow] = useState(() => roll && !opening.firstSeatId && !children);
+  const interactive = canThrow && viewerIndex >= 0;
   const toss = useCallback((vx = 0, vy = 0) => {
     if (scene?.openingGesture({ kind: "throw", vx, vy })) setReleased(true);
   }, [scene]);
@@ -456,7 +465,7 @@ export function OpeningTable({
       return;
     }
     scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
-  }, [showTable, scene, seats, roll, interactive]);
+  }, [showTable, scene, seats, roll, interactive, request]);
   useEffect(() => {
     if (!settled || !roll) return;
     const timer = window.setTimeout(
@@ -482,7 +491,7 @@ export function OpeningTable({
         title={title}
         structure={structure}
         seatBadges={badges}
-        viewerSeatId={load.status?.viewer ?? viewerSeatId ?? opening.seats[viewerIndex]?.seatId}
+        viewerSeatId={localSeat ?? opening.seats[viewerIndex]?.seatId}
         viewerProgress={load.progress}
         seatLoadProgress={load.status?.progress}
       />
