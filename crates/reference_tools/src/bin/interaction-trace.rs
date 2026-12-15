@@ -565,6 +565,17 @@ fn read_registry(
     Ok((registry, input))
 }
 fn main() -> ExitCode {
+    // Parsing the saved registry needs the same stack as the card compiler.
+    std::thread::Builder::new()
+        .name("interaction-trace".into())
+        .stack_size(64 * 1024 * 1024)
+        .spawn(run_trace)
+        .expect("spawn interaction trace")
+        .join()
+        .expect("interaction trace panicked")
+}
+
+fn run_trace() -> ExitCode {
     let vocabulary = match spellwake_reference_tools::creature_types::selected_vocabulary() {
         Ok(value) => value,
         Err(error) => {
