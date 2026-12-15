@@ -4,13 +4,21 @@
   </a>
   <h1>Spellwake</h1>
   <p>
-    An unofficial digital tabletop for Magic: The Gathering, powered by a deterministic Rust rules engine,
-    a Postgres 17 / Supabase API, and a Three.js WebGL2 client built with React and Tauri.
+    An unofficial open-source digital tabletop for MTG.<br />
+    Play any card in Open Play, or collect, trade, and compete with zero pay-to-win.
+  </p>
+  <p>
+    Our open-source rules engine is written in Rust and runs deterministically.
+    Spellwake uses a Postgres 17 / Supabase API and a Three.js WebGL2 client built with React and Tauri.
   </p>
   <p>
     <a href="https://spellwake.com"><strong>Website</strong></a>
     &nbsp;&middot;&nbsp;
     <a href="https://app.spellwake.com"><strong>Play Now</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://discord.gg/KBquKDGFuA"><strong>Discord</strong></a>
+    &nbsp;&middot;&nbsp;
+    <a href="https://patreon.spellwake.com/membership"><strong>Patreon</strong></a>
   </p>
   <p>
     <a href="https://github.com/Spellwake/spellwake/actions/workflows/tauri.yml"><img src="https://github.com/Spellwake/spellwake/actions/workflows/tauri.yml/badge.svg?branch=main" alt="Multi-OS Release" /></a>
@@ -28,14 +36,17 @@
 
 ## Getting Started
 
+[Report a bug](https://github.com/Spellwake/spellwake/issues/new?template=bug_report.yml) or read the [contributing guide](CONTRIBUTING.md) for setup and testing instructions.
+
 Use Bun 1.3.11 and the Rust toolchain pinned in `rust-toolchain.toml`. Runtime artwork is supplied separately and is not included in this repository.
 
 ```sh
 bun install --frozen-lockfile
 bun run play:check
 bun run play:test
-cargo test --workspace
 ```
+
+For Rust tests, [prepare the pinned vocabulary and run the workspace checks](CONTRIBUTING.md#check-your-change).
 
 ## Verification Pillars
 
