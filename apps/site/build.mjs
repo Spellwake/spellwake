@@ -12,8 +12,7 @@ const tmp = join(root, "media");
 mkdirSync(tmp, { recursive: true });
 mkdirSync(dist, { recursive: true });
 if (!existsSync(video)) throw new Error("Provide an MP4 using SITE_VIDEO or media/gameplay.mp4.");
-// Extract the opening frame of the exact cut that will play, so the thread field
-// and the video still match when the recording is replaced.
+// Keep the stand-in texture for the shards in sync with the start of the clip.
 const result = spawnSync(
   "ffmpeg",
   ["-v", "error", "-y", "-i", video, "-frames:v", "1", "-q:v", "2", "-update", "1", join(tmp, "opening.jpg")],

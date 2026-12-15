@@ -32,20 +32,51 @@ try {
           return key === "webgl2" ? null : get.call(this, key, ...args);
         };
       });
+    if (mode === "desktop")
+      await page.addInitScript(() => {
+        // Count submitted primitives at the three handoffs, including replay.
+        const draw = WebGL2RenderingContext.prototype.drawArraysInstanced;
+        window.passes = { threads: 0, opening: 0, scroll: 0 };
+        WebGL2RenderingContext.prototype.drawArraysInstanced = function (mode, first, vertices, count) {
+          if (mode === this.LINE_STRIP) window.passes.threads = count;
+          if (mode === this.TRIANGLES)
+            window.passes[scrollY > 0 ? "scroll" : "opening"] = (vertices * count) / 3;
+          return draw.call(this, mode, first, vertices, count);
+        };
+      });
     await page.goto(url);
     const press = async (selector) => (mobile ? page.tap(selector) : page.click(selector));
     if (mode === "desktop" || mobile) {
       await page.waitForFunction(() => document.querySelector("#weave").width > 300);
-      assert.equal(await page.isVisible(".interface"),false);
-      await page.keyboard.press("Escape");
+      assert.equal(await page.isVisible(".interface"), false);
+      if (mobile) await page.keyboard.press("Escape");
+      else {
+        await page.waitForFunction(() => window.passes.threads > 0);
+        assert.equal(await page.isVisible(".interface"), false);
+        await page.mouse.move(width * 0.49, height * 0.46);
+      }
     }
-    await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1");
+    await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1", null, {
+      timeout: 35000,
+    });
+    assert.ok(await page.isVisible(".interface"));
     const playing = () => page.evaluate(() => !document.querySelector("#film").paused);
     if (mode === "reduce") {
       assert.equal(await playing(), false);
       await press("#pause");
     }
     await page.waitForFunction(() => document.querySelector("#film").currentTime > 0);
+    if (mode === "desktop" || mobile) {
+      const stamp = await page.locator("#film").evaluate((el) => el.currentTime);
+      if (mobile) await page.touchscreen.tap(width / 2, height / 2);
+      else await page.mouse.move(width / 2, height / 2);
+      await page.waitForFunction(
+        () => getComputedStyle(document.querySelector("#weave")).display === "block",
+      );
+      await page.waitForFunction((t) => document.querySelector("#film").currentTime > t + 0.1, stamp);
+      assert.ok(await playing());
+      await page.waitForFunction(() => getComputedStyle(document.querySelector("#weave")).display === "none");
+    }
     await press("#pause");
     assert.equal(await playing(), false);
     await press("#pause");
@@ -54,6 +85,12 @@ try {
     );
     await page.waitForFunction(() => document.querySelector("#film").paused);
     if (mode === "desktop" || mobile) assert.equal(await page.isVisible("#weave"), true);
+    if (mode === "desktop")
+      assert.deepEqual(await page.evaluate(() => window.passes), {
+        threads: 30000,
+        opening: 60000,
+        scroll: 60000,
+      });
     await press("#menu");
     await page.keyboard.press("Escape");
     assert.equal(await page.isVisible("dialog"), false);
@@ -81,7 +118,13 @@ try {
     await press(".again");
     if (mode === "desktop" || mobile) {
       await page.waitForFunction(() => document.querySelector("#advance span").textContent === "Skip intro");
-      await page.keyboard.press("Escape");
+      assert.equal(await page.isVisible(".interface"), false);
+      if (mobile) await page.keyboard.press("Escape");
+      else {
+        await page.keyboard.press("Tab");
+        assert.equal(await page.evaluate(() => document.activeElement.id), "skip");
+        await page.keyboard.press("Enter");
+      }
     }
     await page.waitForFunction(() => !document.querySelector("#film").paused);
     assert.ok(

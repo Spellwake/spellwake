@@ -84,7 +84,7 @@ p {
   pointer-events: none;
 }
 #world {
-  opacity:0;
+  opacity: 0;
   isolation: isolate;
   background: radial-gradient(ellipse at center, #1b1d23 0%, #0c1017 55%, #06080c 100%);
 }
@@ -124,6 +124,7 @@ p {
   mask-image: linear-gradient(transparent, #000 12%, #000 89%, transparent);
 }
 #weave {
+  display: none;
   z-index: 2;
 }
 .shade {
@@ -322,18 +323,22 @@ main {
   color: white;
 }
 #skip {
- position:fixed;
- top:16px;left:16px;
- z-index:6;
- opacity:0;
- pointer-events:none;
- padding:10px 20px;
- background:var(--night);
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 6;
+  opacity: 0;
+  pointer-events: none;
+  padding: 10px 20px;
+  background: var(--night);
 }
-#skip:focus-visible{opacity:1;pointer-events:auto}
+#skip:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
 .interface {
-  visibility:hidden;
-  opacity:0;
+  visibility: hidden;
+  opacity: 0;
   z-index: 5;
   transform: translateZ(0);
   display: flex;

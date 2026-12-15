@@ -43,7 +43,7 @@ void main(){
  ink+=vec3(.69,.41,.19)*thread*.59;
  ink+=mix(vec3(.87,.43,.14),vec3(1.,.86,.58),smoothstep(.04,1.3,edge))*stroke;
  float weight=smoothstep(.0,.77,f);
- float mask=aspect<=1.?1.:clamp(min(lookup.y/.12,(1.-lookup.y)/.11),0.,1.);
+ float mask=aspect<=1.?1.:clamp(min((1.-uv.y)/.12,uv.y/.11),0.,1.);
  float a=weight*mask;
  pixel=vec4(ink*a,a);
 }

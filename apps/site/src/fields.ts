@@ -42,11 +42,13 @@ export function ribbonRanges(mark: HTMLImageElement) {
   const rows = 1024;
   const paths = new Float32Array(rows * 2 * 4);
   bands.forEach((band, side) => {
-   for(let i=0;i<rows;i++){
-    const t=i/(rows-1)*(band.length-1), a=Math.floor(t), b=Math.min(a+1,band.length-1);
-    for(let axis=0;axis<3;axis++)
-      paths[(side*rows+i)*4+axis]=band[a][axis]*(1-(t-a))+band[b][axis]*(t-a);
-   }
+    for (let i = 0; i < rows; i++) {
+      const t = (i / (rows - 1)) * (band.length - 1),
+        a = Math.floor(t),
+        b = Math.min(a + 1, band.length - 1);
+      for (let axis = 0; axis < 3; axis++)
+        paths[(side * rows + i) * 4 + axis] = band[a][axis] * (1 - (t - a)) + band[b][axis] * (t - a);
+    }
   });
   return { rows, paths };
 }
@@ -87,65 +89,92 @@ export function contours(frame: HTMLImageElement, w = 900) {
   return { w, h, dx, dy, seeds, light };
 }
 
-
 // Each moving line hands its position and velocity to exactly two triangles.
 // Adjacent pairs share every corner at rest, including the slightly irregular
 // interior cuts. Shuffling cell order avoids a visible scan across the screen.
-export const columns=200, rows=150, count=columns*rows;
-export const labelCount=1600;
-export function cutFilm(){
- const random=generator(4812);
- const cells=Array.from({length:count},(_,i)=>i);
- for(let i=cells.length-1;i>0;i--){
-   const j=Math.floor(random()*(i+1));
-   [cells[j],cells[i]]=[cells[i],cells[j]];
- }
- const points: [number,number][]=[];
- for(let y=0;y<=rows;y++)for(let x=0;x<=columns;x++){
-   const jitter=()=>.48*(random()-.5);
-   points.push([(x+(x===0||x===columns?0:jitter()))/columns-.5,(y+(y===0||y===rows?0:jitter()))/rows-.5])
- }
- const data=new Float32Array(count*12);
- cells.forEach((cell,i)=>{
-   const a=cell+Math.floor(cell/columns),b=a+columns+1;
-   const corners=[points[a],points[a+1],points[b+1],points[b]];
-   if(random()<.5)corners.push(corners.shift()!);
-   data.set([random(),random(),random(),random(),...corners.flat()],i*12);
- })
- return data;
+export const columns = 200,
+  rows = 150,
+  count = columns * rows;
+export const labelCount = 1600;
+export function cutFilm() {
+  const random = generator(4812);
+  const cells = Array.from({ length: count }, (_, i) => i);
+  for (let i = cells.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [cells[j], cells[i]] = [cells[i], cells[j]];
+  }
+  const points: [number, number][] = [];
+  for (let y = 0; y <= rows; y++)
+    for (let x = 0; x <= columns; x++) {
+      const jitter = () => 0.48 * (random() - 0.5);
+      points.push([
+        (x + (x === 0 || x === columns ? 0 : jitter())) / columns - 0.5,
+        (y + (y === 0 || y === rows ? 0 : jitter())) / rows - 0.5,
+      ]);
+    }
+  const data = new Float32Array(count * 12);
+  cells.forEach((cell, i) => {
+    const a = cell + Math.floor(cell / columns),
+      b = a + columns + 1;
+    const corners = [points[a], points[a + 1], points[b + 1], points[b]];
+    if (random() < 0.5) corners.push(corners.shift()!);
+    data.set([random(), random(), random(), random(), ...corners.flat()], i * 12);
+  });
+  return data;
 }
 
 // Rasterize the live controls at their measured positions, so the escaping
 // sparks can trace the type and borders before the HTML becomes interactive.
-export function labelTargets(){
- const w=innerWidth,h=innerHeight;
- const canvas=document.createElement("canvas");
- canvas.width=w;canvas.height=h;
- const ctx=canvas.getContext("2d",{willReadFrequently:true})!;
- ctx.strokeStyle=ctx.fillStyle="#fff";
- ctx.textAlign="center";ctx.textBaseline="middle";
- const random=generator(125);
- const points:number[][]=[];
- for(const el of document.querySelectorAll<HTMLElement>(".brand,.tools .action,#menu,.controls button,#advance,.progress button")){
-    const rect=el.getBoundingClientRect();
-    if(!rect.width)continue;
-    const {left:x,top:y,width,height}=rect;
-    const style=getComputedStyle(el);
-    const cx=x+width/2,cy=y+height/2;
-    if(el.matches(".action"))ctx.strokeRect(x+.5,y+.5,width-1,height-1);
-    if(el.matches("#menu,.progress button")){
-       const n=el.id==="menu"?4:0;
-       for(const dy of [-n,n])ctx.fillRect(x+3,cy+dy,width-6,1.2);
-    }else{
-       ctx.font=style.fontWeight+" "+style.fontSize+" "+style.fontFamily;
-       ctx.letterSpacing=style.letterSpacing;
-       const text=el.id==="pause"?"Ⅱ":el.id==="advance"?"SCROLL  ↓":el.textContent!.toUpperCase();
-       ctx.fillText(text,cx,cy+1,width);
+export function labelTargets() {
+  const w = innerWidth,
+    h = innerHeight;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  ctx.strokeStyle = ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const random = generator(125);
+  const points: number[][] = [];
+  for (const el of document.querySelectorAll<HTMLElement>(
+    ".brand,.tools .action,#menu,.controls button,#advance,.progress button",
+  )) {
+    const rect = el.getBoundingClientRect();
+    if (!rect.width) continue;
+    const { left: x, top: y, width, height } = rect;
+    const style = getComputedStyle(el);
+    const cx = x + width / 2,
+      cy = y + height / 2;
+    if (el.matches(".action")) ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
+    if (el.matches("#menu,.progress button")) {
+      const n = el.id === "menu" ? 4 : 0;
+      for (const dy of [-n, n]) ctx.fillRect(x + 3, cy + dy, width - 6, 1.2);
+    } else {
+      ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
+      ctx.letterSpacing = style.letterSpacing;
+      if (el.id === "pause" || el.id === "advance") {
+        ctx.fillText(el.id === "pause" ? "Ⅱ" : "SCROLL  ↓", cx, cy + 1, width);
+      } else {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent?.trim();
+          if (!text) continue;
+          range.selectNodeContents(node);
+          const bounds = range.getBoundingClientRect();
+          ctx.fillText(text.toUpperCase(), bounds.left + bounds.width / 2, cy + 1, bounds.width);
+        }
+      }
     }
-    const rw=Math.ceil(width),rh=Math.ceil(height), mask=ctx.getImageData(x,y,rw,rh).data;
-    for(let i=0;i<rw*rh;i++)if(mask[i*4+3]>64)points.push([(x+i%rw-w/2)/h,(y+Math.floor(i/rw))/h-.5]);
- }
- const result=new Float32Array(count*2);
- for(let i=0;i<labelCount;i++)result.set(points[Math.floor(random()*points.length)]??[0,0],i*2);
- return result;
+    const rw = Math.ceil(width),
+      rh = Math.ceil(height),
+      mask = ctx.getImageData(x, y, rw, rh).data;
+    for (let i = 0; i < rw * rh; i++)
+      if (mask[i * 4 + 3] > 64) points.push([(x + (i % rw) - w / 2) / h, (y + Math.floor(i / rw)) / h - 0.5]);
+  }
+  const result = new Float32Array(count * 2);
+  for (let i = 0; i < labelCount; i++)
+    result.set(points[Math.floor(random() * points.length)] ?? [0, 0], i * 2);
+  return result;
 }

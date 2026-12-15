@@ -17,10 +17,10 @@ const progress = all("[data-jump]");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const stage = chapterStage();
 const audio = ambience();
-const chrome=select(".interface");
-const world=select("#world");
-const skipButton=select("#skip");
-history.scrollRestoration="manual";
+const chrome = select(".interface");
+const world = select("#world");
+const skipButton = select("#skip");
+history.scrollRestoration = "manual";
 const controls = ["Scroll", "Build", "Compete", "Enter", "Back to top"];
 const pointer = new Float32Array(18);
 let engine: ReturnType<typeof createRenderer> | undefined;
@@ -41,6 +41,7 @@ let x = 0,
   py = 0,
   lastMove = -5000,
   intensity = 0;
+let touching = false;
 let displayed = false;
 let restarting = false;
 const height = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
@@ -69,7 +70,8 @@ function jump(i: number) {
     p = target = 0;
     clockTime = time = 0;
     lastMove = -5000;
-    intensity=0;held=false;
+    intensity = 0;
+    held = false;
     pointer.fill(0);
     film.pause();
     film.currentTime = 0;
@@ -111,12 +113,14 @@ function updateFilm() {
 }
 function updateControls() {
   const chapter = Math.round(p);
-  const visibility=paused||menu.open?1:ease(6.49,7.11,time);
-  chrome.style.opacity=String(visibility);
-  chrome.style.visibility=visibility>0?"visible":"hidden";
-  chrome.inert=visibility<.55;
-  world.style.opacity=String(ease(.38,.94,time));
-  skipButton.hidden=time>=SWEEP;
+  const visibility = paused || menu.open ? 1 : ease(6.49, 7.11, time);
+  chrome.style.opacity = String(visibility);
+  chrome.style.visibility = visibility > 0 ? "visible" : "hidden";
+  const inactive = visibility < 0.55;
+  if (chrome.inert !== inactive) chrome.inert = inactive;
+  world.style.opacity = String(ease(0.38, 0.94, time));
+  const finished = time >= SWEEP;
+  if (skipButton.hidden !== finished) skipButton.hidden = finished;
   const value = time < 6.49 ? -1 : chapter;
   if (active === value) return;
   if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
@@ -130,15 +134,20 @@ function pointerInput(e: PointerEvent) {
   if (e.target instanceof Element && e.target.closest("a,button,dialog")) return;
   x = (e.clientX - innerWidth * 0.5) / innerHeight;
   y = e.clientY / innerHeight - 0.5;
-  if(intensity<.001)for(let i=0;i<18;i+=3){pointer[i]=x;pointer[i+1]=y}
+  if (intensity < 0.001)
+    for (let i = 0; i < 18; i += 3) {
+      pointer[i] = x;
+      pointer[i + 1] = y;
+    }
+  touching = e.pointerType === "touch";
   lastMove = performance.now();
-  if(!reduced.matches)dirty=true;
+  if (!reduced.matches) dirty = true;
 }
 addEventListener("pointermove", pointerInput, { passive: true });
 addEventListener(
   "pointerdown",
   (e) => {
-    if(e.target instanceof Element && e.target.closest("a,button,dialog"))return;
+    if (e.target instanceof Element && e.target.closest("a,button,dialog")) return;
     pointerInput(e);
     held = true;
   },
@@ -150,14 +159,17 @@ addEventListener("pointerup", () => {
 addEventListener("pointercancel", () => {
   held = false;
 });
-document.addEventListener("pointerleave", () => {
+document.addEventListener("pointerleave", (event) => {
   held = false;
-  lastMove = -5000;
+  // A tap can dispatch leave before the next animation frame. Keep its trail
+  // for one decay cycle, even after the finger lifts.
+  if (event.pointerType !== "touch") lastMove = -5000;
 });
 function wake(dt: number, now: number) {
   const recent = now - lastMove;
-  const lingering=(time<5.36||p>3.1)&&lastMove>=0?.40:0;
-  const strength = (held ? 1.32 : Math.max(lingering,1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
+  const lingering = !touching && (time < 5.36 || p > 3.1) && lastMove >= 0 ? 0.35 : 0;
+  const strength =
+    (held ? 1.32 : Math.max(lingering, 1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
   intensity += (strength - intensity) * (1 - Math.exp(-dt * 16));
   for (let i = 5; i > 0; i--) {
     const n = i * 3;
@@ -196,7 +208,12 @@ reduced.addEventListener("change", () => {
   if (paused) skip();
   updatePause();
 });
-skipButton.addEventListener("click",()=>{skip();updateFilm();updateControls();select(".brand").focus({preventScroll:true})});
+skipButton.addEventListener("click", () => {
+  skip();
+  updateFilm();
+  updateControls();
+  select(".brand").focus({ preventScroll: true });
+});
 pause.addEventListener("click", togglePause);
 advance.addEventListener("click", () => {
   if (time < 6.49) {
@@ -287,12 +304,16 @@ function animate(now: number) {
   updateFilm();
   const finish = stage(p, clockTime, px, py, reduced.matches);
   const useGL = engine && !reduced.matches;
-  const opacity = useGL ? (p === 0 && time>=SWEEP ? 1 : 0) : 1 - ease(0.03, 0.84, p);
+  const opacity = useGL ? (p === 0 && time >= SWEEP ? 1 : 0) : 1 - ease(0.03, 0.84, p);
   film.style.opacity = String(opacity);
   filmLight.style.opacity = String(0.38 * ease(7.12, 8.13, time) * (1 - ease(0, 0.28, p)));
   mark.style.opacity = String(useGL ? 0 : finish);
   const shouldDraw =
-    !!useGL && ((p === 0 && time>.38 && (time < SWEEP || intensity>.002 || pointer[17]>.002)) || (p > 0 && p < 0.95) || finish > 0 || (p > 2.12 && p < 2.88));
+    !!useGL &&
+    ((p === 0 && time > 0.38 && (time < SWEEP || intensity > 0.002 || pointer[17] > 0.002)) ||
+      (p > 0 && p < 0.95) ||
+      finish > 0 ||
+      (p > 2.12 && p < 2.88));
   if (shouldDraw !== displayed) {
     displayed = shouldDraw;
     canvas.style.display = displayed ? "block" : "none";

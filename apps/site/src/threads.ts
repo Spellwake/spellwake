@@ -29,7 +29,7 @@ vec2 avoid(vec2 pos,float radius,float reach){
      strength=weight;
    }
  }
- return pos+spin(.13+.54*(seed.z-.5))*offset*strength*reach*(.68+.54*seed.w);
+ return pos+spin(.13+.74*(seed.z-.5))*offset*strength*reach*(.59+.71*seed.w);
 }
 vec2 ribbon(float u,out float v,out float width){
  float sideId=side();
@@ -50,7 +50,7 @@ vec2 ribbon(float u,out float v,out float width){
  vec2 home=vec2(mix(band.x,band.y,clamp(width,0.,1.)),band.z)*size;
  float phaseAngle=tau*seed.w+seconds*1.76+v*5.;
  float flight=chapter>3.?1.-finish:1.-smoothstep(.6,2.61+seed.x*.53,time-.44*seed.y-.16*u);
- float toss=chapter>3.?0.:smoothstep(1.83,2.54,time-.24*u)*(1.-smoothstep(2.53,3.96,time-.34*seed.y-.25*u))*smoothstep(.45,.95,seed.x);
+ float toss=chapter>3.?0.:smoothstep(1.83,2.54,time-.24*u)*(1.-smoothstep(2.53,3.48,time-.23*seed.y-.20*u))*smoothstep(.45,.95,seed.x);
  float loose=flight+toss*.72;
  float breath=sin(seconds*2.7+v*8.+sideId*3.);
  float squeeze=chapter>3.?0.:smoothstep(4.55,4.99,time);
@@ -67,9 +67,10 @@ vec2 ribbon(float u,out float v,out float width){
  return home+center();
 }
 vec2 launch(vec2 start,float u){
- float f=smoothstep(4.83,6.28,releaseTime()-.07*u);
+ float f=smoothstep(4.86,6.15,releaseTime()-.11*u);
  float power=1.-(1.-f)*(1.-f);
- float a=seed.x*tau+f*(.46+.48*seed.y)+.22*(u-.5);
+ float stream=seed.x*tau;
+ float a=stream+.056*sin(14.*stream)+f*(.48+.37*seed.z+.11*seed.y)+.17*(u-.5);
  vec2 direction=polar(a);
  vec2 dest=direction*(.14+.87*seed.z)*vec2(max(.58,.68*aspect),.85);
  return mix(start,dest,power)+polar(a+1.57)*.085*sin(f*3.14159);
@@ -104,8 +105,8 @@ void main(){
  bool endMode=chapter>3.;
  if(!endMode)p=launch(p,u);
  float size=sizeOfMark();
- p=avoid(p,clamp(size*.32,.08,.21),size*.22);
- float lit=.5+.5*sin(21.*v-clockTime*4.6+lane*5.);
+ p=avoid(p,clamp(size*.253,.072,.170),size*.174);
+ float lit=.5+.5*sin(19.*mix(1.-v,v,side())-clockTime*5.8+lane*5.);
  float ripple=.5+.5*cos(114.*lane+.65*sin(v*13.+clockTime*2.)+.4*clockTime);
  float glint=(.12+.88*pow(lit,5.))*(.24+.76*ripple);
  vec3 hue=amber(.74-.67*v+seed.x*.16+.31*spark);
@@ -113,12 +114,13 @@ void main(){
  float alpha=(.013+.058*glint+.035*spark)*(.34+.66*seed.w);
  alpha+=.052*step(.945,seed.y);
  alpha*=taper*(.68+.75*min(1.,aspect));
+ alpha*=1.+.64*smoothstep(2.54,3.91,time);
  if(endMode){
-   alpha*=finish*.57;
+   alpha*=finish*.44;
  }else{
    float reveal=smoothstep(.42,1.42,time-seed.y*.60-.17*u);
    alpha*=reveal*(1.-handoff())*(1.+.88*early);
-   alpha*=1.-smoothstep(4.95,5.79,time)*.21;
+   alpha*=1.+smoothstep(4.84,5.4,time)*1.2;
  }
  color=vec4(hue*alpha,alpha);
  gl_Position=projectPoint(p);
