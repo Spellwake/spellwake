@@ -89,37 +89,29 @@ export function contours(frame: HTMLImageElement, w = 900) {
   return { w, h, dx, dy, seeds, light };
 }
 
-// Each moving line hands its position and velocity to exactly two triangles.
-// Adjacent pairs share every corner at rest, including the slightly irregular
-// interior cuts. Shuffling cell order avoids a visible scan across the screen.
-export const columns = 200,
-  rows = 150,
-  count = columns * rows;
+// Two independent film samples travel out of each strand. One random
+// position per cell provides even coverage without a visible dot grid.
+const columns = 300,
+  rows = 200;
+export const count = (columns * rows) / 2;
 export const labelCount = 1600;
-export function cutFilm() {
+export function particleSeeds() {
   const random = generator(4812);
-  const cells = Array.from({ length: count }, (_, i) => i);
-  for (let i = cells.length - 1; i > 0; i--) {
+  const samples = Array.from({ length: count * 2 }, (_, i) => i);
+  for (let i = samples.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
-    [cells[j], cells[i]] = [cells[i], cells[j]];
+    [samples[j], samples[i]] = [samples[i], samples[j]];
   }
-  const points: [number, number][] = [];
-  for (let y = 0; y <= rows; y++)
-    for (let x = 0; x <= columns; x++) {
-      const jitter = () => 0.48 * (random() - 0.5);
-      points.push([
-        (x + (x === 0 || x === columns ? 0 : jitter())) / columns - 0.5,
-        (y + (y === 0 || y === rows ? 0 : jitter())) / rows - 0.5,
-      ]);
+  const data = new Float32Array(count * 8);
+  for (let i = 0; i < count; i++) {
+    const base = i * 8;
+    for (let j = 0; j < 4; j++) data[base + j] = random();
+    for (let j = 0; j < 2; j++) {
+      const cell = samples[2 * i + j];
+      data[base + 4 + 2 * j] = ((cell % columns) + 0.08 + 0.84 * random()) / columns - 0.5;
+      data[base + 5 + 2 * j] = (Math.floor(cell / columns) + 0.08 + 0.84 * random()) / rows - 0.5;
     }
-  const data = new Float32Array(count * 12);
-  cells.forEach((cell, i) => {
-    const a = cell + Math.floor(cell / columns),
-      b = a + columns + 1;
-    const corners = [points[a], points[a + 1], points[b + 1], points[b]];
-    if (random() < 0.5) corners.push(corners.shift()!);
-    data.set([random(), random(), random(), random(), ...corners.flat()], i * 12);
-  });
+  }
   return data;
 }
 
@@ -138,33 +130,51 @@ export function labelTargets() {
   const random = generator(125);
   const points: number[][] = [];
   for (const el of document.querySelectorAll<HTMLElement>(
-    ".brand,.tools .action,#menu,.controls button,#advance,.progress button",
+    ".brand,.tools .action,#menu,#sound,#advance,.progress button",
   )) {
     const rect = el.getBoundingClientRect();
     if (!rect.width) continue;
     const { left: x, top: y, width, height } = rect;
     const style = getComputedStyle(el);
-    const cx = x + width / 2,
-      cy = y + height / 2;
-    if (el.matches(".action")) ctx.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-    if (el.matches("#menu,.progress button")) {
-      const n = el.id === "menu" ? 4 : 0;
-      for (const dy of [-n, n]) ctx.fillRect(x + 3, cy + dy, width - 6, 1.2);
+    const cy = y + height / 2;
+    if (el.matches(".action")) {
+      ctx.beginPath();
+      ctx.roundRect(x + 0.5, y + 0.5, width - 1, height - 1, height / 2);
+      ctx.stroke();
+    }
+    if (el.matches(".brand")) {
+      const mark = el.querySelector("img")!;
+      const box = mark.getBoundingClientRect();
+      if (mark.naturalWidth) ctx.drawImage(mark, box.x, box.y, box.width, box.height);
+    } else if (el.id === "menu") {
+      for (const bar of el.querySelectorAll("span")) {
+        const box = bar.getBoundingClientRect();
+        ctx.fillRect(box.x, box.y, box.width, box.height);
+      }
+    } else if (el.matches(".progress button")) {
+      ctx.fillRect(x, cy, width, 1);
     } else {
       ctx.font = style.fontWeight + " " + style.fontSize + " " + style.fontFamily;
-      ctx.letterSpacing = style.letterSpacing;
-      if (el.id === "pause" || el.id === "advance") {
-        ctx.fillText(el.id === "pause" ? "Ⅱ" : "SCROLL  ↓", cx, cy + 1, width);
-      } else {
-        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      ctx.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+      // The opening resolves into the scroll prompt, after the skip action has gone.
+      const textSource = el.id === "advance" ? el.querySelector(".prompts span:nth-child(2)")! : el;
+      for (const node of textSource.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue;
         const range = document.createRange();
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const text = node.textContent?.trim();
-          if (!text) continue;
-          range.selectNodeContents(node);
-          const bounds = range.getBoundingClientRect();
-          ctx.fillText(text.toUpperCase(), bounds.left + bounds.width / 2, cy + 1, bounds.width);
-        }
+        range.selectNodeContents(node);
+        const bounds = range.getBoundingClientRect();
+        ctx.fillText(node.textContent.trim(), bounds.left + bounds.width / 2, cy + 1, bounds.width);
+      }
+      for (const icon of el.querySelectorAll("svg")) {
+        const box = icon.getBoundingClientRect();
+        const view = icon.viewBox.baseVal;
+        if (!box.width || !view.width || getComputedStyle(icon).opacity === "0") continue;
+        ctx.save();
+        ctx.translate(box.x, box.y);
+        ctx.scale(box.width / view.width, box.height / view.height);
+        ctx.translate(-view.x, -view.y);
+        for (const path of icon.querySelectorAll("path")) ctx.fill(new Path2D(path.getAttribute("d")!));
+        ctx.restore();
       }
     }
     const rw = Math.ceil(width),

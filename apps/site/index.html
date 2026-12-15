@@ -4,31 +4,40 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#080b11">
-<title>Spellwake — A digital tabletop for Magic</title>
-<meta name="description" content="Build decks and play Magic: The Gathering at a shared 3D table. Host a game with friends or find a ranked match in Spellwake.">
+<title>Spellwake — Play Magic: The Gathering for free</title>
+<meta name="description" content="Spellwake is a free, unofficial open-source tabletop for Magic: The Gathering. Build decks, play with friends, open packs, and trade cards.">
+<link rel="canonical" href="https://spellwake.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://spellwake.com/">
+<meta property="og:title" content="Spellwake">
+<meta property="og:description" content="A love letter to Magic: The Gathering. Play with friends and trade cards on a free, open-source digital tabletop.">
+<meta property="og:image" content="https://app.spellwake.com/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" as="image" href="@asset(logo.svg)" fetchpriority="high">
+<link rel="preload" as="image" href="@asset(opening.jpg)" fetchpriority="high">
 <link rel="icon" href="@asset(logo.svg)">
 <style>/* STYLE */</style>
 </head>
 <body>
 <div id="world">
   <div id="scenery" aria-hidden="true">
-    <div class="land sea"><img src="@asset(playmats/northeaster.webp)" alt=""></div>
-    <div class="land ink"><img src="@asset(playmats/dragon-and-tiger.webp)" alt=""></div>
-    <div class="land fire"><img src="@asset(playmats/mount-vesuvius-at-midnight.webp)" alt=""></div>
+    <div class="land sea">@art(everyone)</div>
+    <div class="land ink">@art(free)</div>
+    <div class="land fire">@art(open)</div>
   </div>
   <div id="fan" aria-hidden="true">
-    <div class="card"><img src="@asset(cosmetics/backs/folded-peaks.webp)" alt=""></div>
-    <div class="card"><img src="@asset(cosmetics/backs/briar-hare.webp)" alt=""></div>
-    <div class="card"><img src="@asset(cosmetics/backs/porcelain-garden.webp)" alt=""></div>
-    <div class="card"><img src="@asset(cosmetics/backs/the-bellows.webp)" alt=""></div>
-    <div class="card"><img src="@asset(cosmetics/backs/deep-sound.webp)" alt=""></div>
-    <div class="card"><img src="@asset(cosmetics/backs/locksmith.webp)" alt=""></div>
-    <div class="card"><img src="@asset(cosmetics/backs/moon-gate.webp)" alt=""><canvas id="etching"></canvas></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/folded-peaks.webp)" alt=""></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/briar-hare.webp)" alt=""></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/porcelain-garden.webp)" alt=""></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/the-bellows.webp)" alt=""></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/deep-sound.webp)" alt=""></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/locksmith.webp)" alt=""></div>
+    <div class="card"><img fetchpriority="low" src="@asset(cosmetics/backs/moon-gate.webp)" alt=""><canvas id="etching"></canvas></div>
   </div>
   <div id="ranks" aria-hidden="true">
-    <div class="seal gold"><img src="@asset(seals/2d/ranked-gold-1.webp)" alt=""></div>
-    <div class="seal diamond"><img src="@asset(seals/2d/ranked-diamond-1.webp)" alt=""></div>
-    <div class="seal mythic"><img src="@asset(seals/2d/ranked-mythic.webp)" alt=""></div>
+    <div class="seal gold"><img fetchpriority="low" src="@asset(seals/2d/ranked-gold-1.webp)" alt=""></div>
+    <div class="seal diamond"><img fetchpriority="low" src="@asset(seals/2d/ranked-diamond-1.webp)" alt=""></div>
+    <div class="seal mythic"><img fetchpriority="low" src="@asset(seals/2d/ranked-mythic.webp)" alt=""></div>
   </div>
   <div id="film-light"></div>
   <video id="film" aria-label="A four-player Commander game in Spellwake" playsinline muted loop preload="auto" poster="@asset(opening.jpg)" src="@asset(gameplay.mp4)"></video>
@@ -37,49 +46,89 @@
   <img id="static-mark" alt="" src="@asset(logo.svg)">
   <main>
     <h1 class="visually-hidden">Spellwake</h1>
-    <section class="copy collect"><span class="overline">Your collection</span>
-      <h2>Collect<span>.</span></h2><p>Pick a card back, a playmat and a foil finish. Bring your collection to the table.</p>
+    <section class="copy everyone">
+      <h2>For <br>everyone<span>.</span></h2>
+      <p>Let’s bring the heart and soul back to Magic: The Gathering.</p>
+      <p>Your wallet shouldn’t decide which deck you get to play with your friends.</p>
+      <a class="text-link" href="https://discord.gg/KBquKDGFuA"><span>Join our Discord</span> @icon(ArrowUpRight)</a>
     </section>
-    <section class="copy build"><span class="overline">The deck builder</span>
-      <h2>Build<span>.</span></h2><p>Start with a commander or import a decklist. Fine-tune your deck one card at a time.</p>
+    <section class="copy free">
+      <h2>Free <br>forever<span>.</span></h2>
+      <p>In <strong>Open Play</strong>, take on friends or bots with any supported card.</p>
+      <p>In <strong>Collection Play</strong>, earn coins as you play, open packs, and trade for that last card you need.</p>
+      <p>We never sell coins, cards, or packs for real money.</p>
     </section>
-    <section class="copy compete"><span class="overline">Ranked play</span>
-      <h2>Compete<span>.</span></h2><p>Bring your deck to a ranked match and climb the ladder. Or host a private table with friends.</p>
+    <section class="copy open">
+      <h2>Open <br>source<span>.</span></h2>
+      <p>Ever wonder how Spellwake resolves a stack full of triggers?</p>
+      <p>From the rules engine to the tabletop, the code is yours to read, change, and share.</p>
+      <a class="text-link" href="https://github.com/Spellwake/spellwake"><span>View on GitHub</span> @icon(ArrowUpRight)</a>
     </section>
-    <section class="end"><h2>Spellwake</h2><p>An unofficial digital tabletop for Magic: The Gathering.</p>
-      <a class="action" href="https://app.spellwake.com/">Play Spellwake <span aria-hidden="true">↗</span></a>
-      <button class="again" data-jump="0">Replay opening</button>
+    <section class="end" id="get-spellwake" aria-labelledby="download-title">
+      <h2 id="download-title">Spellwake</h2>
+      <p class="tagline">An unofficial open-source digital tabletop for MTG.</p>
+      <div class="actions">
+        <button class="action primary" id="download" aria-controls="download-note" aria-expanded="false">@icon(Download)Download</button>
+        <a class="action" href="https://app.spellwake.com/">@icon(Globe)Open in browser</a>
+      </div>
+      <p id="download-note" role="status" hidden>Desktop downloads aren’t available yet. You can play in your browser now.</p>
     </section>
   </main>
 </div>
 <button id="skip">Skip intro</button>
 <div class="interface" inert>
  <header>
-  <button class="brand" data-jump="0" aria-label="Spellwake, replay opening">Spellwake</button>
-  <div class="tools"><button id="menu" aria-label="Open navigation" aria-haspopup="dialog"><span></span><span></span></button>
-    <a class="action" href="https://app.spellwake.com/">Play now <span aria-hidden="true">↗</span></a>
+  <button class="brand" data-jump="0" aria-label="Spellwake home"><img src="@asset(logo.svg)" alt=""><span aria-hidden="true"></span></button>
+  <div class="tools">
+    <button id="menu" aria-label="Open navigation" aria-haspopup="dialog" aria-controls="navigation" aria-expanded="false"><span></span><span></span></button>
+    <button class="action primary" id="download-jump" data-jump="4" aria-controls="get-spellwake">@icon(Download)Download</button>
   </div>
  </header>
  <footer>
-   <div class="controls">
-    <button id="sound" aria-pressed="false"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="sound-label">Sound off</span></button>
-    <button id="pause" aria-label="Pause motion" title="Pause motion"><span></span></button>
-    <button class="replay" data-jump="0" title="Replay opening" aria-label="Replay opening">↺</button>
-   </div>
+   <button id="sound" aria-label="Sound" title="Turn sound on" aria-pressed="false">@icon(VolumeMuted)@icon(Volume2)</button>
    <nav class="progress" aria-label="Chapters">
-    <button data-jump="0" aria-label="Play, replay opening"></button>
-    <button data-jump="1" aria-label="Collect"></button>
-    <button data-jump="2" aria-label="Build"></button>
-    <button data-jump="3" aria-label="Compete"></button>
-    <button data-jump="4" aria-label="Enter Spellwake"></button>
+    <button data-jump="0" aria-label="Opening"></button>
+    <button data-jump="1" aria-label="For everyone"></button>
+    <button data-jump="2" aria-label="Free forever"></button>
+    <button data-jump="3" aria-label="Open source"></button>
+    <button data-jump="4" aria-label="Get Spellwake"></button>
    </nav>
-   <button id="advance"><span>Skip intro</span><b aria-hidden="true">↓</b></button>
+   <div class="credits">
+     <template id="artist-credit">
+       <span class="credit" aria-hidden="true">@icon(Paintbrush)<span class="visually-hidden">Background art by </span></span>
+     </template>
+   </div>
+   <button id="advance">
+     <span class="prompts">
+       <span>Skip intro</span>
+       <span aria-hidden="true">Scroll</span>
+       <span aria-hidden="true">Free forever</span>
+       <span aria-hidden="true">Open source</span>
+       <span aria-hidden="true">Get Spellwake</span>
+       <span aria-hidden="true">Back to top</span>
+     </span>
+     @icon(ArrowDown)@icon(ArrowUp)
+   </button>
  </footer>
 </div>
-<dialog aria-label="Navigation">
-  <button class="close" aria-label="Close navigation">×</button>
-  <nav aria-label="Go to chapter"><button data-jump="0">Opening</button><button data-jump="1">Collect</button><button data-jump="2">Build</button><button data-jump="3">Compete</button><button data-jump="4">Enter Spellwake</button></nav>
+<dialog id="navigation" aria-label="Navigation">
+  <div class="drawer-head"></div>
+  <nav aria-label="Go to chapter">
+    <button data-jump="0">Opening @icon(ArrowRight)</button>
+    <button data-jump="1">For everyone @icon(ArrowRight)</button>
+    <button data-jump="2">Free forever @icon(ArrowRight)</button>
+    <button data-jump="3">Open source @icon(ArrowRight)</button>
+    <button data-jump="4">Get Spellwake @icon(ArrowRight)</button>
+  </nav>
 </dialog>
-<noscript><a href="https://app.spellwake.com/">Play Spellwake</a></noscript>
+<noscript>
+  <style>body { height:auto } #world, .interface, #skip { display:none }</style>
+  <img src="@asset(logo.svg)" alt="" width="72">
+  <h1>Spellwake</h1>
+  <p>An unofficial open-source digital tabletop for MTG.</p>
+  <p>Open Play and Collection Play are free forever.</p>
+  <a class="action primary" href="https://app.spellwake.com/">@icon(Globe)Open in browser</a>
+</noscript>
+<script type="application/json" id="brand-motion">/* BRAND MOTION */</script>
 <script>/* ENGINE */</script>
 </body></html>

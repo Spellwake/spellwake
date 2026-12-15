@@ -2,7 +2,90 @@ import { chromium } from "@playwright/test";
 import assert from "node:assert/strict";
 
 // Exercise the portable build without a server or external requests.
-const url = new URL("./dist/Spellwake.html", import.meta.url).href;
+const url = new URL("./review/Spellwake.html", import.meta.url).href;
+
+async function checkSoundPreference(allowed) {
+  const policy = allowed ? "no-user-gesture-required" : "document-user-activation-required";
+  const browser = await chromium.launch({
+    channel: "chromium",
+    args: ["--mute-audio", "--autoplay-policy=" + policy],
+  });
+  try {
+    const page = await browser.newPage({ reducedMotion: "reduce", offline: true });
+    page.setDefaultTimeout(6000);
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.addInitScript(() => {
+      window.AudioContext = class extends AudioContext {
+        constructor() {
+          super();
+          window.audioContext = this;
+        }
+      };
+    });
+    const checkSound = async (on) => {
+      await page.waitForSelector(`#sound[aria-pressed="${on}"]`);
+      assert.equal(
+        await page.locator("#sound").getAttribute("title"),
+        on ? "Turn sound off" : "Turn sound on",
+      );
+      assert.equal(await page.evaluate(() => window.audioContext?.state === "running"), on);
+    };
+    await page.goto(url);
+    await checkSound(false);
+    assert.ok(await page.evaluate(() => !window.audioContext));
+    await page.click("#sound");
+    await checkSound(true);
+    await page.reload();
+    await checkSound(allowed);
+    if (!allowed) {
+      await page.click("#sound");
+      await checkSound(true);
+    }
+    await page.click("#sound");
+    await page.reload();
+    await checkSound(false);
+    assert.ok(await page.evaluate(() => !window.audioContext));
+    assert.deepEqual(errors, []);
+    console.log("Sound preference passed", policy);
+  } finally {
+    await browser.close();
+  }
+}
+
+// Playback can advance even when the compositor only shows the blurred backdrop.
+// Sample the displayed picture inside the letterbox, away from the controls.
+async function checkPicture(page, width, height) {
+  const frame = await page.screenshot({
+    clip: {
+      x: Math.floor(0.1 * width),
+      y: Math.floor(0.45 * height),
+      width: Math.floor(0.8 * width),
+      height: Math.floor(0.1 * height),
+    },
+  });
+  const detail = await page.evaluate(async (png) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + png;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const { data } = ctx.getImageData(0, 0, image.width, image.height);
+    let edges = 0;
+    for (let y = 0; y < image.height; y++) {
+      for (let x = 1; x < image.width; x++) {
+        const i = (y * image.width + x) * 4;
+        if (Math.abs(data[i + 1] - data[i - 3]) > 14) edges++;
+      }
+    }
+    return edges / (image.width * image.height);
+  }, frame.toString("base64"));
+  assert.ok(detail > 0.001, `Missing gameplay detail at ${width}×${height} (${detail})`);
+}
+
 const browser = await chromium.launch({ channel: "chromium", args: ["--mute-audio"] });
 try {
   for (const [width, height, mode] of [
@@ -12,6 +95,7 @@ try {
     [740, 360, "fallback"],
   ]) {
     const mobile = mode === "phone";
+    const useGL = mode === "desktop" || mobile;
     const page = await browser.newPage({
       viewport: { width, height },
       isMobile: mobile,
@@ -32,21 +116,62 @@ try {
           return key === "webgl2" ? null : get.call(this, key, ...args);
         };
       });
-    if (mode === "desktop")
+    if (useGL)
       await page.addInitScript(() => {
-        // Count submitted primitives at the three handoffs, including replay.
+        const fullscreen = WebGL2RenderingContext.prototype.drawArrays;
+        window.videoFrames = 0;
+        WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+          if (this.canvas.dataset.mode === "playback") window.videoFrames++;
+          return fullscreen.apply(this, args);
+        };
+        // Count vertices submitted during the opening, a local burn and the first scroll.
         const draw = WebGL2RenderingContext.prototype.drawArraysInstanced;
         window.passes = { threads: 0, opening: 0, scroll: 0 };
         WebGL2RenderingContext.prototype.drawArraysInstanced = function (mode, first, vertices, count) {
           if (mode === this.LINE_STRIP) window.passes.threads = count;
-          if (mode === this.TRIANGLES)
-            window.passes[scrollY > 0 ? "scroll" : "opening"] = (vertices * count) / 3;
+          if (mode === this.POINTS) {
+            const playing = document.querySelector("#skip").hidden;
+            const phase = scrollY > 0 ? "scroll" : playing ? "click" : "opening";
+            window.passes[phase] = vertices * count;
+            // Inspect the moving frame before the rising embers are drawn.
+            if (window.probe?.phase === phase) {
+              const pixel = new Uint8Array(4);
+              const alpha = (x, y = 0.43) => {
+                this.readPixels(
+                  x * this.drawingBufferWidth,
+                  (1 - y) * this.drawingBufferHeight,
+                  1,
+                  1,
+                  this.RGBA,
+                  this.UNSIGNED_BYTE,
+                  pixel,
+                );
+                return pixel[3];
+              };
+              const { expected } = window.probe;
+              if (expected.every(([x, a, y]) => alpha(x, y) === a)) window.probe = null;
+            }
+          }
           return draw.call(this, mode, first, vertices, count);
         };
       });
     await page.goto(url);
+    const probe = (expected, phase = "click") =>
+      page.evaluate(
+        (request) => {
+          window.probe = request;
+        },
+        { expected, phase },
+      );
+    const checkFrame = () => page.waitForFunction(() => window.probe === null);
     const press = async (selector) => (mobile ? page.tap(selector) : page.click(selector));
-    if (mode === "desktop" || mobile) {
+    const checkPlayback = async () => {
+      await page.waitForSelector('#weave[data-mode="playback"]', { timeout: 35000 });
+      const start = await page.evaluate(() => window.videoFrames);
+      await page.waitForFunction((start) => window.videoFrames >= start + 3, start);
+      await checkPicture(page, width, height);
+    };
+    if (useGL) {
       await page.waitForFunction(() => document.querySelector("#weave").width > 300);
       assert.equal(await page.isVisible(".interface"), false);
       if (mobile) await page.keyboard.press("Escape");
@@ -56,68 +181,373 @@ try {
         await page.mouse.move(width * 0.49, height * 0.46);
       }
     }
-    await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1", null, {
-      timeout: 35000,
-    });
+    if (useGL) await checkPlayback();
+    else await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1");
     assert.ok(await page.isVisible(".interface"));
+    // Hosts with Baskerville installed do not automatically load the bundled fallback.
+    await page.evaluate(async () => {
+      await document.fonts.load('400 32px "Libre Baskerville"');
+      await document.fonts.ready;
+    });
+    const gaps = await page.evaluate(() => {
+      const header = document.querySelector("header").getBoundingClientRect();
+      const footer = document.querySelector("footer").getBoundingClientRect();
+      return [header.top, innerWidth - header.right, innerHeight - footer.bottom, footer.left];
+    });
+    assert.ok(Math.max(...gaps) - Math.min(...gaps) < 0.1, mode + " edge spacing " + gaps);
+    const header = await page.locator("header").evaluate((el) => {
+      const mark = el.querySelector(".brand img");
+      const button = getComputedStyle(el.querySelector("#download-jump"));
+      return {
+        text: el.innerText.trim(),
+        logo: mark.src === document.querySelector("#static-mark").src,
+        filter: getComputedStyle(mark).filter,
+        buttonFont: button.fontFamily.split(",")[0].replaceAll('"', ""),
+        buttonColor: button.backgroundColor,
+        fonts: Array.from(document.fonts)
+          .filter((f) => f.status === "loaded")
+          .map((f) => f.family.replaceAll('"', ""))
+          .sort(),
+      };
+    });
+    assert.equal(header.text, "Download");
+    assert.ok(header.logo && header.filter.includes("invert(1)"));
+    assert.equal(header.buttonFont, "Plus Jakarta Sans");
+    assert.equal(header.buttonColor, "rgb(239, 233, 216)");
+    assert.deepEqual(header.fonts, ["Libre Baskerville", "Lora", "Plus Jakarta Sans"]);
+    assert.equal(await page.isVisible(".tagline"), false);
+    assert.equal(await page.getByRole("button", { name: /replay/i }).count(), 0);
+    assert.equal(await page.locator("#pause").count(), 0);
+    assert.equal(await page.locator("#sound").innerText(), "");
+    assert.equal(await page.locator("#sound svg:visible").count(), 1);
+    const prompt = page.locator(".prompts span:not([aria-hidden=true])");
+    const credit = page.locator(".credit[aria-hidden=false]");
+    const artists = await page
+      .locator(".land img")
+      .evaluateAll((art) => art.map((img) => img.dataset.artist));
+    assert.equal(artists.length, 3);
+    assert.equal(await credit.count(), 0);
+    const footerBox = await page.locator("#advance").boundingBox();
+    assert.equal(await prompt.innerText(), "Scroll");
+    await page.evaluate(() => {
+      window.footerTransitions = new Set();
+      document.querySelector("footer").addEventListener("transitionrun", (event) => {
+        if (event.propertyName === "visibility" || event.pseudoElement) return;
+        const control = event.target.closest(".credit")
+          ? "credit"
+          : event.target.closest(".prompts")
+            ? "prompt"
+            : event.target.closest("button")?.id;
+        window.footerTransitions.add(`${control}:${event.propertyName}`);
+      });
+    });
+    if (mode === "desktop" || mode === "reduce") {
+      await page.hover(".brand");
+      if (mode === "desktop") {
+        const paths = () =>
+          Array.from(document.querySelectorAll(".brand svg path"), (path) => path.getAttribute("d")).join();
+        await page.waitForSelector(".brand svg");
+        const initial = await page.evaluate(paths);
+        await page.waitForFunction(
+          (initial) =>
+            Array.from(document.querySelectorAll(".brand svg path"), (path) =>
+              path.getAttribute("d"),
+            ).join() !== initial,
+          initial,
+        );
+      } else assert.equal(await page.locator(".brand svg").count(), 0);
+      await page.mouse.move(width / 2, height / 4);
+    }
     const playing = () => page.evaluate(() => !document.querySelector("#film").paused);
     if (mode === "reduce") {
       assert.equal(await playing(), false);
-      await press("#pause");
+      await page.keyboard.press("Space");
     }
     await page.waitForFunction(() => document.querySelector("#film").currentTime > 0);
-    if (mode === "desktop" || mobile) {
+    if (useGL) {
       const stamp = await page.locator("#film").evaluate((el) => el.currentTime);
-      if (mobile) await page.touchscreen.tap(width / 2, height / 2);
+      if (mobile) await page.touchscreen.tap(width / 2, height / 4);
       else await page.mouse.move(width / 2, height / 2);
-      await page.waitForFunction(
-        () => getComputedStyle(document.querySelector("#weave")).display === "block",
-      );
       await page.waitForFunction((t) => document.querySelector("#film").currentTime > t + 0.1, stamp);
+      assert.ok(await page.isVisible('#weave[data-mode="playback"]'));
+      if (mobile) await page.touchscreen.tap(width / 2, height / 2);
+      else {
+        await probe([
+          [0.38, 0],
+          [0.85, 255],
+        ]);
+        await page.mouse.click(width * 0.38, height * 0.43);
+        await checkFrame();
+      }
+      await page.waitForSelector('#weave[data-mode="effect"]');
+      const clickTime = await page.locator("#film").evaluate((el) => el.currentTime);
+      await page.waitForFunction((t) => document.querySelector("#film").currentTime > t + 0.1, clickTime);
       assert.ok(await playing());
-      await page.waitForFunction(() => getComputedStyle(document.querySelector("#weave")).display === "none");
+      await checkPlayback();
+      if (!mobile) {
+        // One sparse pointer jump should cut out the entire path. The first
+        // card then recovers while the button stays down over the last card.
+        const move = (x) => page.mouse.move(width * x, height * 0.43);
+        await move(0.2);
+        await page.mouse.down();
+        await probe([
+          [0.2, 0],
+          [0.5, 255],
+        ]);
+        await checkFrame();
+        await move(0.74);
+        await probe([
+          [0.2, 0],
+          [0.48, 0],
+          [0.74, 0],
+          [0.94, 255],
+        ]);
+        await checkFrame();
+        assert.equal(await page.locator("#film").evaluate((el) => el.style.opacity), "0");
+        await probe([
+          [0.2, 255],
+          [0.48, 255],
+          [0.74, 0],
+        ]);
+        await checkFrame();
+        assert.ok(await playing());
+        await page.mouse.up();
+        await move(0.45);
+        await checkPlayback();
+      }
     }
-    await press("#pause");
+    await page.keyboard.press("Space");
     assert.equal(await playing(), false);
-    await press("#pause");
-    await page.evaluate(() =>
-      window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * 0.09),
-    );
-    await page.waitForFunction(() => document.querySelector("#film").paused);
-    if (mode === "desktop" || mobile) assert.equal(await page.isVisible("#weave"), true);
+    await page.keyboard.press("Space");
+    assert.equal(await page.isVisible("#weave"), useGL);
+    for (const enabled of [true, false]) {
+      await press("#sound");
+      await page.waitForSelector(`#sound[aria-pressed="${enabled}"] svg:${enabled ? "last" : "first"}-child`);
+      await page.waitForSelector(`#sound svg:${enabled ? "first" : "last"}-child`, { state: "hidden" });
+      assert.equal(await page.locator("#sound svg:visible").count(), 1);
+    }
+    const scrollToChapter = (p) =>
+      page.evaluate(
+        (p) => window.scrollTo(0, ((document.documentElement.scrollHeight - innerHeight) * p) / 4),
+        p,
+      );
+    if (useGL) {
+      const checkBurn = async () => {
+        // Sample the intact top and the fully burned lower part of the movie,
+        // accounting for the letterbox on portrait screens.
+        const halfSpan = mobile ? 0.087 : 0.3;
+        await probe(
+          [
+            [0.5, 255, 0.5 - halfSpan],
+            [0.5, 0, 0.5 + halfSpan],
+          ],
+          "scroll",
+        );
+        await scrollToChapter(0.36);
+        await checkFrame();
+        await page.waitForSelector("#world.revealing #weave", { state: "visible" });
+        assert.ok(await playing());
+        assert.equal(await page.locator("#film").evaluate((el) => el.style.opacity), "0");
+      };
+      await checkBurn();
+      await scrollToChapter(1);
+      await page.waitForFunction(() => document.querySelector("#film").paused);
+      assert.equal(await page.isVisible("#weave"), false);
+      assert.ok(await page.isVisible(".everyone"));
+      await checkBurn();
+      await scrollToChapter(0);
+      await checkPlayback();
+      assert.ok(await playing());
+    } else {
+      await scrollToChapter(0.36);
+      await page.waitForFunction(() => document.querySelector("#film").paused);
+      assert.equal(await page.isVisible("#weave"), false);
+    }
     if (mode === "desktop")
       assert.deepEqual(await page.evaluate(() => window.passes), {
         threads: 30000,
         opening: 60000,
+        click: 60000,
         scroll: 60000,
       });
-    await press("#menu");
-    await page.keyboard.press("Escape");
-    assert.equal(await page.isVisible("dialog"), false);
-    assert.equal(await page.evaluate(() => document.activeElement.id), "menu");
-    for (const [i, name] of ["collect", "build", "compete", "end"].entries()) {
+    const toggle = page.locator("#menu");
+    const origin = await toggle.boundingBox();
+    const waitForClose = () => page.waitForSelector("dialog", { state: "hidden" });
+    for (const method of ["toggle", "escape"]) {
       await press("#menu");
-      await press(`dialog [data-jump="${i + 1}"]`);
+      assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+      assert.equal(await toggle.getAttribute("aria-label"), "Close navigation");
+      assert.deepEqual(await toggle.boundingBox(), origin);
+      if (mode === "reduce") {
+        assert.equal(
+          await page.locator("dialog").evaluate((el) => el.getAnimations({ subtree: true }).length),
+          0,
+        );
+      }
+      await page.locator("dialog").evaluate(async (el) => {
+        await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
+      });
+      assert.deepEqual(
+        await toggle.locator("span").evaluateAll((bars) => bars.map((bar) => getComputedStyle(bar).rotate)),
+        ["45deg", "-45deg"],
+      );
+      const panel = await page.locator("dialog nav").boundingBox();
+      assert.ok(Math.abs(panel.x + panel.width - width) < 1);
+      if (method === "escape") await page.keyboard.press("Escape");
+      else await press("#menu");
+      await waitForClose();
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+      assert.equal(await toggle.getAttribute("aria-label"), "Open navigation");
+      assert.equal(await page.evaluate(() => document.activeElement.id), "menu");
+    }
+    const chapters = [
+      ["everyone", "For everyone", "Free forever", "https://discord.gg/KBquKDGFuA"],
+      ["free", "Free forever", "Open source"],
+      ["open", "Open source", "Get Spellwake", "https://github.com/Spellwake/spellwake"],
+      ["end", "Get Spellwake", "Back to top"],
+    ];
+    for (const [i, [name, label, next, href]] of chapters.entries()) {
+      await press("#menu");
+      const jump = `[data-jump="${i + 1}"]`;
+      assert.equal((await page.locator("dialog nav " + jump).innerText()).trim(), label);
+      assert.equal(await page.locator(".progress " + jump).getAttribute("aria-label"), label);
+      await press("dialog nav " + jump);
+      await waitForClose();
       await page.waitForFunction(
         (selector) => document.querySelector(selector).style.opacity === "1",
         "." + name,
       );
+      await page.waitForFunction(
+        (i) => document.querySelector('.progress [aria-current="true"]').dataset.jump === String(i),
+        i + 1,
+      );
+      assert.equal(
+        await page.locator("." + name + " h2").textContent(),
+        name === "end" ? "Spellwake" : label + ".",
+      );
+      assert.equal(await prompt.innerText(), next);
+      assert.deepEqual(await page.locator("#advance").boundingBox(), footerBox);
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll(".credit")].every(
+          (el) => getComputedStyle(el).opacity === (el.ariaHidden === "false" ? "1" : "0"),
+        ),
+      );
+      if (artists[i]) {
+        assert.equal(await credit.textContent(), "Background art by " + artists[i]);
+        const brush = await credit.locator("svg[aria-hidden=true]").boundingBox();
+        assert.equal(brush.width, 10.5);
+        assert.equal(brush.height, 10.5);
+        const type = await credit.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [
+            style.fontFamily.split(",")[0],
+            style.fontSize,
+            style.fontWeight,
+            style.lineHeight,
+            style.gap,
+          ];
+        });
+        assert.deepEqual(type, ['"Plus Jakarta Sans"', "10.5px", "500", "10.5px", "5px"]);
+        const bounds = await credit.boundingBox();
+        const tabs = await page.locator(".progress").boundingBox();
+        assert.ok(Math.abs(bounds.x + bounds.width / 2 - width / 2) < 1);
+        const creditInset = height - bounds.y - bounds.height;
+        assert.ok(Math.abs(creditInset - Math.max(10, gaps[2] / 2 + 3.5)) < 1);
+        if (tabs) assert.ok(bounds.y > tabs.y + tabs.height / 2);
+        const nextLabel = await prompt.boundingBox();
+        assert.ok(bounds.x + bounds.width <= nextLabel.x || bounds.y >= nextLabel.y + nextLabel.height);
+      } else {
+        assert.equal(await credit.count(), 0);
+      }
+      if (href) {
+        const link = page.locator("." + name + " a");
+        assert.equal(await link.getAttribute("href"), href);
+        if (!mobile) {
+          const linkText = link.locator("span");
+          const underline = (el) => {
+            const style = getComputedStyle(el, "::before");
+            return [
+              new DOMMatrix(style.transform).a,
+              parseFloat(style.transformOrigin),
+              style.transitionDuration,
+            ];
+          };
+          const duration = mode === "reduce" ? "0s" : "0.25s";
+          assert.deepEqual(await linkText.evaluate(underline), [0, 0, duration]);
+          await link.hover();
+          await linkText.evaluate(async (el) => {
+            await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
+          });
+          assert.deepEqual(await linkText.evaluate(underline), [1, 0, duration]);
+        }
+        await link.click({ trial: true });
+      }
       const inside = await page.evaluate((s) => {
         const el = document.querySelector(s),
           r = el.getBoundingClientRect();
         return [
           r.x >= -1,
           r.right <= innerWidth + 1,
-          r.top >= 0,
-          r.bottom <= innerHeight + 1,
+          r.top >= document.querySelector("header").getBoundingClientRect().bottom,
+          r.bottom <= document.querySelector("footer").getBoundingClientRect().top,
           document.documentElement.scrollWidth <= innerWidth,
         ];
       }, "." + name);
       assert.ok(inside.every(Boolean), mode + " " + name + " bounds " + inside);
+      if (mode === "fallback" && i === 0) {
+        // A small reversal at the midpoint should keep the name faded out
+        // without retriggering the navigation or flashing the prior credit.
+        await scrollToChapter(1.49);
+        await page.waitForFunction(() => document.querySelector(".credits").style.opacity === "0");
+        await scrollToChapter(1.51);
+        await page.waitForFunction(() => Number(document.querySelector(".free").style.opacity) > 0.045);
+        assert.equal(await prompt.innerText(), "Free forever");
+        assert.equal(await page.locator(".credits").evaluate((el) => getComputedStyle(el).opacity), "0");
+        await scrollToChapter(1.32);
+        await page.waitForFunction(() => Number(document.querySelector(".credits").style.opacity) > 0.25);
+        assert.equal(await credit.textContent(), "Background art by " + artists[0]);
+      }
     }
-    await press(".again");
-    if (mode === "desktop" || mobile) {
-      await page.waitForFunction(() => document.querySelector("#advance span").textContent === "Skip intro");
+    assert.equal(
+      await page.locator(".end .tagline").innerText(),
+      "An unofficial open-source digital tabletop for MTG.",
+    );
+    assert.deepEqual(
+      await page.locator(".end h2").evaluate((el) =>
+        getComputedStyle(el).fontFamily.split(",").map((family) => family.trim().replaceAll('"', "")),
+      ),
+      ["Baskerville", "Libre Baskerville", "Georgia", "serif"],
+    );
+    assert.equal(
+      await page.locator(".everyone h2").evaluate((el) => getComputedStyle(el).fontFamily.split(",")[0]),
+      "Lora",
+    );
+    assert.equal(await page.isVisible("#download-jump"), false);
+    assert.equal(await page.isVisible("#download-note"), false);
+    await press("#download");
+    assert.ok(await page.isVisible("#download-note"));
+    const browserLink = page.getByRole("link", { name: "Open in browser" });
+    assert.equal(await browserLink.getAttribute("href"), "https://app.spellwake.com/");
+    await browserLink.click({ trial: true });
+    assert.ok(
+      await page.evaluate(
+        () =>
+          document.querySelector("#download-note").getBoundingClientRect().bottom <
+          document.querySelector("footer").getBoundingClientRect().top,
+      ),
+    );
+    assert.ok(await page.isVisible("#advance.back svg:last-child"));
+    assert.deepEqual(
+      await page.evaluate(() => Array.from(window.footerTransitions).sort()),
+      mode === "reduce"
+        ? []
+        : ["advance:opacity", "credit:filter", "credit:opacity", "prompt:opacity", "sound:opacity"],
+    );
+    await press(".brand");
+    if (useGL) {
+      await page.waitForFunction(
+        () => document.querySelector(".prompts span:not([aria-hidden=true])")?.textContent === "Skip intro",
+      );
       assert.equal(await page.isVisible(".interface"), false);
       if (mobile) await page.keyboard.press("Escape");
       else {
@@ -126,14 +556,51 @@ try {
         await page.keyboard.press("Enter");
       }
     }
-    await page.waitForFunction(() => !document.querySelector("#film").paused);
+    if (mode === "reduce") assert.equal(await playing(), false);
+    else await page.waitForFunction(() => !document.querySelector("#film").paused);
     assert.ok(
       await page.evaluate(() => Array.from(document.images).every((image) => image.naturalWidth > 0)),
     );
+    // Chromium can consume the next wheel gesture while finishing a smooth scroll,
+    // even after the scroll position has reached the last pixel.
+    await page.evaluate(() => {
+      document.addEventListener("scrollend", function onEnd() {
+        if (Math.abs(scrollY + innerHeight - document.documentElement.scrollHeight) >= 1) return;
+        document.removeEventListener("scrollend", onEnd);
+        requestAnimationFrame(() => requestAnimationFrame(() => (window.jumpFinished = true)));
+      });
+    });
+    await press("#download-jump");
+    await page.waitForSelector("#download-jump", { state: "hidden" });
+    assert.ok(await page.isVisible("#download"));
+    if (!mobile) assert.equal(await page.evaluate(() => document.activeElement.id), "download");
+    assert.equal(await page.isVisible("#download-note"), false);
+    await page.keyboard.press("Tab");
+    assert.ok(await browserLink.evaluate((el) => el === document.activeElement));
+    await page.waitForFunction(() => window.jumpFinished);
+    await page.mouse.move(width / 2, height / 2);
+    await page.mouse.wheel(0, -height * 8);
+    await page.waitForFunction(() => scrollY === 0);
+    if (useGL) await checkPlayback();
+    else {
+      await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1");
+      await checkPicture(page, width, height);
+    }
+    assert.ok(await page.isVisible(".interface"));
+    assert.equal(await prompt.innerText(), "Scroll");
+    assert.equal(await credit.count(), 0);
     assert.deepEqual(errors, []);
     console.log(mode, width, height, "passed");
     await page.close();
   }
+  const plain = await browser.newPage({ javaScriptEnabled: false, offline: true });
+  await plain.goto(new URL("./dist/index.html", import.meta.url).href);
+  await plain.locator("noscript a").click({ trial: true });
+  await plain.close();
+  console.log("Static fallback passed");
 } finally {
   await browser.close();
 }
+
+await checkSoundPreference(true);
+await checkSoundPreference(false);

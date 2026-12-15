@@ -1,7 +1,8 @@
-import { count, cutFilm, labelTargets, ribbonRanges } from "./fields";
-import { inkFragment } from "./ink";
+import { count, particleSeeds, labelTargets, ribbonRanges } from "./fields";
 import { strandVertex, colorFragment, fullVertex, glowFragment, atmosphereFragment } from "./threads";
-import { glassVertex, glassFragment } from "./glass";
+import { trailCapacity, burnRadius } from "./trail";
+import { SCROLL_BURN_END, burnVertex, burnFragment, scrollBurnFragment } from "./burn";
+import { particleVertex, particleFragment, surfaceFragment } from "./particles";
 
 export const SWEEP = 8.1;
 export type Scene = {
@@ -10,6 +11,7 @@ export type Scene = {
   chapter: number;
   finish: number;
   pointer: Float32Array;
+  ignitions: Float32Array | null;
 };
 
 export function createRenderer(
@@ -21,7 +23,7 @@ export function createRenderer(
   const gl = canvas.getContext("webgl2", {
     alpha: true,
     antialias: true,
-    depth: true,
+    depth: false,
     premultipliedAlpha: true,
     powerPreference: "high-performance",
   });
@@ -67,27 +69,28 @@ export function createRenderer(
       },
     };
   }
-  const silk = program(strandVertex, colorFragment),
-    composite = program(fullVertex, atmosphereFragment);
-  const glass = program(glassVertex, glassFragment),
-    blur = program(fullVertex, glowFragment);
-
-  const ink = program(fullVertex, inkFragment);
+  const silk = program(strandVertex, colorFragment);
+  const blur = program(fullVertex, glowFragment);
+  const composite = program(fullVertex, atmosphereFragment);
+  const spread = program(burnVertex, burnFragment);
+  const reveal = program(fullVertex, scrollBurnFragment);
+  const particles = program(particleVertex, particleFragment);
+  const surface = program(fullVertex, surfaceFragment);
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   const geometry = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, geometry);
-  gl.bufferData(gl.ARRAY_BUFFER, cutFilm(), gl.STATIC_DRAW);
-  for (let i = 0; i < 3; i++) {
+  gl.bufferData(gl.ARRAY_BUFFER, particleSeeds(), gl.STATIC_DRAW);
+  for (let i = 0; i < 2; i++) {
     gl.enableVertexAttribArray(i);
-    gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 48, i * 16);
+    gl.vertexAttribPointer(i, 4, gl.FLOAT, false, 32, i * 16);
     gl.vertexAttribDivisor(i, 1);
   }
   const labels = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, labels);
-  gl.enableVertexAttribArray(3);
-  gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 8, 0);
-  gl.vertexAttribDivisor(3, 1);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 8, 0);
+  gl.vertexAttribDivisor(2, 1);
   gl.bindVertexArray(null);
   const ratio = still.naturalWidth / still.naturalHeight;
   function texture() {
@@ -115,7 +118,14 @@ export function createRenderer(
   }
   const lines = buffer(),
     soft = buffer(),
-    glow = buffer();
+    glow = buffer(),
+    trail = buffer();
+  const strength = gl.createRenderbuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, trail.fb);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, strength);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, strength);
+  gl.clearDepth(0);
+  gl.depthFunc(gl.GREATER);
   let width = 0,
     height = 0,
     smallW = 0,
@@ -140,7 +150,9 @@ export function createRenderer(
     canvas.height = height = Math.round(innerHeight * dpr);
     smallW = Math.ceil(width / 4);
     smallH = Math.ceil(height / 4);
-    for (const box of [lines, soft, glow]) {
+    gl!.bindRenderbuffer(gl!.RENDERBUFFER, strength);
+    gl!.renderbufferStorage(gl!.RENDERBUFFER, gl!.DEPTH_COMPONENT16, smallW, smallH);
+    for (const box of [lines, soft, glow, trail]) {
       gl!.bindTexture(gl!.TEXTURE_2D, box.map);
       gl!.texImage2D(
         gl!.TEXTURE_2D,
@@ -159,7 +171,9 @@ export function createRenderer(
   void document.fonts.ready.then(layout);
   gl.clearColor(0, 0, 0, 0);
   const fullscreen = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
-  const mask = gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT;
+  const videoFrame = () =>
+    film.readyState < 2 ? -2 : film.getVideoPlaybackQuality?.().totalVideoFrames || film.currentTime;
+  const hasNewFrame = () => videoFrame() !== lastFrame;
   function draw(state: Scene) {
     const { time, clockTime, chapter, finish, pointer } = state;
     const aspect = innerWidth / innerHeight;
@@ -171,52 +185,58 @@ export function createRenderer(
       pass.array("pointer[0]", pointer);
     };
     bind(null, width, height);
-    gl!.clear(mask);
-    const atFilm = chapter === 0 && time >= SWEEP;
-    const shattering = chapter > 0 && chapter < 0.95;
-    if (atFilm || shattering || (chapter === 0 && time > 5.17)) {
-      const pass = atFilm ? ink : glass;
-      common(pass);
-      pass.sample("movie", filmTexture);
-      const live = film.readyState >= 2;
-      const frame = live ? film.getVideoPlaybackQuality?.().totalVideoFrames || film.currentTime : -2;
+    gl!.clear(gl!.COLOR_BUFFER_BIT);
+    const playback = time >= SWEEP && chapter === 0 && !state.ignitions;
+    const burning = !playback && time >= SWEEP && chapter < SCROLL_BURN_END;
+    if (burning || (chapter === 0 && time > 5.17)) {
+      const radius = burnRadius(aspect, filmHeight);
+      if (burning) {
+        bind(trail.fb, smallW, smallH);
+        gl!.clear(gl!.COLOR_BUFFER_BIT | gl!.DEPTH_BUFFER_BIT);
+        gl!.enable(gl!.DEPTH_TEST);
+        if (chapter > 0) {
+          common(reveal);
+          reveal.scalar("burnRadius", radius);
+          fullscreen();
+        }
+        // Let an existing pointer burn merge into the advancing edge.
+        if (state.ignitions) {
+          common(spread);
+          spread.array("ignitions[0]", state.ignitions);
+          spread.scalar("burnRadius", radius);
+          gl!.drawArraysInstanced(gl!.TRIANGLE_STRIP, 0, 4, trailCapacity);
+        }
+        gl!.disable(gl!.DEPTH_TEST);
+        bind(null, width, height);
+      }
+      const prepare = (pass: typeof silk) => {
+        common(pass);
+        pass.sample("heatMap", trail.map, 1);
+        pass.sample("movie", filmTexture);
+        pass.scalar("burnRadius", radius);
+        pass.scalar("burning", burning ? 1 : 0);
+      };
+      prepare(surface);
+      surface.scalar("playback", playback ? 1 : 0);
+      const frame = videoFrame();
       if (frame !== lastFrame) {
-        gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, live ? film : still);
+        gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, frame < 0 ? still : film);
         lastFrame = frame;
       }
-      if (atFilm) {
-        // Limit the edge detector to the bounding box of the pointer trail.
-        const xs = [pointer[0]],
-          ys = [pointer[1]];
-        for (let j = 3; j < pointer.length; j += 3) {
-          if (pointer[j + 2] > 0.002) {
-            xs.push(pointer[j]);
-            ys.push(pointer[j + 1]);
-          }
-        }
-        const left = Math.floor((Math.min(...xs) - 0.22) * height + width / 2);
-        const bottom = Math.floor((0.5 - Math.max(...ys) - 0.22) * height);
-        gl!.enable(gl!.SCISSOR_TEST);
-        gl!.scissor(
-          left,
-          bottom,
-          Math.ceil((Math.max(...xs) + 0.22) * height + width / 2) - left,
-          Math.ceil((0.72 - Math.min(...ys)) * height) - bottom,
-        );
-        fullscreen();
-        gl!.disable(gl!.SCISSOR_TEST);
-        return;
-      }
-      glass.sample("paths", paths, 2);
-      gl!.enable(gl!.DEPTH_TEST);
+      fullscreen();
+      if (playback) return;
+
+      prepare(particles);
+      particles.sample("paths", paths, 2);
+      particles.scalar("spacing", Math.sqrt((width * height * Math.min(1, filmHeight)) / (count * 2)));
+      particles.scalar("pixelScale", height / innerHeight);
       gl!.enable(gl!.BLEND);
       gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
       gl!.bindVertexArray(vao);
-      gl!.drawArraysInstanced(gl!.TRIANGLES, 0, 6, count);
+      gl!.drawArraysInstanced(gl!.POINTS, 0, 2, count);
       gl!.bindVertexArray(null);
       gl!.disable(gl!.BLEND);
-      gl!.disable(gl!.DEPTH_TEST);
-      if (shattering || time >= 6.15) return;
+      if (time >= 6.15) return;
     }
     bind(lines.fb, width, height);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
@@ -247,5 +267,5 @@ export function createRenderer(
     fullscreen();
     gl!.disable(gl!.BLEND);
   }
-  return { draw, resize };
+  return { draw, resize, hasNewFrame };
 }

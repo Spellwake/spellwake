@@ -1,6 +1,9 @@
 import { select, all, ease, clamp, chapterStage } from "./chapters";
 import { createRenderer, SWEEP } from "./render";
+import { SCROLL_BURN_END } from "./burn";
+import { BurnTrail, burnRadius } from "./trail";
 import { ambience } from "./sound";
+import { bindBrandMotion } from "./brand";
 import { etchCard } from "./etching";
 
 const film = select<HTMLVideoElement>("#film");
@@ -9,20 +12,46 @@ const canvas = select<HTMLCanvasElement>("#weave");
 const still = new Image();
 still.src = film.poster;
 const menu = select<HTMLDialogElement>("dialog");
+const menuButton = select("#menu");
+const drawer = select("#navigation nav");
+const tools = select(".tools");
+const header = select("header");
 const advance = select("#advance");
+const downloadJump = select("#download-jump");
+const download = select("#download");
+const downloadNote = select("#download-note");
 const filmLight = select("#film-light");
-const pause = select("#pause");
 const sound = select("#sound");
 const progress = all("[data-jump]");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const stage = chapterStage();
-const audio = ambience();
+const audio = ambience((enabled) => {
+  sound.setAttribute("aria-pressed", String(enabled));
+  sound.title = enabled ? "Turn sound off" : "Turn sound on";
+});
 const chrome = select(".interface");
 const world = select("#world");
 const skipButton = select("#skip");
 history.scrollRestoration = "manual";
-const controls = ["Scroll", "Build", "Compete", "Enter", "Back to top"];
+const prompts = all("#advance .prompts span");
+let active = -1;
+const chapterMargin = 0.04;
+const creditList = select(".credits");
+const creditTemplate = select<HTMLTemplateElement>("#artist-credit").content.firstElementChild!;
+const updateCredits = Array.from(document.querySelectorAll<HTMLImageElement>(".land img"), (image, i) => {
+  const artist = image.dataset.artist?.trim();
+  if (!artist) return;
+  const credit = creditTemplate.cloneNode(true) as HTMLElement;
+  credit.classList.toggle("on-paper", !!image.closest(".ink"));
+  credit.append(artist);
+  creditList.append(credit);
+  const update = () => credit.setAttribute("aria-hidden", String(active !== i + 1 || !image.naturalWidth));
+  if (!image.complete) image.addEventListener("load", update, { once: true });
+  return update;
+});
+bindBrandMotion(select(".brand"), reduced);
 const pointer = new Float32Array(18);
+const trail = new BurnTrail();
 let engine: ReturnType<typeof createRenderer> | undefined;
 let clockTime = 0;
 let time = reduced.matches ? SWEEP : 0;
@@ -32,7 +61,6 @@ let ready = false,
   held = false,
   blocked = false;
 let last = performance.now();
-let active = -1;
 let target = 0,
   p = 0;
 let x = 0,
@@ -42,7 +70,7 @@ let x = 0,
   lastMove = -5000,
   intensity = 0;
 let touching = false;
-let displayed = false;
+let presentation: "hidden" | "playback" | "effect" = "hidden";
 let restarting = false;
 const height = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
 const stopped = () => paused || menu.open || document.hidden;
@@ -54,10 +82,15 @@ function scroll() {
   if (restarting) return;
   target = clamp(scrollY / height()) * 4;
   if (target > 0 && time < SWEEP) skip();
+  if (target > 0) trail.release();
   dirty = true;
 }
 function jump(i: number) {
-  if (menu.open) menu.close();
+  if (menu.open) {
+    void closeNavigation(i);
+    return;
+  }
+  trail.clear();
   if (i === 0) {
     // An interrupted smooth scroll can deliver one last offset before paint.
     // Pin the opening for that frame without filtering small trackpad motions.
@@ -76,7 +109,7 @@ function jump(i: number) {
     film.pause();
     film.currentTime = 0;
     blocked = false;
-    paused = false;
+    paused = reduced.matches;
     if ((!engine && ready) || reduced.matches) skip();
     updatePause();
   } else {
@@ -87,11 +120,8 @@ function jump(i: number) {
   dirty = true;
 }
 function updatePause() {
-  const off = paused || blocked;
-  pause.classList.toggle("off", off);
-  pause.title = off ? "Resume motion" : "Pause motion";
-  pause.setAttribute("aria-label", pause.title);
-  audio.hold(stopped());
+  if (blocked || stopped()) trail.clear();
+  audio.hold(menu.open || document.hidden);
   dirty = true;
 }
 function togglePause() {
@@ -101,7 +131,8 @@ function togglePause() {
   updateFilm();
 }
 function updateFilm() {
-  const play = time >= 7.91 && p < 0.08 && !stopped() && !blocked;
+  const cutoff = engine && !reduced.matches ? SCROLL_BURN_END : 0.08;
+  const play = time >= 7.91 && p < cutoff && !stopped() && !blocked;
   if (play && film.paused && !film.error) {
     film.play().catch((err) => {
       if (err.name !== "AbortError" && time >= 7.91) {
@@ -112,7 +143,8 @@ function updateFilm() {
   } else if (!play && !film.paused) film.pause();
 }
 function updateControls() {
-  const chapter = Math.round(p);
+  // A few pixels of trackpad bounce at a midpoint shouldn't replay a chapter change.
+  const chapter = active >= 0 && Math.abs(p - active) < 0.5 + chapterMargin ? active : Math.round(p);
   const visibility = paused || menu.open ? 1 : ease(6.49, 7.11, time);
   chrome.style.opacity = String(visibility);
   chrome.style.visibility = visibility > 0 ? "visible" : "hidden";
@@ -121,16 +153,46 @@ function updateControls() {
   world.style.opacity = String(ease(0.38, 0.94, time));
   const finished = time >= SWEEP;
   if (skipButton.hidden !== finished) skipButton.hidden = finished;
+  // Fade with the artwork in either direction. Change names at zero opacity.
+  const creditOpacity = reduced.matches ? 1 : 1 - ease(0.17, 0.5 - chapterMargin, Math.abs(p - chapter));
+  creditList.style.opacity = String(creditOpacity);
   const value = time < 6.49 ? -1 : chapter;
   if (active === value) return;
   if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
   active = value;
   for (const el of progress)
     if (el.closest("nav")) el.setAttribute("aria-current", String(Number(el.dataset.jump) === chapter));
-  select("#advance span").textContent = value === -1 ? "Skip intro" : controls[chapter];
-  select("#advance b").textContent = chapter === 4 ? "↑" : "↓";
+  prompts.forEach((prompt, i) => prompt.setAttribute("aria-hidden", String(i !== value + 1)));
+  updateCredits.forEach((update) => update?.());
+  advance.classList.toggle("back", chapter === 4);
+}
+function filmInput(e: PointerEvent) {
+  const start = e.type === "pointerdown";
+  if (!e.isPrimary || !engine || reduced.matches || stopped() || blocked || target !== 0) return;
+  if (start ? e.button !== 0 : e.pointerId !== trail.pointerId) return;
+  if (!start && !(e.buttons & 1)) {
+    trail.release();
+    return;
+  }
+  const aspect = innerWidth / innerHeight;
+  const filmHeight = aspect <= 1 ? (aspect * still.naturalHeight) / still.naturalWidth : 1;
+  const x = (e.clientX - innerWidth * 0.5) / innerHeight;
+  const y = e.clientY / innerHeight - 0.5;
+  if (
+    Math.abs(y) > filmHeight / 2 ||
+    Math.abs(x) > aspect / 2 ||
+    (e.target instanceof Element && e.target.closest("a,button,dialog"))
+  ) {
+    trail.interrupt();
+    return;
+  }
+  if (start) trail.pointerId = e.pointerId;
+  trail.move(x, y, clockTime, burnRadius(aspect, filmHeight));
+  dirty = true;
 }
 function pointerInput(e: PointerEvent) {
+  if (blocked && e.type === "pointerdown" && e.target === document.body && p === 0) togglePause();
+  if (time >= SWEEP && p === 0) return filmInput(e);
   if (e.target instanceof Element && e.target.closest("a,button,dialog")) return;
   x = (e.clientX - innerWidth * 0.5) / innerHeight;
   y = e.clientY / innerHeight - 0.5;
@@ -139,28 +201,25 @@ function pointerInput(e: PointerEvent) {
       pointer[i] = x;
       pointer[i + 1] = y;
     }
+  if (e.type === "pointerdown") held = true;
   touching = e.pointerType === "touch";
   lastMove = performance.now();
   if (!reduced.matches) dirty = true;
 }
 addEventListener("pointermove", pointerInput, { passive: true });
-addEventListener(
-  "pointerdown",
-  (e) => {
-    if (e.target instanceof Element && e.target.closest("a,button,dialog")) return;
-    pointerInput(e);
-    held = true;
-  },
-  { passive: true },
-);
-addEventListener("pointerup", () => {
+addEventListener("pointerdown", pointerInput, { passive: true });
+function releasePointer(e: PointerEvent) {
+  if (e.pointerId === trail.pointerId) trail.release();
   held = false;
-});
-addEventListener("pointercancel", () => {
+}
+addEventListener("pointerup", releasePointer);
+addEventListener("pointercancel", releasePointer);
+addEventListener("blur", () => {
+  trail.release();
   held = false;
 });
 document.addEventListener("pointerleave", (event) => {
-  held = false;
+  releasePointer(event);
   // A tap can dispatch leave before the next animation frame. Keep its trail
   // for one decay cycle, even after the finger lifts.
   if (event.pointerType !== "touch") lastMove = -5000;
@@ -185,6 +244,7 @@ function wake(dt: number, now: number) {
   pointer[2] = intensity;
 }
 function configure() {
+  trail.clear();
   dirty = true;
   engine?.resize();
   scroll();
@@ -214,36 +274,66 @@ skipButton.addEventListener("click", () => {
   updateControls();
   select(".brand").focus({ preventScroll: true });
 });
-pause.addEventListener("click", togglePause);
+function showDownloadNote(open: boolean) {
+  downloadNote.hidden = !open;
+  download.setAttribute("aria-expanded", String(open));
+}
+download.addEventListener("click", () => showDownloadNote(downloadNote.hidden));
+for (const action of all(".action")) {
+  action.addEventListener("pointermove", (event) => {
+    const rect = action.getBoundingClientRect();
+    action.style.setProperty("--spot-x", event.clientX - rect.left + "px");
+    action.style.setProperty("--spot-y", event.clientY - rect.top + "px");
+  });
+}
 advance.addEventListener("click", () => {
   if (time < 6.49) {
     skip();
     updateFilm();
-  } else jump((Math.round(p) + 1) % 5);
+  } else jump((active + 1) % 5);
 });
 for (const el of progress) el.addEventListener("click", () => jump(Number(el.dataset.jump)));
-sound.addEventListener("click", async () => {
-  const enabled = await audio.toggle();
-  sound.setAttribute("aria-pressed", String(enabled));
-  select("#sound-label").textContent = enabled ? "Sound on" : "Sound off";
-  if (enabled) {
-    audio.hold(stopped());
-    audio.accent(293.66, 3);
+sound.addEventListener("click", audio.toggle);
+function openNavigation() {
+  menuButton.setAttribute("aria-label", "Close navigation");
+  // Keep the same toggle and Download button interactive in the modal's top layer.
+  if (!menu.open) {
+    select(".drawer-head").append(tools);
+    menu.showModal();
+    // Establish the offscreen panel and unfolded bars before the opening transition.
+    drawer.getBoundingClientRect();
   }
-});
-select("#menu").addEventListener("click", () => {
-  menu.showModal();
+  menuButton.setAttribute("aria-expanded", "true");
+  menu.classList.add("shown");
   updateFilm();
   updatePause();
-});
-menu.addEventListener("close", () => {
+}
+async function closeNavigation(destination?: number) {
+  if (!menu.classList.contains("shown")) return;
+  menuButton.setAttribute("aria-expanded", "false");
+  menuButton.setAttribute("aria-label", "Open navigation");
+  menu.classList.remove("shown");
+  // Wait for the panel, including interrupted transitions, but never delay reduced motion.
+  await Promise.allSettled(drawer.getAnimations().map((animation) => animation.finished));
+  if (menu.classList.contains("shown")) return;
+  menu.close();
+  header.append(tools);
+  menuButton.focus({ preventScroll: true });
   last = performance.now();
   updatePause();
+  if (destination !== undefined) jump(destination);
   updateFilm();
+}
+menuButton.addEventListener("click", () => {
+  if (menu.classList.contains("shown")) void closeNavigation();
+  else openNavigation();
 });
-select(".close").addEventListener("click", () => menu.close());
+menu.addEventListener("cancel", (event) => {
+  event.preventDefault();
+  void closeNavigation();
+});
 menu.addEventListener("click", (e) => {
-  if (e.clientX > menu.getBoundingClientRect().right) menu.close();
+  if (e.target === menu && e.clientX < menu.getBoundingClientRect().left) void closeNavigation();
 });
 addEventListener("keydown", (e) => {
   if (menu.open || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -257,10 +347,12 @@ addEventListener("keydown", (e) => {
   }
   if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
     e.preventDefault();
-    jump(Math.min(4, Math.max(0, Math.round(p) + (e.key === "ArrowRight" ? 1 : -1))));
+    const current = Math.max(0, active);
+    jump(e.key === "ArrowRight" ? Math.min(4, current + 1) : Math.max(0, current - 1));
   }
 });
 function fallback() {
+  trail.clear();
   engine = undefined;
   canvas.style.visibility = "hidden";
   skip();
@@ -290,7 +382,14 @@ function animate(now: number) {
   if (!ready || document.hidden) return;
   const resting = stopped();
   const movement = Math.abs(target - p);
-  if (!dirty && movement === 0 && (resting || (time === SWEEP && p === 0 && !displayed))) return;
+  if (!dirty && movement === 0) {
+    if (resting) return;
+    if (time === SWEEP && p === 0 && presentation !== "effect") {
+      // Only submit newly decoded video frames while the page is otherwise still.
+      if (presentation === "playback" && engine?.hasNewFrame()) drawCanvas(0, null);
+      return;
+    }
+  }
   p = movement < 0.0003 || reduced.matches || resting ? target : p + (target - p) * (1 - Math.exp(-dt * 10));
   if (!resting) {
     clockTime += dt;
@@ -302,34 +401,51 @@ function animate(now: number) {
   }
   updateControls();
   updateFilm();
-  const finish = stage(p, clockTime, px, py, reduced.matches);
-  const useGL = engine && !reduced.matches;
-  const opacity = useGL ? (p === 0 && time >= SWEEP ? 1 : 0) : 1 - ease(0.03, 0.84, p);
-  film.style.opacity = String(opacity);
-  filmLight.style.opacity = String(0.38 * ease(7.12, 8.13, time) * (1 - ease(0, 0.28, p)));
-  mark.style.opacity = String(useGL ? 0 : finish);
-  const shouldDraw =
-    !!useGL &&
-    ((p === 0 && time > 0.38 && (time < SWEEP || intensity > 0.002 || pointer[17] > 0.002)) ||
-      (p > 0 && p < 0.95) ||
-      finish > 0 ||
-      (p > 2.12 && p < 2.88));
-  if (shouldDraw !== displayed) {
-    displayed = shouldDraw;
-    canvas.style.display = displayed ? "block" : "none";
+  const useGL = !!engine && !reduced.matches;
+  const finish = stage(p, clockTime, px, py, reduced.matches, useGL);
+  // Hand off the header shortcut to the real button as the closing scene settles.
+  const atChoices = finish > 0.87;
+  if (downloadJump.inert !== atChoices) {
+    if (atChoices && document.activeElement === downloadJump) download.focus({ preventScroll: true });
+    downloadJump.inert = atChoices;
+    if (!atChoices) showDownloadNote(false);
   }
-  if (shouldDraw)
-    try {
-      engine!.draw({ time, clockTime, chapter: p, finish, pointer });
-    } catch (err) {
-      console.warn("Playing the native video.", err);
-      fallback();
-      return;
-    }
+  const atFilm = p === 0 && time >= SWEEP;
+  const ignitions =
+    useGL && time >= SWEEP && p < SCROLL_BURN_END && trail.active(clockTime) ? trail.samples : null;
+  const revealing = useGL && p > 0 && p < SCROLL_BURN_END;
+  world.classList.toggle("revealing", revealing);
+  if (revealing && innerWidth <= innerHeight) {
+    // Hold the scenery behind the top letterbox until the fire reaches it.
+    const top = 0.5 * (1 - (innerWidth * still.naturalHeight) / (innerHeight * still.naturalWidth));
+    const lift = ease(0.656, SCROLL_BURN_END, p);
+    world.style.setProperty("--veil", (top - (top + 0.1) * lift) * 100 + "%");
+  }
+  // Keep the picture on one surface. A hidden video layer can stay blank when
+  // re-exposed after scrolling, even as the decoder continues to deliver frames.
+  film.style.opacity = String(useGL ? 0 : 1 - ease(0.03, 0.84, p));
+  filmLight.style.opacity = String(0.38 * ease(7.12, 8.13, time) * (1 - ease(0, useGL ? 0.14 : 0.28, p)));
+  mark.style.opacity = String(useGL ? 0 : finish);
+  const onCanvas = useGL && (revealing || (p === 0 && time > 0.38) || finish > 0 || (p > 2.12 && p < 2.88));
+  const next = !onCanvas ? "hidden" : atFilm && !ignitions ? "playback" : "effect";
+  if (next !== presentation) {
+    presentation = next;
+    canvas.dataset.mode = next;
+  }
   dirty = false;
+  if (onCanvas) drawCanvas(finish, ignitions);
+}
+function drawCanvas(finish: number, ignitions: Float32Array | null) {
+  try {
+    engine!.draw({ time, clockTime, chapter: p, finish, pointer, ignitions });
+  } catch (err) {
+    console.warn("Playing the native video.", err);
+    fallback();
+  }
 }
 scroll();
 updatePause();
+audio.restore();
 updateControls();
 if (!reduced.matches) void etchCard(select<HTMLCanvasElement>("#etching"));
 void initRenderer();

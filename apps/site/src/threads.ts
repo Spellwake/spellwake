@@ -1,4 +1,4 @@
-// Both passes evaluate the same moving curve. A pair of facets takes off at
+// Both passes evaluate the same moving curve. A pair of particles takes off at
 // one quarter and three quarters of each stroke as its ends fade.
 export const flow = `
 layout(location=0) in vec4 seed;
@@ -25,7 +25,7 @@ vec2 avoid(vec2 pos,float radius,float reach){
    float len=length(delta);
    float weight=(1.-smoothstep(0.,radius,len))*pointer[i].z;
    if(weight>strength){
-     offset=delta/max(.001,len);
+     offset=delta/max(radius*.30,len);
      strength=weight;
    }
  }
@@ -105,7 +105,7 @@ void main(){
  bool endMode=chapter>3.;
  if(!endMode)p=launch(p,u);
  float size=sizeOfMark();
- p=avoid(p,clamp(size*.253,.072,.170),size*.174);
+ p=avoid(p,clamp(size*.21,.055,.14),size*.054);
  float lit=.5+.5*sin(19.*mix(1.-v,v,side())-clockTime*5.8+lane*5.);
  float ripple=.5+.5*cos(114.*lane+.65*sin(v*13.+clockTime*2.)+.4*clockTime);
  float glint=(.12+.88*pow(lit,5.))*(.24+.76*ripple);
