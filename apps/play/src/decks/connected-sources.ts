@@ -1222,6 +1222,7 @@ export function useConnectedDeckBuilder(
         formatId: initialFormatId,
         mode: draftMode,
         lines: [],
+        printings: [],
         appearance: accountDefaults.defaults,
         faceCard: null,
       },
@@ -1397,6 +1398,7 @@ export function useConnectedDeckBuilder(
       formatId: opened.deck.format.id,
       mode: opened.deck.mode,
       lines,
+      printings: names.printings,
       appearance: resolveDefaultSelection(
         opened.deck.appearance,
         appearanceOptions.items.items,

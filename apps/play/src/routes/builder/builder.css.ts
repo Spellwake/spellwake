@@ -1188,6 +1188,29 @@ export const inspectorEmptyLabel = style({
   font: `500 20px/1.2 ${shellTokens.serif}`,
   letterSpacing: "0.01em",
 });
+export const previewStack = style({
+  display: "grid",
+  width: "100%",
+  "@container": {
+    [ONE_PANE]: {
+      maxWidth: "clamp(240px, calc((100dvh - 400px) * 63 / 88), 368px)",
+    },
+  },
+});
+const revealPreview = keyframes({
+  from: { opacity: 0 },
+  to: { opacity: 1 },
+});
+export const previewLayer = style({
+  gridArea: "1 / 1",
+  minWidth: 0,
+  selectors: {
+    '&[data-waiting="true"]': { opacity: 0 },
+    '&[data-entering="true"]': {
+      animation: `${revealPreview} ${m.duration.feedback}s ${arrive}`,
+    },
+  },
+});
 export const inspectorCardMotion = style({
   flex: "1 0 auto",
   width: "100%",
@@ -1196,6 +1219,9 @@ export const inspectorCardMotion = style({
   alignItems: "center",
   gap: "18px",
   padding: "clamp(48px, 19vh, 210px) 0 24px",
+  "@container": {
+    [ONE_PANE]: { justifyContent: "center", padding: "16px 0" },
+  },
 });
 export const faceWrap = style({
   position: "relative",

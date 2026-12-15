@@ -1,4 +1,7 @@
-import type { DeckBracketBadge } from "@spellwake/application-contracts";
+import type {
+  DeckBracketBadge,
+  PrintingSummary,
+} from "@spellwake/application-contracts";
 import type { BoxAppearance } from "@spellwake/deck-box";
 import type { MtgColorFilterValue } from "../components/ColorSelector";
 import type {
@@ -135,6 +138,8 @@ export type DeckBuilderSource =
         formatId: string;
         mode: PlayMode;
         lines: readonly DeckLine[];
+        /** Exact saved printings, available before the printing picker loads. */
+        printings: readonly PrintingSummary[];
         appearance: DefaultSelection | null;
         faceCard: string | null;
         facePrintingId?: string | null;

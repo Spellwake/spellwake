@@ -1,7 +1,12 @@
-import type { ReactElement, ReactNode } from "react";
+import { useState, type ReactElement, type ReactNode } from "react";
 import { Check, ImageJelly } from "@spellwake/ui/icons";
-import { SplitStageBackdrop, Tooltip } from "@spellwake/ui";
+import {
+  SplitStageBackdrop,
+  Tooltip,
+  useAllowsControlMotion,
+} from "@spellwake/ui";
 import { WorkbenchEmptyCard } from "../stage";
+import type { ArtState } from "../../routes/cards/CardFace";
 import { CardPreviewStage } from "../../routes/cards/CardPreviewStage";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import * as s from "../../routes/builder/builder.css";
@@ -25,6 +30,55 @@ export type InspectorCardPreview = {
   promoTypes?: readonly string[] | null;
   hideFinishTag?: boolean;
 };
+
+/** Keep the last loaded face underneath the next one until the new art covers it. */
+function InspectorPreview({ card }: { card: InspectorCardPreview }): ReactElement {
+  const allowMotion = useAllowsControlMotion();
+  const [shown, setShown] = useState<InspectorCardPreview | null>(null);
+  const [outgoing, setOutgoing] = useState<InspectorCardPreview | null>(null);
+  const waiting = Boolean(card.url && shown && shown.url !== card.url);
+  const underneath = waiting ? shown : allowMotion && card.url ? outgoing : null;
+
+  const onIncomingState = (state: ArtState) => {
+    if (state === "loading") {
+      setOutgoing(null);
+      return;
+    }
+    // Failed artwork must reveal the selected card's own fallback.
+    setOutgoing(state === "loaded" && allowMotion ? shown : null);
+    setShown(state === "loaded" ? card : null);
+  };
+
+  return (
+    <div className={s.previewStack} aria-busy={waiting}>
+      {[underneath, card].map((face, index) => {
+        if (!face) return null;
+        const current = index === 1;
+        const incoming = current && face.url !== shown?.url;
+        return (
+          <div
+            key={face.url ?? "pending"}
+            className={s.previewLayer}
+            inert={!current || waiting}
+            data-waiting={(current && waiting) || undefined}
+            data-entering={(current && !waiting && !!underneath) || undefined}
+            onAnimationEnd={(event) => {
+              if (event.target === event.currentTarget) setOutgoing(null);
+            }}
+          >
+            <CardPreviewStage
+              {...face}
+              finish={face.finish || "Nonfoil"}
+              pending={!face.url}
+              size="builder"
+              {...(incoming ? { onStateChange: onIncomingState } : {})}
+            />
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export type BuilderInspectorPaneProps = {
   ariaLabel?: string;
@@ -98,17 +152,10 @@ export function BuilderInspectorPane({
           <WorkbenchEmptyCard />
         ) : (
           <div className={s.inspectorCardMotion}>
-            <CardPreviewStage
-              url={preview?.url ?? null}
-              name={preview?.name ?? fallbackName ?? ""}
-              finish={preview?.finish || "Nonfoil"}
-              setCode={preview?.setCode}
-              layout={preview?.layout}
-              collectorNumber={preview?.collectorNumber}
-              promoTypes={preview?.promoTypes ?? null}
-              hideFinishTag={preview ? (preview.hideFinishTag ?? false) : true}
-              pending={!preview || !preview.url}
-              size="builder"
+            <InspectorPreview
+              card={
+                preview ?? { url: null, name: fallbackName ?? "", hideFinishTag: true }
+              }
             />
             {children}
           </div>

@@ -12,6 +12,7 @@ import {
   settingsOf,
 } from "../decks/connected-mapping";
 import { addCopy, exportDeckText, moveAll } from "./deck-draft";
+import { deckPrintingChoices, printingChoice } from "./printing-choice";
 
 const id = (n: number): string =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -79,6 +80,36 @@ const labels: CatalogueLabels = {
 };
 
 describe("account decks in the builder", () => {
+  test("the saved printing is ready before picker results and stays distinct from a second printing", () => {
+    const { lines } = linesFrom(detail, labels);
+    const original = {
+      ...labels.printings[0]!,
+      externalPrintingRef: `scryfall:${id(90)}`,
+    };
+    const saved = new Map([[original.id, printingChoice(original, null)]]);
+    const first = deckPrintingChoices(lines, saved, {});
+    expect(first.get(BOLT_PRINT)?.faceUrl).toEndWith(`/${id(90)}.jpg`);
+
+    const foil = printingChoice(
+      {
+        ...original,
+        id: id(91),
+        externalPrintingRef: `scryfall:${id(92)}`,
+        finish: "foil",
+      },
+      1,
+    );
+    const edited = addCopy(lines, "Lightning Bolt", "main", () => "added", {
+      definitionId: BOLT,
+      printingId: foil.printingId,
+    });
+    const next = deckPrintingChoices(edited, saved, { [BOLT]: [foil] });
+    expect(next.get(BOLT_PRINT)).toEqual(first.get(BOLT_PRINT));
+    expect(next.get(foil.printingId)?.faceUrl).toEndWith(`/${id(92)}.jpg`);
+    expect(next.get(foil.printingId)?.finish).toBe("Foil");
+    expect(saved.has(foil.printingId)).toBe(false);
+  });
+
   test("a saved deck becomes named rows and saves back unchanged", () => {
     const { lines, kept } = linesFrom(detail, labels);
     expect(
