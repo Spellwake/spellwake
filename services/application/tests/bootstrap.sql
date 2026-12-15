@@ -102,7 +102,8 @@ BEGIN
     JOIN app.opening_wait w ON w.game_id=m.reserved_game_id
     JOIN app.match_seat s ON s.match_id=m.id AND s.controller_kind='human'
     JOIN app.account a ON a.id=s.account_id
-    WHERE m.id=p_match AND w.released_at IS NULL
+    WHERE m.id=p_match AND m.state='ready' AND m.availability='available'
+      AND w.released_at IS NULL AND w.canceled_at IS NULL
   LOOP
     PERFORM set_config('request.jwt.claims',test_fixture.claims_for_subject(seat.auth_subject)::text,true);
     IF app.opening_load_status(seat.game_id,100) IS NULL THEN
