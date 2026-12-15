@@ -4,7 +4,11 @@
   "title": "Austere Command Mode Order vs Quarantine Field CR 610.3 Return, Ghostly Flicker CR 608.2n Timing with Archaeomancer & Mystic Sanctuary, Blood for Bones Non-Targeted Recursion, Angel of Indemnity Returning a Land, Quicksilver Elemental + Vivi Ornitier Fresh Ability Instances, and Wild Growth Triggered Mana Ability",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -81,12 +85,12 @@
     "scope_notes": "Declarative rules benchmark covering Austere Command's sequential modes destroying Quarantine Field and immediately returning creatures via CR 610.3 before mode 4 destroys MV 4+ creatures; Ghostly Flicker entering the graveyard at CR 608.2n before Archaeomancer and Mystic Sanctuary ETBs stack to recur Flicker and top-deck Temporal Manipulation; Blood for Bones returning the creature sacrificed to cast it; Angel of Indemnity returning a MV-0 land card after the turn's land drop; Quicksilver Elemental acquiring fresh independent once-each-turn instances of Vivi Ornitier's mana ability using Quicksilver's power 3; and Wild Growth's triggered mana ability adding {G} immediately without using the stack."
   },
   "required_capabilities": [
+    "abilities.repeated-grant-fresh-once-per-turn-instances-113-2c",
+    "mana-abilities.triggered-mana-ability-immediate-resolution-605-4a",
+    "resolution.non-targeted-recursion-sees-sacrificed-cost-608-2d",
     "resolution.sequential-modes-and-duration-return-610-3",
     "resolution.spell-to-graveyard-before-etb-targets-608-2n",
-    "resolution.non-targeted-recursion-sees-sacrificed-cost-608-2d",
-    "zones.return-land-as-mv-zero-permanent-305-4",
-    "abilities.repeated-grant-fresh-once-per-turn-instances-113-2c",
-    "mana-abilities.triggered-mana-ability-immediate-resolution-605-4a"
+    "zones.return-land-as-mv-zero-permanent-305-4"
   ],
   "cards": {
     "austere_command": {

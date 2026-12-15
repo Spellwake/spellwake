@@ -4,7 +4,11 @@
   "title": "Layers, Indefinite Effects, CDA & LKI: Painter's Servant Layer 5 Surviving Kenrith's Transformation Layer 6, Riding the Dilu Horse Indefinite Bonus & Horsemanship, Candlekeep Inspiration + Thought Lash Resolution Lock-In, Psychosis Crawler Surviving Wheel of Fortune Mid-Resolution, and Nantuko Husk + Ghoulcaller Gisa LKI Power",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:29Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -93,11 +97,11 @@
     "scope_notes": "Declarative rules benchmark covering Painter's Servant continuing to add Blue in Layer 5 to all other permanents even after Kenrith's Transformation turns it into a green-only 3/3 Elk with no abilities in Layers 4–7b, Riding the Dilu Horse's indefinite +2/+2 and Horsemanship persisting past cleanup with 0 counters, Candlekeep Inspiration locking in X on resolution from face-up Thought Lash exiles while excluding itself on the stack and ignoring post-resolution exiles, Psychosis Crawler surviving temporary 0/0 mid-Wheel of Fortune resolution without CR 704.5f SBA death, and Ghoulcaller Gisa using LKI power 4 when sacrificing a pumped Nantuko Husk."
   },
   "required_capabilities": [
+    "layers.candlekeep-inspiration-thought-lash-lockin-608-2h",
     "layers.painters-servant-layer5-survives-layer6-elk-613-6",
     "layers.riding-dilu-horse-indefinite-effect-past-cleanup-611-2a",
-    "layers.candlekeep-inspiration-thought-lash-lockin-608-2h",
-    "sba.psychosis-crawler-survives-wheel-mid-resolution-704-4",
-    "lki.nantuko-husk-pump-read-by-ghoulcaller-gisa-608-2h"
+    "lki.nantuko-husk-pump-read-by-ghoulcaller-gisa-608-2h",
+    "sba.psychosis-crawler-survives-wheel-mid-resolution-704-4"
   ],
   "cards": {
     "painters_servant": {

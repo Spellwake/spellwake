@@ -4,7 +4,11 @@
   "title": "Mana restriction inheritance (Jeweled Lotus with Doubling Cube vs Mana Reflection), Superior Spider-Man ETB replacement + reflexive trigger, As Foretold + Thalia + Boromir, Dead Ringers color sets & unregenerable destruction, and Fiend Hunter vs Banisher Priest",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -57,11 +61,11 @@
     "scope_notes": "Declarative rules benchmark covering Jeweled Lotus mana restrictions under Doubling Cube (new unrestricted mana) vs Mana Reflection (all 6 restricted via CR 614.6), Superior Spider-Man's non-targeted CR 614.1c entry replacement plus stackable CR 603.12a reflexive exile trigger, As Foretold + Thalia tax avoiding Boromir's zero-mana counter while untaxed creatures are countered (CR 118.9d), Dead Ringers exact color-set resolution check and CR 701.15b unregenerable destruction, and Fiend Hunter permanent exile (CR 607.2a) vs Banisher Priest expired duration (CR 610.3a)."
   },
   "required_capabilities": [
+    "casting.as-foretold-thalia-tax-avoids-boromir-118-9d",
+    "exile.fiend-hunter-permanent-exile-vs-banisher-priest-610-3a",
     "mana.doubling-cube-drops-lotus-restriction-vs-mana-reflection-preserves-106-6",
     "replacement.superior-spider-man-entry-copy-plus-reflexive-exile-603-12a",
-    "casting.as-foretold-thalia-tax-avoids-boromir-118-9d",
-    "resolution.dead-ringers-exact-color-set-and-cant-regenerate-701-15b",
-    "exile.fiend-hunter-permanent-exile-vs-banisher-priest-610-3a"
+    "resolution.dead-ringers-exact-color-set-and-cant-regenerate-701-15b"
   ],
   "cards": {
     "jeweled_lotus": {

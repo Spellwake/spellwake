@@ -4,7 +4,11 @@
   "title": "Zones & Special Actions: Emeria Shepherd + Flooded Strand Instant-Speed Plains vs Non-Plains Landfall, Gifts Ungiven Finding Only Two Cards, Metalwork Colossus Graveyard Sacrifice Outlet, Currency Converter Linked Exile-to-Treasure, Nether Shadow Graveyard Order (CR 404.2), and Self-Targeted Path to Exile Ramp",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:29Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -57,12 +61,12 @@
     "scope_notes": "Declarative rules benchmark covering instant-speed fetch activation on an opponent's turn triggering Emeria Shepherd's Plains-to-battlefield vs non-Plains-to-hand branches with Sun Titan recursion, Gifts Ungiven legally finding only two distinct cards so both go to graveyard under CR 701.19b, Metalwork Colossus's CR 113.6m graveyard-only activation as an artifact sacrifice outlet triggering Ichor Wellspring, Currency Converter's CR 607.2a linked exile turning a discarded Plains into a Treasure token, Nether Shadow's CR 404.2 graveyard-order intervening-if check, and self-targeting Path to Exile for emergency basic-land ramp while fizzling Murder."
   },
   "required_capabilities": [
+    "stack.path-to-exile-self-target-ramp-fizzles-murder-608-2b",
+    "zones.currency-converter-linked-exile-land-to-treasure-607-2a",
     "zones.emeria-shepherd-fetch-plains-vs-nonplains-landfall",
     "zones.gifts-ungiven-two-card-search-both-to-graveyard-701-19b",
     "zones.metalwork-colossus-graveyard-only-sacrifice-outlet-113-6m",
-    "zones.currency-converter-linked-exile-land-to-treasure-607-2a",
-    "zones.nether-shadow-graveyard-order-intervening-if-404-2",
-    "stack.path-to-exile-self-target-ramp-fizzles-murder-608-2b"
+    "zones.nether-shadow-graveyard-order-intervening-if-404-2"
   ],
   "cards": {
     "emeria_shepherd": {

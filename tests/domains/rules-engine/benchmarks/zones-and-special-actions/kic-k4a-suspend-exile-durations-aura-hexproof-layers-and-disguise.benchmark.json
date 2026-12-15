@@ -4,7 +4,11 @@
   "title": "Alaundo creating suspended cards (CR 702.62b), Banishing Light duration vs Oblivion Ring trigger mid-Austere Command, Hourglass + Shielding Plax bypassing Hexproof and locking out Feather's controller, Titania's Song 0/0 artifact counter survival, and Disguise Gatekeeper winning over Split Second Angel's Grace",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -89,11 +93,11 @@
     "scope_notes": "Declarative rules benchmark covering Alaundo the Seer exiling Greater Gargadon so it counts as suspended under CR 702.62b, Austere Command destroying Banishing Light's immediately returned Bear while sparing Oblivion Ring's delayed-trigger Bear, Hourglass of the Lost returning Shielding Plax onto hexproof Feather and locking out Feather's own controller via CR 109.5, Titania's Song animating MV-0 artifacts where Layer 7c +1/+1 counters save against CR 704.5f while lingering until cleanup, and turning Disguise Unyielding Gatekeeper face up under Split Second Angel's Grace to flicker Thassa's Oracle for the win above Angel's Grace."
   },
   "required_capabilities": [
+    "layers.titanias-song-zero-mv-layer7b-vs-counters-layer7c-and-linger",
+    "special-actions.disguise-flicker-thassas-oracle-over-split-second-116-2b",
     "zones.alaundo-exiled-suspend-card-counts-as-suspended-702-62b",
     "zones.banishing-light-mid-resolution-return-vs-oblivion-ring-610-3",
-    "zones.noncast-aura-bypasses-hexproof-and-controller-opponents-lock-303-4f",
-    "layers.titanias-song-zero-mv-layer7b-vs-counters-layer7c-and-linger",
-    "special-actions.disguise-flicker-thassas-oracle-over-split-second-116-2b"
+    "zones.noncast-aura-bypasses-hexproof-and-controller-opponents-lock-303-4f"
   ],
   "cards": {
     "alaundo": {

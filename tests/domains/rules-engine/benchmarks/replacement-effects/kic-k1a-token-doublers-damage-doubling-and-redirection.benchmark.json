@@ -4,7 +4,11 @@
   "title": "Token doublers with Field of the Dead, damage doubling with double-strike trample vs indestructible, and combat damage redirection vs prevention for Tifa",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:04Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -57,9 +61,9 @@
     "scope_notes": "Declarative rules benchmark covering multiplicative token doublers on simultaneous Dryad Arbor copies and Field of the Dead triggers, Dictate of the Twin Gods with double-strike trample vs indestructible Darksteel Myr, and Captain's Maneuver redirection vs Deflecting Palm prevention for Tifa, Martial Artist extra-combat triggers."
   },
   "required_capabilities": [
-    "replacement.multiplicative-token-doublers-simultaneous-land-etb-614-1a",
     "combat.double-strike-trample-indestructible-with-damage-doubler-702-19b",
     "replacement.damage-redirection-preserves-combat-source-614-9",
+    "replacement.multiplicative-token-doublers-simultaneous-land-etb-614-1a",
     "replacement.prevention-plus-new-source-not-combat-damage-615-1"
   ],
   "cards": {
@@ -389,6 +393,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "field-of-the-dead-jump-start-quasiduplicate-dryad-arbor-with-two-doublers",
+          "rules": [
+            "603.2c",
+            "614.1a",
+            "702.133a"
+          ],
+          "description": "With seven differently named lands including Field of the Dead and Dryad Arbor plus Doubling Season and Parallel Lives, jump-starting Quasiduplicate creates 1 x 2 x 2 = 4 Dryad Arbor land creature tokens simultaneously. Under CR 603.2c all four trigger Field of the Dead separately, and each trigger creates 1 x 2 x 2 = 4 Zombies for 16 total."
+        }
       ]
     },
     {
@@ -570,6 +585,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "double-strike-trample-baloth-vs-indestructible-myr-under-dictate",
+          "rules": [
+            "510.1c",
+            "614.1a",
+            "702.4b",
+            "702.12b",
+            "702.19b"
+          ],
+          "description": "Damage assignment uses raw 4 power before Dictate of the Twin Gods doubles damage dealt (CR 510.1c, 702.19b). First-strike damage assigns 1 to 0/1 indestructible Darksteel Myr (doubled to 2 marked) and 3 to Player B (doubled to 6, life 14). Because Myr already has lethal damage marked, regular damage assigns all 4 to Player B (doubled to 8, life 6)."
         }
       ]
     },
@@ -754,6 +782,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "tifa-captains-maneuver-redirection-triggers-extra-combats-per-player-and-step",
+          "rules": [
+            "120.2a",
+            "614.9",
+            "702.4b"
+          ],
+          "description": "Under CR 614.9 and 120.2a, Captain's Maneuver redirecting 1 combat damage from Player B to Player A preserves both the 7/7 creature as the source and its combat-damage status. Because Tifa, Martial Artist triggers per player dealt combat damage by power 7+ creatures in each damage step of the first combat, first-strike triggers Tifa twice (Player B and Player A) and regular damage triggers Tifa a third time."
+        }
       ]
     },
     {
@@ -874,6 +913,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tifa-deflecting-palm-prevention-new-source-produces-zero-triggers",
+          "rules": [
+            "120.2a",
+            "615.1"
+          ],
+          "description": "Unlike Captain's Maneuver's redirection, Deflecting Palm prevents the 7/7 creature's combat damage (CR 615.1) and then deals 7 noncombat damage itself as an instant spell. Because no creature with power 7 or greater dealt combat damage to any player, Tifa, Martial Artist does not trigger."
         }
       ]
     }

@@ -4,7 +4,11 @@
   "title": "Hushbringer CR 603.10a look-back vs Bloodchief Ascension + Teysa Karlov, Happily Ever After CR 603.4 intervening-if with Scuttlemutt, Mimic Vat + Creakwood Liege + Sundial, Sister Hospitaller + Junji + Starfield Vocalist, and Zombie token death trigger filters",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:27Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -69,10 +73,10 @@
     "scope_notes": "Declarative rules benchmark covering Hushbringer self-death suppressing Blood Artist under CR 603.10a, Bloodchief Ascension checking post-death state (CR 603.6c/603.10) with Teysa Karlov doubling when Hushbringer dies vs Hushbringer suppressing when another creature dies, Happily Ever After's CR 603.4 intervening-if timing with Scuttlemutt and removal, Mimic Vat activated after opponent's end step begins plus Creakwood Liege upkeep and Sundial of the Infinite (CR 603.7b/724.1b), simultaneous death of Sister Hospitaller and Junji with Starfield Vocalist ETB doubling, and Zombie token deaths across Archghoul of Thraben, Morbid Opportunist, and High-Society Hunter."
   },
   "required_capabilities": [
-    "triggers.look-back-hushbringer-self-death-603-10a",
+    "triggers.delayed-exile-end-step-timing-and-sundial-603-7b",
     "triggers.from-anywhere-post-death-teysa-vs-hushbringer-603-6c",
     "triggers.intervening-if-upkeep-and-resolution-check-603-4",
-    "triggers.delayed-exile-end-step-timing-and-sundial-603-7b",
+    "triggers.look-back-hushbringer-self-death-603-10a",
     "triggers.simultaneous-death-targeting-and-etb-doubler-603-3d",
     "triggers.token-death-once-per-turn-and-nontoken-filter-111-7"
   ],

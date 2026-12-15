@@ -2130,6 +2130,235 @@ fn run_static_ir_lints(
         });
     }
 
+    // Lint 65 (Ratchet: Divergent Transformations / Polymorph-in-ForEach class — inside a
+    // ForEach object loop, `that card` after an in-loop RevealOnly UntilMatch must read the
+    // newly revealed matched binding, not the outer loop object):
+    fn has_foreach_reveal_rebind_bug(insns: &[Instruction]) -> bool {
+        fn check_inner(
+            bind_item: spellwake_engine::toolbox::BindingId,
+            inner: &[Instruction],
+        ) -> bool {
+            let mut matched_slots = Vec::new();
+            let mut has_reveal_until = false;
+            for ins in inner {
+                match ins {
+                    Instruction::ForEachPlayerQuery { body, .. } => {
+                        if check_inner(bind_item, &body.instructions) {
+                            return true;
+                        }
+                    }
+                    Instruction::ZoneOp(spec) => {
+                        if matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::RevealOnly
+                        ) && matches!(
+                            &spec.source,
+                            spellwake_engine::toolbox::ObjectQuery::ZoneScan {
+                                slice: spellwake_engine::toolbox::QuerySlice::UntilMatch { .. },
+                                ..
+                            }
+                        ) {
+                            has_reveal_until = true;
+                        }
+                        if has_reveal_until
+                            && matches!(spec.destination, spellwake_engine::toolbox::ZoneDest::None)
+                            && matches!(
+                                spec.source,
+                                spellwake_engine::toolbox::ObjectQuery::BoundFiltered { .. }
+                            )
+                            && let Some(slot) = spec.bind_moved
+                        {
+                            matched_slots.push(slot);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if matched_slots.is_empty() {
+                return false;
+            }
+            let moves_outer_to_bf = inner.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.source,
+                            spellwake_engine::toolbox::ObjectQuery::Bound(slot) if slot == bind_item
+                        ) && matches!(
+                            spec.destination,
+                            spellwake_engine::toolbox::ZoneDest::Battlefield { .. }
+                        )
+                )
+            });
+            let uses_matched_for_move = inner.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::ZoneOp(spec)
+                        if matches!(
+                            spec.source,
+                            spellwake_engine::toolbox::ObjectQuery::Bound(slot)
+                                if matched_slots.contains(&slot)
+                        ) && !matches!(spec.destination, spellwake_engine::toolbox::ZoneDest::None)
+                )
+            });
+            moves_outer_to_bf && !uses_matched_for_move
+        }
+        insns.iter().any(|ins| match ins {
+            Instruction::ForEach {
+                bind_item, body, ..
+            } => check_inner(*bind_item, &body.instructions),
+            Instruction::ForEachPlayerQuery { body, .. } => {
+                has_foreach_reveal_rebind_bug(&body.instructions)
+            }
+            _ => false,
+        })
+    }
+    if body_slices
+        .iter()
+        .any(|insns| has_foreach_reveal_rebind_bug(insns))
+    {
+        hits.push(LintHit {
+            bug_tag: "foreach_reveal_rebinds_outer_loop_object",
+            summary: "ForEach object loop reveals until a match, then puts the outer loop object onto the battlefield instead of the newly revealed matched card.".to_owned(),
+            ir_clue: "ForEach { bind_item } -> RevealOnly(UntilMatch) + ZoneOp(Bound(bind_item) -> Battlefield)".to_owned(),
+        });
+    }
+
+    // Lint 66 (Ratchet: Double Major class — `, except it isn't legendary if the spell is
+    // legendary` must not wrap the entire Copy StackOp in a Battlefield Legendary BranchCondition):
+    let vacuous_except_if_copy = oracle_clean_lower.contains("except")
+        && oracle_clean_lower.contains("legendary")
+        && body_slices.iter().any(|insns| {
+            insns.windows(2).any(|pair| {
+                matches!(
+                    &pair[0],
+                    Instruction::BranchCondition { condition, .. }
+                        if matches!(
+                            condition.as_ref(),
+                            spellwake_engine::toolbox::ConditionExpr::AnyMatch { query, .. }
+                                if matches!(
+                                    query.as_ref(),
+                                    spellwake_engine::toolbox::ObjectQuery::ZoneScan {
+                                        zone: spellwake_engine::toolbox::QueryZone::Battlefield,
+                                        ..
+                                    }
+                                )
+                        )
+                ) && matches!(
+                    &pair[1],
+                    Instruction::StackOp(spec)
+                        if matches!(
+                            &spec.op,
+                            spellwake_engine::toolbox::StackOpKind::Copy {
+                                exceptions: Some(ex),
+                                ..
+                            } if ex.nonlegendary
+                        )
+                )
+            })
+        });
+    if vacuous_except_if_copy {
+        hits.push(LintHit {
+            bug_tag: "copy_spell_wrapped_in_vacuous_except_if",
+            summary: "Copy spell with ', except it isn't legendary if ...' is wrapped in a Battlefield Legendary BranchCondition instead of parsing the qualifier inside CopyExceptions.".to_owned(),
+            ir_clue: "BranchCondition(AnyMatch(Battlefield, Legendary)) guarding StackOp(Copy { nonlegendary: true })".to_owned(),
+        });
+    }
+
+    // Lint 67 (Ratchet: CR 702.62b Greater Gargadon class — activated ability restricted to
+    // SUSPENDED source must also require OnlyFromExile):
+    fn restriction_has_suspended_without_exile(
+        r: &spellwake_engine::activated::ActivationRestriction,
+        has_exile_ancestor: bool,
+    ) -> bool {
+        use spellwake_engine::activated::ActivationRestriction as AR;
+        match r {
+            AR::OnlyFromExile => false,
+            AR::All(items) => {
+                let has_exile = has_exile_ancestor
+                    || items.iter().any(|item| matches!(item, AR::OnlyFromExile));
+                items
+                    .iter()
+                    .any(|item| restriction_has_suspended_without_exile(item, has_exile))
+            }
+            AR::Condition(cond) => {
+                !has_exile_ancestor
+                    && matches!(
+                        cond.as_ref(),
+                        spellwake_engine::toolbox::ConditionExpr::Compare { left, .. }
+                            if matches!(
+                                left.as_ref(),
+                                spellwake_engine::program::ValueExpr::ObjectMatches {
+                                    subject: spellwake_engine::program::MatchObjectRef::AbilitySource,
+                                    filter,
+                                } if filter.any_clause(|c| {
+                                    c.flags.contains(
+                                        spellwake_engine::program::ObjectFilterFlags::SUSPENDED,
+                                    )
+                                })
+                            )
+                    )
+            }
+            _ => false,
+        }
+    }
+    let suspended_missing_exile = all_programs.iter().any(|p| {
+        p.activation_tables
+            .restrictions
+            .values()
+            .any(|r| restriction_has_suspended_without_exile(r, false))
+    });
+    if suspended_missing_exile {
+        hits.push(LintHit {
+            bug_tag: "suspended_activation_missing_only_from_exile",
+            summary: "Activated ability requires SourceMatches(SUSPENDED) without ActivationRestriction::OnlyFromExile (CR 702.62b).".to_owned(),
+            ir_clue: "ActivationRestriction::Condition(SourceMatches(SUSPENDED)) missing OnlyFromExile".to_owned(),
+        });
+    }
+
+    // Lint 68 (Ratchet: Azor class — ApplyContinuous inside ForEachPlayerQuery must not use
+    // UniqueRelatedPlayer for next-turn duration instead of LoopPlayer):
+    fn has_loop_duration_unique_related_player(insns: &[Instruction]) -> bool {
+        use spellwake_engine::characteristics::ResolvedDuration as RD;
+        use spellwake_engine::program::ResolvingPlayer;
+        use spellwake_engine::toolbox::PlayerSelector;
+        insns.iter().any(|ins| match ins {
+            Instruction::ForEachPlayerQuery { body, .. } => {
+                body.instructions.iter().any(|inner| {
+                    matches!(
+                        inner,
+                        Instruction::ApplyContinuous(spec)
+                            if matches!(
+                                &spec.duration,
+                                RD::DuringPlayerSelectorNextTurn(sel)
+                                    | RD::UntilPlayerSelectorNextTurn(sel)
+                                    if matches!(
+                                        sel.as_ref(),
+                                        PlayerSelector::Resolving(
+                                            ResolvingPlayer::UniqueRelatedPlayer
+                                        )
+                                    )
+                            )
+                    )
+                }) || has_loop_duration_unique_related_player(&body.instructions)
+            }
+            Instruction::ForEach { body, .. } => {
+                has_loop_duration_unique_related_player(&body.instructions)
+            }
+            _ => false,
+        })
+    }
+    if body_slices
+        .iter()
+        .any(|insns| has_loop_duration_unique_related_player(insns))
+    {
+        hits.push(LintHit {
+            bug_tag: "for_each_player_duration_uses_unique_related_player",
+            summary: "ApplyContinuous inside ForEachPlayerQuery uses UniqueRelatedPlayer instead of LoopPlayer for a next-turn duration.".to_owned(),
+            ir_clue: "ForEachPlayerQuery -> ApplyContinuous { duration: *PlayerSelectorNextTurn(UniqueRelatedPlayer) }".to_owned(),
+        });
+    }
+
     hits
 }
 

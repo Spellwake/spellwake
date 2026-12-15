@@ -4,7 +4,11 @@
   "title": "Holding vs passing priority, Commandeer partial retargeting of illegal modes, Guardian Sunmare into Grand Abolisher, and white control-changing targeting/timing rules",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:04Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -65,11 +69,11 @@
     "scope_notes": "Declarative rules benchmark covering consecutive priority passes resolving Seething Song vs holding priority to copy it, Commandeer leaving newly illegal fight targets unchanged on Inscription of Abundance, Guardian Sunmare putting Grand Abolisher into play with no mid-resolution response window, Preacher/Evangelize opponent-chosen control with duration and Buyback, and Jabari's Influence postcombat timing and targeting restrictions."
   },
   "required_capabilities": [
-    "priority.consecutive-passes-resolve-before-copy-117-4",
-    "stack.commandeer-leaves-illegal-targets-unchanged-115-7d",
-    "priority.no-window-during-search-resolution-117-2e",
+    "casting.postcombat-timing-and-attacker-target-restriction-101-2",
     "control.preacher-tapped-duration-and-evangelize-buyback-611-2b",
-    "casting.postcombat-timing-and-attacker-target-restriction-101-2"
+    "priority.consecutive-passes-resolve-before-copy-117-4",
+    "priority.no-window-during-search-resolution-117-2e",
+    "stack.commandeer-leaves-illegal-targets-unchanged-115-7d"
   ],
   "cards": {
     "seething_song": {
@@ -385,6 +389,16 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "passing-priority-resolves-seething-song-before-copy-vs-holding-priority",
+          "rules": [
+            "117.3c",
+            "117.4"
+          ],
+          "description": "When Player A casts Seething Song and both players pass priority consecutively (CR 117.4), Seething Song resolves immediately with no extra priority window for Player A to copy it. Casting a second Seething Song and holding priority (CR 117.3c) lets Player A cast Reverberate targeting it before passing."
+        }
       ]
     },
     {
@@ -535,6 +549,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commandeer-inscription-of-abundance-keeps-newly-illegal-fight-targets",
+          "rules": [
+            "115.7d",
+            "608.2b",
+            "701.12b"
+          ],
+          "description": "Player A casts kicked Inscription of Abundance choosing counters on A's Colossal Dreadmaw and fighting Dreadmaw against B's Grizzly Bears. Player B steals it with Commandeer, retargets the counter mode to Grizzly Bears, and leaves the fight targets unchanged under CR 115.7d even though both are now illegal from B's perspective. On resolution (CR 608.2b, 701.12b), Bears receives two +1/+1 counters and no fight occurs."
         }
       ]
     },
@@ -698,6 +723,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "guardian-sunmare-puts-grand-abolisher-onto-battlefield-before-response",
+          "rules": [
+            "101.2",
+            "117.2e",
+            "701.23a",
+            "702.171a"
+          ],
+          "description": "Guardian Sunmare's attack trigger searches Player A's library as it resolves (CR 701.23a), and players receive no priority mid-resolution (CR 117.2e). Once Grand Abolisher enters the battlefield, its static lock immediately prevents Player B from casting Lightning Bolt during Player A's turn (CR 101.2)."
         }
       ]
     },
@@ -898,6 +935,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "preacher-and-evangelize-opponent-chosen-target-duration-and-buyback",
+          "rules": [
+            "601.2c",
+            "611.2b",
+            "702.27a"
+          ],
+          "description": "Both Preacher and Evangelize let the opponent choose which creature they control is targeted (CR 601.2c). Preacher's control-changing effect lasts only as long as Preacher remains tapped (CR 611.2b), reverting when Preacher untaps, whereas Evangelize with Buyback paid permanently changes control and returns to hand on resolution (CR 702.27a)."
         }
       ]
     },
@@ -1167,6 +1215,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "jabaris-influence-postcombat-restriction-and-target-legality",
+          "rules": [
+            "101.2",
+            "601.2c"
+          ],
+          "description": "Jabari's Influence enforces both a 'Cast this spell only after combat' restriction (CR 101.2) and a nonartifact, nonblack creature-that-attacked-you targeting restriction. Casting it in combat or targeting a black or artifact attacker is rejected, while casting it in postcombat main on Grizzly Bears takes control and puts a -1/-0 counter on it (1/2)."
         }
       ]
     }

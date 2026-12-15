@@ -4625,6 +4625,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             body_end -= 1;
         }
         let body_slice = &ts.tokens[ts.pos..body_end];
+        // Do not split an `if` that qualifies an `, except ...` copy-exception clause
+        // (e.g. "Copy target creature spell you control, except it isn't legendary if the
+        // spell is legendary" or "except it has haste if ..."); `parse_copy_exceptions`
+        // handles those qualifiers in `parse_clause_seq`, and `wrap_optional_trailing_if`
+        // still handles any genuine sentence-level trailing `if` afterward.
+        if body_slice
+            .iter()
+            .any(|t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("except")))
+        {
+            continue;
+        }
         let cond_slice = &ts.tokens[if_idx + 1..];
         let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
         let parsed_cond = try_parse(&mut cond_ts, parse_condition)

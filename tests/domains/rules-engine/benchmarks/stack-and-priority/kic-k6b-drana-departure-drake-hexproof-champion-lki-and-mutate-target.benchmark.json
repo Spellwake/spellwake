@@ -4,7 +4,11 @@
   "title": "Drana CR 800.4g departed chooser redirection, Drake Familiar bypassing Hexproof Lich's Mastery (CR 115.10a), Champion of Wits current power vs bounced LKI (CR 608.2h), Lord of Extinction surviving Bile Blight (CR 608.2n), and Mutate illegal target entering separately (CR 702.140b)",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:27Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -77,11 +81,11 @@
     "scope_notes": "Declarative rules benchmark covering Drana, the Last Bloodchief redirecting a departed defending player's choice to another opponent (CR 800.4g, 508.5), Drake Familiar returning an opponent's Hexproof Lich's Mastery without targeting or ownership (CR 115.10a, 702.11b), Champion of Wits checking current buffed power vs bounced LKI power (CR 608.2h, 113.7a), Lord of Extinction surviving Bile Blight -3/-3 via CR 608.2n spell-to-graveyard timing before CR 704.5f SBAs, and a mutating Gemrazer entering as a separate creature without mutating when its target dies before resolution (CR 702.140b)."
   },
   "required_capabilities": [
+    "keywords.mutate-illegal-target-enters-separately-702-140b",
     "multiplayer.departed-chooser-redirects-to-another-opponent-800-4g",
-    "targeting.non-targeting-bounce-bypasses-hexproof-115-10a",
     "resolution.power-check-current-vs-bounced-lki-608-2h",
     "resolution.spell-enters-graveyard-before-sba-608-2n",
-    "keywords.mutate-illegal-target-enters-separately-702-140b"
+    "targeting.non-targeting-bounce-bypasses-hexproof-115-10a"
   ],
   "cards": {
     "drana_the_last_bloodchief": {

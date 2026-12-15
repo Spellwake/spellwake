@@ -4,7 +4,11 @@
   "title": "Aang Master of Elements Cost Reduction (Fist of Suns, Searing Touch Buyback vs Omniscience, Colored/Colorless Spillover), Hamza Self-Reduction, Gathering Stone + Changeling Kindred, and Trinisphere vs Force of Will & Convoke",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -69,11 +73,11 @@
     "scope_notes": "Declarative rules benchmark covering Aang, Master of Elements WUBRG reduction with Fist of Suns, Buyback Searing Touch vs Omniscience, CR 118.7b/c repeated-pip and explicit-{C} limits, Hamza self-reduction and creature-count discounting, Gathering Stone recognizing Changeling Kindred Artifact Firdoch Core, and Trinisphere applying after Force of Will's alternative cost but before Chord of Calling's Convoke payment."
   },
   "required_capabilities": [
-    "casting.wubrg-reduction-alternative-and-buyback-costs-118-9d",
+    "casting.changeling-kindred-subtype-in-library-and-stack-702-73a",
     "casting.colored-reduction-generic-spillover-not-colorless-118-7b",
     "casting.self-reduction-and-counter-creature-discount-113-6b",
-    "casting.changeling-kindred-subtype-in-library-and-stack-702-73a",
-    "casting.trinisphere-after-alt-cost-before-convoke-601-2f"
+    "casting.trinisphere-after-alt-cost-before-convoke-601-2f",
+    "casting.wubrg-reduction-alternative-and-buyback-costs-118-9d"
   ],
   "cards": {
     "avatar_aang": {

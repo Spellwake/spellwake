@@ -4,7 +4,11 @@
   "title": "Copy triggers & stack timing: Carnage + Glasspool Mimic, Scion + Colossal Grave-Reaver + Bladewing loops, Esper Terra 4-lore break, Zada Gift copies, and Mimeoplasm linked exile",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3b-copy-triggers- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:16Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -105,11 +109,11 @@
     "scope_notes": "Declarative rules benchmark covering Carnage, Crimson Chaos + Glasspool Mimic self-reanimation via Legend Rule SBA timing, Scion of the Ur-Dragon stacked activations copying Colossal Grave-Reaver before milling Bladewing the Risen, Clone + Bladewing the Risen keeping Clone to bin the Dragon card for Terror of the Peaks damage, Esper Terra token with 4 lore counters ordering Chapter IV first to break the loop, Zada copying Gift-promised Valley Rally despite Counterspell, and Mimeoplasm, Revered One's linked exile restriction against Phyrexian Devourer-exiled Triskelion."
   },
   "required_capabilities": [
-    "triggers.legend-rule-sba-before-etb-target-selection-603-3d",
     "copy.scion-stacked-activations-mid-resolution-trigger-608-2c",
-    "sagas.esper-terra-chapter-iv-exile-fizzles-chapters-i-iii-608-2b",
     "copy.zada-copies-promised-gift-after-original-countered-707-10b",
-    "linked.mimeoplasm-ignores-devourer-exiled-card-607-2a"
+    "linked.mimeoplasm-ignores-devourer-exiled-card-607-2a",
+    "sagas.esper-terra-chapter-iv-exile-fizzles-chapters-i-iii-608-2b",
+    "triggers.legend-rule-sba-before-etb-target-selection-603-3d"
   ],
   "cards": {
     "carnage": {

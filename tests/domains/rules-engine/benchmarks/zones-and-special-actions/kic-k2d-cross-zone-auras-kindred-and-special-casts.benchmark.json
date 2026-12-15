@@ -4,7 +4,11 @@
   "title": "Zones & special casts: Spellweaver Volute cross-zone graveyard Aura, Bison Whistle + Kindred Changeling instant barred from battlefield with Morophon discount, Transcendent Dragon stealing a Commander before CR 903.9a SBA, Honor-Worn Shaku vs Relic of Legends, and Etali casting Savage Beating for an extra combat",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -89,11 +93,11 @@
     "scope_notes": "Declarative rules benchmark covering Spellweaver Volute remaining on the battlefield while enchanting graveyard instants, Bison Whistle failing to put Kindred Changeling Crib Swap onto the battlefield while Morophon discounts casting it, Transcendent Dragon stealing a countered Commander from exile before CR 903.9a SBA, Honor-Worn Shaku tapping noncreature legends unlike Relic of Legends, and Etali casting Savage Beating during combat to create a second combat phase."
   },
   "required_capabilities": [
-    "zones.cross-zone-aura-enchanting-graveyard-instant-303-4c",
-    "zones.kindred-changeling-instant-barred-from-battlefield-304-4",
     "commander.mid-resolution-exile-cast-denies-command-zone-sba-903-9a",
     "mana.shaku-taps-noncreature-legends-vs-relic-creature-only",
-    "turns.savage-beating-during-combat-creates-extra-combat-500-8"
+    "turns.savage-beating-during-combat-creates-extra-combat-500-8",
+    "zones.cross-zone-aura-enchanting-graveyard-instant-303-4c",
+    "zones.kindred-changeling-instant-barred-from-battlefield-304-4"
   ],
   "cards": {
     "spellweaver_volute": {

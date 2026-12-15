@@ -4,7 +4,11 @@
   "title": "Magus Lucea Kane + Arena of Glory X-copy without haste, Mutated Old-Growth Troll returning all components as Auras, nonlegendary Mutate cloning, Go-Shintai Shrine subtype vs Changeling, Mirage Mirror + Jin-Gitaxias cleanup discard, and Maze's End Spy Kit vs Psychic Paper",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -121,12 +125,12 @@
     "scope_notes": "Declarative rules benchmark covering spell-copy X retention without mana-derived haste (Magus Lucea Kane + Arena of Glory), merged permanent return-as-Aura splitting (Old-Growth Troll + Mutate), nonlegendary-topped Mutate cloning avoiding the Legend Rule, Shrine enchantment subtype exclusion from Changeling vs Spark Double copies, Mirage Mirror copying Jin-Gitaxias, Core Augur during cleanup (CR 514.1 before 514.2), and Maze's End name-comparison rules with Spy Kit (CR 201.2a/b) vs Psychic Paper and animated Equipment attachment prohibition (CR 301.5c)."
   },
   "required_capabilities": [
+    "cleanup.mirage-mirror-jin-gitaxias-discards-before-514-2",
+    "copy.clone-copies-nonlegendary-mutate-pile-707-2",
     "copy.spell-copy-retains-x-not-mana-haste-707-10",
     "mutate.merged-dies-returns-all-components-as-auras-730-3c",
-    "copy.clone-copies-nonlegendary-mutate-pile-707-2",
-    "subtypes.shrine-enchantment-subtype-excludes-changeling-205-3h",
-    "cleanup.mirage-mirror-jin-gitaxias-discards-before-514-2",
-    "names.spy-kit-shared-name-vs-psychic-paper-and-animated-equip-301-5c"
+    "names.spy-kit-shared-name-vs-psychic-paper-and-animated-equip-301-5c",
+    "subtypes.shrine-enchantment-subtype-excludes-changeling-205-3h"
   ],
   "cards": {
     "magus_lucea_kane": {

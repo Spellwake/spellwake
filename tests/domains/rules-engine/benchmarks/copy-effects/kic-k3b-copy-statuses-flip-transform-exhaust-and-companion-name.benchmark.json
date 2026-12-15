@@ -4,7 +4,11 @@
   "title": "Copy effects with permanent statuses, TDFC transform limits, fresh Exhaust instances, and Commander companion name checks",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3b-copy-statuses- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:16Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -81,10 +85,10 @@
     "scope_notes": "Declarative rules benchmark covering flipped status persistence across temporary Mirrorweave copy effects (Kenzo copying Jushi Apprentice and Grizzly Bears flipping while copying Jushi Apprentice), stacked Elusive Tormentor transform activations on Mirrorhall Mimic under True Polymorph into Ultimecia, Omnipotent (CR 701.27f), re-equipping Blade of Shared Souls granting a fresh Exhaust ability instance on Greasewrench Goblin (CR 113.2c, 702.177a), and an owned Clone copying an opponent's Gyruda blocking the Commander companion special action under CR 108.2 and 903.11a."
   },
   "required_capabilities": [
+    "commander.owned-clone-copied-name-blocks-companion-903-11a",
     "copy.flipped-status-persists-across-temporary-copy-effects-710-4",
-    "copy.stacked-transform-activations-capped-by-701-27f-under-true-polymorph",
     "copy.reequip-blade-of-shared-souls-grants-fresh-exhaust-instance-702-177a",
-    "commander.owned-clone-copied-name-blocks-companion-903-11a"
+    "copy.stacked-transform-activations-capped-by-701-27f-under-true-polymorph"
   ],
   "cards": {
     "bushi": {

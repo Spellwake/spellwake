@@ -2830,20 +2830,28 @@ impl EffectWindow {
         let refers_to = |source: ObjectId,
                          causes: &crate::occurrence::TriggerCauseSet,
                          body: &ExecutableBody| {
-            (source == object
-                && body.instructions.iter().any(|op| {
-                    matches!(
-                        op,
-                        Instruction::MutateObject(spec)
-                            if matches!(
-                                spec.op,
-                                crate::toolbox::ObjectMutation::Myriad
-                                    | crate::toolbox::ObjectMutation::TokenAttach(
-                                        crate::toolbox::TokenAttachOp::CreateCopy(_)
-                                    )
-                            )
-                    )
-                }))
+            let has_create_copy = body.instructions.iter().any(|op| {
+                matches!(
+                    op,
+                    Instruction::MutateObject(spec)
+                        if matches!(
+                            spec.op,
+                            crate::toolbox::ObjectMutation::Myriad
+                                | crate::toolbox::ObjectMutation::TokenAttach(
+                                    crate::toolbox::TokenAttachOp::CreateCopy(_)
+                                )
+                        )
+                )
+            });
+            (has_create_copy
+                && (source == object
+                    || causes.members().iter().any(|member| {
+                        matches!(
+                            &member.related,
+                            crate::occurrence::TriggerRelated::ZoneChange { before, .. }
+                                if before.object.id() == object
+                        )
+                    })))
                 || (body.instructions.iter().any(|op| {
                     matches!(
                         op,
@@ -6378,9 +6386,11 @@ impl EffectWindow {
             }
         }
         self.apply_zone_change_stat_noting_replacements(before, &values)?;
+        let mut departing_permanents: Vec<SupportedAppearance> = Vec::new();
         for value in &values {
             if let Some(permanent) = value.departing_permanent() {
                 self.retain_source_appearance(permanent, before);
+                departing_permanents.push(permanent.clone());
             }
             if let RulesOccurrence::Phased { objects, out: true } = value {
                 for &object in objects {
@@ -6401,6 +6411,35 @@ impl EffectWindow {
         )?;
         let (state, _, mut records) = updated.into_parts();
         *self.triggers = state;
+        // CR 608.2h / 704.5d: Preserve last-known copiable values for departing permanents
+        // (including tokens that will cease to exist on the next SBA pass) referenced by
+        // dies/leaves triggers newly queued by `triggers.publish` (e.g. Ratadrabik).
+        for appearance in &departing_permanents {
+            let source_id = appearance.object.id();
+            if !self.departed_copy_sources.contains_key(&source_id)
+                && self.needs_departed_copy_source(source_id)
+                && let Some((definition, _)) = before
+                    .characteristics
+                    .copiable_definition(&appearance.object, &before.programs)
+            {
+                self.departed_copy_sources
+                    .insert(source_id, definition.clone());
+                let overwritten_by_copy = appearance.object.zone() == ObjectZone::Battlefield
+                    && (before
+                        .characteristics
+                        .copied_definition(source_id)
+                        .is_some()
+                        || before.characteristics.entry_copies.contains_key(&source_id));
+                if appearance.object.face_down().is_none()
+                    && !overwritten_by_copy
+                    && let Some(front) = appearance.object.front_program(&before.programs)
+                    && (front.transform_back.is_some() || front.nightbound_back.is_some())
+                {
+                    self.departed_transforming_copy_sources
+                        .insert(source_id, (front.clone(), appearance.object.transformed()));
+                }
+            }
+        }
         for &departed in &departing_link_sources {
             self.characteristics.entered_from_zone.remove(&departed);
             self.characteristics.played_from_zone.remove(&departed);

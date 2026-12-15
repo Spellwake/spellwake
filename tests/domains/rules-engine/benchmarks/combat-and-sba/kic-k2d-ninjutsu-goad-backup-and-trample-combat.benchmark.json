@@ -4,7 +4,11 @@
   "title": "Combat tricks & timing: Ninjutsu after first-strike damage and cost-evasion of Doom Blade, Slicer Hexproof + upkeep goad, Kamiz Connive + Archpriest Backup double-strike reanimation, Thought Lash + Slime Against Humanity + sacrificed-blocker trample, and Slip Out the Back blocking without summoning sickness",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -101,10 +105,10 @@
     "scope_notes": "Declarative rules benchmark covering post-first-strike Ninjutsu regular damage, Ninjutsu cost-evasion of Doom Blade, Slicer protected by Snakeskin Veil then goaded onto an opponent, Kamiz Connive enabling Threshold and lesser-power Double Strike on a Backed-up Shoreline Looter, Thought Lash face-up exiled Slime Against Humanity + sacrificed-blocker trample, and Slip Out the Back phasing a blocker out without losing continuous control."
   },
   "required_capabilities": [
+    "combat.kamiz-connive-backup-double-strike-reanimation",
     "combat.ninjutsu-after-first-strike-deals-regular-damage-510-4",
     "combat.ninjutsu-cost-evades-targeted-removal-702-49a",
     "combat.slicer-hexproof-and-upkeep-lend-goad-701-15b",
-    "combat.kamiz-connive-backup-double-strike-reanimation",
     "combat.thought-lash-exiled-slime-and-trample-no-blocker-702-19d",
     "keywords.phasing-blocker-out-preserves-continuous-control-702-26d"
   ],

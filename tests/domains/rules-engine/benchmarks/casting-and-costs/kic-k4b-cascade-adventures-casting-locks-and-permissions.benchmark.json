@@ -4,7 +4,11 @@
   "title": "Cascade Two-Gate MV Thresholds (MDFCs & Adventures), Adventure Noncreature Characteristics on Stack, Spider-Man 2099 Turn-Count Lock, Gwen Stacy Control-Duration Expiry, and Kopala Activation Tax Rollback",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -61,11 +65,11 @@
     "scope_notes": "Declarative rules benchmark covering Cascade's two-gate mana value checks for Valki/Tibalt, Fae of Wishes/Granted, and Bituminous Blast into Murderous Rider/Swift End; Adventure noncreature spell status on the stack vs Negate and Essence Scatter; Spider-Man 2099 cast on an opponent's Turn 1 while blocked on your own Turn 1; permanent expiry of Gwen Stacy's 'for as long as you control' exile permission; and Kopala's targeting tax triggering CR 733.1 rollback when optional mana abilities are declined for Goblin Test Pilot."
   },
   "required_capabilities": [
-    "casting.cascade-two-gate-mv-mdfc-and-adventure-702-85a",
+    "abilities.targeting-tax-optional-mana-rollback-733-1",
     "casting.adventure-noncreature-on-stack-715-3b",
-    "casting.personal-turn-count-restriction-101-2",
+    "casting.cascade-two-gate-mv-mdfc-and-adventure-702-85a",
     "casting.for-as-long-as-permission-expiry-611-2b",
-    "abilities.targeting-tax-optional-mana-rollback-733-1"
+    "casting.personal-turn-count-restriction-101-2"
   ],
   "cards": {
     "violent_outburst": {

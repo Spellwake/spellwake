@@ -4,7 +4,11 @@
   "title": "Layer 4 vs Layer 6 animation persistence, intra-resolution Layer 6 timestamps, and CR 614.12 + Layer 3 text-swap dependency",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:04Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -57,10 +61,10 @@
     "scope_notes": "Declarative rules benchmark covering Layer 4 animation surviving Layer 6 ability removal (Weatherlight Compleated and Phoenix Fleet Airship), CR 613.6 multi-layer persistence (Ambush Commander under Dress Down), intra-resolution Layer 6 timestamps (Final Showdown), and CR 614.12 look-ahead plus Layer 3 dependency (Volrath's Shapeshifter + Deadpool, Trading Card)."
   },
   "required_capabilities": [
-    "layers.layer4-animation-survives-layer6-removal-613-1d",
-    "layers.multi-layer-effect-persists-through-layer6-removal-613-6",
     "layers.intra-resolution-layer6-timestamps-613-7b",
-    "layers.layer3-text-swap-dependency-over-shapeshifter-613-8a"
+    "layers.layer3-text-swap-dependency-over-shapeshifter-613-8a",
+    "layers.layer4-animation-survives-layer6-removal-613-1d",
+    "layers.multi-layer-effect-persists-through-layer6-removal-613-6"
   ],
   "cards": {
     "weatherlight": {
@@ -352,6 +356,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "weatherlight-compleated-remains-creature-under-dress-down",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.6"
+          ],
+          "description": "Weatherlight Compleated's static animation applies in Layer 4 (CR 613.1d) before Dress Down removes creature abilities in Layer 6 (CR 613.1f). Because layers never re-evaluate backward, Weatherlight Compleated remains a 5/5 Phyrexian Vehicle creature with no abilities, and another creature dying does not trigger it."
+        }
       ]
     },
     {
@@ -482,6 +497,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ambush-commander-animated-forests-remain-1-1-under-dress-down",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "613.6"
+          ],
+          "description": "Ambush Commander's continuous effect starts applying in Layer 4 (making Forests into Elf creatures) and Layer 5 (green). Under CR 613.6, even though Dress Down removes Ambush Commander's abilities in Layer 6, the already-started effect continues applying in Layer 7b, keeping animated Forests at 1/1 rather than 0/0."
         }
       ]
     },
@@ -641,6 +667,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "day-of-black-sun-destroys-eight-phoenix-fleet-airships",
+          "rules": [
+            "608.2c",
+            "613.1d",
+            "613.1f"
+          ],
+          "description": "With eight Phoenix Fleet Airships controlled by Player A, each is animated in Layer 4 into a mana value 4 Artifact Creature. When Day of Black Sun (X=4) resolves, its first sentence removes creature abilities in Layer 6, but Layer 4 animation is never undone, so its second sentence still destroys all eight Airships."
+        }
       ]
     },
     {
@@ -739,6 +776,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "final-showdown-all-modes-intra-resolution-timestamps",
+          "rules": [
+            "608.2c",
+            "613.1f",
+            "613.7b"
+          ],
+          "description": "Under CR 608.2c and 613.7b, Final Showdown executes its modes in printed order: Mode 1 creates a Layer 6 ability-removing effect (timestamp T1), Mode 2 grants Grizzly Bears indestructible (timestamp T2 > T1), and Mode 3 destroys all creatures—destroying Darksteel Myr while Grizzly Bears survives."
         }
       ]
     },
@@ -941,6 +989,19 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "volraths-shapeshifter-deadpool-614-12-lookahead-and-layer3-dependency",
+          "rules": [
+            "612.5",
+            "612.6",
+            "613.8a",
+            "613.8b",
+            "614.12"
+          ],
+          "description": "Under CR 614.12 look-ahead, Volrath's Shapeshifter entering with Deadpool, Trading Card on top of its graveyard sees Deadpool's as-enters text-box exchange and swaps text boxes with Storm Crow. In Layer 3, Volrath's Shapeshifter's CR 612.6 static ability depends on the CR 612.5 text-box exchange (CR 613.8a/b), which overwrites Shapeshifter's text box with Flying and removes its full-text ability—reverting Shapeshifter to 0/1 with Flying while Storm Crow retains the Deadpool text snapshot even after the top graveyard card changes."
         }
       ]
     }

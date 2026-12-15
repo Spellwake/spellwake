@@ -4,7 +4,11 @@
   "title": "SBA destruction, choice legality & triggers: Karmic Justice vs Lightning Bolt planeswalker SBA, Drop of Honey tied indestructible filtering (CR 608.2d), Demon of Dark Schemes stealing Persist before resolution, and Ovika + Dramatic Reversal + Shared Animosity combat math",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -81,10 +85,10 @@
     "scope_notes": "Declarative rules benchmark covering Karmic Justice ignoring damage-based planeswalker SBA removal while triggering on Vindicate, Drop of Honey refusing an impossible indestructible tiebreaker choice under CR 608.2d vs Murder legally targeting indestructible, Demon of Dark Schemes reanimating Kitchen Finks tapped before Persist resolves, and Ovika + Dramatic Reversal + Shared Animosity hasty Goblin combat math."
   },
   "required_capabilities": [
-    "triggers.karmic-justice-ignores-damage-sba-triggers-on-destroy-704-5i",
+    "combat.ovika-cast-tokens-and-shared-animosity-attack-boost",
     "resolution.impossible-choice-filtered-drop-of-honey-608-2d",
-    "triggers.steal-graveyard-card-tapped-before-persist-resolves-400-7",
-    "combat.ovika-cast-tokens-and-shared-animosity-attack-boost"
+    "triggers.karmic-justice-ignores-damage-sba-triggers-on-destroy-704-5i",
+    "triggers.steal-graveyard-card-tapped-before-persist-resolves-400-7"
   ],
   "cards": {
     "karmic_justice": {

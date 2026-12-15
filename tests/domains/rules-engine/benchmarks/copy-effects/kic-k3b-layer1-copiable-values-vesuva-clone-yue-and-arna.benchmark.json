@@ -4,7 +4,11 @@
   "title": "Layer 1 copiable values: Vesuva copying Song-of-the-Dryads Bears, Clone copying animated Mirari's Wake, Princess Yue Moon + Homunculus Horde, and Arna copying Necromancy vs Animate Dead",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3b-layer1-copiable- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:17Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -61,10 +65,10 @@
     "scope_notes": "Declarative rules benchmark covering Layer 1 copiable values ignoring higher-layer continuous effects: Vesuva copying a Forest-turned Grizzly Bears, Clone copying a Mercurial-Transformation-animated Mirari's Wake, Clone returning via Princess Yue's Moon trigger while copying Grizzly Bears or Homunculus Horde, and Arna Kennerud copying an attached Necromancy (unattached Enchantment) versus an attached Animate Dead (illegal graveyard Aura)."
   },
   "required_capabilities": [
-    "copy.vesuva-copies-forest-turned-creature-as-tapped-creature-707-2",
+    "copy.arna-copies-necromancy-unattached-vs-animate-dead-uncreated-303-4g",
     "copy.clone-copies-animated-enchantment-as-noncreature-707-2",
     "copy.princess-yue-return-applies-moon-over-clone-choice-202-2",
-    "copy.arna-copies-necromancy-unattached-vs-animate-dead-uncreated-303-4g"
+    "copy.vesuva-copies-forest-turned-creature-as-tapped-creature-707-2"
   ],
   "cards": {
     "vesuva": {

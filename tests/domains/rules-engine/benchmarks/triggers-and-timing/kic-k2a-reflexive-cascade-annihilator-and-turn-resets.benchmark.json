@@ -4,7 +4,11 @@
   "title": "Triggers & Timing: Calibrated Blast Reflexive Targeting, Bituminous Blast Cascade vs Split/Fuse, Ulamog's Crusher Annihilator Window, and Exemplar of Light + Angelic Accord Turn Resets",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:09Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -69,10 +73,10 @@
     "scope_notes": "Declarative rules benchmark covering Calibrated Blast's CR 603.12a reflexive trigger deferred targeting and response window, Bituminous Blast Cascade skipping Commit // Memory (combined MV 10) and hitting Wear // Tear (combined MV 3) while forbidding Fuse from exile (CR 702.102a), Ulamog's Crusher Annihilator 2 timing in Beginning of Combat vs Declare Attackers (CR 507.2/508.1/113.7a), and Exemplar of Light once-each-turn resets across turns via Spectrum Sentinel alongside Angelic Accord's intervening-if (CR 603.2i/603.4)."
   },
   "required_capabilities": [
-    "triggers.reflexive-trigger-deferred-target-and-response-603-12a",
     "casting.cascade-split-combined-mv-and-no-fuse-from-exile-702-102a",
     "combat.begin-combat-removal-prevents-attack-trigger-vs-113-7a",
-    "triggers.once-each-turn-resets-on-opponents-turn-and-intervening-if"
+    "triggers.once-each-turn-resets-on-opponents-turn-and-intervening-if",
+    "triggers.reflexive-trigger-deferred-target-and-response-603-12a"
   ],
   "cards": {
     "calibrated_blast": {

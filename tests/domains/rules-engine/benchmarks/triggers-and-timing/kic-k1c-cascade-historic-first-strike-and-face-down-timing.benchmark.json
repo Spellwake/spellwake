@@ -4,7 +4,11 @@
   "title": "Triggers & Timing: Jenson + Galadriel Above Cascade with Kellan, Jodah Free Cast Triggering Traxos & Relic Tapping Summoning-Sick Legend, First-Strike Priority Draw Buffing Ms. Marvel, and Break Open on Magar's Face-Down Instant",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:06Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -77,9 +81,9 @@
     "scope_notes": "Declarative rules benchmark covering simultaneous cast-trigger stacking with Jenson/Galadriel/Kellan over Maelstrom Wanderer Cascade, Jodah free-cast historic triggering of Traxos plus Relic of Legends bypassing summoning sickness, first-strike priority window card draw dynamically raising Ms. Marvel's Layer 7b power before regular combat damage, and Break Open revealing Magar's non-manifested face-down instant while keeping it face down."
   },
   "required_capabilities": [
-    "triggers.stack-scry-and-galadriel-above-cascade-with-kellan-exile-cast",
-    "triggers.jodah-free-cast-triggers-traxos-and-relic-ignores-summoning-sickness",
     "combat.first-strike-priority-draw-updates-layer7b-power-before-regular-damage",
+    "triggers.jodah-free-cast-triggers-traxos-and-relic-ignores-summoning-sickness",
+    "triggers.stack-scry-and-galadriel-above-cascade-with-kellan-exile-cast",
     "zones.break-open-on-non-manifest-face-down-instant-reveals-without-flipping"
   ],
   "cards": {

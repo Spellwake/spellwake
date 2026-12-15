@@ -4,7 +4,11 @@
   "title": "Stack & Priority: Tatyova Active-Player Land Play Before Beast Within, CR 504.1 Draw-Step Turn-Based Draw Before Priority, Divergent Transformations Partial Target Legality, Espers to Magicite Reflexive Trigger Escaping Counterspell, Lotus Field Mana-Pool Emptying Across Steps, and Mishra + Obeka Ending the Turn Expiring Warform Haste Under CR 302.6",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:29Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -97,12 +101,12 @@
     "scope_notes": "Declarative rules benchmark covering active-player priority and land-play timing after Tatyova resolves before Beast Within, CR 504.1 turn-based draw occurring before draw-step priority, CR 608.2b partial target resolution on Divergent Transformations, CR 603.12 reflexive trigger on Espers to Magicite escaping Counterspell, CR 500.4 mana-pool emptying on Lotus Field across steps, and CR 722.1 / 302.6 Mishra's Warform surviving via Obeka while losing temporary haste and remaining unable to tap on the opponent's turn."
   },
   "required_capabilities": [
-    "priority.active-player-land-play-before-removal-117-3b",
-    "phases.draw-step-turn-based-draw-before-priority-504-1",
-    "stack.partial-target-illegality-still-resolves-608-2b",
-    "triggers.reflexive-trigger-not-counterspell-target-603-12",
+    "end-turn.obeka-exiles-sacrifice-expires-haste-302-6",
     "mana.pool-empties-at-step-end-500-4",
-    "end-turn.obeka-exiles-sacrifice-expires-haste-302-6"
+    "phases.draw-step-turn-based-draw-before-priority-504-1",
+    "priority.active-player-land-play-before-removal-117-3b",
+    "stack.partial-target-illegality-still-resolves-608-2b",
+    "triggers.reflexive-trigger-not-counterspell-target-603-12"
   ],
   "cards": {
     "tatyova": {

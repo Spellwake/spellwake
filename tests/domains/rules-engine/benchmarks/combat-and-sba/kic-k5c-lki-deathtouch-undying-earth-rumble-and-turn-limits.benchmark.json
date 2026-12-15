@@ -4,7 +4,11 @@
   "title": "Archetype of Finality Deathtouch LKI vs Live Characteristics, Mikaeus + Rat Colony Simultaneous SBA LKI, Earth Rumble Reflexive Fight, Azusa Land-Play Memory, and Control Magic Summoning Sickness",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -101,11 +105,11 @@
     "scope_notes": "Declarative rules benchmark covering Archetype of Finality + Prodigal Pyromancer LKI vs live deathtouch, Mikaeus + Rat Colony simultaneous Black Sun's Zenith SBA LKI, Earth Rumble reflexive fight targeting a newly animated Forest versus fizzling on land removal, Azusa land-play count persistence across replay and Oracle of Mul Daya, and Control Magic summoning sickness under CR 302.6."
   },
   "required_capabilities": [
+    "combat.control-change-inflicts-summoning-sickness-302-6",
     "combat.deathtouch-lki-vs-removing-granter-608-2h",
-    "sba.mikaeus-simultaneous-undying-lki-704-8",
-    "triggers.earth-rumble-reflexive-fight-and-fizzle-603-12",
     "lands.additional-land-count-persists-across-source-reset-305-2b",
-    "combat.control-change-inflicts-summoning-sickness-302-6"
+    "sba.mikaeus-simultaneous-undying-lki-704-8",
+    "triggers.earth-rumble-reflexive-fight-and-fizzle-603-12"
   ],
   "cards": {
     "archetype_of_finality": {

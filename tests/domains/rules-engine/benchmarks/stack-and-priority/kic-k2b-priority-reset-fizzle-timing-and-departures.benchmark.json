@@ -4,7 +4,11 @@
   "title": "Mana-ability priority reset on Approach, Cloudshift fizzling uncounterable Abrupt Decay, Teferi's Talent emblem loyalty timing, and Rhystic Study / Azor multiplayer departures",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:10Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -53,11 +57,11 @@
     "scope_notes": "Declarative rules benchmark covering mana-ability activation resetting the multiplayer priority pass sequence (Approach of the Second Sun), Cloudshift fizzling uncounterable Abrupt Decay via CR 608.2b and CR 800.4a removing a departing player's spell from the stack, Teferi's Talent emblem instant-speed loyalty timing vs once-per-turn cap, Rhystic Study resolving when the casting opponent departs, and Azor, the Lawbringer's restriction persisting after its controller leaves."
   },
   "required_capabilities": [
-    "priority.mana-ability-resets-pass-sequence-117-4",
-    "stack.cloudshift-fizzles-uncounterable-spell-608-2b",
-    "planeswalkers.emblem-instant-loyalty-on-opponents-turn-606-3",
+    "multiplayer.azor-restriction-persists-after-controller-leaves-800-4a",
     "multiplayer.departed-player-cannot-pay-rhystic-study-800-4i",
-    "multiplayer.azor-restriction-persists-after-controller-leaves-800-4a"
+    "planeswalkers.emblem-instant-loyalty-on-opponents-turn-606-3",
+    "priority.mana-ability-resets-pass-sequence-117-4",
+    "stack.cloudshift-fizzles-uncounterable-spell-608-2b"
   ],
   "cards": {
     "approach": {

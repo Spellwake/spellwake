@@ -4,7 +4,11 @@
   "title": "Echo before first upkeep (CR 702.30a), Happily Ever After temporary color expiry vs Mimic Vat end-step delayed exile (CR 603.4, 603.7b), The War Doctor batch vs sequential exile (Commune with Lava vs Wand of Wonder), and Pre-War Formalwear reanimating Cloud unequipped (CR 608.2c)",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:26Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -52,7 +56,12 @@
     "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (ZgZxd4Qq0bA, gxwsgwcC1uU, lflxNRPVIqE, uHDzAkVHEQ8) verified independently against 2026-09-25 CR.",
     "scope_notes": "Declarative rules benchmark covering Uktabi Drake flashed in before a player's first upkeep failing Echo's intervening-if (CR 702.30a), Scrapbasket/Scuttlemutt failing Happily Ever After's beginning-of-upkeep intervening-if (CR 514.2, 503.1a, 603.4), Mimic Vat activated during the preceding end step persisting into upkeep to win with Happily Ever After (CR 513.1, 603.7b), The War Doctor triggering once on Commune with Lava vs once per card on Wand of Wonder (CR 603.2c), and Pre-War Formalwear returning Cloud, Midgar Mercenary unequipped before attaching so Cloud's ETB triggers only once (CR 608.2c, 603.6a)."
   },
-  "required_capabilities": [],
+  "required_capabilities": [
+    "effects.sequential-exile",
+    "equipment.entry-attachment",
+    "triggers.echo-upkeep",
+    "triggers.intervening-if"
+  ],
   "cards": {
     "leyline_of_anticipation": {
       "name": "Leyline of Anticipation",

@@ -4,7 +4,11 @@
   "title": "Damage redirection into prevention (Ancient Adamantoise + Vigor), combat regeneration (Wolverine), unpreventable lifelink and lethal commander damage through Teferi's Protection, Void Maw vs Dauthi Voidwalker replacement ordering, and Adeline + Divine Visitation",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -77,11 +81,11 @@
     "scope_notes": "Declarative rules benchmark covering CR 616.1f chained damage redirection from Ancient Adamantoise into Vigor prevention, CR 701.15a combat regeneration on Wolverine against First Strike, unpreventable Questing Beast combat damage through Teferi's Protection still granting Lifelink and lethal 21 commander damage (CR 119.8, 702.15b, 903.10a), CR 616.1/616.1f ordering of Void Maw before Dauthi Voidwalker on Deadly Dispute sacrifice, and Adeline + Divine Visitation creating tapped and attacking Angels despite Vigilance (CR 614.6, 702.20a)."
   },
   "required_capabilities": [
-    "replacement.redirect-chains-into-prevention-616-1f",
-    "replacement.combat-regeneration-removes-from-combat-701-15a",
     "combat.unpreventable-lifelink-and-commander-damage-vs-teferi-903-10a",
+    "replacement.combat-regeneration-removes-from-combat-701-15a",
     "replacement.controller-orders-void-maw-before-dauthi-voidwalker-616-1",
-    "replacement.divine-visitation-preserves-adeline-tapped-attacking-614-6"
+    "replacement.divine-visitation-preserves-adeline-tapped-attacking-614-6",
+    "replacement.redirect-chains-into-prevention-616-1f"
   ],
   "cards": {
     "ancient_adamantoise": {

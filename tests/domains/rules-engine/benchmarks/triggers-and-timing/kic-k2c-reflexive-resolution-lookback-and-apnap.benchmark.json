@@ -4,7 +4,11 @@
   "title": "Reflexive triggers (Spellbook Vendor) vs single-resolution Birthing Ritual, Tribute to the World Tree resolution power check, noncreature Heliod dies look-back (CR 603.10a), 3-player APNAP trigger exile (CR 800.4a), and Firebending X resolution scaling + LKI",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:11Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -72,7 +76,12 @@
     "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (66rS_Z0Lrxs, LnhIJYXyqY4, -40_dEQ0-HI, hPdeXr-drMw, NXhtfMXkRgY) verified independently against 2026-09-25 CR.",
     "scope_notes": "Declarative rules benchmark covering Spellbook Vendor's CR 603.12 reflexive trigger response window vs Birthing Ritual's single-resolution 'if you do', Tribute to the World Tree checking power on resolution with Slime Against Humanity and Giant Growth, noncreature Heliod dying without triggering Blood Artist (CR 603.10a), 3-player APNAP Blood Artist eliminating the active player and exiling pending Zulaport Cutthroat triggers (CR 800.4a), and Firebending Student's Firebending X scaling with Brute Force + Prowess and using LKI when Shocked before resolution."
   },
-  "required_capabilities": [],
+  "required_capabilities": [
+    "triggers.apnap",
+    "triggers.intervening-if",
+    "triggers.last-known-information",
+    "triggers.reflexive"
+  ],
   "cards": {
     "spellbook_vendor": {
       "name": "Spellbook Vendor",

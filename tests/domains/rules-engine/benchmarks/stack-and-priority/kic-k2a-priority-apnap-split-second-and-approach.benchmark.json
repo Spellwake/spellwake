@@ -4,7 +4,11 @@
   "title": "Stack & Priority: Single-Item LIFO Active-Player Windows, Smite After Adamant Will Over Murder, 3-Player APNAP Caustic Hound Exile, Upkeep Split Second vs Brewmaster Food, and Countered Second Approach",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:09Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -97,11 +101,11 @@
     "scope_notes": "Declarative rules benchmark covering single-item LIFO priority resets (CR 117.3b/117.4/405.5), stripping indestructible with Smite the Deathless after Adamant Will resolves over Murder (CR 613.7/614.1a), 3-player APNAP elimination exiling Caustic Hound triggers (CR 603.3b/800.4a), upkeep priority with Split Second Siege Smash stopping Hazel's Brewmaster + Devoted Druid Food combo (CR 117.3a/702.61a), and countering the second Approach of the Second Sun to prevent winning (CR 608.2/701.5a)."
   },
   "required_capabilities": [
-    "stack.single-item-lifo-and-active-player-priority-117-3b",
     "layers.layer6-timestamp-remove-indestructible-and-exile-replacement",
     "multiplayer.three-player-apnap-elimination-exiles-stack-triggers-800-4a",
-    "stack.split-second-allows-mana-ability-blocks-untap-702-61a",
-    "stack.countered-second-approach-does-not-win-608-2"
+    "stack.countered-second-approach-does-not-win-608-2",
+    "stack.single-item-lifo-and-active-player-priority-117-3b",
+    "stack.split-second-allows-mana-ability-blocks-untap-702-61a"
   ],
   "cards": {
     "bolt": {

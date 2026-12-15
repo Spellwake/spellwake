@@ -1327,20 +1327,6 @@ impl BenchmarkSession {
                     .unwrap_or(alias)
                     .to_owned(),
             );
-            if let Ok(dump_flt) = std::env::var("BENCH_DUMP_CARD") {
-                let cname = card_spec
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or(alias);
-                if dump_flt.split(',').any(|tok| {
-                    !tok.trim().is_empty()
-                        && cname
-                            .to_ascii_lowercase()
-                            .contains(&tok.trim().to_ascii_lowercase())
-                }) {
-                    eprintln!("=== DUMP CARD: {cname} ({alias}) ===\nPROGRAM: {program:#?}\n");
-                }
-            }
             programs.insert(cid, program.clone());
             if zone_str == "STICKER_DECK" || program.sticker_sheet.is_some() {
                 sticker_decks.entry(owner).or_default().push(cid);
@@ -5452,8 +5438,7 @@ impl BenchmarkSession {
                             ),
                             _ => false,
                         });
-                    for idx in start..explicit_list.len() {
-                        let t = explicit_list[idx];
+                    for (idx, &t) in explicit_list.iter().enumerate().skip(start) {
                         if let Ok(tr) = self.resolve_target(t) {
                             if orig_is_stack
                                 && !orig_allows_permanent
@@ -6276,11 +6261,20 @@ impl BenchmarkSession {
                                         .map(|h| h.description.to_ascii_lowercase())
                                 });
                             // Parse explicit numeric counts in prose such as "puts 3 additional
-                            // lore counters on it" before falling back to pick_max / min.
+                            // lore counters on it" before falling back to bare "lore" / pick_max.
                             let prose_num: Option<i64> = desc_opt.as_deref().and_then(|d| {
                                 let tokens: Vec<&str> = d.split_whitespace().collect();
                                 for win in tokens.windows(2) {
-                                    if matches!(win[1], "additional" | "lore")
+                                    if matches!(win[1], "additional" | "more" | "extra")
+                                        && let Ok(n) = win[0]
+                                            .trim_matches(|c: char| !c.is_ascii_digit())
+                                            .parse::<i64>()
+                                    {
+                                        return Some(n);
+                                    }
+                                }
+                                for win in tokens.windows(2) {
+                                    if matches!(win[1], "lore")
                                         && let Ok(n) = win[0]
                                             .trim_matches(|c: char| !c.is_ascii_digit())
                                             .parse::<i64>()
@@ -7492,16 +7486,6 @@ impl BenchmarkSession {
             } else {
                 None
             };
-        if std::env::var_os("BENCH_TRACE").is_some() {
-            eprintln!(
-                "[DEC] frame={:?} => choice={:?}",
-                format!("{:?}", pending.frame())
-                    .chars()
-                    .take(120)
-                    .collect::<String>(),
-                format!("{choice:?}").chars().take(120).collect::<String>(),
-            );
-        }
         let res = self.try_advance(
             chooser,
             GameCommand::Reply {
@@ -9144,7 +9128,8 @@ impl BenchmarkSession {
             || !cp.restricted_mana.is_empty()
             || !cp.target_division.is_empty()
             || cp.graveyard_permission.is_some()
-            || cp.use_granted_flashback;
+            || cp.use_granted_flashback
+            || cp.gift_recipient.is_some();
 
         if is_modal {
             GameCommand::CastWithResources {
@@ -16907,22 +16892,6 @@ impl BenchmarkSession {
                     arr.iter()
                         .any(|a| a.get("kind").and_then(Value::as_str) == Some("action-rejected"))
                 });
-            let trace_on = std::env::var_os("BENCH_TRACE").is_some();
-            if trace_on {
-                eprintln!(
-                    "[TRACE] step={} kind={:?} stack={} pending={:?}",
-                    step_num,
-                    action.get("kind").and_then(Value::as_str),
-                    session.game.execution().window().entries().len(),
-                    session
-                        .game
-                        .pending_decision()
-                        .map(|d| format!("{:?}", d.frame())
-                            .chars()
-                            .take(120)
-                            .collect::<String>()),
-                );
-            }
             let stack_copies_before: BTreeSet<spellwake_engine::stack_window::StackEntryId> =
                 session
                     .game
@@ -17611,10 +17580,12 @@ struct ParallelCaseTask {
     case: Value,
 }
 
+type BenchmarkCaseResult = (usize, usize, String, String, Result<(), String>);
+
 fn run_parallel_benchmark_tasks(
     tasks: Vec<ParallelCaseTask>,
     catch_panics: bool,
-) -> Vec<(usize, usize, String, String, Result<(), String>)> {
+) -> Vec<BenchmarkCaseResult> {
     if tasks.is_empty() {
         return Vec::new();
     }
@@ -17745,7 +17716,6 @@ fn passing_declarative_benchmarks_pass_live_engine() {
 fn audit_all_declarative_benchmarks() {
     let files = discover_benchmark_files();
     let bench_filter = std::env::var("BENCH_FILTER").ok();
-    let case_filter = std::env::var("BENCH_CASE_FILTER").ok();
     let mut file_meta: Vec<(String, usize)> = Vec::new();
     let mut tasks = Vec::new();
     for path in &files {
@@ -17780,11 +17750,6 @@ fn audit_all_declarative_benchmarks() {
                 .and_then(Value::as_str)
                 .unwrap_or("?")
                 .to_owned();
-            if let Some(ref cf) = case_filter
-                && !cf.split(',').any(|tok| case_id.contains(tok.trim()))
-            {
-                continue;
-            }
             tasks.push(ParallelCaseTask {
                 file_idx,
                 case_idx,

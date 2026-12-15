@@ -4,7 +4,11 @@
   "title": "Toph + Caged Sun Triggered Mana-Ability Draw Loop, Boros Reckoner Optional Self-Lethal Exit vs Lazotep Plating, Final Fortune Delayed Trigger vs Hydra ETB Replacement, and Tree of Perdition + Overkill Failed Exchange",
   "category": "state-triggers-and-loops",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:22Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -73,10 +77,10 @@
     "scope_notes": "Declarative rules benchmark covering Toph, the First Metalbender making Caged Sun and Moss Diamond lands to cause an uninterruptible triggered mana-ability draw loop under CR 605.1b / 605.4a / 104.4b / 732.4, Boros Reckoner + Gratuitous Violence + Blacksmith's Skill vs Lazotep Plating requiring finite self-hits then a self-lethal exit rather than drawing under CR 732.2a / 732.4, Final Fortune's stack-based delayed trigger countered by Stifle contrasted with Mistcutter Hydra's un-Stifleable CR 614.1c ETB replacement effect, and Tree of Perdition killed by Overkill failing its entire CR 701.12a exchange instead of using last known information."
   },
   "required_capabilities": [
-    "mana-abilities.toph-caged-sun-land-artifact-self-loop-605-4a",
+    "exchange.missing-participant-cancels-entire-exchange-701-12a",
     "loops.boros-reckoner-self-lethal-optional-exit-732-2a",
-    "triggers.delayed-trigger-stifle-vs-etb-replacement-603-7b",
-    "exchange.missing-participant-cancels-entire-exchange-701-12a"
+    "mana-abilities.toph-caged-sun-land-artifact-self-loop-605-4a",
+    "triggers.delayed-trigger-stifle-vs-etb-replacement-603-7b"
   ],
   "cards": {
     "toph": {

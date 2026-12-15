@@ -4,7 +4,11 @@
   "title": "Spark Double copying Esper Terra Saga face, Ratadrabik + Gollum Ring-bearer ordering, Aura controller retention on opposing creatures, and multi-player Notion Thief replacement chain",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:10Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -65,10 +69,10 @@
     "scope_notes": "Declarative rules benchmark covering Spark Double copying transformed Esper Terra's back Saga face as a nonlegendary self-copying Saga, Ratadrabik of Urborg + Gollum, Patient Plotter trigger ordering with Ring-bearer making the token legendary, Sun Titan returning Darksteel Mutation onto an opponent's creature while retaining Aura control, and multi-player Notion Thief chains under CR 614.5 and 616.1."
   },
   "required_capabilities": [
-    "copy.spark-double-copies-tdfc-back-saga-face-nonlegendary-707-9b",
-    "triggers.ratadrabik-before-ring-tempts-makes-token-legendary-701-54c",
     "auras.controller-retained-on-opponents-creature-303-4d",
-    "replacement.notion-thief-chain-applies-each-once-614-5"
+    "copy.spark-double-copies-tdfc-back-saga-face-nonlegendary-707-9b",
+    "replacement.notion-thief-chain-applies-each-once-614-5",
+    "triggers.ratadrabik-before-ring-tempts-makes-token-legendary-701-54c"
   ],
   "cards": {
     "terra": {

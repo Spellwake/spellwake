@@ -4,7 +4,11 @@
   "title": "Spell-copy tokens (CR 111.13), Gala Greeters + Academy Manufactor, Divine Visitation vs Carrion Crow, Myriad Salvation Engine, Dracogenesis/Rooftop Storm taxes & Lavinia, and Akroma's Blessing shedding Darksteel Mutation",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3b-token-copies- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:17Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -81,11 +85,11 @@
     "scope_notes": "Declarative rules benchmark covering resolving creature spell copies triggering Anointer Priest but not Akim (CR 111.13), Gala Greeters + Academy Manufactor making all three replacement tokens enter tapped (CR 614.6), Divine Visitation replacing a Carrion Crow copy with an untapped Angel (CR 614.12), Myriad copying crewed Salvation Engine as an uncrewed nonattacking Vehicle (CR 707.2, 506.3a, 508.4), Dracogenesis and Rooftop Storm interacting with Sphere of Resistance taxes and Lavinia (CR 118.9d), and Akroma's Blessing shedding Darksteel Mutation mid-combat while keeping the blocker and preventing Sun Titan's damage (CR 702.16c, 702.16e, 509.1h)."
   },
   "required_capabilities": [
-    "copy.spell-copy-token-triggers-etb-not-create-111-13",
-    "replacement.manufactor-preserves-tapped-modifier-and-visitation-drops-crow-tapped-614-6",
-    "copy.myriad-vehicle-enters-uncrewed-nonattacking-506-3a",
     "casting.free-alternative-costs-still-pay-taxes-and-trigger-lavinia-118-9d",
-    "combat.protection-sheds-darksteel-mutation-keeping-blocker-702-16c"
+    "combat.protection-sheds-darksteel-mutation-keeping-blocker-702-16c",
+    "copy.myriad-vehicle-enters-uncrewed-nonattacking-506-3a",
+    "copy.spell-copy-token-triggers-etb-not-create-111-13",
+    "replacement.manufactor-preserves-tapped-modifier-and-visitation-drops-crow-tapped-614-6"
   ],
   "cards": {
     "anointer_priest": {

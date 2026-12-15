@@ -4,7 +4,11 @@
   "title": "Replacement Effects & Life Prohibitions: Solphim Noncombat-Only Override vs Torbran Combat Damage, Furnace + Torbran Recipient Ordering, and Asymmetric Erebos Life-Total Exchanges",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:09Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -45,9 +49,9 @@
     "scope_notes": "Declarative rules benchmark verifying the CR override that Solphim, Mayhem Dominus does not double Ball Lightning's combat damage alongside Torbran, Thane of Red Fell; CR 616.1 affected-recipient ordering when a combat-capable doubler (Furnace of Rath) pairs with Torbran on split trample damage; and CR 119.7 / 701.12a asymmetric life-total exchange blocking and permission under Erebos, God of the Dead."
   },
   "required_capabilities": [
-    "replacements.solphim-noncombat-only-filter-vs-torbran-combat-damage",
+    "life.asymmetric-erebos-blocks-opponent-gain-exchange-permits-controller-gain-119-7",
     "replacements.affected-recipient-orders-furnace-and-torbran-on-trample-616-1",
-    "life.asymmetric-erebos-blocks-opponent-gain-exchange-permits-controller-gain-119-7"
+    "replacements.solphim-noncombat-only-filter-vs-torbran-combat-damage"
   ],
   "cards": {
     "ball_lightning": {

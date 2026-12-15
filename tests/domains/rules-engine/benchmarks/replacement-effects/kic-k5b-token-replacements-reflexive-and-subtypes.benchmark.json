@@ -4,7 +4,11 @@
   "title": "Token replacements, reflexive trigger counts, and static subtype timing: Eastfarthing Farmer with Anointed Procession, Peregrin Took, and Ragost + Academy Manufactor; Peregrin Took + Slime Against Humanity + Titania's Song; Senator Peacock + Academy Manufactor",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -57,10 +61,10 @@
     "scope_notes": "Declarative rules benchmark covering CR 603.12a reflexive trigger counts on Eastfarthing Farmer under Anointed Procession (2 triggers), Peregrin Took (2 triggers via CR 614.6), and Ragost + Academy Manufactor (1 trigger counting 4 battlefield Foods because Ragost's Layer 4 static typing does not alter token-creation instructions), Peregrin Took's added Food receiving Slime Against Humanity's +1/+1 counters and surviving Titania's Song animation in Layer 7c, and Senator Peacock's static Clue typing applying too late for Academy Manufactor."
   },
   "required_capabilities": [
+    "layers.titanias-song-7b-plus-counters-7c-saves-food-token",
     "replacement.eastfarthing-farmer-reflexive-trigger-count-603-12a",
     "replacement.peregrin-took-added-food-qualifies-for-reflexive-and-counters-614-6",
-    "replacement.static-battlefield-subtypes-ignored-during-token-creation-701-7a",
-    "layers.titanias-song-7b-plus-counters-7c-saves-food-token"
+    "replacement.static-battlefield-subtypes-ignored-during-token-creation-701-7a"
   ],
   "cards": {
     "eastfarthing_farmer": {

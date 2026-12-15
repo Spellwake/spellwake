@@ -2536,6 +2536,21 @@ impl EffectWindow {
                                     }
                                     ids
                                 }
+                                // CR 608.2h / 704.5d: When a departing token ceased to exist in its
+                                // destination zone before the dies/leaves trigger resolves, resolve
+                                // `TriggerSubject` to its preserved pre-departure battlefield ID so
+                                // `token_copy_donor` can read its last-known copiable values.
+                                crate::occurrence::TriggerRelated::ZoneChange { before, after }
+                                    if self.window.cards().get(after.object.id()).is_none()
+                                        && (self
+                                            .departed_copy_sources
+                                            .contains_key(&before.object.id())
+                                            || self
+                                                .departed_transforming_copy_sources
+                                                .contains_key(&before.object.id())) =>
+                                {
+                                    vec![before.object.id()]
+                                }
                                 _ => cause.subject_object_id().into_iter().collect(),
                             })
                             .collect()

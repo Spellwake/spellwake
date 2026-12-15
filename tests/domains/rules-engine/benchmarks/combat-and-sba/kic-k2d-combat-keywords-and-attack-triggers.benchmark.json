@@ -4,7 +4,11 @@
   "title": "Combat keywords & attack triggers: Kaalia + Master of Cruelties, Chaos Lord vs Ognis haste check, Johan vs Serra's Blessing vigilance check, Queen Marchesa + Embercleave vs indestructible/protection Knights, Rampage 2 lock-in, and Flanking pre-damage SBA",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -125,12 +129,12 @@
     "scope_notes": "Declarative rules benchmark covering Kaalia putting Master of Cruelties onto the battlefield attacking, Chaos Lord's non-keyword haste permission failing Ognis, Johan's non-keyword untap attack failing Akroma's vigilance check vs Serra's Blessing, Queen Marchesa + Embercleave double-step deathtouch/trample math against indestructible and protection Knights, Rampage 2 locking its bonus at resolution, and Flanking killing a 1/1 blocker pre-damage."
   },
   "required_capabilities": [
+    "combat.deathtouch-trample-double-strike-indestructible-and-protection",
     "combat.enters-attacking-master-of-cruelties-508-4c",
     "keywords.as-though-haste-not-keyword-702-10b",
+    "keywords.flanking-kills-blocker-pre-damage-702-25a",
     "keywords.johan-no-tap-not-vigilance-702-20a",
-    "combat.deathtouch-trample-double-strike-indestructible-and-protection",
-    "keywords.rampage-locks-bonus-at-resolution-702-23a",
-    "keywords.flanking-kills-blocker-pre-damage-702-25a"
+    "keywords.rampage-locks-bonus-at-resolution-702-23a"
   ],
   "cards": {
     "kaalia": {

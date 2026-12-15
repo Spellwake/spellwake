@@ -4,7 +4,11 @@
   "title": "Copying Nykthos Paragon's once-per-turn trigger, Stifling and copying Suspend triggers, Zada Legend Rule fizzling Swords, Storm Aura copies on Pearl-Ear, Paradigm precombat main LKI after Pull from Eternity, Tomb of Horrors kicked Rite upgrade, and Calamity + Twinflame Tyrant eightfold damage",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:13Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -141,13 +145,13 @@
     "scope_notes": "Declarative rules benchmark covering stack-copy and token-copy interactions: Return the Favor copying Nykthos Paragon's once-per-turn trigger (CR 603.2h, 707.10b), Stifling Suspend upkeep vs last-counter triggers and copying the play trigger (CR 702.62a/b), Cackling Counterpart + Legend Rule fizzling Swords to Plowshares on Zada (CR 704.5j, 608.2b), Tempest Technique Storm Aura copies on Pearl-Ear (CR 702.40a, 608.3f), Paradigm firing in precombat main (not upkeep) after Pull from Eternity removes the exiled card (CR 702.192a), Tomb of Horrors Adventurer completing The Undercity mid-stack to double a kicked Rite of Replication (CR 614.15, 707.10), and Calamity saddled by Twinflame Tyrant producing two copies for 8x (80 total) combat damage (CR 614.5, 616.1)."
   },
   "required_capabilities": [
-    "copy.return-the-favor-consumes-once-per-turn-trigger-603-2h-707-10b",
-    "copy.suspend-stifle-and-copy-last-counter-play-trigger-702-62a",
+    "copy.calamity-twinflame-tyrant-three-doublers-80-damage-616-1",
     "copy.legend-rule-keep-token-fizzles-removal-704-5j-608-2b",
-    "copy.storm-aura-copies-become-tokens-without-casting-702-40a-608-3f",
     "copy.paradigm-precombat-main-lki-after-pull-from-eternity-702-192a",
-    "copy.tomb-of-horrors-dungeon-completion-doubles-kicked-rite-614-15",
-    "copy.calamity-twinflame-tyrant-three-doublers-80-damage-616-1"
+    "copy.return-the-favor-consumes-once-per-turn-trigger-603-2h-707-10b",
+    "copy.storm-aura-copies-become-tokens-without-casting-702-40a-608-3f",
+    "copy.suspend-stifle-and-copy-last-counter-play-trigger-702-62a",
+    "copy.tomb-of-horrors-dungeon-completion-doubles-kicked-rite-614-15"
   ],
   "cards": {
     "nykthos_paragon": {

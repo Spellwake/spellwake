@@ -4,7 +4,11 @@
   "title": "Unearth vs Smashing Success & Airbend, Slime Against Humanity Counter Inheritance via Peregrin Took & Academy Manufactor, Darkness Crystal vs Shelob & Dauthi Voidwalker, Unpreventable Damage vs Protection, and Rain of Gore vs Ability Lifelink",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:22Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -77,13 +81,13 @@
     "scope_notes": "Declarative rules benchmark covering Unearth exile replacement with Smashing Success destruction and Airbend exile casting permission, Slime Against Humanity counter inheritance onto Peregrin Took and Academy Manufactor tokens, The Darkness Crystal preempting Shelob's death trigger and competing against Dauthi Voidwalker under CR 616.1 / 607.2a, Skullcrack enabling Pyroclasm through Silver Knight's protection while preserving targeting protection against Lightning Bolt, and Rain of Gore inverting activated-ability lifelink while ignoring combat lifelink."
   },
   "required_capabilities": [
-    "replacement.unearth-destroy-still-destroyed-701-8a",
-    "replacement.unearth-airbend-casts-from-exile-702-84a",
-    "replacement.token-creation-inherits-followup-counters-614-6",
-    "replacement.death-replacement-preempts-death-trigger-700-4",
     "replacement.competing-exile-linked-tracking-616-1-607-2a",
-    "replacement.unpreventable-bypasses-protection-damage-not-targeting-615-12",
-    "replacement.rain-of-gore-ability-lifelink-vs-combat-lifelink-702-15b"
+    "replacement.death-replacement-preempts-death-trigger-700-4",
+    "replacement.rain-of-gore-ability-lifelink-vs-combat-lifelink-702-15b",
+    "replacement.token-creation-inherits-followup-counters-614-6",
+    "replacement.unearth-airbend-casts-from-exile-702-84a",
+    "replacement.unearth-destroy-still-destroyed-701-8a",
+    "replacement.unpreventable-bypasses-protection-damage-not-targeting-615-12"
   ],
   "cards": {
     "cityscape_leveler": {

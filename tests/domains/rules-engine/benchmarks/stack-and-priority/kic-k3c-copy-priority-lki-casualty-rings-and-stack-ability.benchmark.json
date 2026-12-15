@@ -4,7 +4,11 @@
   "title": "Tomb of Horrors Adventurer LKI copy after counter, holding vs passing priority with Increasing Vengeance, Audacious Swap Casualty self-target sacrifice, Deserted Temple + Rings of Brighthearth non-mana untap copy, and Lightning Storm stack-only activation",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -85,10 +89,10 @@
     "scope_notes": "Declarative rules benchmark covering Tomb of Horrors Adventurer LKI copying of a countered second spell, holding vs passing priority with Increasing Vengeance and Counterspell, Audacious Swap Casualty 2 sacrificing its own chosen target so the retargeted copy resolves while the original fizzles, Deserted Temple + Rings of Brighthearth copying a non-mana untap ability for net positive mana, and Lightning Storm's stack-only activated ability usable by any player."
   },
   "required_capabilities": [
-    "copy.untargeted-trigger-copies-countered-spell-via-lki-707-10b",
-    "priority.holding-priority-vs-passing-reopens-copy-window-117-3c",
     "casting.casualty-sacrifices-own-target-601-2c-601-2h",
     "copy.rings-of-brighthearth-copies-non-mana-untap-605-1a",
+    "copy.untargeted-trigger-copies-countered-spell-via-lki-707-10b",
+    "priority.holding-priority-vs-passing-reopens-copy-window-117-3c",
     "stack.lightning-storm-stack-only-activation-113-6m"
   ],
   "cards": {

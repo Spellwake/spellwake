@@ -6766,6 +6766,21 @@ pub(crate) fn lower_anaphora_to_query(
         | v2::AnaphoraRef::ThoseCreatures
         | v2::AnaphoraRef::ThosePermanents
         | v2::AnaphoraRef::ThoseCards => {
+            // Inside a `ForEach` object loop (e.g. "For each of those creatures, its controller
+            // reveals cards from the top of their library until they reveal a creature card, puts
+            // that card onto the battlefield"), a reveal performed inside the current loop body
+            // binds `last_reveal_binding` in `acc.instructions`; subsequent `that card` /
+            // `those cards` refers to that newly revealed binding rather than the outer loop object.
+            if matches!(
+                anaph,
+                v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThoseCards
+            ) && let Some(reveal_slot) = ctx.last_reveal_binding
+                && acc.instructions.iter().any(|ins| {
+                    matches!(ins, Instruction::ZoneOp(spec) if spec.bind_moved == Some(reveal_slot))
+                })
+            {
+                return Ok(ObjectQuery::Bound(reveal_slot));
+            }
             if let Some(binding) = ctx.in_loop_object {
                 return Ok(ObjectQuery::Bound(binding));
             }

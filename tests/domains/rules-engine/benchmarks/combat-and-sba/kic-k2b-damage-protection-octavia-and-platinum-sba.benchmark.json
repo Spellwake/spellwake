@@ -4,7 +4,11 @@
   "title": "Spider-Punk redirection vs prevention, Darksteel Mutation + Protection combat SBA, Octavia shrinking opposing attackers, Platinum Angel simultaneous draw, and Reverse the Sands + Erebos",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:10Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -94,10 +98,10 @@
   },
   "required_capabilities": [
     "damage.redirection-bypasses-unpreventable-while-prevention-fails-614-9",
-    "protection.detaches-aura-preserves-block-and-prevents-damage-702-16c",
     "layers.octavia-layer7b-shrinks-opposing-attacker-613-4b",
-    "sba.platinum-angel-blocks-win-and-simultaneous-zero-life-draws-104-4a",
-    "life.redistribution-cannot-raise-prohibited-player-119-7"
+    "life.redistribution-cannot-raise-prohibited-player-119-7",
+    "protection.detaches-aura-preserves-block-and-prevents-damage-702-16c",
+    "sba.platinum-angel-blocks-win-and-simultaneous-zero-life-draws-104-4a"
   ],
   "cards": {
     "spider_punk": {

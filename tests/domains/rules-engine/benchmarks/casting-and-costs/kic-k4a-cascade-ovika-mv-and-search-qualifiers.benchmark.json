@@ -4,7 +4,11 @@
   "title": "Cost reduction preserving Cascade MV (skipping Split/Adventure), Release to the Wind re-triggering Cascade, Ovika MV invariance under Convoke and Affinity, Thalia's Lancers legendary supertype search, and Sunforger multicolor instant search",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -77,10 +81,10 @@
     "scope_notes": "Declarative rules benchmark covering cost reductions preserving Bloodbraid Elf's mana value 4 for Cascade while skipping Spring // Mind (combined MV 9) and Beanstalk Giant (MV 7), Release to the Wind re-triggering Bloodbraid Elf's Cascade from exile, Ovika creating 4 Goblins from Convoke Meeting of Minds and 7 Goblins from Affinity-reduced Reality Heist, Thalia's Lancers searching for Legendary Sorceries and Legendary Lands, and Sunforger finding multicolored red-black Bedevil while ignoring monoblack Murder."
   },
   "required_capabilities": [
+    "casting.affinity-preserves-spell-mv-for-ovika-702-41a",
+    "casting.convoke-preserves-spell-mv-for-ovika-702-51a",
     "casting.cost-reduction-preserves-cascade-mv-702-85a",
     "casting.exile-free-recast-triggers-cascade-702-85a",
-    "casting.convoke-preserves-spell-mv-for-ovika-702-51a",
-    "casting.affinity-preserves-spell-mv-for-ovika-702-41a",
     "search.legendary-supertype-matches-sorcery-and-land-205-4a",
     "search.sunforger-red-or-white-matches-multicolor-105-2"
   ],

@@ -4,7 +4,11 @@
   "title": "Stacked Regeneration Shields vs Sacrifice/Zero-Toughness, Trample vs Sanctum Custodian Prevention, Fog vs Craterhoof, Questing Beast vs Constant Mists Buyback & Nevermore, and Piru LKI Lifelink under Rain of Gore",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -93,11 +97,11 @@
     "scope_notes": "Declarative rules benchmark covering stacked regeneration shields versus sacrifice and 0-toughness SBAs (Drudge Skeletons), Trample lethal assignment ignoring or over-assigning through Sanctum Custodian's prevention shield, Fog preventing lethal Craterhoof Behemoth combat damage, Questing Beast overriding Constant Mists Buyback prevention plus Nevermore casting prohibition, and Piru, the Volatile combat lifelink versus LKI death-trigger lifelink under Rain of Gore."
   },
   "required_capabilities": [
-    "replacement.regeneration-shields-stack-and-bypass-701-19a",
     "combat.trample-assignment-ignores-or-overassigns-prevention-702-19b",
     "prevention.fog-prevents-lethal-combat-damage-615-1",
     "prevention.unpreventable-combat-beats-buyback-fog-and-nevermore-locks-615-12",
-    "replacement.rain-of-gore-inverts-lki-triggered-lifelink-702-15c"
+    "replacement.rain-of-gore-inverts-lki-triggered-lifelink-702-15c",
+    "replacement.regeneration-shields-stack-and-bypass-701-19a"
   ],
   "cards": {
     "drudge_skeletons": {

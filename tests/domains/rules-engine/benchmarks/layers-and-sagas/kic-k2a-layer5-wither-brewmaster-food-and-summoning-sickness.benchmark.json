@@ -4,7 +4,11 @@
   "title": "Layers, Linked Abilities & Summoning Sickness: Shifting Sky (Layer 5) Before Corrosive Mentor (Layer 6), Hazel's Brewmaster + Devoted Druid Food, and Supportive Parents vs Llanowar Elves CR 302.6",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:09Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -49,8 +53,8 @@
     "scope_notes": "Declarative rules benchmark covering Layer 5 color changes (Shifting Sky naming black or white) applying before Layer 6 ability grants (Corrosive Mentor granting wither) regardless of timestamp (CR 613.1e/613.1f), Hazel's Brewmaster granting Devoted Druid's activated abilities to a noncreature Food that ignores summoning sickness and 0-toughness SBA (CR 201.5b/607.2a/704.5f), and CR 302.6 blocking summoning-sick Llanowar Elves' {T} ability while permitting Supportive Parents' word-'Tap' mana ability to tap both summoning-sick creatures."
   },
   "required_capabilities": [
-    "layers.layer5-color-change-before-layer6-ability-grant-613-1e-f",
     "abilities.brewmaster-linked-devoted-druid-noncreature-food-no-sba",
+    "layers.layer5-color-change-before-layer6-ability-grant-613-1e-f",
     "summoning-sickness.tap-symbol-blocked-word-tap-allowed-302-6"
   ],
   "cards": {

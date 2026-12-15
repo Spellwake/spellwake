@@ -4,7 +4,11 @@
   "title": "Bargain payment timing before cast triggers, optional mana-ability rollback, and Iroh Flashback additional costs, cost reduction, and Adventure exile",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:04Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -73,10 +77,10 @@
     "scope_notes": "Declarative rules benchmark covering Bargain sacrificing Oppression before CR 601.2i cast triggers, reversing an unpayable spell cast when declining optional CR 601.2g mana abilities, Iroh Flashback combined with Kicker and mandatory sacrifice costs, Temur Battlecrier reducing Iroh Lesson Flashback to zero, and Iroh's turn-restricted Flashback granting Adventure casting on Questing Druid."
   },
   "required_capabilities": [
-    "casting.cost-payment-before-cast-triggers-601-2h",
-    "casting.optional-mana-ability-decline-reverses-cast-733-1",
     "casting.alternative-cost-with-additional-costs-118-9d",
+    "casting.cost-payment-before-cast-triggers-601-2h",
     "casting.cost-reduction-applied-to-flashback-601-2f",
+    "casting.optional-mana-ability-decline-reverses-cast-733-1",
     "casting.turn-restricted-flashback-adventure-exile-616-1"
   ],
   "cards": {
@@ -352,6 +356,17 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "beseech-the-mirror-bargain-sacrifices-oppression-before-cast-triggers",
+          "rules": [
+            "601.2h",
+            "601.2i",
+            "702.166a"
+          ],
+          "description": "Under CR 601.2h and 702.166a, sacrificing Oppression to pay Beseech the Mirror's Bargain cost happens before Beseech becomes cast in CR 601.2i. Oppression is already in the graveyard so it never triggers for Beseech (Player A discards 0 cards). Counterspell can still counter Beseech while Oppression stays sacrificed."
+        }
       ]
     },
     {
@@ -432,6 +447,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "incomplete-lightning-bolt-cast-reversed-without-activating-mana-abilities",
+          "rules": [
+            "118.3",
+            "601.2g",
+            "733.1"
+          ],
+          "description": "Activating mana abilities under CR 601.2g is optional even with an untapped Mountain on the battlefield. Without red mana floating to pay {R} (CR 118.3), the incomplete casting of Lightning Bolt is reversed under CR 733.1: Lightning Bolt returns to hand, Mountain stays untapped, and no damage is dealt."
         }
       ]
     },
@@ -634,6 +660,18 @@
             ]
           }
         }
+      ],
+      "invariants": [
+        {
+          "id": "iroh-flashback-allows-optional-kicker-and-requires-mandatory-sacrifice",
+          "rules": [
+            "118.8",
+            "118.9d",
+            "702.33a",
+            "702.34a"
+          ],
+          "description": "Under CR 118.9d, additional costs apply on top of Flashback's alternative cost. During Player A's turn with Iroh, Grand Lotus, Aang's Journey can be flashed back for {1} plus Kicker {2} ({3} total) to fetch both a basic land and a Shrine, whereas flashing back Fling still requires sacrificing a creature."
+        }
       ]
     },
     {
@@ -735,6 +773,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "temur-battlecrier-reduces-iroh-lesson-flashback-to-zero",
+          "rules": [
+            "118.9d",
+            "601.2f",
+            "702.34a"
+          ],
+          "description": "Under CR 118.9d and 601.2f, cost reductions apply after selecting an alternative cost. Iroh, Grand Lotus grants Origin of Metalbending Flashback {1}, and Temur Battlecrier (seeing both 5/5 Iroh and 4/3 Battlecrier) reduces generic mana by {2}, letting Player A cast it from the graveyard with an empty mana pool."
         }
       ]
     },
@@ -999,6 +1048,18 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "iroh-turn-restricted-flashback-casts-questing-druid-adventure-into-exile",
+          "rules": [
+            "601.3e",
+            "616.1",
+            "702.34a",
+            "715.4"
+          ],
+          "description": "Iroh, Grand Lotus grants Flashback only during its controller's turn, so casting Seek the Beast (Questing Druid's Instant Adventure) from the graveyard during Player B's turn is illegal. During Player A's turn, CR 601.3e and 715.4 allow flashing back Seek the Beast, and choosing Adventure exile over Flashback exile under CR 616.1 allows casting Questing Druid from exile afterward."
         }
       ]
     }

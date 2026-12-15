@@ -4,7 +4,11 @@
   "title": "Apex Devastator sequential cascades, Ovika + Chief Engineer convoke MV invariance, Water Tribe Rallier Waterbend, Arahbo Eminence scope, Rhystic Study per-spell taxes, and Azami non-{T} tapping",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -89,12 +93,12 @@
     "scope_notes": "Declarative rules benchmark covering Apex Devastator's four sequential Cascade instances where Cascade #1's Divination resolves before Cascade #2, Chief Engineer Convoke preserving Coveted Jewel's MV 6 for Ovika, Water Tribe Rallier's Waterbend self-tap / instant-speed repeat / power <= 3 filter, Arahbo's Eminence triggering from Command Zone while its non-Eminence attack trigger does not, Rhystic Study's independent per-spell payment or draw triggers, and Azami tapping summoning-sick Wizards (including herself) without a {T} symbol."
   },
   "required_capabilities": [
-    "casting.multiple-cascade-sequential-resolution-702-85b",
     "casting.convoke-preserves-mana-value-702-51b",
+    "casting.multiple-cascade-sequential-resolution-702-85b",
     "casting.waterbend-self-tap-instant-repeat-power-filter",
+    "casting.word-tap-cost-ignores-summoning-sickness-302-6",
     "commander.eminence-command-zone-scope-113-6b",
-    "triggers.rhystic-study-independent-per-spell-tax-118-12",
-    "casting.word-tap-cost-ignores-summoning-sickness-302-6"
+    "triggers.rhystic-study-independent-per-spell-tax-118-12"
   ],
   "cards": {
     "apex_devastator": {

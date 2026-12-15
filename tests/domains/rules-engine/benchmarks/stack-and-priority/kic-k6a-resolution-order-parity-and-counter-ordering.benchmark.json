@@ -4,7 +4,11 @@
   "title": "Slime Against Humanity vs Garruk's Uprising entry timing, Ovika + Zimone's Hypothesis chosen-parity bounce (CR correction) vs Perplexing Test, Sephiroth + Undying Malice CR 400.7 non-transform, Doubling Season vs opposing Vorinclex CR 616.1 ordering, and Station charge-counter requirement",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:26Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -52,7 +56,12 @@
     "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (LnhIJYXyqY4, LAF8zLiNLrI, MFziCmTh20g, _vvM8aMa034, vKqh-9XOk6g) verified independently against 2026-09-25 CR (correcting Zimone's Hypothesis parity direction).",
     "scope_notes": "Declarative rules benchmark covering Slime Against Humanity's 0/0 entry missing Garruk's Uprising vs Endless One entering with counters, Ovika + Zimone's Hypothesis bouncing the chosen parity (not protecting it) vs Perplexing Test mode 2, Sephiroth returning via Undying Malice as a new object before 4 drain triggers resolve (CR 400.7), Doubling Season vs opponent's Vorinclex counter replacement ordering (CR 616.1 / 614.5), and Spacecraft Station thresholds requiring charge counters rather than +1/+1 counters (CR 702.184a)."
   },
-  "required_capabilities": [],
+  "required_capabilities": [
+    "counters.entry-order",
+    "effects.parity-bounce",
+    "effects.sequential-resolution",
+    "triggers.power-on-entry"
+  ],
   "cards": {
     "garruks_uprising": {
       "name": "Garruk's Uprising",

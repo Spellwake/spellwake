@@ -4,7 +4,11 @@
   "title": "Earthbent Mirage Mirror copying Invigorating Hot Spring under Path to Exile, Clone-of-a-Clone chains, Mutavault animation vs Dack's Duplicate copy exceptions, and copying through Amphibian Downpour",
   "category": "copy-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:13Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -69,11 +73,11 @@
     "scope_notes": "Declarative rules benchmark covering Layer 1 copiable values and later-layer interactions: Toph earthbent Mirage Mirror copying Invigorating Hot Spring staying a 2/2 Enchantment Land Creature legal target for Path to Exile (CR 613.1a/d/f, 701.66a), Path to Exile triggering earthbend's delayed return of a fresh tapped Mirage Mirror (CR 400.7, 701.66a), Clone-of-a-Clone chains (CR 707.3), copying animated Mutavault vs Dack's Duplicate copy exceptions (CR 707.2, 707.9a), and copying through Amphibian Downpour's Layer 4/5/6/7b Frog transformation."
   },
   "required_capabilities": [
-    "copy.earthbend-layer4-6-7b-persists-over-layer1-mirage-mirror-701-66a",
-    "copy.earthbend-delayed-return-resets-copied-mirage-mirror-400-7",
+    "copy.amphibian-downpour-layer4-5-6-7b-ignored-by-clone-707-2",
     "copy.clone-of-clone-chain-layer1-707-3",
-    "copy.mutavault-animation-ignored-vs-dacks-duplicate-exceptions-707-9a",
-    "copy.amphibian-downpour-layer4-5-6-7b-ignored-by-clone-707-2"
+    "copy.earthbend-delayed-return-resets-copied-mirage-mirror-400-7",
+    "copy.earthbend-layer4-6-7b-persists-over-layer1-mirage-mirror-701-66a",
+    "copy.mutavault-animation-ignored-vs-dacks-duplicate-exceptions-707-9a"
   ],
   "cards": {
     "toph": {

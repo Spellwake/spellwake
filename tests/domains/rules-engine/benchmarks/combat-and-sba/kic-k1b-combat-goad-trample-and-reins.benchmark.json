@@ -4,7 +4,11 @@
   "title": "Multiplayer combat: Goad + Propaganda + free fourth opponent, Reins of Power third-party board swap for blocking, Wizards of Thay flash-sorcery + Octavia 8/8, and Alexios optional trample over-assignment vs chump-blocked Slicer",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:05Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -72,7 +76,12 @@
     "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (X5E9x89zUFA, Y6poLG10JIM, on1cjC5ArNc) verified independently against 2026-09-25 CR.",
     "scope_notes": "Declarative rules benchmark covering four-player Goad + Propaganda + untaxed opponent attack requirements, multiplayer Reins of Power swapping a third player's tapped creature to block, Wizards of Thay Myriad cost-reduction + flash sorcery + Octavia pre-damage 8/8, and Alexios optional full-blocker trample assignment vs double-strike Slicer."
   },
-  "required_capabilities": [],
+  "required_capabilities": [
+    "casting.flash-sorcery",
+    "combat.control-change-before-blockers",
+    "combat.goad-attack-costs",
+    "combat.trample-double-strike"
+  ],
   "cards": {
     "disrupt_decorum": {
       "name": "Disrupt Decorum",

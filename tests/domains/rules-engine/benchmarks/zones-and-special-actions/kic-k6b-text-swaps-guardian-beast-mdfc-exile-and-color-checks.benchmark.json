@@ -4,7 +4,11 @@
   "title": "Deadpool vs Kaldra Compleat Layer 3/6/7c and indefinite swap persistence (CR 611.2a), Exchange of Words + animated Sarkhan (CR 611.3b/700.7), Guardian Beast + expiring control + Zidane, Pako/Haldan + MDFC Pinnacle Monk (CR 712.11b), Oketra token for Happily Ever After (CR 111.3), and Fieldmist Borderpost for Niv-Mizzet Reborn (CR 202.2)",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:27Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -113,13 +117,13 @@
     "scope_notes": "Declarative rules benchmark covering Deadpool exchanging text boxes with Kaldra Compleat's Germ token (Layer 3 vs Layer 6/7c Equipment grants), Deadpool's non-stack as-enters swap persisting indefinitely after one participant dies (CR 611.2a, 614.1c, 201.5b), Exchange of Words with animated Sarkhan persisting after animation ends and reverting upon destruction (CR 611.3b, 700.7), Guardian Beast blocking opposing theft yet not stopping an expiring temporary control effect in cleanup so Zidane still triggers (CR 514.2, 514.3a, 613.1b), Pako and Haldan exiling MDFC Pinnacle Monk // Mystic Peak (CR 712.8a, 712.11b, 712.12), God-Eternal Oketra's black Zombie token satisfying Happily Ever After (CR 110.1, 111.3), and Fieldmist Borderpost qualifying for Niv-Mizzet Reborn while colorless Azorius Signet does not (CR 202.2)."
   },
   "required_capabilities": [
-    "layers.deadpool-swap-leaves-equipment-grants-on-equipped-germ-613-1c",
-    "layers.deadpool-indefinite-swap-persists-after-participant-dies-611-2a",
-    "layers.exchange-of-words-sarkhan-persists-after-deanimation-and-reverts-611-3b",
     "cleanup.guardian-beast-cannot-block-expiring-control-triggering-zidane-514-2",
+    "colors.niv-mizzet-selects-colored-borderpost-not-colorless-signet-202-2",
+    "layers.deadpool-indefinite-swap-persists-after-participant-dies-611-2a",
+    "layers.deadpool-swap-leaves-equipment-grants-on-equipped-germ-613-1c",
+    "layers.exchange-of-words-sarkhan-persists-after-deanimation-and-reverts-611-3b",
     "mdfc.pako-haldan-exile-creature-front-play-land-back-712-11b",
-    "tokens.oketra-black-zombie-satisfies-happily-ever-after-111-3",
-    "colors.niv-mizzet-selects-colored-borderpost-not-colorless-signet-202-2"
+    "tokens.oketra-black-zombie-satisfies-happily-ever-after-111-3"
   ],
   "cards": {
     "deadpool": {

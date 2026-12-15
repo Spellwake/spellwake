@@ -4,7 +4,11 @@
   "title": "Arcane Adaptation cannot choose enchantment subtype Shrine (CR 205.3e/h/m), Mjölnir Equip worthy checks actual color not color identity (CR 202.2 vs 903.4), Exchange of Words flicker resets Exhaust instance (CR 612.5, 702.177a), Library of Leng vs Null Profusion cleanup discard (CR 402.2, 514.1), and Serra Paragon replaying Evolving Wilds",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:26Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -60,7 +64,13 @@
     "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (AWLgq6ND4mU, vKqh-9XOk6g, b-UX5T6_69Q, NRXqzlrDJEI, XW7E3EWhZe0) verified independently against 2026-09-25 CR.",
     "scope_notes": "Declarative rules benchmark covering Shrine being ineligible for Arcane Adaptation's creature type choice (CR 205.3e/h/m), Mjölnir, Hammer of Thor's Equip worthy rejecting mono-blue Shu Yun while accepting Adriana, Norin, and Elesh Norn (CR 202.2 vs 903.4), flickering Exchange of Words granting Ramosian Sergeant a fresh instance of Greasewrench Goblin's Exhaust ability (CR 612.5, 400.7, 113.2c, 602.5b, 702.177a), Null Profusion beating older Library of Leng in timestamp order while cleanup hand-size discard bypasses Library of Leng unlike Raven's Crime (CR 402.2, 514.1), and Serra Paragon replaying Evolving Wilds with its granted exile-and-gain-2-life trigger plus once-per-turn limit."
   },
-  "required_capabilities": [],
+  "required_capabilities": [
+    "abilities.exhaust",
+    "equipment.worthy",
+    "replacement.cleanup-discard",
+    "replacement.graveyard-permanent-exile",
+    "types.creature-type-choice"
+  ],
   "cards": {
     "arcane_adaptation": {
       "name": "Arcane Adaptation",

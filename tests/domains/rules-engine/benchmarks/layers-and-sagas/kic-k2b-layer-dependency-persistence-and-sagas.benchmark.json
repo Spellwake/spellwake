@@ -4,7 +4,11 @@
   "title": "Hydro-Man + Blood Moon Layer 4 dependency and Layer 6 mana survival, Azure Beastbinder vs Astrologian's Planisphere (CR 613.6 vs 613.7), and Chisei Saga lore-counter reset",
   "category": "layers-and-sagas",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:10Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -63,8 +67,8 @@
   "required_capabilities": [
     "layers.layer4-dependency-over-timestamp-613-8a",
     "layers.layer6-mana-grant-survives-blood-moon-305-7",
-    "layers.multi-layer-equipment-grant-persists-613-6",
     "layers.layer6-timestamp-override-on-creature-613-7b",
+    "layers.multi-layer-equipment-grant-persists-613-6",
     "sagas.lore-removal-repeats-chapter-one-714-2b"
   ],
   "cards": {

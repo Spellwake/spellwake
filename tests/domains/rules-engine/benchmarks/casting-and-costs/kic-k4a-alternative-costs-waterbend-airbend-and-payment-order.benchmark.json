@@ -4,7 +4,11 @@
   "title": "Hama waterbend + sacrifice CR 601.2h payment order, Airbend alternative/additional/X costs, Iroh Flashback vs Flare CR 118.9a exclusivity, Hidetsugu and Kairi dies trigger above Flare of Malice, and CR 601.2d nonzero target division",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -85,11 +89,11 @@
     "scope_notes": "Declarative rules benchmark covering CR 601.2h payment ordering between Hama's waterbend alternative cost and Blood Divination's mandatory sacrifice, Airbend's {2} alternative cost with Ivy Elemental (X=0), Gyrus (2 mana spent), Demon of Catastrophes (mandatory sacrifice), and Solitude (no competing Evoke), Iroh's Flashback rejecting Flare of Cultivation's alternative cost under CR 118.9a, Hidetsugu and Kairi dying to pay Flare of Malice's alternative cost to stack its dies trigger above Flare and fizzle Swords to Plowshares via Breach the Multiverse, and CR 601.2d nonzero target division with CR 601.2f Trinisphere ordering."
   },
   "required_capabilities": [
-    "casting.waterbend-tap-before-sacrifice-601-2h",
     "casting.airbend-alternative-cost-x-zero-and-mana-spent-107-3b",
     "casting.alternative-cost-exclusivity-flashback-flare-118-9a",
     "casting.cost-sacrifice-dies-trigger-stacks-above-spell-601-2h",
-    "casting.nonzero-target-division-and-trinisphere-order-601-2d"
+    "casting.nonzero-target-division-and-trinisphere-order-601-2d",
+    "casting.waterbend-tap-before-sacrifice-601-2h"
   ],
   "cards": {
     "hama": {

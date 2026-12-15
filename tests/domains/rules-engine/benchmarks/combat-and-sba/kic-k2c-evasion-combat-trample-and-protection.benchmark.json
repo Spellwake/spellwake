@@ -4,7 +4,11 @@
   "title": "Combat evasion restrictions (Swampwalk, Fear, Intimidate, Menace, Whippoorwill non-flying), sacrificed blockers with vanilla vs Trample (CR 702.19d), Ilharg + Blade Historian bypassing Ghostly Prison for Double Strike, and battlefield-only Protection on Progenitus",
   "category": "combat-and-sba",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:11Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -88,7 +92,12 @@
     "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (yVKE0SobOWw, bBE0B6K6P6Y, 1tUCji_ThQI, u7Z-jR3kVXs, yuwqLCEroto) verified independently against 2026-09-25 CR.",
     "scope_notes": "Declarative rules benchmark covering Swampwalk/Fear/Intimidate/Menace blocking restrictions, Whippoorwill lacking flying despite bird art, sacrificed Sakura-Tribe Elder blockers against vanilla vs Trample attackers (CR 702.19d), Ilharg putting Blade Historian into play attacking under Ghostly Prison to grant Double Strike, and Progenitus's protection applying only on the battlefield (CR 113.6)."
   },
-  "required_capabilities": [],
+  "required_capabilities": [
+    "combat.enters-attacking",
+    "combat.evasion-restrictions",
+    "combat.trample-blocker-removed",
+    "protection.zone-applicability"
+  ],
   "cards": {
     "bog_wraith": {
       "name": "Bog Wraith",

@@ -4,7 +4,11 @@
   "title": "Progenitus Shuffle vs Moldervine Reclamation, Earthbend under Rest in Peace, Peregrin Took + Slime Against Humanity + Titania's Song, Nine-Lives Familiar + The Ozolith, and Darksteel Angel Prohibitions",
   "category": "replacement-effects",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -89,10 +93,10 @@
     "scope_notes": "Declarative rules benchmark covering Progenitus's graveyard-shuffle replacement preventing Moldervine Reclamation triggers after Day of Judgment, Earthbend's delayed trigger tracking a destroyed Forest exiled by Rest in Peace, Peregrin Took's Food token receiving Slime Against Humanity's +1/+1 counters and surviving Titania's Song, Nine-Lives Familiar returning with 7 revival counters while The Ozolith duplicates 8, and Darksteel Angel preventing 0-life loss and -1/-1 counters until sacrificed."
   },
   "required_capabilities": [
-    "replacement.progenitus-shuffle-blocks-dies-trigger-700-4",
+    "counters.ozolith-duplicates-revival-counters-on-nine-lives-122-8",
     "replacement.earthbend-returns-from-rip-exile-701-66a",
     "replacement.peregrin-took-food-inherits-slime-counters-614-6",
-    "counters.ozolith-duplicates-revival-counters-on-nine-lives-122-8",
+    "replacement.progenitus-shuffle-blocks-dies-trigger-700-4",
     "sba.darksteel-angel-blocks-zero-life-and-minus-counters-104-3h"
   ],
   "cards": {

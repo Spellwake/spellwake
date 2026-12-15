@@ -4,7 +4,11 @@
   "title": "Triggers & Timing: Barrensteppe Siege Intervening-If vs Mobilize and Davros Trailing-If, Earthbend Delayed Trigger Surviving Layer 6 Dress Down, Maskwood Nexus Expanding Twinflame Travelers Doubling, Chaos Lord Upkeep Trailing-If Control Transfer, and Killian's Confidence Repartee Cast & Graveyard Recursion",
   "category": "triggers-and-timing",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:29Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -61,10 +65,10 @@
     "scope_notes": "Declarative rules benchmark covering Barrensteppe Siege's Mardu CR 603.4 intervening-if failing to see Mobilize end-step sacrifices contrasted against Davros's CR 608.2h trailing-if, Earthbending Lesson's CR 603.7 delayed return trigger firing even after Dress Down removes all abilities from the animated land, Maskwood Nexus granting Elemental in Layer 4 to expand Twinflame Travelers' CR 603.2d trigger doubling to non-Elemental creatures, Chaos Lord's upkeep trailing-if control transfer and Turn 6 non-summoning-sick attack, and Killian's Confidence triggering Repartee on cast, returning via CR 113.6m graveyard trigger on combat damage, and re-triggering Repartee."
   },
   "required_capabilities": [
-    "triggers.intervening-if-vs-mobilize-and-davros-trailing-if-603-4",
-    "triggers.earthbend-delayed-trigger-survives-dress-down-603-7",
-    "triggers.maskwood-nexus-expands-twinflame-travelers-603-2d",
     "triggers.chaos-lord-upkeep-trailing-if-control-transfer-608-2h",
+    "triggers.earthbend-delayed-trigger-survives-dress-down-603-7",
+    "triggers.intervening-if-vs-mobilize-and-davros-trailing-if-603-4",
+    "triggers.maskwood-nexus-expands-twinflame-travelers-603-2d",
     "triggers.repartee-cast-and-graveyard-combat-recursion-113-6m"
   ],
   "cards": {

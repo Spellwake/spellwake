@@ -4,7 +4,11 @@
   "title": "Stack & Priority Windows: Black Cat + Nasty End Stealing Mana Drain Under Expropriate, Deadly Rollick Before Bahamut Chapter I, Precombat Unsummon Keeping Main Phase Open for Greasefang, and Urza's Saga Mana Before Final-Chapter SBA",
   "category": "stack-and-priority",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:06Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -85,11 +89,11 @@
     "scope_notes": "Declarative rules benchmark covering stack response chains with exile-cast permissions and LKI (Black Cat + Abnormal Endurance + Nasty End + Mana Drain vs Expropriate), commander free-cast response timing before Saga Chapter I removal (Deadly Rollick vs Summon: Bahamut), CR 500.2 main-phase continuation after precombat Unsummon on Greasefang, and floating mana from Urza's Saga while Chapter III is on the stack before CR 704.5s/714.4 sacrifice."
   },
   "required_capabilities": [
-    "stack.sacrifice-cost-dies-trigger-stacks-above-spell-601-2h-i",
-    "casting.exile-permission-any-mana-type-and-mana-drain-delayed-trigger",
     "casting.commander-freecast-window-before-chapter-removal-and-113-7a",
+    "casting.exile-permission-any-mana-type-and-mana-drain-delayed-trigger",
     "phases.precombat-response-keeps-main-phase-open-500-2",
-    "sagas.float-mana-with-final-chapter-on-stack-before-704-5s"
+    "sagas.float-mana-with-final-chapter-on-stack-before-704-5s",
+    "stack.sacrifice-cost-dies-trigger-stacks-above-spell-601-2h-i"
   ],
   "cards": {
     "expropriate": {
