@@ -21,6 +21,9 @@ jobs:
       RUST_MIN_STACK: "67108864"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      # Vite serves the room catalogue from its development asset directory.
+      # Use the same pinned files that prepare-assets stages for the browser.
+      SPELLWAKE_DEV_RUNTIME_ASSETS_DIR: ${{ github.workspace }}/apps/play/public
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
