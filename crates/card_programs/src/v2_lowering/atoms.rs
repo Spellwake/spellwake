@@ -6774,7 +6774,8 @@ pub(crate) fn lower_anaphora_to_query(
             if matches!(
                 anaph,
                 v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThoseCards
-            ) && let Some(reveal_slot) = ctx.last_reveal_binding
+            ) && ctx.in_loop_object.is_some()
+                && let Some(reveal_slot) = ctx.last_reveal_binding
                 && acc.instructions.iter().any(|ins| {
                     matches!(ins, Instruction::ZoneOp(spec) if spec.bind_moved == Some(reveal_slot))
                 })

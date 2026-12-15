@@ -48237,6 +48237,15 @@ fn wave_c25_enlist_training_mentor_and_cephalid_facetaker() {
                         DecisionReply::OrderTriggers(order.instances().to_vec()),
                     );
                 }
+                RuleFrame::TriggerTarget(frame) if frame.target_slots().is_some() => {
+                    tm_game = reply(
+                        &tm_game,
+                        DecisionReply::TriggerSlotTargets {
+                            slot_targets: vec![vec![TargetRef::Object(bob_bear_id)], vec![]],
+                            target_division: vec![],
+                        },
+                    );
+                }
                 RuleFrame::TriggerTarget(_) => {
                     // Mentor targets Alice's Bear (#4); Savior's trains trigger ("up to one other target")
                     // uses TriggerPermanentTargets or TriggerTarget.
@@ -48262,7 +48271,11 @@ fn wave_c25_enlist_training_mentor_and_cephalid_facetaker() {
                             break;
                         }
                     }
-                    assert!(applied, "failed to supply trigger target");
+                    assert!(
+                        applied,
+                        "failed to supply trigger target: {:?}",
+                        tm_game.pending_decision()
+                    );
                 }
                 _ => break,
             }
@@ -57261,7 +57274,7 @@ fn wave_b26_urgent_necropsy_dynamic_collect_evidence_cost() {
             target: None,
             payment: spellwake_engine::mana::CastingPayment {
                 mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Green, 2)]),
-                permanent_targets: vec![TargetRef::Object(giant_id)],
+                slot_targets: vec![vec![], vec![TargetRef::Object(giant_id)], vec![], vec![]],
                 objects: vec![CastResource::ExtraCost(small_gy_id)],
                 ..Default::default()
             },
@@ -57281,7 +57294,7 @@ fn wave_b26_urgent_necropsy_dynamic_collect_evidence_cost() {
             target: None,
             payment: spellwake_engine::mana::CastingPayment {
                 mana: pay_mana(&[(ManaType::Black, 2), (ManaType::Green, 2)]),
-                permanent_targets: vec![TargetRef::Object(giant_id)],
+                slot_targets: vec![vec![], vec![TargetRef::Object(giant_id)], vec![], vec![]],
                 objects: vec![CastResource::ExtraCost(big_gy_id)],
                 ..Default::default()
             },
@@ -93029,6 +93042,12 @@ fn wave_c47_gogo_master_of_mimicry_x_nonzero_and_cant_be_copied() {
     // Resolve Gogo's ability (creates 2 copies of Pyromancer's ability) + all 3 pings -> 3 damage to Bob.
     while !g.execution().window().entries().is_empty() {
         g = resolve_top(&g);
+        while matches!(
+            g.pending_decision().map(|p| p.frame()),
+            Some(RuleFrame::CopyTargets(_))
+        ) {
+            g = reply(&g, DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+        }
     }
     assert_eq!(
         life(&g, BOB),
@@ -98817,6 +98836,9 @@ fn wave_c49_mirror_shield_hoplite_backup_becomes_target_trigger() {
     g = resolve_top(&g);
     while let Some(pending) = g.pending_decision() {
         match pending.frame() {
+            RuleFrame::CopyTargets(_) => {
+                g = reply(&g, DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+            }
             RuleFrame::PromptChoice(_) => {
                 g = reply(
                     &g,
@@ -107590,6 +107612,11 @@ fn wave_b59_takklemaggot_returns_as_non_aura_enchantment_and_damages_upkeep() {
     // Resolve Takklemaggot's dies trigger -> no other creature exists, so it returns as a non-Aura enchantment.
     game = resolve_top(&game);
 
+    assert!(
+        game.pending_decision().is_none(),
+        "{:?}",
+        game.pending_decision()
+    );
     let takkle_bf = object(&game, 1);
     assert_eq!(
         takkle_bf.zone(),

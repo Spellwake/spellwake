@@ -13668,12 +13668,12 @@ impl EffectWindow {
                 domain,
             }))
     }
-    fn following_granted_aura_restriction(
+    fn following_entry_parts(
         &self,
         entry_id: StackEntryId,
         index: usize,
         spec: &crate::toolbox::ZoneOpSpec,
-    ) -> Option<crate::attachment::EnchantRestriction> {
+    ) -> Option<&crate::characteristics::ResolvedPartsSpec> {
         let next_ins = self
             .payloads
             .get(&entry_id)
@@ -13714,15 +13714,7 @@ impl EffectWindow {
         else {
             return None;
         };
-        parts_spec.0.iter().find_map(|p| match p {
-            crate::characteristics::ResolvedPartSpec::Abilities(
-                crate::characteristics::AbilityChange {
-                    granted_attachment: Some(crate::attachment::AttachmentKind::Aura(enchant)),
-                    ..
-                },
-            ) => Some(*enchant),
-            _ => None,
-        })
+        Some(parts_spec)
     }
 
     fn graveyard_aura_entry_frame(&self) -> Result<Option<LinkedAuraChoiceFrame>, EffectError> {
@@ -13807,9 +13799,31 @@ impl EffectWindow {
                 candidates.push(cur_id);
             }
         }
-        let granted_aura = self
+        let parts = self
             .resolution_cursor()
-            .and_then(|c| self.following_granted_aura_restriction(entry.id(), c.instruction, spec));
+            .and_then(|c| self.following_entry_parts(entry.id(), c.instruction, spec));
+        // A card returning as a non-Aura enchantment needs no attachment.
+        if parts.is_some_and(|parts| {
+            parts.0.iter().any(|part| matches!(
+            part, crate::characteristics::ResolvedPartSpec::TypeWithSubtypes {
+                enchantment_subtypes: crate::characteristics::SubtypeOperation::Remove(removed),
+                ..
+            } if removed.contains(&crate::program::EnchantmentSubtype::Aura)
+        ))
+        }) {
+            return Ok(None);
+        }
+        let granted_aura = parts.and_then(|parts| {
+            parts.0.iter().find_map(|p| match p {
+                crate::characteristics::ResolvedPartSpec::Abilities(
+                    crate::characteristics::AbilityChange {
+                        granted_attachment: Some(crate::attachment::AttachmentKind::Aura(enchant)),
+                        ..
+                    },
+                ) => Some(*enchant),
+                _ => None,
+            })
+        });
         let evaluated = self.evaluated_characteristics()?;
         for object in candidates {
             if self

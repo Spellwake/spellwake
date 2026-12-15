@@ -5198,9 +5198,10 @@ fn parse_clause_seq(
                 if active_actor == Some(PlayerRef::ThatPlayer)
                     && (next_actor.is_none() || next_actor == active_actor)
                     && let Some(Effect::ForEach {
-                        over: ForEachDomain::PlayersMatching(_),
+                        over: ForEachDomain::PlayersMatching(subject),
                         body,
                     }) = effects.last_mut()
+                    && !matches!(subject.as_ref(), SubjectRef::TargetPlayer { .. })
                 {
                     body.extend(wrapped);
                 } else {

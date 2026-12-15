@@ -44403,6 +44403,15 @@ fn lower_for_each_color_among(
             v2::Effect::MutateObject {
                 subject:
                     v2::SubjectRef::Group(obj_filter)
+                    | v2::SubjectRef::Counted {
+                        filter: obj_filter,
+                        count:
+                            v2::CountSpec {
+                                count: v2::ValueExpr::Const(1),
+                                up_to: false,
+                                any_number: false,
+                            },
+                    }
                     | v2::SubjectRef::All(obj_filter)
                     | v2::SubjectRef::Each(obj_filter),
                 mutation,
@@ -46624,7 +46633,17 @@ fn try_fuse_choose_counter_and_sacrifice_rest(
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<Option<usize>> {
     let v2::Effect::MutateObject {
-        subject: v2::SubjectRef::Group(filter),
+        subject:
+            v2::SubjectRef::Group(filter)
+            | v2::SubjectRef::Counted {
+                filter,
+                count:
+                    v2::CountSpec {
+                        count: v2::ValueExpr::Const(1),
+                        up_to: false,
+                        any_number: false,
+                    },
+            },
         mutation: v2::ObjectMutation::PutCounters { kind, count },
         duration: v2::Duration::Instant,
     } = &effects[i]

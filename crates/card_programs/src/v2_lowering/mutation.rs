@@ -15057,7 +15057,7 @@ fn is_exile_spell_on_resolve(
         inner,
         [v2::Effect::ZoneOp {
             actor: v2::PlayerRef::You,
-            op: v2::ZoneOpKind::Exile {
+            op: v2::ZoneOpKind::ExileOnResolve | v2::ZoneOpKind::Exile {
                 face_down: false,
                 counters: None,
             },
