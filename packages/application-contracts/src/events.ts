@@ -169,7 +169,8 @@ export type EventPrizeSlot = z.infer<typeof eventPrizeSlotSchema>;
 /** Public outcomes for the participating seats. Never includes shuffle material. */
 export const tableOpeningSchema = z.strictObject({
   gameId: identifierSchema,
-  chooserSeatId: identifierSchema,
+  preparing: z.literal(true).optional(),
+  chooserSeatId: identifierSchema.nullable(),
   firstSeatId: identifierSchema.nullable(),
   yourChoice: z.boolean(),
   seats: z.array(z.strictObject({
@@ -180,11 +181,15 @@ export const tableOpeningSchema = z.strictObject({
   })).min(2).max(6),
   fromPreviousGame: z.literal(true).optional(),
   rollRounds: z.array(z.array(z.number().int().min(1).max(20)).min(2).max(6)),
-}).refine(({ seats, chooserSeatId, firstSeatId, fromPreviousGame, rollRounds }) =>
-  seats.some(s => s.seatId === chooserSeatId) &&
-  (!firstSeatId || seats.some(s => s.seatId === firstSeatId)) &&
-  (fromPreviousGame ? seats.length === 2 && rollRounds.length === 0 : rollRounds.length > 0),
-);
+}).refine(({ seats, preparing, chooserSeatId, firstSeatId, yourChoice, fromPreviousGame, rollRounds }) => {
+  if (preparing) {
+    return chooserSeatId === null && firstSeatId === null && !yourChoice &&
+      !fromPreviousGame && rollRounds.length === 0;
+  }
+  return seats.some(s => s.seatId === chooserSeatId) &&
+    (!firstSeatId || seats.some(s => s.seatId === firstSeatId)) &&
+    (fromPreviousGame ? seats.length === 2 && rollRounds.length === 0 : rollRounds.length > 0);
+});
 export type TableOpening = z.infer<typeof tableOpeningSchema>;
 
 export const activeMatchSummarySchema = z.strictObject({

@@ -3604,6 +3604,16 @@
     }
   },
   {
+    "relation": "opening_wait",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "service_role": [],
+      "authenticated": [],
+      "anon": []
+    }
+  },
+  {
     "relation": "operational_state",
     "kind": "table",
     "reads": {

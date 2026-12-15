@@ -165,7 +165,9 @@ export function MatchLoadingScreen({
         player?.name ||
         (bot ? formatBotName(id, tier) : `Seat ${index + 1}`);
     const badge = (own ? ranked?.badge : undefined) ?? seatBadges?.get(id);
-    const value = own ? viewerProgress : bot ? 100 : seatLoadProgress?.[id];
+    // The session can deliver the roll before the last progress poll returns.
+    const peerReady = bot || (opening && !opening.preparing);
+    const value = own ? viewerProgress : peerReady ? 100 : seatLoadProgress?.[id];
     return (
       <div className={s.seat} key={id} data-viewer={own}>
         <div className={s.portrait} aria-hidden="true">

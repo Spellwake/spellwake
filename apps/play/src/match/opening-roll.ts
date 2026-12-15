@@ -61,7 +61,7 @@ export function displayedOpening(
   if (!current) return undefined;
   if (current.state === "active" && !current.opening && current.structure === "bo1" &&
       current.eventId && current.eventId === previous?.eventId &&
-      current.matchId === previous.matchId && previous.opening) {
+      current.matchId === previous.matchId && previous.opening && !previous.opening.preparing) {
     return { ...current, opening: { ...previous.opening, yourChoice: false } };
   }
   return current;
@@ -102,8 +102,8 @@ export function openingViewerIndex(
 
 /** Resolve ties in server order before rotating the display to the viewer. */
 export function openingDice(opening: TableOpening, viewerIndex: number): RolledSeat[] {
-  // Later duels keep their seat controls, but there is no roll to animate.
-  const scores = opening.fromPreviousGame
+  // Keep seats in order while the server is waiting to generate the roll.
+  const scores = opening.preparing || opening.fromPreviousGame
     ? new Map(opening.seats.map(seat => [seat.seatId, []]))
     : openingScores(opening);
   if (!scores) return [];

@@ -1964,6 +1964,19 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   const reserved = source.status === "opening" ? source : null;
   const game = source.status === "ready" ? source : null;
   const { opening, matchId } = useTableOpening(source);
+  const [canceledGame, setCanceledGame] = useState<string | null>(null);
+  if (source.status === "canceled" || (canceledGame && canceledGame === opening?.gameId)) {
+    const leave = source.status === "canceled" ? source.onLeave : reserved?.onLeave;
+    return (
+      <section className={s.emptyShell} aria-label="Table canceled">
+        <EmptyState
+          illustration="tables"
+          title="Table canceled. Not everyone loaded within two minutes."
+          action={<ActionButton onClick={leave ?? (() => void navigate("/open-play/tables"))}>Back</ActionButton>}
+        />
+      </section>
+    );
+  }
   if (source.status === "loading" || (opening && matchId && (reserved || game))) {
     const presentation = {
       title: reserved?.formatName ?? game?.formatName,
@@ -1982,7 +1995,7 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
       >
         {room => !opening ? loader : (
           <OpeningTable key={opening.gameId} room={room} opening={opening}
-            {...presentation} refresh={reserved?.refresh}>
+            {...presentation} refresh={reserved?.refresh} onCanceled={setCanceledGame}>
             {game ? (renderer, onBoardReady, arrived, dealing) => (
               <LiveMatch source={game} room={room} prepared={renderer}
                 onBoardReady={onBoardReady} arrived={arrived} dealing={dealing} />

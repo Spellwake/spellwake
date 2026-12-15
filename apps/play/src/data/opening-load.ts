@@ -4,6 +4,7 @@ import { z } from "zod";
 
 const status = z.strictObject({
   viewer: identifierSchema,
+  canceled: z.literal(true).optional(),
   progress: z.record(identifierSchema, z.number().int().min(0).max(100)),
 });
 

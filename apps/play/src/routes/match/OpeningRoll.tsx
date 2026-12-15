@@ -269,8 +269,7 @@ function RollPrompt({ scene, anchor, onThrow }: {
   );
 }
 
-/** The game has a room and committed rolls before it has a playable context.
- * Keep the same renderer through the roll, server admission and opening hand. */
+/** Keep one renderer through preparation, the roll, admission and opening hand. */
 export function OpeningTable({
   room,
   seatBadges: badges,
@@ -279,6 +278,7 @@ export function OpeningTable({
   title,
   structure,
   refresh,
+  onCanceled,
   children,
 }: {
   room: TableRoom;
@@ -288,6 +288,7 @@ export function OpeningTable({
   title?: string | undefined;
   structure?: string | undefined;
   refresh?: (() => void) | undefined;
+  onCanceled: (gameId: string) => void;
   children:
     | ((
         renderer: TableRenderer,
@@ -298,7 +299,9 @@ export function OpeningTable({
     | null;
 }) {
   const lineup = useTableLineup();
-  const [arrival] = useState(opening);
+  const [arrival, setArrival] = useState(opening);
+  // Pin the first real roll for this game, even if admission follows immediately.
+  if (arrival.preparing && !opening.preparing) setArrival(opening);
   const [viewerIndex, setViewerIndex] = useState(() =>
     openingViewerIndex(arrival, viewerSeatId,
       lineup?.seats.findIndex(player => player.accountId === lineup.viewer) ?? -1),
@@ -322,7 +325,7 @@ export function OpeningTable({
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
   const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
-  const load = useOpeningLoad(opening, !children, motion && !spikeFastMode);
+  const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
   const { setLoaded, released: showTable } = load;
   const { host, renderer } = useTableRenderer({}, onFailure, {
     onLoadProgress: load.setFraction,
@@ -438,8 +441,6 @@ export function OpeningTable({
     if (!scene || !renderer || clearing.current) return;
     let disposed = false;
     try {
-      if (!seats.length) throw new Error("Invalid opening rolls");
-      if (roll) scene.setOpeningRoll(seats);
       void renderer
         .load(request)
         .then((result) => {
@@ -457,15 +458,19 @@ export function OpeningTable({
       disposed = true;
       scene.setOpeningRoll(null);
     };
-  }, [scene, renderer, request, onFailure, seats, roll, setLoaded]);
+  }, [scene, renderer, request, onFailure, setLoaded]);
   useLayoutEffect(() => {
-    if (!showTable || !scene || clearing.current) return;
+    if (!showTable || arrival.preparing || !scene || clearing.current) return;
+    if (!seats.length) {
+      onFailure(new Error("Invalid opening rolls"));
+      return;
+    }
     if (!roll) {
       setSettled(true);
       return;
     }
     scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
-  }, [showTable, scene, seats, roll, interactive, request]);
+  }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure]);
   useEffect(() => {
     if (!settled || !roll) return;
     const timer = window.setTimeout(
@@ -494,6 +499,7 @@ export function OpeningTable({
         viewerSeatId={localSeat ?? opening.seats[viewerIndex]?.seatId}
         viewerProgress={load.progress}
         seatLoadProgress={load.status?.progress}
+        {...(load.retrying ? { subtitle: "Reconnecting…" } : {})}
       />
       {live && renderer ? (
         <div className={arrived ? s.liveTable : s.concealHud}>

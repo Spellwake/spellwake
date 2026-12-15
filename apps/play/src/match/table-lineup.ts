@@ -92,6 +92,7 @@ export function useTableOpening(source: MatchSource) {
       : null;
   const launch = lineup?.arriving && lineup.matchId === matchId ? lineup : null;
   const carried = launch?.roll?.gameId === gameId ? launch?.roll : undefined;
+  const cached = same?.opening ?? carried;
   const opening =
     reserved?.opening ??
     (same?.admitted
@@ -102,12 +103,13 @@ export function useTableOpening(source: MatchSource) {
           ? launch
             ? lobbyOpening(game.opening, launch.seats)
             : game.opening
-          : (same?.opening ?? carried));
+          : game && cached?.preparing ? undefined : cached);
   useEffect(() => {
     if (!gameId || !matchId || same?.admitted || (!game && !reserved)) return;
     if (
       game ||
       !same ||
+      (same.opening?.preparing && reserved && !reserved.opening.preparing) ||
       (reserved?.opening.firstSeatId && !same.opening?.firstSeatId)
     ) {
       setEntry({

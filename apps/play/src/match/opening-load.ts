@@ -30,4 +30,3 @@ export function sharedOpeningReady(
 }
 
 export const readyMotionMs = 425;
-export const peerWaitMs = 5000;

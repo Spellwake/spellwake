@@ -73,7 +73,11 @@ type ActiveGameTarget = {
   contextId: string;
 };
 
-type MatchLookup = ActiveGameTarget | { matchId: string; reserved: string } | null;
+type MatchLookup =
+  | ActiveGameTarget
+  | { matchId: string; reserved: string }
+  | { matchId: string; canceled: true }
+  | null;
 
 function isUuid(value: string | null | undefined): value is string {
   return typeof value === "string" && identifierSchema.safeParse(value).success;
@@ -126,7 +130,7 @@ export function useConnectedMatch(
     enabled: !!owner && !!services && !directTarget && isUuid(params.roomId),
     refetchInterval: (query) => {
       const data = query.state.data;
-      if (data?.state === "admitted" && data.game?.contextId) return false;
+      if (data?.state === "admitted" && (data.game?.contextId || data.game?.state === "canceled")) return false;
       return 1500;
     },
     queryFn: async ({ signal }): Promise<RoomGameHandoff | null> => {
@@ -185,6 +189,13 @@ export function useConnectedMatch(
       const games = Array.isArray(gamesRes.data["items"])
         ? (gamesRes.data["items"] as Array<Record<string, unknown>>)
         : [];
+      const only = games.length === 1 ? games[0] : undefined;
+      if (only?.["state"] === "canceled" && typeof only["id"] === "string") {
+        // Other no-contests can also cancel a reservation. Confirm the
+        // cause before showing a loading timeout on a late reconnect.
+        const load = await services.openingLoad?.(only["id"], 0, signal);
+        if (load?.canceled) return { matchId, canceled: true };
+      }
       // No playable context exists while a participant is choosing a starter.
       const reserved = games.find((row) => row["state"] === "reserved");
       if (reserved && typeof reserved["id"] === "string" &&
@@ -1318,9 +1329,13 @@ export function useConnectedMatch(
     [owner, services, target, snapshot, commandPending, receiveSnapshot, autoTap, readResult],
   );
 
+  const canceled = !target && (
+    (roomHandoff.data?.state === "admitted" && roomHandoff.data.game?.state === "canceled") ||
+    (latestMatch.data && "canceled" in latestMatch.data)
+  );
   // Between games the previous table stays mounted behind the result while
   // sideboarding. The next reservation has its own chooser and query key.
-  const reservedGameId = target
+  const reservedGameId = canceled ? undefined : target
     ? standing?.next.kind === "reserved" ? standing.next.gameId : undefined
     : roomHandoff.data?.state === "admitted"
       ? roomHandoff.data.game?.id
@@ -1329,7 +1344,7 @@ export function useConnectedMatch(
         : undefined;
   const activeSessionQuery = useQuery<ActiveSessionResponse | null>({
     queryKey: ["match-active-session", owner?.accountId, sessionMatch, reservedGameId ?? target?.gameId],
-    enabled: !!owner && !!services && (!!sessionMatch || !!directTarget),
+    enabled: !canceled && !!owner && !!services && (!!sessionMatch || !!directTarget),
     refetchInterval: reservedGameId ? 1500 : false,
     staleTime: reservedGameId ? 0 : 30_000,
     queryFn: async ({ signal }) => {
@@ -1367,6 +1382,8 @@ export function useConnectedMatch(
   if (state.status !== "ready") return { status: "unavailable" };
   if (state.session.state === "needs_registration")
     return { status: "unregistered" };
+
+  if (canceled) return { status: "canceled", onLeave };
 
   const sessionMatchData = activeSessionQuery.data?.activeMatch;
   // Direct game/context links can omit the match ID. Only reuse a session
