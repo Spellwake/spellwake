@@ -550,7 +550,7 @@ function TermsAndConditions(): ReactElement {
 }
 
 const SECTION_PATH: Record<PolicySection, string> = {
-  agreement: "/policy",
+  agreement: "/agreement",
   privacy: "/privacy",
   terms: "/terms",
 };
@@ -891,7 +891,7 @@ export function PolicyCommitmentDialog({
 }
 
 /**
- * Public standalone Policy & Terms route (`/privacy`, `/terms`, `/policy`).
+ * Public standalone Policy & Terms route (`/agreement`, `/privacy`, `/terms`, `/policy`).
  * Shares the exact same single-source policy content as `PolicyCommitmentDialog`.
  */
 export function PolicyPage({
