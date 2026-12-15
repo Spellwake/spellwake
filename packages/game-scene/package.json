@@ -7,6 +7,7 @@
                     ".":  "./src/index.ts",
                     "./card-back-prints":  "./src/card-back-prints.ts",
                     "./patreon-prints":  "./src/patreon-prints.ts",
+                    "./premium-prints":  "./src/premium-prints.ts",
                     "./midnight-prints":  "./src/midnight-prints.ts",
                     "./graphics":  "./src/graphics.ts",
                     "./room-manifest":  "./src/room-manifest.ts",

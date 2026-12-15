@@ -104,11 +104,8 @@ export const appAssets = [
   "cosmetics/sleeves/clear.webp",
   ...(
     [
-      "ruby_mirror_gloss",
       "emerald_dual_matte",
-      "gunmetal_brass",
       "prismatic_holo",
-      "gilded_foil_obsidian",
     ] as const
   ).flatMap(
     (id) =>
