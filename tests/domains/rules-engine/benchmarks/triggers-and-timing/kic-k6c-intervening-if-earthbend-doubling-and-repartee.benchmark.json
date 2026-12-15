@@ -1,0 +1,1402 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k6c-intervening-if-earthbend-doubling-and-repartee",
+  "title": "Triggers & Timing: Barrensteppe Siege Intervening-If vs Mobilize and Davros Trailing-If, Earthbend Delayed Trigger Surviving Layer 6 Dress Down, Maskwood Nexus Expanding Twinflame Travelers Doubling, Chaos Lord Upkeep Trailing-If Control Transfer, and Killian's Confidence Repartee Cast & Graveyard Recursion",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6m",
+        "summary": "An ability whose text specifies returning the card from a graveyard to its owner's hand functions only while that card is in the graveyard."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature controlled continuously by the active player since the beginning of their most recent turn is not affected by summoning sickness and may attack."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "Triggered abilities that trigger when a spell is cast (such as Repartee) are placed on the stack above that spell and resolve before it."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Static abilities that cause triggered abilities of permanents with a given subtype (such as another Elemental you control) to trigger an additional time check the permanent's current subtypes including Layer 4 continuous effects."
+      },
+      {
+        "rule": "603.4",
+        "summary": "A triggered ability with an intervening 'if' clause does not trigger at all unless its condition is true at the moment the trigger event occurs."
+      },
+      {
+        "rule": "603.7",
+        "summary": "A delayed triggered ability created by a resolving spell or ability (such as Earthbend's return trigger) exists independently of the permanent it watches and is not removed when that permanent loses all abilities."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "A triggered ability with a trailing 'if' condition (not an intervening-if clause) always triggers and checks its condition only as it resolves."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects such as Maskwood Nexus granting all creature types (including Elemental) to creatures you control."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-removing effects such as Dress Down, which strip abilities on permanents without affecting independent CR 603.7 delayed triggers."
+      },
+      {
+        "rule": "701.66a",
+        "summary": "To earthbend N, target land you control becomes a 0/0 creature with haste that's still a land, gets N +1/+1 counters, and creates an independent delayed trigger returning it tapped if it dies or is exiled."
+      },
+      {
+        "rule": "702.181a",
+        "summary": "Mobilize N creates N tapped and attacking 1/1 red Warrior tokens and sets a delayed triggered ability to sacrifice them at the beginning of the next end step."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (p7KHm59wyUM-01, kjdzbmTY9mA-02, Ewy69tFSL-4-01, knZfm7g9P7U-01, 9C8_gwRB0mc-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Barrensteppe Siege's Mardu CR 603.4 intervening-if failing to see Mobilize end-step sacrifices contrasted against Davros's CR 608.2h trailing-if, Earthbending Lesson's CR 603.7 delayed return trigger firing even after Dress Down removes all abilities from the animated land, Maskwood Nexus granting Elemental in Layer 4 to expand Twinflame Travelers' CR 603.2d trigger doubling to non-Elemental creatures, Chaos Lord's upkeep trailing-if control transfer and Turn 6 non-summoning-sick attack, and Killian's Confidence triggering Repartee on cast, returning via CR 113.6m graveyard trigger on combat damage, and re-triggering Repartee."
+  },
+  "required_capabilities": [
+    "triggers.intervening-if-vs-mobilize-and-davros-trailing-if-603-4",
+    "triggers.earthbend-delayed-trigger-survives-dress-down-603-7",
+    "triggers.maskwood-nexus-expands-twinflame-travelers-603-2d",
+    "triggers.chaos-lord-upkeep-trailing-if-control-transfer-608-2h",
+    "triggers.repartee-cast-and-graveyard-combat-recursion-113-6m"
+  ],
+  "cards": {
+    "barrensteppe_siege": {
+      "name": "Barrensteppe Siege",
+      "oracle_id": "228d3307-69a9-45ce-a610-77754ed50877",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose Abzan or Mardu.\n• Abzan — At the beginning of your end step, put a +1/+1 counter on each creature you control.\n• Mardu — At the beginning of your end step, if a creature died under your control this turn, each opponent sacrifices a creature of their choice."
+    },
+    "voice_of_victory": {
+      "name": "Voice of Victory",
+      "oracle_id": "b12cbda1-ac09-49eb-96b3-a4df27bc37ea",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Bard",
+      "oracle_text": "Mobilize 2 (Whenever this creature attacks, create two tapped and attacking 1/1 red Warrior creature tokens. Sacrifice them at the beginning of the next end step.)\nYour opponents can't cast spells during your turn.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "davros": {
+      "name": "Davros, Dalek Creator",
+      "oracle_id": "25c0bbc8-b0c3-4166-967f-e8b096487a6c",
+      "mana_cost": "{1}{U}{B}{R}",
+      "type_line": "Legendary Artifact Creature — Alien Scientist",
+      "oracle_text": "Menace\nAt the beginning of your end step, create a 3/3 black Dalek artifact creature token with menace if an opponent lost 3 or more life this turn. Then each opponent who lost 3 or more life this turn faces a villainous choice — You draw a card, or that player discards a card.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "earthbending_lesson": {
+      "name": "Earthbending Lesson",
+      "oracle_id": "5e113f0f-4469-4276-82e1-0a804f3de444",
+      "mana_cost": "{3}{G}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Earthbend 4. (Target land you control becomes a 0/0 creature with haste that's still a land. Put four +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)"
+    },
+    "dress_down": {
+      "name": "Dress Down",
+      "oracle_id": "c1cbbda0-e02b-4b9c-8669-ea87ca629520",
+      "mana_cost": "{1}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "twinflame_travelers": {
+      "name": "Twinflame Travelers",
+      "oracle_id": "341cf69a-246c-4eb5-910c-18c13a4c3dce",
+      "mana_cost": "{2}{U}{R}",
+      "type_line": "Creature — Elemental Sorcerer",
+      "oracle_text": "Flying\nIf a triggered ability of another Elemental you control triggers, it triggers an additional time.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "maskwood_nexus": {
+      "name": "Maskwood Nexus",
+      "oracle_id": "9b2cdbed-c733-409b-b0e4-2c8960c25111",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "Creatures you control are every creature type. The same is true for creature spells you control and creature cards you own that aren't on the battlefield.\n{3}, {T}: Create a 2/2 blue Shapeshifter creature token with changeling. (It is every creature type.)"
+    },
+    "elvish_visionary": {
+      "name": "Elvish Visionary",
+      "oracle_id": "c6a3a882-a127-4590-93d7-679ef4313efe",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "When this creature enters, draw a card.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ichor_wellspring": {
+      "name": "Ichor Wellspring",
+      "oracle_id": "5b5ef43b-13fd-4461-8d2d-18be65e9a790",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "When this artifact enters or is put into a graveyard from the battlefield, draw a card."
+    },
+    "chaos_lord": {
+      "name": "Chaos Lord",
+      "oracle_id": "16d0aea2-4ca4-4a9d-8674-2863e085f514",
+      "mana_cost": "{4}{R}{R}{R}",
+      "type_line": "Creature — Human",
+      "oracle_text": "First strike\nAt the beginning of your upkeep, target opponent gains control of this creature if the number of permanents is even.\nThis creature can attack as though it had haste unless it entered this turn.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "killians_confidence": {
+      "name": "Killian's Confidence",
+      "oracle_id": "c17f0e65-e5a3-4113-b782-0b192ab52046",
+      "mana_cost": "{W}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature gets +1/+1 until end of turn. Draw a card.\nWhenever one or more creatures you control deal combat damage to a player, you may pay {W/B}. If you do, return this card from your graveyard to your hand."
+    },
+    "lecturing_scornmage": {
+      "name": "Lecturing Scornmage",
+      "oracle_id": "29c23fd7-0ac4-46af-8ecd-92b726575252",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Human Warlock",
+      "oracle_text": "Repartee — Whenever you cast an instant or sorcery spell that targets a creature, put a +1/+1 counter on this creature.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "barrensteppe-siege-mardu-intervening-if-misses-mobilize-while-davros-resolves",
+      "name": "Barrensteppe Siege (Mardu) intervening-if misses Mobilize end-step sacrifices (CR 603.4), while Davros trailing-if triggers and checks on resolution (CR 608.2h)",
+      "summary": "Player A controls Barrensteppe Siege (Mardu mode chosen), Voice of Victory (Mobilize 2), and Davros, Dalek Creator. Voice of Victory attacks, creating two tapped and attacking 1/1 Warrior tokens; Player B blocks Voice of Victory with Grizzly Bears so 0 creatures die and Player B takes only 2 combat damage (20 -> 18). At the beginning of Player A's end step, Barrensteppe Siege's Mardu intervening-if ('if a creature died under your control this turn') is FALSE under CR 603.4 and does not trigger—even though Mobilize's delayed trigger sacrifices the two Warriors during the end step! By contrast, Davros has a trailing 'if' clause (CR 608.2h), so Davros triggers despite only 2 life lost; casting Shock in response brings Player B to 4 life lost (18 -> 16), and Davros resolves to create a 3/3 Dalek token while Player B keeps Grizzly Bears.",
+      "rules": [
+        "603.4",
+        "608.2h",
+        "702.181a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "BEGIN_COMBAT",
+        "objects": [
+          {
+            "alias": "a_siege",
+            "card": "barrensteppe_siege",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_voice",
+            "card": "voice_of_victory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_davros",
+            "card": "davros",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_hand_island",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers with Barrensteppe Siege set to Mardu mode."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "a_voice",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with Voice of Victory (1/3), triggering Mobilize 2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mobilize 2 resolves, creating two tapped and attacking 1/1 red Warrior tokens with a delayed end-step sacrifice trigger."
+          },
+          "checkpoint": {
+            "id": "mobilize-created-two-warriors",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Warrior",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "b_bears",
+            "target": "a_voice",
+            "description": "Player B blocks Voice of Victory (1/3) with Grizzly Bears (2/2), leaving both 1/1 Warriors unblocked."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage resolves: Voice (1/3) and Bears (2/2) both survive (0 deaths), and the two Warriors deal 2 damage to Player B (20 -> 18)."
+          },
+          "checkpoint": {
+            "id": "combat-two-damage-zero-deaths",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_voice",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to End Step: 0 creatures have died so Barrensteppe Siege (Mardu) does NOT trigger (CR 603.4); Mobilize's delayed sacrifice and Davros's trailing-if trigger both go on the stack."
+          },
+          "checkpoint": {
+            "id": "siege-did-not-trigger-but-davros-did",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "a_siege"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "a_davros",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_davros"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain",
+            "ability": "add-red",
+            "description": "In the End Step, Player A taps a_mountain for {R}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_shock",
+            "target": "B",
+            "description": "In the End Step with Davros's trigger on the stack, Player A casts Shock targeting Player B (bringing life lost this turn from 2 to 4)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock deals 2 to Player B (18 -> 16), Mobilize sacrifices the two Warriors (too late for Barrensteppe Siege), and Davros checks 4 >= 3 life lost on resolution (CR 608.2h), creating a 3/3 Dalek token (Player B discards b_hand_island for villainous choice)."
+          },
+          "checkpoint": {
+            "id": "davros-creates-dalek-while-siege-never-forced-sacrifice",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Warrior",
+                "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Dalek",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "a_siege"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "intervening-if-vs-trailing-if-end-step-timing",
+          "rules": [
+            "603.4",
+            "608.2h",
+            "702.181a"
+          ],
+          "description": "Barrensteppe Siege's Mardu intervening-if requires a creature to have died before the end step begins and cannot be enabled by Mobilize sacrifices, whereas Davros's trailing-if always triggers and evaluates total life loss on resolution."
+        }
+      ]
+    },
+    {
+      "id": "earthbend-delayed-trigger-survives-dress-down-ability-loss-603-7",
+      "name": "Removing an earthbent land's abilities with Dress Down before destroying it still fires Earthbend's independent delayed return trigger (CR 603.7, 701.66a)",
+      "summary": "Player A casts Earthbending Lesson on a Forest, animating it into a 4/4 Land Creature with haste and creating an independent CR 603.7 delayed triggered ability ('When it dies or is exiled, return it to the battlefield tapped'). Player B then casts Dress Down (removing all creature abilities in Layer 6, CR 613.1f) and destroys the ability-less 4/4 Forest with Murder. Because Earthbend's delayed trigger is NOT an ability on the Forest, it still triggers and returns the Forest to the battlefield tapped as a fresh noncreature land with 0 counters.",
+      "rules": [
+        "603.7",
+        "613.1f",
+        "701.66a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_earthbend",
+            "card": "earthbending_lesson",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_dress_down",
+            "card": "dress_down",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_earthbend",
+            "target": "a_forest",
+            "description": "Player A casts Earthbending Lesson targeting a_forest paying {3}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Earthbending Lesson resolves: a_forest becomes a 0/0 Land Creature with haste and four +1/+1 counters (4/4), and an independent CR 603.7 delayed return trigger is created."
+          },
+          "checkpoint": {
+            "id": "forest-earthbent-4-4-with-haste",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "a_forest",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "a_forest",
+                "abilities": [
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_dress_down",
+            "description": "Player B casts Dress Down ({1}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dress Down resolves and draws b_lib_1; in Layer 6, a_forest loses Haste and all other abilities on the permanent."
+          },
+          "checkpoint": {
+            "id": "forest-stripped-of-all-abilities-by-dress-down",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "a_forest",
+                "abilities": [
+                  "Haste"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "a_forest",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_murder",
+            "target": "a_forest",
+            "description": "Player B casts Murder targeting the ability-less 4/4 a_forest."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys a_forest; Earthbend's independent CR 603.7 delayed trigger still fires and returns a_forest to the battlefield tapped as a fresh noncreature Forest with 0 counters."
+          },
+          "checkpoint": {
+            "id": "earthbent-forest-returns-tapped-despite-dress-down",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_forest",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_forest",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "a_forest",
+                "contains": [
+                  "Land"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "a_forest",
+                "counters": {
+                  "+1/+1": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "earthbend-delayed-trigger-independent-of-permanent-abilities",
+          "rules": [
+            "603.7",
+            "613.1f",
+            "701.66a"
+          ],
+          "description": "Because Earthbend creates a CR 603.7 delayed triggered ability rather than granting an ability to the land, Layer 6 ability removal such as Dress Down cannot prevent the land from returning tapped when destroyed."
+        }
+      ]
+    },
+    {
+      "id": "maskwood-nexus-expands-twinflame-travelers-doubling-to-non-elementals",
+      "name": "Maskwood Nexus grants Elemental in Layer 4 so Twinflame Travelers doubles non-Elemental creature triggers (CR 613.1d, 603.2d) without doubling noncreature artifacts",
+      "summary": "Player A controls Twinflame Travelers ('If a triggered ability of another Elemental you control triggers, it triggers an additional time') and Maskwood Nexus ('Creatures you control are every creature type'). Casting Elvish Visionary (printed Elf Shaman) causes it to enter as an Elemental in Layer 4 (CR 613.1d), so Twinflame Travelers doubles its ETB draw trigger under CR 603.2d (drawing 2 cards). By contrast, casting noncreature artifact Ichor Wellspring does not receive Elemental from Maskwood Nexus, so its ETB draws only 1 card (3 total).",
+      "rules": [
+        "603.2d",
+        "613.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_twinflame",
+            "card": "twinflame_travelers",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_maskwood",
+            "card": "maskwood_nexus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_visionary",
+            "card": "elvish_visionary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_wellspring",
+            "card": "ichor_wellspring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_visionary",
+            "description": "Player A casts Elvish Visionary ({1}{G}); Maskwood Nexus makes it an Elemental in Layer 4."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Elvish Visionary enters as an Elemental; Twinflame Travelers doubles its ETB draw trigger to 2 instances on the stack (CR 603.2d)."
+          },
+          "checkpoint": {
+            "id": "visionary-is-elemental-and-triggers-twice",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "a_visionary",
+                "contains": [
+                  "Elf",
+                  "Shaman",
+                  "Elemental"
+                ]
+              },
+              {
+                "kind": "trigger-count",
+                "source": "a_visionary",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Elvish Visionary ETB triggers resolve, drawing a_lib_1 and a_lib_2 (2 cards drawn)."
+          },
+          "checkpoint": {
+            "id": "visionary-drew-two-cards",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_wellspring",
+            "description": "Player A casts noncreature artifact Ichor Wellspring ({2}), which is NOT affected by Maskwood Nexus."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ichor Wellspring enters as a non-Elemental artifact and triggers only once (drawing a_lib_3 -> 3 total)."
+          },
+          "checkpoint": {
+            "id": "noncreature-artifact-not-doubled",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "a_wellspring",
+                "count": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer4-maskwood-nexus-enables-elemental-trigger-doubling",
+          "rules": [
+            "603.2d",
+            "613.1d"
+          ],
+          "description": "Maskwood Nexus grants Elemental in Layer 4 to all creatures you control, causing Twinflame Travelers to double non-Elemental creature triggers while leaving noncreature permanent triggers undoubled."
+        }
+      ]
+    },
+    {
+      "id": "chaos-lord-upkeep-control-transfer-and-next-turn-control-check",
+      "name": "Chaos Lord transfers control during Player A's upkeep when permanents are even so Player B starts Turn 6 already controlling it and keeps it when permanents become odd (CR 608.2h, 302.6)",
+      "summary": "At the beginning of Player A's Turn 5 upkeep with 2 permanents on the battlefield (Chaos Lord + Mountain, even), Chaos Lord's upkeep trigger resolves and gives control of Chaos Lord to Player B. Player A plays a Forest in Turn 5 Precombat Main (making total permanents 3, odd). Because Player B gained control during Player A's turn, Player B begins Turn 6 already controlling Chaos Lord continuously (no summoning sickness under CR 302.6). On Player B's Turn 6 upkeep, Chaos Lord's trailing-if trigger (CR 608.2h) still triggers, checks 3 permanents (odd), does not transfer control, and Player B attacks Player A for 7 combat damage.",
+      "rules": [
+        "302.6",
+        "608.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "chaos_lord",
+            "card": "chaos_lord",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Chaos Lord's Turn 5 upkeep trigger resolves with 2 permanents on the battlefield (even), transferring control of Chaos Lord to Player B."
+          },
+          "checkpoint": {
+            "id": "chaos-lord-passed-to-b-in-a-upkeep",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "chaos_lord",
+                "controller": "B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 5 Precombat Main Phase (Player A draws a_lib_1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "a_forest",
+            "description": "Player A plays Forest, bringing total permanents on the battlefield from 2 (even) to 3 (odd)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player B's Turn 6 Upkeep; Player B already started Turn 6 controlling Chaos Lord (CR 302.6), and Chaos Lord's upkeep trigger goes on the stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "A",
+            "description": "Chaos Lord's Turn 6 upkeep trigger checks total permanents = 3 (odd) on resolution (CR 608.2h), so control does not transfer and Player B keeps Chaos Lord."
+          },
+          "checkpoint": {
+            "id": "b-keeps-chaos-lord-on-odd-permanent-count",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "chaos_lord",
+                "controller": "B"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player B's Turn 6 Declare Attackers."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "chaos_lord",
+            "targets": [
+              "A"
+            ],
+            "description": "Player B legally attacks Player A with Chaos Lord (7/7)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked Chaos Lord deals 7 combat damage to Player A (20 -> 13)."
+          },
+          "checkpoint": {
+            "id": "chaos-lord-deals-7-under-b-control",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 13
+              },
+              {
+                "kind": "object-controller",
+                "object": "chaos_lord",
+                "controller": "B"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chaos-lord-upkeep-pass-gives-next-turn-control",
+          "rules": [
+            "302.6",
+            "608.2h"
+          ],
+          "description": "Passing Chaos Lord during Player A's upkeep leaves Player B already controlling it when Turn 6 begins, and its trailing-if upkeep trigger checks permanent parity on resolution."
+        }
+      ]
+    },
+    {
+      "id": "killians-confidence-repartee-cast-and-graveyard-recursion-loop",
+      "name": "Killian's Confidence triggers Repartee on cast (CR 601.2i), recurs from graveyard via combat damage (CR 113.6m), and re-triggers Repartee in Postcombat Main",
+      "summary": "Player A casts Killian's Confidence targeting Lecturing Scornmage (1/1 with Repartee). Repartee triggers on cast (CR 601.2i), resolving first to put a +1/+1 counter on Lecturing Scornmage (2/2), then Killian's Confidence grants +1/+1 until end of turn (3/3), draws a card, and goes to Player A's graveyard. When 3/3 Lecturing Scornmage deals combat damage to Player B (20 -> 17), Killian's Confidence's CR 113.6m graveyard trigger fires; Player A pays {W/B} to return Killian's Confidence to hand and casts it a second time in Postcombat Main Phase, triggering Repartee for a second +1/+1 counter (5/5 until end of turn) and drawing a second card.",
+      "rules": [
+        "113.6m",
+        "601.2i"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_scornmage",
+            "card": "lecturing_scornmage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_confidence",
+            "card": "killians_confidence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_plains_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_plains_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_confidence",
+            "target": "a_scornmage",
+            "description": "Player A casts Killian's Confidence ({W}{B}) targeting Lecturing Scornmage; Repartee triggers on cast (CR 601.2i)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Repartee puts a +1/+1 counter on Lecturing Scornmage (2/2), then Killian's Confidence grants +1/+1 until EOT (3/3), draws a_lib_1, and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "first-cast-repartee-and-pump",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "a_scornmage",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-counters",
+                "object": "a_scornmage",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_confidence",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "a_scornmage",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with 3/3 Lecturing Scornmage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked Lecturing Scornmage deals 3 combat damage to Player B (20 -> 17), triggering Killian's Confidence from Player A's graveyard (CR 113.6m)."
+          },
+          "checkpoint": {
+            "id": "combat-damage-triggers-graveyard-confidence",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "trigger-count",
+                "source": "a_confidence",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_plains_1",
+            "ability": "add-white",
+            "description": "Player A taps a_plains_1 for {W} to pay Killian's Confidence's {W/B} recursion cost."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Killian's Confidence's graveyard trigger resolves; Player A pays {W} for {W/B} and returns Killian's Confidence from graveyard to hand."
+          },
+          "checkpoint": {
+            "id": "confidence-returned-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_confidence",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Postcombat Main Phase."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_plains_2",
+            "ability": "add-white",
+            "description": "Player A taps a_plains_2 for {W}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_swamp_1",
+            "ability": "add-black",
+            "description": "Player A taps a_swamp_1 for {B}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_confidence",
+            "target": "a_scornmage",
+            "description": "Player A casts Killian's Confidence a second time targeting Lecturing Scornmage, triggering Repartee again."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Repartee adds a second +1/+1 counter and Killian's Confidence grants another +1/+1 until EOT (5/5 total) and draws a_lib_2."
+          },
+          "checkpoint": {
+            "id": "second-cast-repartee-triggers-again",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "a_scornmage",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "a_scornmage",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "killians-confidence-repartee-and-graveyard-trigger",
+          "rules": [
+            "113.6m",
+            "601.2i"
+          ],
+          "description": "Killian's Confidence triggers Repartee on cast (CR 601.2i) and its CR 113.6m graveyard trigger fires when a creature deals combat damage to return it to hand for repeated targeting."
+        }
+      ]
+    }
+  ]
+}

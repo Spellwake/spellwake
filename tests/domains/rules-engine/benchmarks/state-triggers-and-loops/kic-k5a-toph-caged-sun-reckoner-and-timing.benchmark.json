@@ -1,0 +1,985 @@
+{
+  "schema_version": 1,
+  "id": "state-triggers-and-loops/kic-k5a-toph-caged-sun-reckoner-and-timing",
+  "title": "Toph + Caged Sun Triggered Mana-Ability Draw Loop, Boros Reckoner Optional Self-Lethal Exit vs Lazotep Plating, Final Fortune Delayed Trigger vs Hydra ETB Replacement, and Tree of Perdition + Overkill Failed Exchange",
+  "category": "state-triggers-and-loops",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "104.4b",
+        "summary": "If a game enters a loop of mandatory actions repeating with no way to stop, the game is a draw; loops containing an optional action do not result in a draw."
+      },
+      {
+        "rule": "603.7a",
+        "summary": "A resolving spell or ability may create a delayed triggered ability that uses the stack when its trigger condition is met later."
+      },
+      {
+        "rule": "603.7b",
+        "summary": "A one-shot delayed triggered ability triggers only once, even if it is countered on the stack."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability is a mana ability if it does not require a target, triggers from the activation or resolution of an activated mana ability or from mana being added to a player's mana pool, and could add mana when it resolves."
+      },
+      {
+        "rule": "605.4a",
+        "summary": "A triggered mana ability does not go on the stack and resolves immediately after the mana ability that triggered it, without granting priority."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing continuous effects such as Toph, the First Metalbender making nontoken artifacts lands in addition to their other types."
+      },
+      {
+        "rule": "614.1c",
+        "summary": "Effects that read 'enters with' are static replacement effects that modify how a permanent enters without using the stack."
+      },
+      {
+        "rule": "701.6a",
+        "summary": "Countering a triggered ability removes it from the stack so none of its effects occur."
+      },
+      {
+        "rule": "701.12a",
+        "summary": "If an effect instructs an exchange and the entire exchange cannot be completed (such as when one participating permanent has left the battlefield), no part of the exchange occurs."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "Hexproof prevents spells and abilities opponents control from targeting the protected player or permanent, without restricting the controller's own spells or abilities."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "732.2a",
+        "summary": "When a loop contains an optional choice, the player controlling that choice must choose a finite number of iterations and then make a different choice to end the loop."
+      },
+      {
+        "rule": "732.4",
+        "summary": "Only a loop consisting solely of mandatory actions results in a draw."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (ABFjxQ7yD0Y-01, QUOiwj191_8-01, H5fycIWNK2M-01, BajAuulUC1M-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Toph, the First Metalbender making Caged Sun and Moss Diamond lands to cause an uninterruptible triggered mana-ability draw loop under CR 605.1b / 605.4a / 104.4b / 732.4, Boros Reckoner + Gratuitous Violence + Blacksmith's Skill vs Lazotep Plating requiring finite self-hits then a self-lethal exit rather than drawing under CR 732.2a / 732.4, Final Fortune's stack-based delayed trigger countered by Stifle contrasted with Mistcutter Hydra's un-Stifleable CR 614.1c ETB replacement effect, and Tree of Perdition killed by Overkill failing its entire CR 701.12a exchange instead of using last known information."
+  },
+  "required_capabilities": [
+    "mana-abilities.toph-caged-sun-land-artifact-self-loop-605-4a",
+    "loops.boros-reckoner-self-lethal-optional-exit-732-2a",
+    "triggers.delayed-trigger-stifle-vs-etb-replacement-603-7b",
+    "exchange.missing-participant-cancels-entire-exchange-701-12a"
+  ],
+  "cards": {
+    "toph": {
+      "name": "Toph, the First Metalbender",
+      "oracle_id": "fbfef028-b10c-4ade-9503-d9af5b0c211b",
+      "mana_cost": "{1}{R}{G}{W}",
+      "type_line": "Legendary Creature — Human Warrior Ally",
+      "oracle_text": "Nontoken artifacts you control are lands in addition to their other types. (They don't gain the ability to {T} for mana.)\nAt the beginning of your end step, earthbend 2. (Target land you control becomes a 0/0 creature with haste that's still a land. Put two +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "caged_sun": {
+      "name": "Caged Sun",
+      "oracle_id": "09b895ff-e729-48d1-bfc1-ea5fd7adda6a",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "As this artifact enters, choose a color.\nCreatures you control of the chosen color get +1/+1.\nWhenever a land's ability causes you to add one or more mana of the chosen color, add an additional one mana of that color."
+    },
+    "moss_diamond": {
+      "name": "Moss Diamond",
+      "oracle_id": "02500f21-6e15-423e-93ff-891e09fe9904",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "This artifact enters tapped.\n{T}: Add {G}."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "boros_reckoner": {
+      "name": "Boros Reckoner",
+      "oracle_id": "5f079a75-899e-467d-b443-3b87ce2fb548",
+      "mana_cost": "{R/W}{R/W}{R/W}",
+      "type_line": "Creature — Minotaur Wizard",
+      "oracle_text": "Whenever this creature is dealt damage, it deals that much damage to any target.\n{R/W}: This creature gains first strike until end of turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "gratuitous_violence": {
+      "name": "Gratuitous Violence",
+      "oracle_id": "7c340a39-4ee0-4ba1-bb66-6674f8020fda",
+      "mana_cost": "{2}{R}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a creature you control would deal damage to a permanent or player, it deals double that damage instead."
+    },
+    "blacksmiths_skill": {
+      "name": "Blacksmith's Skill",
+      "oracle_id": "5c5b308c-07d5-422a-8b45-b8b19cb967ca",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target permanent gains hexproof and indestructible until end of turn. If it's an artifact creature, it gets +2/+2 until end of turn."
+    },
+    "lazotep_plating": {
+      "name": "Lazotep Plating",
+      "oracle_id": "ba0082fb-2d4c-489e-8140-93a6fa693fd0",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Amass Zombies 1. (Put a +1/+1 counter on an Army you control. It's also a Zombie. If you don't control an Army, create a 0/0 black Zombie Army creature token first.)\nYou and permanents you control gain hexproof until end of turn. (You and they can't be the targets of spells or abilities your opponents control.)"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "final_fortune": {
+      "name": "Final Fortune",
+      "oracle_id": "8d0adc5c-3fdd-4e22-b783-5651f8e57b65",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Take an extra turn after this one. At the beginning of that turn's end step, you lose the game."
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "mistcutter_hydra": {
+      "name": "Mistcutter Hydra",
+      "oracle_id": "30b5b764-478a-46fa-8f95-a1f515925a2d",
+      "mana_cost": "{X}{G}",
+      "type_line": "Creature — Hydra",
+      "oracle_text": "This spell can't be countered.\nHaste, protection from blue\nThis creature enters with X +1/+1 counters on it.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "tree_of_perdition": {
+      "name": "Tree of Perdition",
+      "oracle_id": "0cdece2a-0bdf-4e6d-9ddc-4a8d58b2ec29",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Plant",
+      "oracle_text": "Defender\n{T}: Exchange target opponent's life total with this creature's toughness.",
+      "power": "0",
+      "toughness": "13"
+    },
+    "overkill": {
+      "name": "Overkill",
+      "oracle_id": "571cb4b6-b4e5-40a2-a970-42c1ab65c8a9",
+      "mana_cost": "{2}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets -0/-9999 until end of turn."
+    }
+  },
+  "cases": [
+    {
+      "id": "toph-metalbender-caged-sun-mana-rock-self-trigger-draw-loop",
+      "name": "Toph, the First Metalbender makes Caged Sun and Moss Diamond lands, so tapping Moss Diamond for green starts an uninterruptible triggered mana-ability draw loop",
+      "summary": "Player A controls Toph, the First Metalbender, an untapped Moss Diamond, and a Mountain, and resolves Caged Sun choosing green. In Layer 4 (CR 613.1d), Toph turns both Caged Sun and Moss Diamond into Artifact Lands. Tapping Mountain for {R} does not match green and does not trigger Caged Sun. Tapping Moss Diamond (now a land) for {G} triggers Caged Sun's triggered mana ability (CR 605.1b), which resolves immediately (CR 605.4a) adding {G} from a land's ability and triggering itself infinitely without using the stack or granting priority, ending the game in a draw under CR 104.4b and 732.4.",
+      "rules": [
+        "104.4b",
+        "605.1b",
+        "605.4a",
+        "613.1d",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "toph",
+            "card": "toph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moss_diamond",
+            "card": "moss_diamond",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "mountain_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "caged_sun",
+            "card": "caged_sun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "caged_sun",
+            "description": "Player A casts Caged Sun paying {6}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_color": "green",
+            "description": "Caged Sun enters choosing green; Toph makes both Caged Sun and Moss Diamond Artifact Lands in Layer 4 (CR 613.1d)."
+          },
+          "checkpoint": {
+            "id": "toph-turns-caged-sun-and-moss-diamond-into-lands",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "caged_sun",
+                "contains": [
+                  "Artifact",
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "moss_diamond",
+                "contains": [
+                  "Artifact",
+                  "Land"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain_1",
+            "ability": "tap-add-red",
+            "description": "Player A taps Mountain for {R}; because red is not Caged Sun's chosen color (green), Caged Sun does not trigger."
+          },
+          "checkpoint": {
+            "id": "off-color-land-mana-does-not-trigger-loop",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1
+                }
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "moss_diamond",
+            "ability": "tap-add-green",
+            "description": "Player A taps Moss Diamond (a land via Toph) for {G}; Caged Sun's triggered mana ability resolves immediately (CR 605.1b, 605.4a) and self-triggers infinitely as a land's ability, forcing a draw under CR 104.4b and 732.4."
+          },
+          "checkpoint": {
+            "id": "caged-sun-self-trigger-loop-draws-game",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "moss_diamond",
+                "tapped": true
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "game-result",
+                "result": "draw",
+                "reason": "mandatory-infinite-loop"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "toph-land-caged-sun-self-loop-draws-without-stack",
+          "rules": [
+            "104.4b",
+            "605.1b",
+            "605.4a",
+            "613.1d",
+            "732.4"
+          ],
+          "description": "Making Caged Sun and a mana rock into lands via Toph causes every self-trigger on adding the chosen color to resolve immediately as a triggered mana ability, forcing a mandatory draw."
+        }
+      ]
+    },
+    {
+      "id": "boros-reckoner-gratuitous-violence-lazotep-plating-self-lethal-exit-no-draw",
+      "name": "Indestructible Boros Reckoner with Gratuitous Violence vs opponent's Lazotep Plating cannot draw the game because targeting oneself is an optional loop exit",
+      "summary": "Player A gives Boros Reckoner indestructible and hexproof with Blacksmith's Skill while controlling Gratuitous Violence, then hits Boros Reckoner with Shock (2 damage). With Reckoner's trigger on the stack targeting itself, Opponent B resolves Lazotep Plating, creating a 1/1 Zombie Army and giving Opponent B and B's permanents hexproof (CR 702.11b). Each self-hit doubles via Gratuitous Violence (2 -> 4 -> 8 -> 16), leaving only Boros Reckoner and Player A as legal targets. Under CR 732.2a and 732.4, because Player A has an optional choice to exit the loop by targeting themselves, the game does not draw; Player A must pick a finite iteration count and redirect the 16 damage (doubled to 32) to themselves (20 -> -12 life), losing to SBA 704.5a.",
+      "rules": [
+        "104.4b",
+        "614.1a",
+        "702.11b",
+        "704.5a",
+        "732.2a",
+        "732.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "reckoner",
+            "card": "boros_reckoner",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "violence",
+            "card": "gratuitous_violence",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "skill",
+            "card": "blacksmiths_skill",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "plating",
+            "card": "lazotep_plating",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "skill",
+            "target": "reckoner",
+            "description": "Player A casts Blacksmith's Skill ({W}) targeting Boros Reckoner."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blacksmith's Skill resolves, granting Boros Reckoner hexproof and indestructible until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shock",
+            "target": "reckoner",
+            "description": "Player A casts Shock ({R}) targeting Boros Reckoner."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "reckoner",
+            "description": "Shock deals 2 damage to indestructible Boros Reckoner; Reckoner triggers targeting itself."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority with Boros Reckoner's trigger on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "plating",
+            "description": "Player B responds with Lazotep Plating ({1}{U})."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Lazotep Plating amasses a 1/1 Zombie Army and grants Player B and Player B's permanents hexproof until end of turn, leaving only Boros Reckoner and Player A as legal targets."
+          },
+          "checkpoint": {
+            "id": "opponent-hexproof-leaves-only-reckoner-and-player-a",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Zombie Army",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "reckoner"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "reckoner",
+            "description": "Iteration 1: Reckoner deals 4 damage (2 doubled by Gratuitous Violence) to itself and triggers targeting itself."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "reckoner",
+            "description": "Iteration 2: Reckoner deals 8 damage (4 doubled) to itself and triggers targeting itself."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "A",
+            "description": "Iteration 3: Reckoner deals 16 damage (8 doubled) to itself; under CR 732.2a and 732.4, Player A must break the finite loop by targeting the legal exit (Player A)."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reckoner's trigger resolves targeting Player A, dealing 32 damage (16 doubled by Gratuitous Violence); Player A drops to -12 life and loses the game via SBA 704.5a instead of drawing."
+          },
+          "checkpoint": {
+            "id": "self-lethal-exit-ends-loop-with-player-b-win",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": -12
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "B-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "available-self-target-prevents-mandatory-draw",
+          "rules": [
+            "104.4b",
+            "702.11b",
+            "732.2a",
+            "732.4"
+          ],
+          "description": "Even when an opponent has hexproof and the only remaining legal exit is lethal self-damage, the optional target choice prevents a CR 732.4 draw and requires terminating after a finite number of iterations."
+        }
+      ]
+    },
+    {
+      "id": "final-fortune-delayed-trigger-stifled-vs-mistcutter-hydra-etb-replacement",
+      "name": "Mistcutter Hydra's CR 614.1c ETB counter replacement leaves no stack trigger to Stifle, whereas Final Fortune's CR 603.7a delayed lose-the-game trigger uses the stack and is permanently stopped by Stifle",
+      "summary": "Player A casts Mistcutter Hydra for X=3; its 'enters with X +1/+1 counters' replacement effect (CR 614.1c) applies directly as it enters without using the stack, so Stifle cannot target it and Mistcutter Hydra is never a 0/0 on the battlefield. Player A then resolves Final Fortune, creating an extra turn with a one-shot delayed lose-the-game trigger at that turn's end step (CR 603.7a). At the extra turn's end step, that delayed trigger goes on the stack and Player A taps Island to counter it with Stifle (CR 701.6a), surviving permanently because a one-shot delayed trigger does not trigger again (CR 603.7b).",
+      "rules": [
+        "603.7a",
+        "603.7b",
+        "614.1c",
+        "701.6a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "G": 1,
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hydra",
+            "card": "mistcutter_hydra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "final_fortune",
+            "card": "final_fortune",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "stifle",
+            "card": "stifle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hydra",
+            "x_value": 3,
+            "description": "Player A casts Mistcutter Hydra with X=3 paying {3}{G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mistcutter Hydra enters with three +1/+1 counters via a static CR 614.1c replacement effect without using the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "stifle",
+            "target": "hydra",
+            "description": "Player A attempts to cast Stifle targeting Mistcutter Hydra's entry counter placement; rejected because CR 614.1c replacement effects do not use the stack."
+          },
+          "checkpoint": {
+            "id": "hydra-replacement-not-stifleable",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hydra",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "hydra",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-counters",
+                "object": "hydra",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "stifle",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "final_fortune",
+            "description": "Player A casts Final Fortune ({R}{R})."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Final Fortune resolves, granting Player A an extra turn with a delayed lose-the-game trigger at that turn's end step (CR 603.7a)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's extra turn (Turn 6) End Step; Final Fortune's delayed lose-the-game trigger fires and goes on the stack."
+          },
+          "checkpoint": {
+            "id": "final-fortune-delayed-trigger-on-stack",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "final_fortune",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "final_fortune"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_1",
+            "ability": "tap-add-blue",
+            "description": "Player A taps Island to add {U}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "stifle",
+            "target": "final_fortune",
+            "description": "Player A casts Stifle targeting Final Fortune's delayed lose-the-game trigger on the stack."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Stifle counters Final Fortune's one-shot delayed trigger (CR 701.6a, 603.7b); Player A survives."
+          },
+          "checkpoint": {
+            "id": "delayed-trigger-countered-player-a-survives",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "stifle",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "delayed-trigger-uses-stack-while-etb-replacement-does-not",
+          "rules": [
+            "603.7a",
+            "603.7b",
+            "614.1c",
+            "701.6a"
+          ],
+          "description": "Delayed triggers created by Final Fortune use the stack and can be permanently countered with Stifle, whereas 'enters with' replacement effects apply immediately without using the stack."
+        }
+      ]
+    },
+    {
+      "id": "tree-of-perdition-overkill-before-resolution-exchange-fails-701-12a",
+      "name": "Killing Tree of Perdition with Overkill (-0/-9999) before its exchange ability resolves cancels the entire exchange under CR 701.12a instead of using LKI",
+      "summary": "Player A activates Tree of Perdition's '{T}: Exchange target opponent's life total with this creature's toughness' targeting Player B (20 life). In response, Player A casts Overkill giving Tree of Perdition -0/-9999 (0/-9986), so SBA CR 704.5f immediately moves Tree of Perdition to the graveyard before the exchange resolves. Unlike effects that merely read a creature's value via last known information, an exchange requires both participants to exist on resolution (CR 701.12a); because Tree of Perdition is no longer on the battlefield, no part of the exchange happens and Player B stays at 20 life.",
+      "rules": [
+        "701.12a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tree",
+            "card": "tree_of_perdition",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "summoning_sick": false
+          },
+          {
+            "alias": "overkill",
+            "card": "overkill",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "tree",
+            "target": "B",
+            "description": "Player A activates Tree of Perdition targeting Player B (20 life)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "overkill",
+            "target": "tree",
+            "description": "Holding priority, Player A casts Overkill ({2}{B}) targeting Tree of Perdition."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Overkill resolves giving Tree of Perdition -0/-9999 (to 0/-9986); SBA CR 704.5f puts Tree of Perdition into Player A's graveyard while its exchange ability stays on the stack."
+          },
+          "checkpoint": {
+            "id": "tree-dies-before-exchange-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tree",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "tree"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Tree of Perdition's exchange ability resolves; because Tree of Perdition is no longer on the battlefield, CR 701.12a cancels the entire exchange and Player B remains alive at 20 life."
+          },
+          "checkpoint": {
+            "id": "exchange-fails-opponent-stays-at-20-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "tree",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exchange-cannot-use-lki-when-permanent-leaves-battlefield",
+          "rules": [
+            "701.12a",
+            "704.5f"
+          ],
+          "description": "Under CR 701.12a, if Tree of Perdition leaves the battlefield before its exchange resolves, no part of the exchange occurs and the opponent's life total does not change."
+        }
+      ]
+    }
+  ]
+}

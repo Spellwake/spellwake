@@ -101,6 +101,9 @@ pub struct StackEntry {
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     pub(crate) cannot_be_copied: bool,
     pub(crate) entry_chosen_permanent: Option<ObjectId>,
+    /// CR 701.27f: Snapshot of `source.last_transformed_at()` when an activated or triggered
+    /// ability was placed onto the stack.
+    pub(crate) source_last_transformed_at: Option<u64>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -1603,6 +1606,14 @@ impl StackWindow {
             triggered_ability_id: None,
             cannot_be_copied: false,
             entry_chosen_permanent: None,
+            source_last_transformed_at: match &kind {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.cards
+                        .get(source.id())
+                        .and_then(GameObject::last_transformed_at)
+                }
+                _ => None,
+            },
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -3537,6 +3548,16 @@ impl StackWindow {
         copy.controller = controller;
         copy.id = id;
         copy.ability_copy_of = Some(source.id);
+        // CR 701.27f: An ability copy is put onto the stack when created, so its
+        // source-transform baseline reflects the permanent's state at copy creation time.
+        copy.source_last_transformed_at = match &copy.kind {
+            StackKind::ActivatedAbility { source: src }
+            | StackKind::TriggeredAbility { source: src } => next
+                .cards
+                .get(src.id())
+                .and_then(GameObject::last_transformed_at),
+            _ => None,
+        };
         next.push_stack_entry(copy.clone());
         copy.targets = source.targets.copy_with_changes(&next, id, changes)?;
         *next

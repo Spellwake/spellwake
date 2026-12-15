@@ -1,0 +1,1170 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3b-layer1-copiable-values-vesuva-clone-yue-and-arna",
+  "title": "Layer 1 copiable values: Vesuva copying Song-of-the-Dryads Bears, Clone copying animated Mirari's Wake, Princess Yue Moon + Homunculus Horde, and Arna copying Necromancy vs Animate Dead",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "202.2",
+        "summary": "An object is the color or colors of the mana symbols in its mana cost, regardless of the color of its frame; a land that copied a colored creature's mana cost retains that color."
+      },
+      {
+        "rule": "205.1a",
+        "summary": "When an effect sets an object's card type to one or more card types without 'in addition to its other types', the new card type(s) replace any existing card types and remove subtypes correlated with removed card types, while preserving supertypes."
+      },
+      {
+        "rule": "303.4g",
+        "summary": "If an Aura token would enter the battlefield attached to an object it can't legally enchant, that Aura token isn't created."
+      },
+      {
+        "rule": "613.1a",
+        "summary": "Layer 1 applies rules and effects that modify copiable values."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects."
+      },
+      {
+        "rule": "614.12",
+        "summary": "To determine whether an enters-the-battlefield replacement effect applies, the game checks the characteristics of permanents as they exist on the battlefield."
+      },
+      {
+        "rule": "700.7",
+        "summary": "When an ability refers to its source by subtype or card type (such as 'this creature'), it means 'this object' even if its card type has changed to Land."
+      },
+      {
+        "rule": "701.3b",
+        "summary": "If an effect tries to attach an object that isn't an Aura, Equipment, or Fortification to another object, the attach instruction does nothing and the non-Aura permanent enters unattached."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule SBA, if a player controls two or more legendary permanents with the same name, they choose one and put the rest into their owners' graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "When copying an object, the copy acquires only the original object's Layer 1 copiable values, ignoring continuous effects in Layers 2 through 7."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (4I7n3yFVBQQ-02, 4I7n3yFVBQQ-03, 79UBV3ToSVk-01, 79UBV3ToSVk-02, b37s6bkewnY-01, b37s6bkewnY-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Layer 1 copiable values ignoring higher-layer continuous effects: Vesuva copying a Forest-turned Grizzly Bears, Clone copying a Mercurial-Transformation-animated Mirari's Wake, Clone returning via Princess Yue's Moon trigger while copying Grizzly Bears or Homunculus Horde, and Arna Kennerud copying an attached Necromancy (unattached Enchantment) versus an attached Animate Dead (illegal graveyard Aura)."
+  },
+  "required_capabilities": [
+    "copy.vesuva-copies-forest-turned-creature-as-tapped-creature-707-2",
+    "copy.clone-copies-animated-enchantment-as-noncreature-707-2",
+    "copy.princess-yue-return-applies-moon-over-clone-choice-202-2",
+    "copy.arna-copies-necromancy-unattached-vs-animate-dead-uncreated-303-4g"
+  ],
+  "cards": {
+    "vesuva": {
+      "name": "Vesuva",
+      "oracle_id": "4001b868-ada1-43f4-92e2-27ab0e80c913",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "You may have this land enter tapped as a copy of any land on the battlefield."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "song": {
+      "name": "Song of the Dryads",
+      "oracle_id": "7c3944fa-7c86-4979-85a9-86196aa94594",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant permanent\nEnchanted permanent is a colorless Forest land."
+    },
+    "mercurial": {
+      "name": "Mercurial Transformation",
+      "oracle_id": "c7efe6c6-3da1-47a6-a8ad-30c36502a7ab",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Until end of turn, target nonland permanent loses all abilities and becomes your choice of a blue Frog creature with base power and toughness 1/1 or a blue Octopus creature with base power and toughness 4/4."
+    },
+    "wake": {
+      "name": "Mirari's Wake",
+      "oracle_id": "852657c0-18a4-4b28-b9ae-7728acdb5044",
+      "mana_cost": "{3}{G}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1.\nWhenever you tap a land for mana, add one mana of any type that land produced."
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "yue": {
+      "name": "Princess Yue",
+      "oracle_id": "08c59e5e-d01c-49b7-a812-8ea75e9e945d",
+      "mana_cost": "{2}{U}",
+      "type_line": "Legendary Creature — Human Noble Ally",
+      "oracle_text": "When Princess Yue dies, if she was a nonland creature, return this card to the battlefield tapped under your control. She's a land named Moon. She gains \"{T}: Add {C}.\" (She's still legendary.)\n{T}: Scry 2.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "horde": {
+      "name": "Homunculus Horde",
+      "oracle_id": "b3c69bf4-880f-4198-a67c-87d23d9c3d41",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Homunculus",
+      "oracle_text": "Whenever you draw your second card each turn, create a token that's a copy of this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "arna": {
+      "name": "Arna Kennerüd, Skycaptain",
+      "oracle_id": "436e7548-f8d5-43af-947d-b382da0d19b3",
+      "mana_cost": "{2}{W}{U}{B}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Flying, lifelink\nWard—Discard a card.\nWhenever a modified creature you control attacks, double the number of each kind of counter on it. Then for each nontoken permanent attached to it, create a token that's a copy of that permanent attached to that creature.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "necromancy": {
+      "name": "Necromancy",
+      "oracle_id": "699b192c-f3f2-4ac5-9ca9-e35bcf08ad8a",
+      "mana_cost": "{2}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast this spell as though it had flash. If you cast it any time a sorcery couldn't have been cast, the controller of the permanent it becomes sacrifices it at the beginning of the next cleanup step.\nWhen this enchantment enters, if it's on the battlefield, it becomes an Aura with \"enchant creature put onto the battlefield with Necromancy.\" Put target creature card from a graveyard onto the battlefield under your control and attach this enchantment to it. When this enchantment leaves the battlefield, that creature's controller sacrifices it."
+    },
+    "animate_dead": {
+      "name": "Animate Dead",
+      "oracle_id": "c0d8fef4-65f4-4769-982d-b397d2b7e977",
+      "mana_cost": "{1}{B}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature card in a graveyard\nWhen this Aura enters, if it's on the battlefield, it loses \"enchant creature card in a graveyard\" and gains \"enchant creature put onto the battlefield with this Aura.\" Return enchanted creature card to the battlefield under your control and attach this Aura to it. When this Aura leaves the battlefield, that creature's controller sacrifices it.\nEnchanted creature gets -1/-0."
+    },
+    "raging_goblin": {
+      "name": "Raging Goblin",
+      "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goblin Berserker",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "vesuva-copies-song-of-dryads-bears-as-tapped-nonland-creature",
+      "name": "Vesuva legally chooses Grizzly Bears turned into a Forest by Song of the Dryads and enters tapped as a green 2/2 nonland Grizzly Bears",
+      "summary": "Grizzly Bears is currently a colorless Forest land under Song of the Dryads (Layers 4-6), making it a legal land choice for Vesuva as Vesuva enters (CR 614.12). Because Song of the Dryads's type-, color-, and ability-changing effects are not copiable values (CR 707.2), Vesuva enters tapped (from its own replacement effect) as an ordinary green 2/2 Creature — Bear named Grizzly Bears, with neither Land nor Forest types.",
+      "rules": [
+        "613.1a",
+        "613.1d",
+        "614.12",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "song",
+            "card": "song",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears"
+          },
+          {
+            "alias": "vesuva",
+            "card": "vesuva",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "vesuva",
+            "target": "bears",
+            "description": "Player A plays Vesuva, choosing bears (currently a colorless Forest land under Song of the Dryads) for Vesuva's copy replacement effect."
+          },
+          "checkpoint": {
+            "id": "vesuva-enters-tapped-as-green-bears-not-forest-land",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "vesuva",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "vesuva",
+                "tapped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "vesuva",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-types",
+                "object": "vesuva",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "vesuva",
+                "subtypes": [
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "vesuva",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "vesuva",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-types",
+                "object": "bears",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bears",
+                "subtypes": [
+                  "Forest"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "vesuva-eligibility-checks-current-land-type-while-copying-layer1-only",
+          "rules": [
+            "614.12",
+            "707.2"
+          ],
+          "description": "Vesuva checks current battlefield characteristics to legally choose a Forest-turned Grizzly Bears, then copies only Layer 1 copiable values to enter tapped as a green 2/2 nonland Grizzly Bears."
+        }
+      ]
+    },
+    {
+      "id": "clone-copies-mercurial-animated-miraris-wake-as-noncreature-enchantment",
+      "name": "Clone legally chooses Mirari's Wake animated by Mercurial Transformation and enters as a noncreature Enchantment Mirari's Wake",
+      "summary": "Mercurial Transformation turns Mirari's Wake into a 1/1 blue Frog creature with no abilities until end of turn (Layers 4, 5, 6, 7b), dropping Grizzly Bears from 3/3 to 2/2. Because Mirari's Wake is currently a creature, Clone can legally choose it as Clone enters. Under CR 707.2, Mercurial Transformation's higher-layer effects are not copiable, so Clone enters as a green-white noncreature Enchantment named Mirari's Wake that restores the +1/+1 anthem to creatures Player A controls.",
+      "rules": [
+        "205.1a",
+        "613.1a",
+        "613.1d",
+        "613.1f",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wake",
+            "card": "wake",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mercurial",
+            "card": "mercurial",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mercurial",
+            "target": "wake",
+            "description": "Player A casts Mercurial Transformation targeting Mirari's Wake, choosing the 1/1 blue Frog creature mode."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirari's Wake becomes a 1/1 blue Frog creature with no abilities until end of turn; Grizzly Bears returns to 2/2."
+          },
+          "checkpoint": {
+            "id": "wake-animated-as-1-1-blue-frog",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "wake",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "wake",
+                "subtypes": [
+                  "Frog"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "wake",
+                "colors": [
+                  "U"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "wake",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "target": "wake",
+            "description": "Player A casts Clone and chooses the currently animated Mirari's Wake as Clone enters."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Clone enters copying Mirari's Wake's printed Layer 1 values: a green-white noncreature Enchantment whose static +1/+1 anthem buffs bears to 3/3 and animated wake to 2/2."
+          },
+          "checkpoint": {
+            "id": "clone-is-noncreature-miraris-wake-buffing-creatures",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Mirari's Wake"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone",
+                "types": [
+                  "Enchantment"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone",
+                "colors": [
+                  "G",
+                  "W"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "wake",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "clone-copies-underlying-enchantment-not-temporary-animation",
+          "rules": [
+            "613.1a",
+            "707.2"
+          ],
+          "description": "Copying an animated noncreature permanent copies only its Layer 1 copiable values, producing a noncreature Mirari's Wake enchantment."
+        }
+      ]
+    },
+    {
+      "id": "clone-returns-via-princess-yue-copying-creature-retains-color-nonlegendary-moon",
+      "name": "Clone returning from Princess Yue's dies trigger copies Grizzly Bears in Layer 1 before becoming a tapped green nonlegendary land named Moon",
+      "summary": "Clone copies Princess Yue and dies to the Legend Rule (CR 704.5j), triggering its copied Princess Yue dies ability. When Clone returns tapped, its Layer 1 copy replacement effect chooses Grizzly Bears ({1}{G}, nonlegendary Creature — Bear), and Princess Yue's return effect then applies in higher layers to rename it Moon, overwrite its type to Land (removing Creature and Bear under CR 205.1a), and grant '{T}: Add {C}'. Because Yue's '(She's still legendary.)' is reminder text rather than a supertype-adding effect and color is derived from the copied {1}{G} mana cost (CR 202.2), Moon is a nonlegendary green Land.",
+      "rules": [
+        "202.2",
+        "205.1a",
+        "613.1a",
+        "613.1d",
+        "613.1f",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yue",
+            "card": "yue",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "target": "yue",
+            "description": "Player A casts Clone choosing to enter as a copy of Princess Yue."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Clone enters as a copy of Princess Yue; Legend Rule SBA puts Clone into Player A's graveyard, stacking Clone's copied Princess Yue dies trigger."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bears",
+            "description": "Princess Yue's dies trigger returns Clone tapped; as Clone enters, Player A chooses Grizzly Bears for Clone's copy replacement effect before Moon's name, Land type, and mana ability apply."
+          },
+          "checkpoint": {
+            "id": "clone-is-tapped-green-nonlegendary-land-named-moon",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "clone",
+                "tapped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Moon"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "clone",
+                "subtypes": []
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone",
+                "colors": [
+                  "G"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "clone-copy-choice-sets-color-before-moon-land-effect-without-adding-legendary",
+          "rules": [
+            "202.2",
+            "205.1a",
+            "707.2"
+          ],
+          "description": "When Clone returns under Princess Yue's trigger and chooses Grizzly Bears, its copied mana cost makes the resulting Land named Moon green, and it remains nonlegendary."
+        }
+      ]
+    },
+    {
+      "id": "homunculus-horde-moon-land-triggers-to-create-ordinary-horde-creature-token",
+      "name": "Moon land copying Homunculus Horde triggers on Player A's second draw and creates an ordinary 2/2 nonlegendary Homunculus Horde creature token",
+      "summary": "Clone copies Princess Yue, dies to the Legend Rule (CR 704.5j), and returns via Yue's trigger choosing Player B's Homunculus Horde. Clone becomes a nonlegendary blue Land named Moon that still retains Homunculus Horde's second-draw triggered ability (CR 700.7). When Player A casts Divination to draw two cards, Moon triggers and creates a token copy of its Layer 1 copiable values (CR 707.2): an ordinary 2/2 blue nonlegendary Homunculus Horde creature token without the Moon name, Land type, or mana ability.",
+      "rules": [
+        "202.2",
+        "205.1a",
+        "700.7",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "yue",
+            "card": "yue",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_horde",
+            "card": "horde",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "divination",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "target": "yue",
+            "description": "Player A casts Clone choosing Princess Yue."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Clone enters as Princess Yue and dies to Legend Rule SBA, putting its Princess Yue dies trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "opp_horde",
+            "description": "Clone returns tapped under Princess Yue's trigger, choosing Player B's Homunculus Horde as it enters -> becomes a tapped blue nonlegendary Land named Moon with Homunculus Horde's second-draw trigger."
+          },
+          "checkpoint": {
+            "id": "moon-horde-is-blue-land-with-horde-copiable-values",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Moon"
+              },
+              {
+                "kind": "object-types",
+                "object": "clone",
+                "types": [
+                  "Land"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "clone",
+                "colors": [
+                  "U"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "divination",
+            "description": "Player A casts Divination to draw two cards, triggering Moon's copied Homunculus Horde ability on the second card drawn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Divination draws two cards; Moon's copied Homunculus Horde trigger resolves and creates a token copy of its Layer 1 copiable values (an ordinary 2/2 Homunculus Horde creature, not a Moon land)."
+          },
+          "checkpoint": {
+            "id": "moon-trigger-creates-ordinary-2-2-homunculus-horde-token",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "clone",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Homunculus Horde",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Homunculus Horde",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Moon",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copying-moon-homunculus-horde-ignores-moon-higher-layer-effects",
+          "rules": [
+            "700.7",
+            "707.2"
+          ],
+          "description": "A token copy created by the Moon Land version of Homunculus Horde copies only Layer 1 Homunculus Horde characteristics, entering as an ordinary 2/2 nonlegendary Homunculus Horde creature token."
+        }
+      ]
+    },
+    {
+      "id": "arna-copies-attached-necromancy-as-unattached-enchantment-reanimating-second-creature",
+      "name": "Arna Kennerüd copying an attached Necromancy creates an unattached Enchantment token whose ETB reanimates a second creature",
+      "summary": "Necromancy reanimates Raging Goblin (with haste) and becomes an Aura attached to it via a non-copiable Layer 4/6 continuous effect, making Raging Goblin modified. When Raging Goblin attacks under Arna Kennerüd, Skycaptain, Arna's trigger creates a token copy of Necromancy. Because Necromancy's Layer 1 copiable values are a non-Aura Enchantment (CR 707.2), CR 701.3b ignores the attachment instruction and the token enters unattached; its own Necromancy ETB trigger then resolves to return Grizzly Bears from the graveyard and attach the token to Grizzly Bears.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "701.3b",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arna",
+            "card": "arna",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "necromancy",
+            "card": "necromancy",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "goblin",
+            "card": "raging_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "necromancy",
+            "description": "Player A casts Necromancy at sorcery speed."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "goblin",
+            "description": "Necromancy enters, triggers targeting Raging Goblin in graveyard, returns Raging Goblin to the battlefield, and becomes an Aura attached to it."
+          },
+          "checkpoint": {
+            "id": "necromancy-attached-to-reanimated-goblin",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "necromancy",
+                "attached_to": "goblin"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "goblin",
+            "targets": [
+              "B"
+            ],
+            "description": "Modified Raging Goblin (haste, enchanted by Necromancy) attacks Player B, triggering Arna Kennerüd, Skycaptain."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bears",
+            "description": "Arna creates a Necromancy token as a plain non-Aura Enchantment entering unattached (CR 707.2, 701.3b); the token's own Necromancy ETB trigger targets and returns Grizzly Bears from graveyard and attaches to it."
+          },
+          "checkpoint": {
+            "id": "necromancy-token-enters-unattached-and-reanimates-bears",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Necromancy",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "necromancy",
+                "attached_to": "goblin"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "necromancy-copy-is-non-aura-enchantment-entering-unattached",
+          "rules": [
+            "701.3b",
+            "707.2"
+          ],
+          "description": "Copying an attached Necromancy produces a non-Aura Enchantment token that ignores the attachment instruction, enters unattached, and triggers its own reanimation ETB."
+        }
+      ]
+    },
+    {
+      "id": "arna-cannot-create-animate-dead-copy-attached-to-battlefield-attacker",
+      "name": "Arna Kennerüd attempting to copy an attached Animate Dead creates no token because the copy enchants a creature card in a graveyard",
+      "summary": "Animate Dead reanimates Raging Goblin and changes its own enchant ability in Layer 6 to 'enchant creature put onto the battlefield with this Aura'. When the modified Raging Goblin attacks under Arna Kennerüd, Skycaptain, Arna attempts to create a token copy of Animate Dead attached to Raging Goblin. Because Animate Dead's Layer 1 copiable values are an Aura with 'Enchant creature card in a graveyard' (CR 707.2), the attacking permanent on the battlefield is an illegal attachment, so under CR 303.4g the Aura token is not created at all.",
+      "rules": [
+        "303.4g",
+        "613.1f",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arna",
+            "card": "arna",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "animate_dead",
+            "card": "animate_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "goblin",
+            "card": "raging_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "animate_dead",
+            "target": "goblin",
+            "description": "Player A casts Animate Dead targeting Raging Goblin in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Animate Dead returns Raging Goblin (now 0/1 with haste) to the battlefield and attaches to it."
+          },
+          "checkpoint": {
+            "id": "animate-dead-attached-to-goblin",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "goblin",
+                "power": 0,
+                "toughness": 1
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "animate_dead",
+                "attached_to": "goblin"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "goblin",
+            "targets": [
+              "B"
+            ],
+            "description": "Modified Raging Goblin attacks Player B, triggering Arna Kennerüd, Skycaptain."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Arna tries to create an Animate Dead token attached to Raging Goblin; its Layer 1 'Enchant creature card in a graveyard' cannot legally attach to a creature on the battlefield, so no token is created (CR 303.4g)."
+          },
+          "checkpoint": {
+            "id": "animate-dead-token-not-created-and-bears-stays-in-graveyard",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Animate Dead",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "goblin",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "animate_dead",
+                "attached_to": "goblin"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "animate-dead-copy-retains-graveyard-enchant-restriction-and-is-not-created",
+          "rules": [
+            "303.4g",
+            "707.2"
+          ],
+          "description": "Because Animate Dead's Layer 1 copiable values still include 'Enchant creature card in a graveyard', Arna cannot create an Animate Dead token attached to an attacking creature on the battlefield."
+        }
+      ]
+    }
+  ]
+}

@@ -2542,6 +2542,12 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
         BlockingRestriction::BlockedOnlyBySameSector => {
             json!({"tag":"BlockedOnlyBySameSector"})
         }
+        BlockingRestriction::CanAttackAsThoughHaste => {
+            json!({"tag":"CanAttackAsThoughHaste"})
+        }
+        BlockingRestriction::AttackingDoesntTap => {
+            json!({"tag":"AttackingDoesntTap"})
+        }
     };
     json!({"tag":"BlockingRestriction", "restriction":restriction})
 }

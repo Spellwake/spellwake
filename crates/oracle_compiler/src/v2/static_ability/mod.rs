@@ -1709,7 +1709,7 @@ fn is_supported_if_you_do_zone_cast_rider(body: &[crate::v2::ir::Effect]) -> boo
                 ..
             },
         ] => {
-            face.abilities.is_empty()
+            let only_ltb_exile_rep = face.abilities.is_empty()
                 && face.statics.is_empty()
                 && face.keywords.is_empty()
                 && face.spell_effects.is_empty()
@@ -1718,7 +1718,17 @@ fn is_supported_if_you_do_zone_cast_rider(body: &[crate::v2::ir::Effect]) -> boo
                     [crate::v2::ir::Replacement::Rule(
                         crate::v2::ir::ReplacementRuleKind::LeaveBattlefieldExileInstead
                     )]
-                )
+                );
+            let only_granted_triggers = !face.abilities.is_empty()
+                && face
+                    .abilities
+                    .iter()
+                    .all(|a| matches!(a, crate::v2::ir::Ability::Triggered { .. }))
+                && face.statics.is_empty()
+                && face.keywords.is_empty()
+                && face.spell_effects.is_empty()
+                && face.replacements.is_empty();
+            only_ltb_exile_rep || only_granted_triggers
         }
         [crate::v2::ir::Effect::ApplyReplacement { .. }] => true,
         _ => false,

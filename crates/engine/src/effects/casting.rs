@@ -6,7 +6,7 @@ type PayLifeColorDiscounts = (
     Vec<(ObjectId, u16)>,
 );
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct GraveyardPermissionCandidate {
     source: ObjectId,
     ability: crate::characteristics::StaticAbilityId,
@@ -15,6 +15,7 @@ struct GraveyardPermissionCandidate {
     exile_on_leave_battlefield: bool,
     used_type: Option<CardType>,
     entry_counter: Option<(CounterKind, u8)>,
+    granted_triggers: Vec<crate::program::TriggeredAbility>,
 }
 
 impl EffectWindow {
@@ -1543,6 +1544,7 @@ impl EffectWindow {
                                 exile_on_leave_battlefield: false,
                                 used_type: None,
                                 entry_counter: None,
+                                granted_triggers: Vec::new(),
                             });
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1575,6 +1577,7 @@ impl EffectWindow {
                                 exile_on_leave_battlefield: false,
                                 used_type: None,
                                 entry_counter: None,
+                                granted_triggers: Vec::new(),
                             });
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1608,6 +1611,7 @@ impl EffectWindow {
                                 exile_on_leave_battlefield: false,
                                 used_type: None,
                                 entry_counter: None,
+                                granted_triggers: Vec::new(),
                             });
                         }
                         crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1671,6 +1675,7 @@ impl EffectWindow {
                                         exile_on_leave_battlefield: spec.exile_on_leave_battlefield,
                                         used_type: Some(ct),
                                         entry_counter: spec.entry_counter,
+                                        granted_triggers: spec.granted_triggers.clone(),
                                     });
                                 }
                             } else {
@@ -1682,6 +1687,7 @@ impl EffectWindow {
                                     exile_on_leave_battlefield: spec.exile_on_leave_battlefield,
                                     used_type: None,
                                     entry_counter: spec.entry_counter,
+                                    granted_triggers: spec.granted_triggers.clone(),
                                 });
                             }
                         }
@@ -1720,6 +1726,7 @@ impl EffectWindow {
                             exile_on_leave_battlefield: false,
                             used_type: None,
                             entry_counter: None,
+                            granted_triggers: Vec::new(),
                         });
                     }
                     crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1750,6 +1757,7 @@ impl EffectWindow {
                             exile_on_leave_battlefield: false,
                             used_type: None,
                             entry_counter: None,
+                            granted_triggers: Vec::new(),
                         });
                     }
                     crate::characteristics::StaticContinuousAbility::CastPermission {
@@ -1790,6 +1798,7 @@ impl EffectWindow {
                             exile_on_leave_battlefield: spec.exile_on_leave_battlefield,
                             used_type: None,
                             entry_counter: spec.entry_counter,
+                            granted_triggers: spec.granted_triggers.clone(),
                         });
                     }
                     _ => {}
@@ -1804,13 +1813,14 @@ impl EffectWindow {
             graveyard_permission_candidates.as_slice(),
         ) {
             (Some(selected), candidates) => Some(
-                *candidates
+                candidates
                     .iter()
                     .find(|cand| cand.source == selected)
+                    .cloned()
                     .ok_or(EffectError::InvalidCastResource)?,
             ),
             (None, []) => None,
-            (None, [only]) => Some(*only),
+            (None, [only]) => Some(only.clone()),
             (None, _) => return Err(EffectError::InvalidCastResource),
         };
         let available_types = self.free_exile_types_for(spell, actor, Some(program));
@@ -2734,7 +2744,10 @@ impl EffectWindow {
                                 Some((spec.once_each_turn, false, mana.clone()))
                             }
                             crate::characteristics::CastPermissionAltCost::None
-                            | crate::characteristics::CastPermissionAltCost::Sneak(_) => None,
+                            | crate::characteristics::CastPermissionAltCost::Sneak(_)
+                            | crate::characteristics::CastPermissionAltCost::WaterbendManaValue => {
+                                None
+                            }
                         }
                     }
                     _ => None,
@@ -4156,7 +4169,10 @@ impl EffectWindow {
         let zone_cast_ext_once_permission = zone_cast_ext_alt.as_ref().and_then(|(once, _)| *once);
         let mut cost = if let Some((_, alt_cost)) = &zone_cast_ext_alt {
             match alt_cost {
-                crate::characteristics::CastPermissionAltCost::Free => ManaCost::free(),
+                crate::characteristics::CastPermissionAltCost::Free
+                | crate::characteristics::CastPermissionAltCost::WaterbendManaValue => {
+                    ManaCost::free()
+                }
                 crate::characteristics::CastPermissionAltCost::PayLifeEqualToManaValue => {
                     alternative_life = true;
                     ManaCost::free()
@@ -7127,7 +7143,9 @@ impl EffectWindow {
             .and_then(|cast| cast.immediate_override)
             .is_some_and(|ov| ov.exile_if_would_go_to_graveyard)
             || temp_zone_exile_on_gy
-            || graveyard_permission.is_some_and(|cand| cand.exile_on_gy)
+            || graveyard_permission
+                .as_ref()
+                .is_some_and(|cand| cand.exile_on_gy)
             || via_granted_beam_me_up
             || (via_gy_alt_cost.is_some()
                 && matches!(
@@ -7326,6 +7344,16 @@ impl EffectWindow {
         if mark_entry_uncounterable {
             next.uncounterable_stack_entries.insert(entry);
         }
+        if matches!(
+            zone_cast_ext_alt,
+            Some((
+                _,
+                crate::characteristics::CastPermissionAltCost::WaterbendManaValue
+            ))
+        ) {
+            next.pending_waterbend_alt_mv
+                .insert(entry, program.mana_value());
+        }
         if !uncounterable_colors.is_empty() {
             let slot = next
                 .uncounterable_by_colors
@@ -7353,6 +7381,7 @@ impl EffectWindow {
             next.typed_exile_pending.insert(entry, (grant, kind));
         }
         let permissions = graveyard_permission
+            .as_ref()
             .and_then(|cand| cand.once_each_turn.then_some((cand.source, cand.ability)))
             .into_iter()
             .chain(static_exile_once_permission)
@@ -7367,7 +7396,7 @@ impl EffectWindow {
         if !permissions.is_empty() {
             next.source_cast_pending.insert(entry, permissions);
         }
-        if let Some(cand) = graveyard_permission
+        if let Some(cand) = graveyard_permission.as_ref()
             && let Some(used_type) = cand.used_type
         {
             next.source_cast_type_uses
@@ -7484,6 +7513,10 @@ impl EffectWindow {
         if let Some(cand) = graveyard_permission {
             if cand.exile_on_leave_battlefield {
                 next.pending_permanent_exile_on_leave.insert(entry);
+            }
+            if !cand.granted_triggers.is_empty() {
+                next.pending_permanent_granted_triggers
+                    .insert(entry, cand.granted_triggers);
             }
             if let Some((kind, count)) = cand.entry_counter
                 && count > 0
@@ -8016,7 +8049,7 @@ impl EffectWindow {
     /// Find a matching `ZoneCastExt` alternative cost (`Free`, `PayLifeEqualToManaValue`, or `Mana`)
     /// for casting `spell` from its current zone (e.g. Bolas's Citadel, One with the Multiverse,
     /// Festival of Embers).
-    fn zone_cast_ext_alt_cost(
+    pub(super) fn zone_cast_ext_alt_cost(
         &self,
         evaluated: &crate::characteristics::EvaluatedCharacteristics,
         spell: &crate::characteristics::ObjectCharacteristics,

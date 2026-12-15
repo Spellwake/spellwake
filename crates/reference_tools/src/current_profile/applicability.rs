@@ -392,6 +392,7 @@ native!(ExecutableBody, self, {
             if matches!(
                 spec.destination,
                 spellwake_engine::toolbox::ZoneDest::SwapZones { .. }
+                    | spellwake_engine::toolbox::ZoneDest::ExileOnResolve { .. }
             ) || (matches!(spec.source, spellwake_engine::toolbox::ObjectQuery::Targets)
                 && matches!(
                     spec.selection,

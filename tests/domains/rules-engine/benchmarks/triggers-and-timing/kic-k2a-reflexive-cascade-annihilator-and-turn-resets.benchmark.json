@@ -1,0 +1,1201 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k2a-reflexive-cascade-annihilator-and-turn-resets",
+  "title": "Triggers & Timing: Calibrated Blast Reflexive Targeting, Bituminous Blast Cascade vs Split/Fuse, Ulamog's Crusher Annihilator Window, and Exemplar of Light + Angelic Accord Turn Resets",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source; destroying or removing the source does not stop the ability from resolving."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "After a spell resolves and any triggered abilities (including reflexive triggers) are placed on the stack, players receive priority to respond."
+      },
+      {
+        "rule": "118.9a",
+        "summary": "Only one alternative cost may be applied to any one spell; casting a spell without paying its mana cost via Cascade already uses an alternative cost."
+      },
+      {
+        "rule": "507.2",
+        "summary": "Players receive priority in the beginning of combat step before attackers are declared, providing the last window to remove a creature to prevent attack triggers."
+      },
+      {
+        "rule": "508.1",
+        "summary": "Declaring attackers is a turn-based action at the beginning of the declare attackers step with no priority window beforehand."
+      },
+      {
+        "rule": "508.2",
+        "summary": "Abilities that trigger on a creature attacking (such as Annihilator) trigger immediately as attackers are declared and are put on the stack before players receive priority."
+      },
+      {
+        "rule": "603.2i",
+        "summary": "A triggered ability with a 'triggers only once each turn' restriction cannot trigger again during the same turn, but resets when the next turn begins."
+      },
+      {
+        "rule": "603.4",
+        "summary": "A triggered ability with an intervening 'if' clause triggers only if that condition is true at the moment the trigger event occurs."
+      },
+      {
+        "rule": "603.12a",
+        "summary": "A resolving spell or ability may generate a reflexive triggered ability ('When you [do], ...') that goes on the stack after resolution, chooses targets at that time, and can be responded to separately."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or reflexive triggered ability are illegal when it tries to resolve, it fails to resolve."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade exiles cards from the top of the library until a nonland card with lesser mana value is exiled, which may be cast without paying its mana cost."
+      },
+      {
+        "rule": "702.102a",
+        "summary": "Fuse applies only while the split card is in a player's hand; a split card cast from exile (such as via Cascade) cannot be fused."
+      },
+      {
+        "rule": "709.4b",
+        "summary": "In every zone except the stack, the mana value of a split card is the combined mana value of both halves."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (95p1UsUhXSY-01, Pt1VmsFM63k-02, ytYyfyXxu2A-03, XW7E3EWhZe0-04) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Calibrated Blast's CR 603.12a reflexive trigger deferred targeting and response window, Bituminous Blast Cascade skipping Commit // Memory (combined MV 10) and hitting Wear // Tear (combined MV 3) while forbidding Fuse from exile (CR 702.102a), Ulamog's Crusher Annihilator 2 timing in Beginning of Combat vs Declare Attackers (CR 507.2/508.1/113.7a), and Exemplar of Light once-each-turn resets across turns via Spectrum Sentinel alongside Angelic Accord's intervening-if (CR 603.2i/603.4)."
+  },
+  "required_capabilities": [
+    "triggers.reflexive-trigger-deferred-target-and-response-603-12a",
+    "casting.cascade-split-combined-mv-and-no-fuse-from-exile-702-102a",
+    "combat.begin-combat-removal-prevents-attack-trigger-vs-113-7a",
+    "triggers.once-each-turn-resets-on-opponents-turn-and-intervening-if"
+  ],
+  "cards": {
+    "calibrated_blast": {
+      "name": "Calibrated Blast",
+      "oracle_id": "d9f5fc77-40df-4872-b633-6bf5a22a8831",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Reveal cards from the top of your library until you reveal a nonland card. Put the revealed cards on the bottom of your library in a random order. When you reveal a nonland card this way, Calibrated Blast deals damage equal to that card's mana value to any target.\nFlashback {3}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "colossus": {
+      "name": "Darksteel Colossus",
+      "oracle_id": "1b09d0cf-403c-4a15-aeee-602a1bdaf0c1",
+      "mana_cost": "{11}",
+      "type_line": "Artifact Creature — Golem",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nIndestructible (Damage and effects that say \"destroy\" don't destroy this creature.)\nIf Darksteel Colossus would be put into a graveyard from anywhere, reveal Darksteel Colossus and shuffle it into its owner's library instead.",
+      "power": "11",
+      "toughness": "11"
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bituminous_blast": {
+      "name": "Bituminous Blast",
+      "oracle_id": "d291d8f7-bb67-470c-8794-cd553c91e5cc",
+      "mana_cost": "{3}{B}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order.)\nBituminous Blast deals 4 damage to target creature."
+    },
+    "commit_memory": {
+      "name": "Commit // Memory",
+      "oracle_id": "56fd8895-3be2-4591-86fa-87567d9cdc14",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant // Sorcery",
+      "oracle_text": "Put target spell or nonland permanent into its owner's library second from the top.\n//\nAftermath (Cast this spell only from your graveyard. Then exile it.)\nEach player shuffles their hand and graveyard into their library, then draws seven cards."
+    },
+    "wear_tear": {
+      "name": "Wear // Tear",
+      "oracle_id": "9842734c-1eac-4509-a731-4c22017ae586",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant // Instant",
+      "oracle_text": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nDestroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "anthem": {
+      "name": "Glorious Anthem",
+      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control get +1/+1."
+    },
+    "crusher": {
+      "name": "Ulamog's Crusher",
+      "oracle_id": "597bce51-af89-4d13-9a97-667b4f4f4694",
+      "mana_cost": "{8}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "Annihilator 2 (Whenever this creature attacks, defending player sacrifices two permanents of their choice.)\nThis creature attacks each combat if able.",
+      "power": "8",
+      "toughness": "8"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "exemplar": {
+      "name": "Exemplar of Light",
+      "oracle_id": "9ad730b5-8950-4215-9319-387e2970dd22",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nWhenever you gain life, put a +1/+1 counter on this creature.\nWhenever you put one or more +1/+1 counters on this creature, draw a card. This ability triggers only once each turn.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "sentinel": {
+      "name": "Spectrum Sentinel",
+      "oracle_id": "7c13d0ad-1235-41f7-8f9a-f39d7c544b74",
+      "mana_cost": "{1}",
+      "type_line": "Artifact Creature — Soldier",
+      "oracle_text": "Protection from multicolored (This creature can't be blocked, targeted, dealt damage, enchanted, or equipped by anything multicolored.)\nWhenever a nonbasic land an opponent controls enters, you gain 1 life.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "accord": {
+      "name": "Angelic Accord",
+      "oracle_id": "aa95501f-bb59-494a-bcae-b74ca10ad57e",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each end step, if you gained 4 or more life this turn, create a 4/4 white Angel creature token with flying."
+    },
+    "blessing": {
+      "name": "Chaplain's Blessing",
+      "oracle_id": "195837b4-e5e4-479d-8dab-6ac77f9fcd83",
+      "mana_cost": "{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "You gain 5 life."
+    },
+    "command_tower": {
+      "name": "Command Tower",
+      "oracle_id": "0895c9b7-ae7d-4bb3-af17-3b75deb50a25",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add one mana of any color in your commander's color identity."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "calibrated-blast-reflexive-trigger-deferred-target-and-response-window",
+      "name": "Calibrated Blast defers targeting to its CR 603.12a reflexive trigger after resolution, allowing an opponent to respond once the damage amount is known",
+      "summary": "Player A casts Calibrated Blast with no target chosen on cast. During resolution, Calibrated Blast reveals Island then Darksteel Colossus (MV 11), tucks them, moves to the graveyard, and creates a CR 603.12a reflexive triggered ability targeting Player B's Grizzly Bears. Seeing the 11-damage trigger on the stack, Player B responds with Unsummon to bounce Grizzly Bears so the reflexive trigger fails to resolve (CR 608.2b).",
+      "rules": [
+        "117.3b",
+        "603.12a",
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "calibrated_blast",
+            "card": "calibrated_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "colossus",
+            "card": "colossus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "calibrated_blast",
+            "description": "Player A casts Calibrated Blast with no target chosen on cast."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "b_bears",
+            "description": "Calibrated Blast resolves: reveals Island then Darksteel Colossus (MV 11), tucks them on the bottom of library, enters graveyard, and places its CR 603.12a reflexive 11-damage trigger on the stack targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "reflexive-trigger-on-stack-after-blast-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "calibrated_blast",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "colossus",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "calibrated_blast",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "unsummon",
+            "target": "b_bears",
+            "description": "Player B responds to the reflexive trigger by casting Unsummon targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Unsummon bounces Grizzly Bears to Player B's hand, and Calibrated Blast's reflexive trigger fizzles under CR 608.2b."
+          },
+          "checkpoint": {
+            "id": "unsummon-fizzles-reflexive-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "unsummon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reflexive-trigger-defers-targeting-and-creates-response-window",
+          "rules": [
+            "117.3b",
+            "603.12a",
+            "608.2b"
+          ],
+          "description": "Calibrated Blast's reflexive trigger goes on the stack after the spell finishes resolving, choosing its target then and granting priority for responses."
+        }
+      ]
+    },
+    {
+      "id": "bituminous-blast-cascade-skips-commit-memory-hits-wear-tear-no-fuse",
+      "name": "Bituminous Blast Cascade skips Commit // Memory (combined MV 10), stops on Wear // Tear (combined MV 3), forbids Fuse from exile, and casts one half for free",
+      "summary": "Player A casts Bituminous Blast (MV 5) targeting Player B's Grizzly Bears. Cascade (CR 702.85a) evaluates split cards by combined mana value in library/exile (CR 709.4b), skipping Commit // Memory (MV 10) and stopping on Wear // Tear (MV 3). Because Fuse applies only from hand (CR 702.102a), Player A cannot cast both halves fused from exile, and instead casts only Wear without paying its mana cost (CR 118.9a) to destroy Player B's Sol Ring while leaving Glorious Anthem intact.",
+      "rules": [
+        "118.9a",
+        "702.85a",
+        "702.102a",
+        "709.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bituminous_blast",
+            "card": "bituminous_blast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "commit_memory",
+            "card": "commit_memory",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "wear_tear",
+            "card": "wear_tear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_sol_ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_anthem",
+            "card": "anthem",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bituminous_blast",
+            "target": "b_bears",
+            "description": "Player A casts Bituminous Blast (MV 5) targeting Grizzly Bears, triggering Cascade."
+          },
+          "checkpoint": {
+            "id": "cascade-triggered-above-bituminous-blast",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "bituminous_blast",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Cascade exiles past Commit // Memory (combined MV 10 >= 5, CR 709.4b) and stops on Wear // Tear (combined MV 3 < 5)."
+          },
+          "checkpoint": {
+            "id": "cascade-stopped-on-wear-tear",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wear_tear",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "wear_tear",
+            "from_zone": "EXILE",
+            "targets": [
+              "b_sol_ring",
+              "b_anthem"
+            ],
+            "description": "Player A attempts to cast Wear // Tear fused from exile via Cascade, which is illegal because Fuse applies only from hand (CR 702.102a)."
+          },
+          "checkpoint": {
+            "id": "fuse-rejected-from-exile",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wear_tear",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wear_tear",
+            "from_zone": "EXILE",
+            "target": "b_sol_ring",
+            "description": "Player A instead casts only the Wear half of Wear // Tear without paying its mana cost targeting Sol Ring, putting Commit // Memory on the bottom of library."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wear destroys Sol Ring (leaving Glorious Anthem untouched) and Bituminous Blast deals 4 damage destroying Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "wear-destroys-sol-ring-anthem-survives-commit-tucked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "commit_memory",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wear_tear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_sol_ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_anthem",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cascade-uses-combined-split-mv-and-forbids-fuse-from-exile",
+          "rules": [
+            "118.9a",
+            "702.85a",
+            "702.102a",
+            "709.4b"
+          ],
+          "description": "Cascade evaluates split cards by combined mana value in exile (skipping Commit // Memory and stopping on Wear // Tear) and permits casting only a single half because Fuse does not function from exile."
+        }
+      ]
+    },
+    {
+      "id": "ulamogs-crusher-destroyed-in-begin-combat-prevents-annihilator",
+      "name": "Destroying Ulamog's Crusher during the Beginning of Combat step prevents Annihilator 2 from triggering",
+      "summary": "Player B casts Murder targeting Active Player A's Ulamog's Crusher during the Beginning of Combat step (CR 507.2) before Declare Attackers begins. Because Ulamog's Crusher is destroyed before attackers are declared (CR 508.1), Annihilator 2 never triggers and Player B sacrifices zero permanents.",
+      "rules": [
+        "507.2",
+        "508.1",
+        "508.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "BEGIN_COMBAT",
+        "objects": [
+          {
+            "alias": "crusher",
+            "card": "crusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_land_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_land_2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "crusher",
+            "description": "During Beginning of Combat (CR 507.2), Player B casts Murder targeting Ulamog's Crusher."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder resolves and destroys Ulamog's Crusher before Declare Attackers begins."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers with Ulamog's Crusher already in the graveyard."
+          },
+          "checkpoint": {
+            "id": "annihilator-never-triggered-lands-safe",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "crusher",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "crusher"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_land_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_land_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "begin-combat-removal-prevents-attack-trigger",
+          "rules": [
+            "507.2",
+            "508.1",
+            "508.2"
+          ],
+          "description": "Removing an attacker during the Beginning of Combat step prevents it from being declared as an attacker and prevents its attack trigger from firing."
+        }
+      ]
+    },
+    {
+      "id": "ulamogs-crusher-destroyed-after-declare-attackers-still-resolves-annihilator-2",
+      "name": "Destroying Ulamog's Crusher after attackers are declared does not stop its already-triggered Annihilator 2 ability",
+      "summary": "At the start of Declare Attackers, Active Player A declares Ulamog's Crusher as an attacker as a turn-based action (CR 508.1), immediately triggering Annihilator 2 (CR 508.2). Player B responds with Murder to destroy Ulamog's Crusher, but under CR 113.7a the Annihilator 2 trigger exists independently on the stack and still forces Player B to sacrifice two permanents.",
+      "rules": [
+        "113.7a",
+        "508.1",
+        "508.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "crusher",
+            "card": "crusher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_land_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_land_2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "crusher->B"
+            ],
+            "description": "Active Player A declares Ulamog's Crusher as an attacker (CR 508.1), triggering Annihilator 2 immediately (CR 508.2)."
+          },
+          "checkpoint": {
+            "id": "annihilator-triggered-on-declaration",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "crusher",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "crusher",
+            "description": "Player B responds to Annihilator 2 with Murder targeting Ulamog's Crusher."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder destroys Ulamog's Crusher, while Annihilator 2 remains on the stack independently (CR 113.7a)."
+          },
+          "checkpoint": {
+            "id": "crusher-dead-annihilator-still-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "crusher",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "crusher"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "b_land_1",
+              "b_land_2"
+            ],
+            "description": "Annihilator 2 resolves independently of its source, forcing Player B to sacrifice Swamp #1 and Swamp #2."
+          },
+          "checkpoint": {
+            "id": "annihilator-forces-two-sacrifices",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_land_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_land_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "attack-trigger-independent-of-source-once-declared",
+          "rules": [
+            "113.7a",
+            "508.1",
+            "508.2"
+          ],
+          "description": "Once Ulamog's Crusher is declared as an attacker, Annihilator 2 is already on the stack and still resolves even if Ulamog's Crusher is destroyed in response."
+        }
+      ]
+    },
+    {
+      "id": "spectrum-sentinel-exemplar-of-light-once-per-turn-reset-and-angelic-accord",
+      "name": "Exemplar of Light's once-each-turn draw resets on an opponent's turn via Spectrum Sentinel while Angelic Accord checks each turn's life gain independently",
+      "summary": "On Turn 5 (Player A's turn), two Chaplain's Blessings (+5 life each) put two +1/+1 counters on Exemplar of Light, trigger its once-each-turn draw only once (CR 603.2i), and satisfy Angelic Accord's intervening-if (10 >= 4 life) at Turn 5's end step to create one 4/4 Angel token. On Turn 6 (Player B's turn), Player B plays nonbasic Command Tower, triggering Spectrum Sentinel (+1 life); Exemplar of Light gains a third +1/+1 counter and draws a second card because its once-each-turn limit reset, while Angelic Accord does not trigger at Turn 6's end step because only 1 life was gained that turn (CR 603.4).",
+      "rules": [
+        "603.2i",
+        "603.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "exemplar",
+            "card": "exemplar",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sentinel",
+            "card": "sentinel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "accord",
+            "card": "accord",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blessing_1",
+            "card": "blessing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "blessing_2",
+            "card": "blessing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "command_tower",
+            "card": "command_tower",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blessing_1",
+            "description": "Player A casts Chaplain's Blessing #1 (+5 life) on Turn 5."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A gains 5 life, puts a +1/+1 counter on Exemplar of Light, and draws 1 card from Exemplar's once-each-turn trigger."
+          },
+          "checkpoint": {
+            "id": "turn-5-first-lifegain-draws-one",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 25
+              },
+              {
+                "kind": "object-counters",
+                "object": "exemplar",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blessing_2",
+            "description": "Player A casts Chaplain's Blessing #2 (+5 life) on Turn 5."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A gains 5 life and puts a second +1/+1 counter on Exemplar of Light, but its draw ability does not trigger a second time this turn (CR 603.2i)."
+          },
+          "checkpoint": {
+            "id": "turn-5-second-lifegain-no-second-draw",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 30
+              },
+              {
+                "kind": "object-counters",
+                "object": "exemplar",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Turn 5 End Step; Angelic Accord triggers (10 >= 4 life gained this turn)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Angelic Accord creates one 4/4 white Angel token with flying."
+          },
+          "checkpoint": {
+            "id": "turn-5-end-step-creates-angel",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 6 (Player B's Precombat Main Phase), resetting once-each-turn trigger limits."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "play-land",
+            "actor": "B",
+            "source": "command_tower",
+            "description": "Player B plays nonbasic Command Tower, triggering Player A's Spectrum Sentinel (+1 life)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spectrum Sentinel grants Player A 1 life, Exemplar of Light gains a third +1/+1 counter, and its reset once-each-turn trigger draws Player A a second card."
+          },
+          "checkpoint": {
+            "id": "turn-6-sentinel-resets-exemplar-draw",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 31
+              },
+              {
+                "kind": "object-counters",
+                "object": "exemplar",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Turn 6 End Step; Player A gained only 1 life (< 4) this turn so Angelic Accord's intervening-if does not trigger (CR 603.4)."
+          },
+          "checkpoint": {
+            "id": "turn-6-end-step-no-second-angel",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "accord"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "once-each-turn-resets-on-opponents-turn-while-intervening-if-rechecks",
+          "rules": [
+            "603.2i",
+            "603.4"
+          ],
+          "description": "Exemplar of Light's once-each-turn draw triggers again on an opponent's turn when Spectrum Sentinel gains life, whereas Angelic Accord checks only life gained during the current turn."
+        }
+      ]
+    }
+  ]
+}

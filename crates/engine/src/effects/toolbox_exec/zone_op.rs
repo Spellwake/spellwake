@@ -549,11 +549,11 @@ impl EffectWindow {
                 self.resolution_cursor(),
             )?
         };
-        // CR 400.7e / 603.10a: When a triggered ability (such as an Aura's "When enchanted
-        // creature dies, return this card from its owner's graveyard to the battlefield")
-        // triggers while its source is on the battlefield and the source subsequently moves to
-        // its owner's graveyard as an SBA before resolution, track the source card to its
-        // current graveyard identity.
+        // CR 400.7e / 603.10a / 730.3c: When a triggered ability (such as an Aura's "When enchanted
+        // creature dies, return this card from its owner's graveyard to the battlefield" or a
+        // mutated creature's dies trigger) triggers while its source is on the battlefield and the
+        // source moves to a new zone before resolution, track the source card (and all merged
+        // components per CR 730.3c) to its current graveyard identity.
         if candidates.is_empty()
             && spec.source == crate::toolbox::ObjectQuery::Source
             && matches!(
@@ -563,18 +563,43 @@ impl EffectWindow {
                     | ZoneDest::Library { .. }
                     | ZoneDest::Exile { .. }
             )
-            && let Some(card_id) = self
+            && let Some(trigger) = self
                 .execution_bindings(entry.id())
                 .and_then(|b| b.trigger.as_ref())
-                .and_then(|t| t.source.object.card_id())
-            && let Some(cur_id) = self.window.cards().current_identity(card_id)
-            && self
-                .window
-                .cards()
-                .get(cur_id)
-                .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)))
         {
-            candidates.push(cur_id);
+            let source_id = trigger.source.object.id();
+            for member in trigger.causes.members() {
+                if let crate::occurrence::TriggerRelated::ZoneChange { before, after } =
+                    &member.related
+                    && before.object.id() == source_id
+                {
+                    let zone = after.object.zone();
+                    let mut ids = vec![after.object.id()];
+                    ids.extend(after.object.other_arrival_ids().iter().copied());
+                    for id in ids {
+                        if !candidates.contains(&id)
+                            && self
+                                .window
+                                .cards()
+                                .get(id)
+                                .is_some_and(|o| o.zone() == zone)
+                        {
+                            candidates.push(id);
+                        }
+                    }
+                }
+            }
+            if candidates.is_empty()
+                && let Some(card_id) = trigger.source.object.card_id()
+                && let Some(cur_id) = self.window.cards().current_identity(card_id)
+                && self
+                    .window
+                    .cards()
+                    .get(cur_id)
+                    .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)))
+            {
+                candidates.push(cur_id);
+            }
         }
         if matches!(
             spec.destination,
@@ -619,6 +644,28 @@ impl EffectWindow {
             }
             candidates = filtered;
         }
+        // CR 608.2d: When an untargeted choice instructs a player to choose permanent(s) to
+        // destroy (e.g. Drop of Honey), a permanent that can't be destroyed (such as one with
+        // indestructible) cannot be chosen over one that can.
+        if matches!(
+            spec.destination,
+            ZoneDest::Graveyard {
+                semantics: GraveyardSemantics::Destroy { .. }
+            }
+        ) && matches!(spec.selection, ZoneSelection::Prompt { .. })
+            && !candidates.is_empty()
+        {
+            let pre_eval = self.evaluated_characteristics()?;
+            candidates.retain(|&id| {
+                !pre_eval.get(id).is_some_and(|c| {
+                    c.has_keyword(KeywordAbility::Indestructible)
+                        || c.cant_die
+                        || c.controller_effects_cant_affect
+                            .get(&controller)
+                            .is_some_and(|&(cant_destroy, _, _, _)| cant_destroy)
+                })
+            });
+        }
 
         let required_exact_min = if spec.require_exact_min
             && let ZoneSelection::Prompt { min, .. } = &spec.selection
@@ -637,6 +684,7 @@ impl EffectWindow {
             None
         };
 
+        let mut search_exile_replacement: Option<(SeatId, bool, bool)> = None;
         let resumed_from_replacement = self
             .resolution_cursor_mut()
             .and_then(|c| c.pending_zone_op_selected.take());
@@ -679,7 +727,7 @@ impl EffectWindow {
                         category,
                         hidden,
                     } => {
-                        let actor = self
+                        let searcher = self
                             .eval_player_selector_at(
                                 controller,
                                 Some(entry),
@@ -689,6 +737,49 @@ impl EffectWindow {
                             .into_iter()
                             .next()
                             .unwrap_or(controller);
+                        // CR 701.19 / 614.1a: Apply library-search replacements (Opposition Agent,
+                        // Aven Mindcensor) to `ZoneOp` searches over `QueryZone::Library`.
+                        let is_library_search = (*category == ChoiceCategory::Search || *hidden)
+                            && match &spec.source {
+                                crate::toolbox::ObjectQuery::ZoneScan {
+                                    zone: crate::toolbox::QueryZone::Library(_),
+                                    slice: crate::toolbox::QuerySlice::All,
+                                    ..
+                                } => true,
+                                crate::toolbox::ObjectQuery::Filtered { source, .. } => matches!(
+                                    source.as_ref(),
+                                    crate::toolbox::ObjectQuery::ZoneScan {
+                                        zone: crate::toolbox::QueryZone::Library(_),
+                                        slice: crate::toolbox::QuerySlice::All,
+                                        ..
+                                    }
+                                ),
+                                _ => false,
+                            };
+                        let actor = if is_library_search {
+                            let search_eval = self.evaluated_characteristics()?;
+                            if let Some(limit) =
+                                self.search_library_top_n_limit(&search_eval, searcher)?
+                            {
+                                let cards = self.window.cards();
+                                candidates.retain(|&id| {
+                                    if let Some(ObjectZone::Library(owner)) =
+                                        cards.get(id).map(GameObject::zone)
+                                    {
+                                        let lib = cards.library(owner);
+                                        lib[..lib.len().min(limit)].contains(&id)
+                                    } else {
+                                        true
+                                    }
+                                });
+                            }
+                            search_exile_replacement =
+                                self.search_library_exile_replacement(&search_eval, searcher)?;
+                            self.search_library_controller_override(&search_eval, searcher)?
+                                .unwrap_or(searcher)
+                        } else {
+                            searcher
+                        };
                         let raw_min = self
                             .resolve_value_expr_with_source(
                                 controller,
@@ -850,7 +941,81 @@ impl EffectWindow {
             });
         }
 
-        match &spec.destination {
+        let effective_dest;
+        let active_dest: &ZoneDest =
+            if let Some((exile_ctrl, play_while_exiled, spend_as_any_color)) =
+                search_exile_replacement
+            {
+                // CR 701.19 / 614.1a: When a search-library exile replacement (Opposition Agent)
+                // applies, the found cards are exiled face up with play permission granted to the
+                // replacement's controller, and are NOT visible to subsequent instructions of the
+                // replaced search effect (CR 400.7).
+                for id in selected.drain(..) {
+                    let before = self.rules_snapshot(None)?;
+                    let Some(original) = self.window.cards().get(id).cloned() else {
+                        continue;
+                    };
+                    self.window = self.window.record_resolution_move(
+                        self.window.revision(),
+                        id,
+                        ObjectDestination::Exile,
+                    )?;
+                    let Some(card) = original.card_id() else {
+                        continue;
+                    };
+                    let Some(current) = self
+                        .window
+                        .cards()
+                        .current_identity(card)
+                        .and_then(|new_id| self.window.cards().get(new_id))
+                        .cloned()
+                    else {
+                        continue;
+                    };
+                    if play_while_exiled {
+                        self.grant_card_play_permission(crate::effects::CardPlayPermission {
+                            zone: crate::effects::CardPlayZone::Exile,
+                            object: current.id(),
+                            player: exile_ctrl,
+                            duration: crate::effects::CardPlayDuration::WhileInZone,
+                            any_color: spend_as_any_color,
+                            any_type: false,
+                            free: false,
+                            cast_only: false,
+                            one_shot_group: None,
+                            alt_cost: None,
+                            exile_if_would_go_to_graveyard: false,
+                            cost_reduction: None,
+                        });
+                    }
+                    self.emit_from(
+                        EventCause::Instruction {
+                            entry: entry.id(),
+                            instruction: index,
+                        },
+                        &before,
+                        None,
+                        ctx.append,
+                        |previous, current_view, controllers| {
+                            Ok(vec![crate::effects::zone_occurrence_at(
+                                previous,
+                                current_view,
+                                &crate::object_identity::ObjectMovement {
+                                    before: original.clone(),
+                                    after: current.clone(),
+                                },
+                                ZoneReason::SearchToExile,
+                                controllers,
+                            )?])
+                        },
+                    )?;
+                }
+                effective_dest = ZoneDest::None;
+                &effective_dest
+            } else {
+                &spec.destination
+            };
+        match active_dest {
             ZoneDest::None => {
                 moved_pre_ids = selected.clone();
                 moved_ids = selected;
@@ -1732,8 +1897,53 @@ impl EffectWindow {
                                 }
                             }
                         }
-                        let before = self.rules_snapshot(None)?;
-                        let movements = self.move_zone_op_batch(&to_move)?;
+                        let exile_reason = if *link_group
+                            == Some(crate::program::LinkedExileGroup::Champion)
+                            && let Some(src) = source_id
+                        {
+                            ZoneReason::Champion { source: src }
+                        } else {
+                            ZoneReason::ExiledByEffect
+                        };
+                        let sequential_exile = matches!(
+                            spec.source,
+                            crate::toolbox::ObjectQuery::ZoneScan {
+                                slice: crate::toolbox::QuerySlice::UntilMatch { .. },
+                                ..
+                            }
+                        ) && to_move.len() > 1;
+                        let movements = if sequential_exile {
+                            // CR 603.2c / 701.13a: "Exile cards from the top of your library until..."
+                            // exiles one card at a time, emitting a separate exile event per card.
+                            let mut all_moves = Vec::with_capacity(to_move.len());
+                            for item in &to_move {
+                                let step_before = self.rules_snapshot(None)?;
+                                let step_moves =
+                                    self.move_zone_op_batch(std::slice::from_ref(item))?;
+                                self.emit_zone_op_moves(
+                                    entry,
+                                    index,
+                                    &step_before,
+                                    &step_moves,
+                                    exile_reason,
+                                    ctx.append,
+                                )?;
+                                all_moves.extend(step_moves);
+                            }
+                            all_moves
+                        } else {
+                            let before = self.rules_snapshot(None)?;
+                            let movements = self.move_zone_op_batch(&to_move)?;
+                            self.emit_zone_op_moves(
+                                entry,
+                                index,
+                                &before,
+                                &movements,
+                                exile_reason,
+                                ctx.append,
+                            )?;
+                            movements
+                        };
                         newly_exiled = movements
                             .iter()
                             .flat_map(crate::object_identity::ObjectMovement::arrivals)
@@ -1781,22 +1991,6 @@ impl EffectWindow {
                                 cur.impulse.flickered = flickered;
                             }
                         }
-                        let exile_reason = if *link_group
-                            == Some(crate::program::LinkedExileGroup::Champion)
-                            && let Some(src) = source_id
-                        {
-                            ZoneReason::Champion { source: src }
-                        } else {
-                            ZoneReason::ExiledByEffect
-                        };
-                        self.emit_zone_op_moves(
-                            entry,
-                            index,
-                            &before,
-                            &movements,
-                            exile_reason,
-                            ctx.append,
-                        )?;
                     }
                     moved_pre_ids.extend(already_exiled.iter().copied());
                     moved_ids.extend(already_exiled.iter().copied());
@@ -2926,6 +3120,10 @@ impl EffectWindow {
                                                         removal: Some(_),
                                                         ..
                                                     }
+                                                    | crate::characteristics::AbilityChange {
+                                                        granted_attachment: Some(_),
+                                                        ..
+                                                    },
                                                 )
                                         )
                                     })
@@ -3232,6 +3430,46 @@ impl EffectWindow {
                             },
                             ctx.append,
                         )?;
+                    }
+                }
+            }
+            ZoneDest::ExileOnResolve { on_exiled } => {
+                let rider_appearance = if on_exiled.is_some() {
+                    let snapshot = self.rules_snapshot(None)?;
+                    source_id
+                        .and_then(|sid| snapshot.view().appearance(sid))
+                        .or_else(|| {
+                            self.execution_bindings(entry.id())
+                                .and_then(|b| b.trigger.as_ref())
+                                .map(|t| t.source.clone())
+                        })
+                } else {
+                    None
+                };
+                for &obj_id in &selected {
+                    let target_entry_id = self
+                        .window
+                        .entries()
+                        .iter()
+                        .chain(self.window.resolving())
+                        .find(|e| matches!(e.kind(), StackKind::CardSpell(id) if *id == obj_id))
+                        .map(crate::stack_window::StackEntry::id);
+                    if let Some(eid) = target_entry_id
+                        && let Some(StackPayload::Instructions(payload)) =
+                            self.payloads.get_mut(&eid)
+                    {
+                        payload.exile_on_resolve = true;
+                        if let (Some(body), Some(appearance)) =
+                            (on_exiled.as_deref(), rider_appearance.as_ref())
+                        {
+                            payload.exile_on_resolve_riders.push((
+                                appearance.clone(),
+                                controller,
+                                body.clone(),
+                            ));
+                        }
+                        moved_pre_ids.push(obj_id);
+                        moved_ids.push(obj_id);
                     }
                 }
             }

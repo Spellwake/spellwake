@@ -6272,6 +6272,112 @@ fn lower_distinct_card_types_among(
     }
 
     let mut cleaned = filter.clone();
+    if cleaned.zones.is_empty()
+        && cleaned.predicates.len() == 1
+        && let v2::FilterPredicate::AnyOf(arms) = &cleaned.predicates[0]
+        && arms.iter().any(|arm| !arm.zones.is_empty())
+    {
+        use spellwake_engine::program::AffectedPlayers;
+        use spellwake_engine::toolbox::{PlayerSelector, QueryZone};
+        let mut arm_queries = Vec::with_capacity(arms.len());
+        let mut all_ok = true;
+        for arm in arms {
+            let mut arm_clean = arm.clone();
+            let arm_vz = if arm_clean.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+                && (arm_clean.zones.is_empty()
+                    || (arm_clean.zones.len() == 1
+                        && arm_clean.zones[0].zone == v2::ZoneKind::Exile))
+            {
+                arm_clean.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+                arm_clean.zones.clear();
+                ValueZone::LinkedExile
+            } else if arm_clean.zones.is_empty() {
+                ValueZone::Battlefield
+            } else if arm_clean.zones.len() == 1 {
+                let z = arm_clean.zones.remove(0);
+                if z.zone == v2::ZoneKind::Battlefield {
+                    ValueZone::Battlefield
+                } else {
+                    match lower_value_zone(z, ctx) {
+                        Ok(vz) => vz,
+                        Err(_) => {
+                            all_ok = false;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                all_ok = false;
+                break;
+            };
+            let arm_ef = match lower_object_filter(&arm_clean, ctx) {
+                Ok(ef) => ef,
+                Err(_) => {
+                    all_ok = false;
+                    break;
+                }
+            };
+            let arm_q = match arm_vz {
+                ValueZone::Battlefield => ObjectQuery::zone(QueryZone::Battlefield, arm_ef),
+                ValueZone::Graveyard(rp) => ObjectQuery::zone(
+                    QueryZone::Graveyard(Box::new(PlayerSelector::Resolving(rp))),
+                    arm_ef,
+                ),
+                ValueZone::AllGraveyards => ObjectQuery::zone(
+                    QueryZone::Graveyard(Box::new(PlayerSelector::Group(
+                        AffectedPlayers::EachPlayer,
+                    ))),
+                    arm_ef,
+                ),
+                ValueZone::OpponentsGraveyards => ObjectQuery::zone(
+                    QueryZone::Graveyard(Box::new(PlayerSelector::Group(
+                        AffectedPlayers::EachOpponent,
+                    ))),
+                    arm_ef,
+                ),
+                ValueZone::Hand(rp) => ObjectQuery::zone(
+                    QueryZone::Hand(Box::new(PlayerSelector::Resolving(rp))),
+                    arm_ef,
+                ),
+                ValueZone::AllHands => ObjectQuery::zone(
+                    QueryZone::Hand(Box::new(PlayerSelector::Group(AffectedPlayers::EachPlayer))),
+                    arm_ef,
+                ),
+                ValueZone::OpponentsHands => ObjectQuery::zone(
+                    QueryZone::Hand(Box::new(PlayerSelector::Group(
+                        AffectedPlayers::EachOpponent,
+                    ))),
+                    arm_ef,
+                ),
+                ValueZone::Exile(None) => ObjectQuery::zone(QueryZone::Exile, arm_ef),
+                ValueZone::Exile(Some(rp)) => ObjectQuery::zone(
+                    QueryZone::ExileOwnedBy(Box::new(PlayerSelector::Resolving(rp))),
+                    arm_ef,
+                ),
+                ValueZone::Library(rp) => ObjectQuery::zone(
+                    QueryZone::Library(Box::new(PlayerSelector::Resolving(rp))),
+                    arm_ef,
+                ),
+                ValueZone::LinkedExile => ObjectQuery::Filtered {
+                    source: Box::new(ObjectQuery::LinkedExile { group: None }),
+                    filter: Box::new(arm_ef),
+                },
+                ValueZone::Command(_) => ObjectQuery::zone(QueryZone::Command, arm_ef),
+                ValueZone::Stack => ObjectQuery::zone(QueryZone::Stack, arm_ef),
+                _ => {
+                    all_ok = false;
+                    break;
+                }
+            };
+            arm_queries.push(arm_q);
+        }
+        if all_ok && !arm_queries.is_empty() {
+            return Ok(EngineValueExpr::QueryAggregate {
+                query: Box::new(ObjectQuery::Union(arm_queries)),
+                op: spellwake_engine::program::QueryAggregateOp::DistinctCardTypes,
+            });
+        }
+    }
     let vz = if cleaned.flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
         && (cleaned.zones.is_empty()
             || (cleaned.zones.len() == 1 && cleaned.zones[0].zone == v2::ZoneKind::Exile))

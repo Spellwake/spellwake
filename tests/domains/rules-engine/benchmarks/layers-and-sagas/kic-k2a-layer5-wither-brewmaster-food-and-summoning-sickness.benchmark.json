@@ -1,0 +1,735 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/kic-k2a-layer5-wither-brewmaster-food-and-summoning-sickness",
+  "title": "Layers, Linked Abilities & Summoning Sickness: Shifting Sky (Layer 5) Before Corrosive Mentor (Layer 6), Hazel's Brewmaster + Devoted Druid Food, and Supportive Parents vs Llanowar Elves CR 302.6",
+  "category": "layers-and-sagas",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "201.5b",
+        "summary": "If an ability of an object refers to that object by name or self-reference ('this creature') and another object gains that ability, the text refers to the object that gained the ability."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature's activated ability with the tap symbol ({T}) cannot be activated unless the creature has been under its controller's control continuously since their most recent turn began; noncreature permanents and abilities worded 'Tap [creatures]' without {T} are unaffected."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability that doesn't require a target, could add mana when it resolves, and isn't a loyalty ability is a mana ability."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "Hazel's Brewmaster's exile trigger and static ability are linked, granting Foods you control all activated abilities of creature cards exiled with it."
+      },
+      {
+        "rule": "613.1e",
+        "summary": "Color-changing effects (such as Shifting Sky) are applied in Layer 5."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Ability-adding and ability-removing effects (such as Corrosive Mentor granting wither to black creatures) are applied in Layer 6, after Layer 5 regardless of timestamps."
+      },
+      {
+        "rule": "702.80a",
+        "summary": "Wither is a static ability that causes damage dealt to a creature by a source with wither to be dealt in the form of -1/-1 counters."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "The zero-toughness state-based action applies only to creatures; a noncreature Food artifact with -1/-1 counters is never put into a graveyard for having toughness 0 or less."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (R11eFqvVaZQ-02, kXWGUvpe5Qw-01, XRgfdHHuy2I-05) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Layer 5 color changes (Shifting Sky naming black or white) applying before Layer 6 ability grants (Corrosive Mentor granting wither) regardless of timestamp (CR 613.1e/613.1f), Hazel's Brewmaster granting Devoted Druid's activated abilities to a noncreature Food that ignores summoning sickness and 0-toughness SBA (CR 201.5b/607.2a/704.5f), and CR 302.6 blocking summoning-sick Llanowar Elves' {T} ability while permitting Supportive Parents' word-'Tap' mana ability to tap both summoning-sick creatures."
+  },
+  "required_capabilities": [
+    "layers.layer5-color-change-before-layer6-ability-grant-613-1e-f",
+    "abilities.brewmaster-linked-devoted-druid-noncreature-food-no-sba",
+    "summoning-sickness.tap-symbol-blocked-word-tap-allowed-302-6"
+  ],
+  "cards": {
+    "corrosive_mentor": {
+      "name": "Corrosive Mentor",
+      "oracle_id": "380a1fbf-68bc-4456-9a67-f01c0174944c",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Elemental Rogue",
+      "oracle_text": "Black creatures you control have wither. (They deal damage to creatures in the form of -1/-1 counters.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "shifting_sky": {
+      "name": "Shifting Sky",
+      "oracle_id": "4634fd4e-5b38-4cfb-ab73-bf3b14b3bdee",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a color.\nAll nonland permanents are the chosen color."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "walking_corpse": {
+      "name": "Walking Corpse",
+      "oracle_id": "fea95888-e16a-4209-9cd4-623f7f4d2f67",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "brewmaster": {
+      "name": "Hazel's Brewmaster",
+      "oracle_id": "e8180024-1979-4677-9a0d-e08d4b7c825a",
+      "mana_cost": "{3}{B}",
+      "type_line": "Creature — Squirrel Warlock",
+      "oracle_text": "Menace\nWhenever this creature enters or attacks, exile up to one target card from a graveyard and create a Food token.\nFoods you control have all activated abilities of all creature cards exiled with this creature.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "devoted_druid": {
+      "name": "Devoted Druid",
+      "oracle_id": "cb814e16-acf7-41d5-a357-1323dcc369f3",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "food": {
+      "name": "Food",
+      "oracle_id": "a468338f-635e-4206-89d6-72d723071d45",
+      "mana_cost": "",
+      "type_line": "Token Artifact — Food",
+      "oracle_text": "{2}, {T}, Sacrifice this token: You gain 3 life."
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "supportive_parents": {
+      "name": "Supportive Parents",
+      "oracle_id": "b1266feb-516e-4b44-b750-7988ca6e6e55",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Human Citizen",
+      "oracle_text": "Tap two untapped creatures you control: Add one mana of any color.",
+      "power": "3",
+      "toughness": "3"
+    }
+  },
+  "cases": [
+    {
+      "id": "shifting-sky-black-layer5-before-corrosive-mentor-layer6-wither",
+      "name": "Shifting Sky naming black (Layer 5) applies before Corrosive Mentor (Layer 6) even with a later timestamp, granting Grizzly Bears wither",
+      "summary": "Player A already controls Corrosive Mentor ('Black creatures you control have wither') and green Grizzly Bears, then casts Shifting Sky choosing black. Even though Shifting Sky has a later timestamp, Layer 5 color-changing effects (CR 613.1e) always apply before Layer 6 ability-adding effects (CR 613.1f), so Grizzly Bears becomes black and gains wither.",
+      "rules": [
+        "613.1e",
+        "613.1f",
+        "702.80a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "corrosive_mentor",
+            "card": "corrosive_mentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shifting_sky",
+            "card": "shifting_sky",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shifting_sky",
+            "description": "Player A casts Shifting Sky while Corrosive Mentor and Grizzly Bears are already on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_color": "B",
+            "description": "Shifting Sky enters choosing black; Layer 5 makes Grizzly Bears black before Layer 6 evaluates Corrosive Mentor, granting Grizzly Bears wither."
+          },
+          "checkpoint": {
+            "id": "bears-is-black-and-gains-wither",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shifting_sky",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-colors",
+                "object": "bears",
+                "colors": [
+                  "B"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "Wither"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer5-black-enables-layer6-corrosive-mentor-wither",
+          "rules": [
+            "613.1e",
+            "613.1f",
+            "702.80a"
+          ],
+          "description": "Layer 5 color-changing effects always apply before Layer 6 ability-adding effects regardless of timestamp, so Shifting Sky naming black causes Corrosive Mentor to grant wither to Grizzly Bears."
+        }
+      ]
+    },
+    {
+      "id": "shifting-sky-white-layer5-removes-black-before-corrosive-mentor-layer6",
+      "name": "Shifting Sky naming white (Layer 5) overwrites black creatures to white before Corrosive Mentor (Layer 6), so they do not gain wither",
+      "summary": "Player A controls Corrosive Mentor and black Walking Corpse, then casts Shifting Sky choosing white. Because Layer 5 (CR 613.1e) turns all nonland permanents white before Layer 6 (CR 613.1f) evaluates Corrosive Mentor's 'Black creatures you control have wither', neither Walking Corpse nor Corrosive Mentor is black in Layer 6 and neither has wither.",
+      "rules": [
+        "613.1e",
+        "613.1f",
+        "702.80a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "corrosive_mentor",
+            "card": "corrosive_mentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "zombie",
+            "card": "walking_corpse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shifting_sky",
+            "card": "shifting_sky",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shifting_sky",
+            "description": "Player A casts Shifting Sky while Corrosive Mentor and Walking Corpse are on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_color": "W",
+            "description": "Shifting Sky enters choosing white; Layer 5 turns both creatures white before Layer 6 evaluates Corrosive Mentor, so neither has wither."
+          },
+          "checkpoint": {
+            "id": "white-creatures-do-not-get-wither",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "zombie",
+                "colors": [
+                  "W"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "corrosive_mentor",
+                "colors": [
+                  "W"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "zombie",
+                "abilities": [
+                  "Wither"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "corrosive_mentor",
+                "abilities": [
+                  "Wither"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer5-white-prevents-layer6-corrosive-mentor-wither",
+          "rules": [
+            "613.1e",
+            "613.1f",
+            "702.80a"
+          ],
+          "description": "Layer 5 color-changing effects overwrite black creatures to white before Layer 6 checks Corrosive Mentor, preventing them from gaining wither."
+        }
+      ]
+    },
+    {
+      "id": "hazels-brewmaster-exiled-devoted-druid-grants-food-mana-and-untap-no-sba",
+      "name": "Hazel's Brewmaster exiling Devoted Druid lets a noncreature Food generate mana and accumulate -1/-1 counters to untap repeatedly without dying to 0-toughness SBA",
+      "summary": "Player A casts Hazel's Brewmaster and exiles Devoted Druid from their graveyard. Under CR 607.2a and 201.5b, Player A's noncreature Food gains both '{T}: Add {G}' and 'Put a -1/-1 counter on this permanent: Untap this permanent.' Because a noncreature Artifact — Food has no toughness, CR 704.5f never puts it into the graveyard even after taking three -1/-1 counters to untap repeatedly and produce {G}{G}{G}.",
+      "rules": [
+        "201.5b",
+        "302.6",
+        "607.2a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "brewmaster",
+            "card": "brewmaster",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "devoted_druid",
+            "card": "devoted_druid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "food_token",
+            "card": "food",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brewmaster",
+            "description": "Player A casts Hazel's Brewmaster."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "devoted_druid",
+            "description": "Hazel's Brewmaster enters and its ETB exiles Devoted Druid from Player A's graveyard, granting Devoted Druid's activated abilities to all Foods Player A controls."
+          },
+          "checkpoint": {
+            "id": "brewmaster-exiled-devoted-druid",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "brewmaster",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "devoted_druid",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "food_token",
+            "ability": "tap-for-G",
+            "description": "Player A taps Food for {G} using Devoted Druid's granted mana ability."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "food_token",
+            "ability": "put-minus-counter-untap",
+            "description": "Player A puts a 1st -1/-1 counter on Food to untap it."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Untap ability resolves; Food is untapped with one -1/-1 counter."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "food_token",
+            "ability": "tap-for-G",
+            "description": "Player A taps Food a 2nd time for {G}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "food_token",
+            "ability": "put-minus-counter-untap",
+            "description": "Player A puts a 2nd -1/-1 counter on Food to untap it."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Untap ability resolves; Food survives with two -1/-1 counters because it is a noncreature artifact."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "food_token",
+            "ability": "tap-for-G",
+            "description": "Player A taps Food a 3rd time for {G}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "food_token",
+            "ability": "put-minus-counter-untap",
+            "description": "Player A puts a 3rd -1/-1 counter on Food to untap it."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Untap ability resolves and SBAs are checked; noncreature Food remains on the battlefield untapped with three -1/-1 counters."
+          },
+          "checkpoint": {
+            "id": "noncreature-food-survives-three-minus-counters-and-generates-3g",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "food_token",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "food_token",
+                "tapped": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "food_token",
+                "counters": {
+                  "-1/-1": 3
+                }
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 3
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "noncreature-food-ignores-zero-toughness-sba-with-minus-counters",
+          "rules": [
+            "201.5b",
+            "302.6",
+            "607.2a",
+            "704.5f"
+          ],
+          "description": "A noncreature Food granted Devoted Druid's abilities by Hazel's Brewmaster can untap repeatedly with -1/-1 counters without ever dying to CR 704.5f."
+        }
+      ]
+    },
+    {
+      "id": "summoning-sick-llanowar-elves-blocked-while-supportive-parents-taps-both",
+      "name": "Summoning sickness blocks Llanowar Elves' {T} ability (CR 302.6), but Supportive Parents' word-'Tap' cost legally taps both newly entered creatures for mana",
+      "summary": "Player A casts both Llanowar Elves and Supportive Parents on Turn 5 so both entered this turn and have summoning sickness. Under CR 302.6, Llanowar Elves cannot activate its own '{T}: Add {G}' ability because it uses the tap symbol. However, Supportive Parents' 'Tap two untapped creatures you control: Add one mana of any color' does not use the {T} symbol, so it legally taps both summoning-sick creatures to add {U}.",
+      "rules": [
+        "302.6",
+        "605.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "llanowar_elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "supportive_parents",
+            "card": "supportive_parents",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "llanowar_elves",
+            "description": "Player A casts Llanowar Elves ({G})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Llanowar Elves enters the battlefield this turn (summoning sick)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "supportive_parents",
+            "description": "Player A casts Supportive Parents ({2}{G})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Supportive Parents enters the battlefield this turn (summoning sick)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "llanowar_elves",
+            "ability": "tap-for-G",
+            "description": "Player A attempts to activate summoning-sick Llanowar Elves' {T}: Add {G} ability, which is rejected under CR 302.6."
+          },
+          "checkpoint": {
+            "id": "llanowar-elves-tap-symbol-blocked-by-sickness",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "llanowar_elves",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "supportive_parents",
+            "ability": "tap-two-creatures-add-mana",
+            "targets": [
+              "supportive_parents",
+              "llanowar_elves"
+            ],
+            "chosen_color": "U",
+            "description": "Player A activates Supportive Parents' 'Tap two untapped creatures you control: Add one mana of any color' by tapping both summoning-sick Supportive Parents and Llanowar Elves for {U} (CR 302.6)."
+          },
+          "checkpoint": {
+            "id": "supportive-parents-taps-both-summoning-sick-creatures",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "supportive_parents",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "llanowar_elves",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-302-6-blocks-tap-symbol-but-permits-word-tap-costs",
+          "rules": [
+            "302.6",
+            "605.1a"
+          ],
+          "description": "Summoning sickness prevents activating a creature's own {T} ability but never prevents tapping newly entered creatures to pay a cost written with the word 'Tap'."
+        }
+      ]
+    }
+  ]
+}

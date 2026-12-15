@@ -1,0 +1,1006 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k1a-bargain-rollback-iroh-flashback-and-additional-costs",
+  "title": "Bargain payment timing before cast triggers, optional mana-ability rollback, and Iroh Flashback additional costs, cost reduction, and Adventure exile",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "118.3",
+        "summary": "A player can't pay a cost without having the necessary resources to pay it fully."
+      },
+      {
+        "rule": "118.8",
+        "summary": "Some spells have mandatory additional costs that must be paid to cast the spell."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "If an alternative cost is being paid to cast a spell, any additional costs, cost increases, and cost reductions that affect that spell are applied to that alternative cost."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost is determined by starting with the mana cost or alternative cost, adding additional costs and cost increases, then subtracting cost reductions."
+      },
+      {
+        "rule": "601.2g",
+        "summary": "Activating mana abilities during spell casting is optional; a player has a chance to activate them before paying costs."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays the total cost before the spell becomes cast."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "A spell becomes cast and triggers cast abilities only after all casting steps including paying costs are complete."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "An alternative set of characteristics (such as an Adventure) may be used to determine whether a card can be cast from a zone."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement or self-replacement effects apply to the same event, the affected object's controller chooses which applies first."
+      },
+      {
+        "rule": "702.33a",
+        "summary": "Kicker is an optional additional cost that may be paid alongside an alternative cost such as Flashback."
+      },
+      {
+        "rule": "702.34a",
+        "summary": "Flashback allows casting a card from the graveyard for an alternative cost and exiles it if it would leave the stack."
+      },
+      {
+        "rule": "702.166a",
+        "summary": "Bargain is an optional additional cost allowing a player to sacrifice an artifact, enchantment, or token as they cast the spell."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack, an adventurer card has only its normal characteristics, but casting permissions can inspect its Adventure characteristics under CR 601.3e."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player takes an illegal action or starts casting a spell and cannot pay its costs, the game returns to the moment before that action began."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (-2Q9KakZDHI-01, bPJBxzFVjVc-01, CV2FkI3vUs4-02, nc2vlscF4mI-01, nc2vlscF4mI-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Bargain sacrificing Oppression before CR 601.2i cast triggers, reversing an unpayable spell cast when declining optional CR 601.2g mana abilities, Iroh Flashback combined with Kicker and mandatory sacrifice costs, Temur Battlecrier reducing Iroh Lesson Flashback to zero, and Iroh's turn-restricted Flashback granting Adventure casting on Questing Druid."
+  },
+  "required_capabilities": [
+    "casting.cost-payment-before-cast-triggers-601-2h",
+    "casting.optional-mana-ability-decline-reverses-cast-733-1",
+    "casting.alternative-cost-with-additional-costs-118-9d",
+    "casting.cost-reduction-applied-to-flashback-601-2f",
+    "casting.turn-restricted-flashback-adventure-exile-616-1"
+  ],
+  "cards": {
+    "beseech": {
+      "name": "Beseech the Mirror",
+      "oracle_id": "cbbe535b-12d6-4e6c-8b26-9220f06a1604",
+      "mana_cost": "{1}{B}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Bargain (You may sacrifice an artifact, enchantment, or token as you cast this spell.)\nSearch your library for a card, exile it face down, then shuffle. If this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is 4 or less. Put the exiled card into your hand if it wasn't cast this way."
+    },
+    "oppression": {
+      "name": "Oppression",
+      "oracle_id": "f488f679-f5d5-4e61-b0c8-0b0eb622df0d",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a player casts a spell, that player discards a card."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "iroh": {
+      "name": "Iroh, Grand Lotus",
+      "oracle_id": "ee8e6ef3-eb96-48bd-8619-8a9112b3d4f0",
+      "mana_cost": "{3}{G}{U}{R}",
+      "type_line": "Legendary Creature — Human Noble Ally",
+      "oracle_text": "Firebending 2\nDuring your turn, each non-Lesson instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost. (You may cast a card from your graveyard for its flashback cost. Then exile it.)\nDuring your turn, each Lesson card in your graveyard has flashback {1}.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "aangs_journey": {
+      "name": "Aang's Journey",
+      "oracle_id": "ddf461b9-a205-4dc7-a9c3-c047b1ff709f",
+      "mana_cost": "{2}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Kicker {2} (You may pay an additional {2} as you cast this spell.)\nSearch your library for a basic land card. If this spell was kicked, instead search your library for a basic land card and a Shrine card. Reveal those cards, put them into your hand, then shuffle.\nYou gain 2 life."
+    },
+    "fling": {
+      "name": "Fling",
+      "oracle_id": "24227761-b50e-4b9e-93a2-e82d053b3e3d",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nFling deals damage equal to the sacrificed creature's power to any target."
+    },
+    "origin_metalbending": {
+      "name": "Origin of Metalbending",
+      "oracle_id": "177113f8-1188-4e5e-8ad7-34a7bb8ca7f1",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant — Lesson",
+      "oracle_text": "Choose one —\n• Destroy target artifact or enchantment.\n• Put a +1/+1 counter on target creature you control. It gains indestructible until end of turn. (Damage and effects that say \"destroy\" don't destroy it.)"
+    },
+    "battlecrier": {
+      "name": "Temur Battlecrier",
+      "oracle_id": "fadf984c-c224-432a-87b9-b34f929b8409",
+      "mana_cost": "{G}{U}{R}",
+      "type_line": "Creature — Orc Ranger",
+      "oracle_text": "During your turn, spells you cast cost {1} less to cast for each creature you control with power 4 or greater.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "questing_druid": {
+      "name": "Questing Druid // Seek the Beast",
+      "oracle_id": "555df32f-f8e9-49af-bc4a-1194ea325a97",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Human Druid // Instant — Adventure",
+      "oracle_text": "Whenever you cast a spell that's white, blue, black, or red, put a +1/+1 counter on this creature.\n//\nExile the top two cards of your library. Until your next end step, you may play those cards.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "shrine": {
+      "name": "Sanctum of Tranquil Light",
+      "oracle_id": "1818b0b1-0104-4673-9be8-acfc773ef87d",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Enchantment — Shrine",
+      "oracle_text": "{5}{W}: Tap target creature. This ability costs {1} less to activate for each Shrine you control."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "beseech-the-mirror-bargain-sacrifices-oppression-before-cast-triggers",
+      "name": "Sacrificing Oppression to Beseech the Mirror's Bargain cost prevents Oppression from triggering, and Counterspell still stops Beseech",
+      "summary": "Under CR 601.2h and 702.166a, sacrificing Oppression to pay Beseech the Mirror's Bargain cost happens before Beseech becomes cast in CR 601.2i. Oppression is already in the graveyard so it never triggers for Beseech (Player A discards 0 cards). Counterspell can still counter Beseech while Oppression stays sacrificed.",
+      "rules": [
+        "601.2h",
+        "601.2i",
+        "702.166a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "oppression",
+            "card": "oppression",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "beseech",
+            "card": "beseech",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_swamp_hand",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "beseech",
+            "bargain_sacrifice": "oppression",
+            "description": "Player A casts Beseech the Mirror, sacrificing Oppression to pay the optional Bargain additional cost."
+          },
+          "checkpoint": {
+            "id": "oppression-sacrificed-no-cast-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "oppression",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "beseech"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "oppression"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_swamp_hand",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "beseech",
+            "description": "Player B casts Counterspell targeting the bargained Beseech the Mirror."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters Beseech the Mirror."
+          },
+          "checkpoint": {
+            "id": "beseech-countered-oppression-stays-sacrificed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "beseech",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "oppression",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_swamp_hand",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "incomplete-lightning-bolt-cast-reversed-without-activating-mana-abilities",
+      "name": "Declining optional mana abilities while attempting to cast Lightning Bolt with empty mana pool reverses the cast cleanly",
+      "summary": "Activating mana abilities under CR 601.2g is optional even with an untapped Mountain on the battlefield. Without red mana floating to pay {R} (CR 118.3), the incomplete casting of Lightning Bolt is reversed under CR 733.1: Lightning Bolt returns to hand, Mountain stays untapped, and no damage is dealt.",
+      "rules": [
+        "118.3",
+        "601.2g",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Player A announces Lightning Bolt targeting Player B with no floating red mana and declines to activate Mountain's mana ability."
+          },
+          "checkpoint": {
+            "id": "bolt-cast-reversed-mountain-untapped",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_mountain",
+                "tapped": false
+              },
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "iroh-flashback-allows-optional-kicker-and-requires-mandatory-sacrifice",
+      "name": "Iroh's Flashback allows paying Aang's Journey's optional Kicker cost and still requires Fling's mandatory creature sacrifice",
+      "summary": "Under CR 118.9d, additional costs apply on top of Flashback's alternative cost. During Player A's turn with Iroh, Grand Lotus, Aang's Journey can be flashed back for {1} plus Kicker {2} ({3} total) to fetch both a basic land and a Shrine, whereas flashing back Fling still requires sacrificing a creature.",
+      "rules": [
+        "118.8",
+        "118.9d",
+        "702.33a",
+        "702.34a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "iroh",
+            "card": "iroh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "journey",
+            "card": "aangs_journey",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "fling",
+            "card": "fling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_shrine",
+            "card": "shrine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "journey",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "kicked": true,
+            "description": "Player A casts Aang's Journey from graveyard via Iroh's Lesson Flashback ({1}) and pays Kicker ({2}) for {3} total."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choices": [
+              "lib_plains",
+              "lib_shrine"
+            ],
+            "description": "Kicked Aang's Journey puts both Plains and Sanctum of Tranquil Light into hand, gains 2 life, and exiles itself via Flashback."
+          },
+          "checkpoint": {
+            "id": "kicked-flashback-journey-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "journey",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_plains",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_shrine",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 22
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "fling",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "target": "B",
+            "description": "Player A attempts to flash back Fling without paying its mandatory creature-sacrifice additional cost."
+          },
+          "checkpoint": {
+            "id": "fling-flashback-without-sacrifice-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fling",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "fling",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "sacrifice": "bears",
+            "target": "B",
+            "description": "Player A flashes back Fling for {1}{R}, sacrificing Grizzly Bears as its mandatory additional cost."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Fling deals 2 damage to Player B and is exiled by Flashback."
+          },
+          "checkpoint": {
+            "id": "fling-flashback-with-sacrifice-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "fling",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "temur-battlecrier-reduces-iroh-lesson-flashback-to-zero",
+      "name": "Temur Battlecrier reduces Iroh's {1} Lesson Flashback cost on Origin of Metalbending down to zero mana",
+      "summary": "Under CR 118.9d and 601.2f, cost reductions apply after selecting an alternative cost. Iroh, Grand Lotus grants Origin of Metalbending Flashback {1}, and Temur Battlecrier (seeing both 5/5 Iroh and 4/3 Battlecrier) reduces generic mana by {2}, letting Player A cast it from the graveyard with an empty mana pool.",
+      "rules": [
+        "118.9d",
+        "601.2f",
+        "702.34a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "iroh",
+            "card": "iroh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "battlecrier",
+            "card": "battlecrier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "metalbending",
+            "card": "origin_metalbending",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "metalbending",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "mode": 1,
+            "target": "battlecrier",
+            "description": "Player A casts Origin of Metalbending from graveyard for {0} via Iroh's Flashback {1} reduced by Temur Battlecrier."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Origin of Metalbending puts a +1/+1 counter and indestructible on Temur Battlecrier, then is exiled by Flashback."
+          },
+          "checkpoint": {
+            "id": "lesson-flashed-back-for-zero",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "metalbending",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "battlecrier",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "battlecrier",
+                "power": 5,
+                "toughness": 4
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "battlecrier",
+                "abilities": [
+                  "Indestructible"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "iroh-turn-restricted-flashback-casts-questing-druid-adventure-into-exile",
+      "name": "Iroh denies Adventure Flashback on opponent's turn, then grants Seek the Beast Flashback on controller's turn with Adventure exile preserving Questing Druid",
+      "summary": "Iroh, Grand Lotus grants Flashback only during its controller's turn, so casting Seek the Beast (Questing Druid's Instant Adventure) from the graveyard during Player B's turn is illegal. During Player A's turn, CR 601.3e and 715.4 allow flashing back Seek the Beast, and choosing Adventure exile over Flashback exile under CR 616.1 allows casting Questing Druid from exile afterward.",
+      "rules": [
+        "601.3e",
+        "616.1",
+        "702.34a",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "iroh",
+            "card": "iroh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "druid",
+            "card": "questing_druid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "druid",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "description": "During Player B's turn, Player A attempts to flash back Seek the Beast via Iroh, Grand Lotus."
+          },
+          "checkpoint": {
+            "id": "iroh-flashback-blocked-on-opponents-turn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's turn where Iroh's Flashback permission is active."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain",
+            "description": "Player A taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_island",
+            "description": "Player A taps Island for {U}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "druid",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "description": "During Player A's turn, Player A casts Seek the Beast (Adventure half) from graveyard via Iroh's Flashback."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "adventure-exile",
+              "flashback-exile"
+            ],
+            "description": "Player A chooses Adventure exile over Flashback exile under CR 616.1."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Seek the Beast resolves, exiling top two cards and exiling Questing Druid on an Adventure."
+          },
+          "checkpoint": {
+            "id": "questing-druid-exiled-on-adventure",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_forest",
+            "description": "Player A taps Forest for {G}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_plains",
+            "description": "Player A taps Plains for {W}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "druid",
+            "from_zone": "EXILE",
+            "description": "Player A casts Questing Druid (creature half) from exile."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Questing Druid resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "questing-druid-cast-from-adventure-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "druid",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -597,6 +597,8 @@ pub enum ZoneOpKind {
         face_down: bool,
         counters: Option<(CounterKind, ValueExpr)>,
     },
+    /// CR 614.1a / 608.2n: Exile a resolving spell instead of putting it into a graveyard as it resolves.
+    ExileOnResolve,
     Sacrifice,
     Discard {
         hand: bool,
@@ -3389,6 +3391,8 @@ pub enum HandSizeRule {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SubjectStaticRule {
     CanAttackWithDefender,
+    /// CR 113.1 / 702.10b: Can attack as though it had haste without granting the Haste keyword.
+    CanAttackAsThoughHaste,
     DoesntUntap,
     MustAttack,
     CanBlockAdditional(u8),

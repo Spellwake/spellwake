@@ -1155,6 +1155,19 @@ impl GameState {
             .setup_double_agenda(object, first_name, second_name)?;
         Ok(self)
     }
+    /// Mark this game as using Commander format rules (CR 903).
+    pub fn set_commander_format(&mut self, enabled: bool) {
+        self.execution.set_commander_format(enabled);
+    }
+
+    /// Register additional Oracle creature card names selectable under CR 201.4.
+    pub fn register_known_creature_card_names(
+        &mut self,
+        names: impl IntoIterator<Item = spellwake_contracts::names::EnglishCardName>,
+    ) {
+        self.execution.register_known_creature_card_names(names);
+    }
+
     /// Borrow the game's draft-phase and pre-game note store.
     #[must_use]
     pub fn draft_notes(&self) -> &crate::draft_notes::DraftNoteStore {
@@ -1451,6 +1464,11 @@ impl GameState {
             } else {
                 execution.seed_initial_turn_started(active);
             }
+            execution.seed_initial_upkeep_cuts(
+                active,
+                schedule.position().number,
+                schedule.position().step,
+            );
             facts.turn_transitions.push(TurnTransition {
                 from: None,
                 to: schedule.position(),

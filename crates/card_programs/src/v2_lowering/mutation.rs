@@ -5061,6 +5061,7 @@ fn lower_player_mutation_inner(
                                                     grant_plot_equal_to_mana_cost: false,
                                                     per_permanent_type_each_turn: false,
                                                     exiled_with_source_named: None,
+                                                    granted_triggers: Vec::new(),
                                                 },
                                             ),
                                         );
@@ -7010,6 +7011,7 @@ pub(crate) fn lower_grant_play_permission(
                         | v2::AnaphoraRef::TheCopies
                 )
         );
+        let ok_slot = ctx.alloc_binding().ok();
         for q in cast_queries {
             acc.push(Instruction::StackOp(Box::new(StackOpSpec::immediate_cast(
                 ImmediateCastSpec {
@@ -7024,7 +7026,7 @@ pub(crate) fn lower_grant_play_permission(
                     pay_life_equal_to_mv: false,
                     pay_suspend_cost: false,
                     exile_if_would_go_to_graveyard: false,
-                    bind_succeeded: None,
+                    bind_succeeded: ok_slot,
                     land_mana_abilities_only: false,
                     bind_cast_as_spell: None,
                     face_down_creature: false,
@@ -7033,6 +7035,9 @@ pub(crate) fn lower_grant_play_permission(
                     required_mana_value: None,
                 },
             ))));
+        }
+        if let Some(slot) = ok_slot {
+            ctx.last_succeeded_binding = Some(slot);
         }
         ctx.cast_spell_in_body = true;
         if ctx.last_unchosen_binding.is_none() && ctx.last_moved_binding.is_some() {

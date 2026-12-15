@@ -3688,11 +3688,7 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             && let Ok(mut flt) = try_parse(ts, parse_object_filter)
             && ts.eat_comma()
         {
-            if flt.any_permanent
-                && flt.zones.is_empty()
-                && flt.controller.is_none()
-                && flt.predicates.is_empty()
-            {
+            if flt.zones.is_empty() && flt.controller.is_none() && flt.predicates.is_empty() {
                 flt.predicates
                     .push(crate::v2::ir::FilterPredicate::AmongPriorCards);
             }
@@ -4629,6 +4625,17 @@ fn parse_sentence_top(ts: &mut TokenStream<'_>) -> PResult<Vec<Effect>> {
             body_end -= 1;
         }
         let body_slice = &ts.tokens[ts.pos..body_end];
+        // Do not split an `if` that qualifies an `, except ...` copy-exception clause
+        // (e.g. "Copy target creature spell you control, except it isn't legendary if the
+        // spell is legendary" or "except it has haste if ..."); `parse_copy_exceptions`
+        // handles those qualifiers in `parse_clause_seq`, and `wrap_optional_trailing_if`
+        // still handles any genuine sentence-level trailing `if` afterward.
+        if body_slice
+            .iter()
+            .any(|t| matches!(t.kind, TokenKind::Word(w) if w.eq_ignore_ascii_case("except")))
+        {
+            continue;
+        }
         let cond_slice = &ts.tokens[if_idx + 1..];
         let mut cond_ts = ts.sub_stream(cond_slice, ParseStage::Effect);
         let parsed_cond = try_parse(&mut cond_ts, parse_condition)
@@ -5182,7 +5189,23 @@ fn parse_clause_seq(
         }
         match try_parse(ts, |s| parse_single_clause(s, active_actor)) {
             Ok((next_effs, next_actor)) => {
-                effects.extend(wrap_optional_trailing_if(ts, next_effs));
+                let wrapped = wrap_optional_trailing_if(ts, next_effs);
+                // When a `, then` / `and` continuation inherits `ThatPlayer` (no new explicit
+                // player subject) right after `ForEach(PlayersMatching(_))`, keep the continuation
+                // inside that loop's body so `ThatPlayer` stays bound to the filtered player subset
+                // (e.g. Wheel of Misfortune: "Each player who didn't choose the lowest number
+                // discards their hand, then draws seven cards.").
+                if active_actor == Some(PlayerRef::ThatPlayer)
+                    && (next_actor.is_none() || next_actor == active_actor)
+                    && let Some(Effect::ForEach {
+                        over: ForEachDomain::PlayersMatching(_),
+                        body,
+                    }) = effects.last_mut()
+                {
+                    body.extend(wrapped);
+                } else {
+                    effects.extend(wrapped);
+                }
                 if next_actor.is_some() {
                     active_actor = next_actor;
                 }
@@ -5836,6 +5859,67 @@ fn parse_single_clause(
                                         SubjectRef::Group(Box::new(your_flt)),
                                         SubjectRef::Group(Box::new(other_flt)),
                                     ]),
+                                });
+                            } else if you_body.len() == 1
+                                && other_body.len() == 1
+                                && let (
+                                    Effect::MutateObject {
+                                        subject: SubjectRef::All(f_you) | SubjectRef::Group(f_you),
+                                        mutation:
+                                            ObjectMutation::GainControl {
+                                                controller: PlayerRef::You,
+                                            },
+                                        duration: d_you,
+                                    },
+                                    Effect::MutateObject {
+                                        subject:
+                                            SubjectRef::All(f_other) | SubjectRef::Group(f_other),
+                                        mutation:
+                                            ObjectMutation::GainControl {
+                                                controller: c_other,
+                                            },
+                                        duration: d_other,
+                                    },
+                                ) = (&you_body[0], &other_body[0])
+                                && *c_other == other
+                                && d_you == d_other
+                                && f_you.controller
+                                    == Some(crate::ast::ControllerRelation::Opponent)
+                                && let Some(other_ctrl) = match other {
+                                    PlayerRef::TargetPlayer => {
+                                        Some(crate::ast::ControllerRelation::TargetPlayer)
+                                    }
+                                    PlayerRef::TargetOpponent => {
+                                        Some(crate::ast::ControllerRelation::TargetOpponent)
+                                    }
+                                    PlayerRef::AnyOpponent => {
+                                        Some(crate::ast::ControllerRelation::Opponent)
+                                    }
+                                    PlayerRef::ThatPlayer => {
+                                        Some(crate::ast::ControllerRelation::ThatPlayer)
+                                    }
+                                    _ => None,
+                                }
+                            {
+                                // Reciprocal two-player board control swap (e.g. Reins of Power:
+                                // "You and that opponent each gain control of all creatures the
+                                // other controls until end of turn"): bind each side strictly to
+                                // `other_ctrl` and `You`, never generic `Opponent` (third players).
+                                let mut you_gains = (**f_you).clone();
+                                you_gains.controller = Some(other_ctrl);
+                                let mut other_gains = (**f_other).clone();
+                                other_gains.controller = Some(crate::ast::ControllerRelation::You);
+                                combined.push(Effect::MutateObject {
+                                    subject: SubjectRef::All(Box::new(you_gains)),
+                                    mutation: ObjectMutation::GainControl {
+                                        controller: PlayerRef::You,
+                                    },
+                                    duration: d_you.clone(),
+                                });
+                                combined.push(Effect::MutateObject {
+                                    subject: SubjectRef::All(Box::new(other_gains)),
+                                    mutation: ObjectMutation::GainControl { controller: other },
+                                    duration: d_other.clone(),
                                 });
                             } else {
                                 combined.extend(you_body);

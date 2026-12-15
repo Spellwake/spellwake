@@ -1083,6 +1083,7 @@ pub(crate) fn lower_static_into_program(
         } if matches!(
             rule,
             v2::SubjectStaticRule::CanAttackWithDefender
+                | v2::SubjectStaticRule::CanAttackAsThoughHaste
                 | v2::SubjectStaticRule::DoesntUntap
                 | v2::SubjectStaticRule::MustAttack
                 | v2::SubjectStaticRule::EntersTapped
@@ -5543,9 +5544,26 @@ pub(crate) fn lower_static_into_program(
                 None,
             )
         }
-        v2::StaticAbility::AttackingDoesntTapCreatures { .. } => Err(LoweringError::Unsupported(
-            "v2:stage4c:static-attacking-doesnt-tap-creatures",
-        )),
+        v2::StaticAbility::AttackingDoesntTapCreatures { condition } => {
+            let cond = lower_opt_static_cond(condition.as_ref(), ctx)?;
+            let sel = PermanentSelector {
+                controller: ControllerSelector::SourceController,
+                required_types: BTreeSet::from([CardType::Creature]),
+                source_condition: cond,
+                ..PermanentSelector::default()
+            };
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                        BlockingRestriction::AttackingDoesntTap,
+                    )]),
+                },
+                None,
+            )
+        }
         v2::StaticAbility::TapLandForManaColorOverride { .. } => Err(LoweringError::Unsupported(
             "v2:stage4c:static-tap-land-for-mana-color-override",
         )),
@@ -8291,21 +8309,21 @@ pub(crate) fn lower_temporary_static(
             let sel = PermanentSelector {
                 controller: ControllerSelector::SourceController,
                 required_types: BTreeSet::from([CardType::Creature]),
+                source_condition: cond,
                 ..PermanentSelector::default()
             };
             let ability = StaticContinuousAbility::Battlefield {
                 id: ctx.alloc_static_id(),
                 selector: sel,
-                parts: StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
-                    [KeywordAbility::Vigilance],
-                ))]),
-            };
-            let rule = match cond {
-                Some(sc) => TemporaryRuleKind::conditional_temporary_static(sc, ability),
-                None => TemporaryRuleKind::temporary_static(ability),
+                parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                    BlockingRestriction::AttackingDoesntTap,
+                )]),
             };
             acc.push(Instruction::ApplyContinuous(Box::new(
-                ApplyContinuousSpec::temporary_rule(rule, duration),
+                ApplyContinuousSpec::temporary_rule(
+                    TemporaryRuleKind::temporary_static(ability),
+                    duration,
+                ),
             )));
             Ok(())
         }
@@ -9488,14 +9506,9 @@ fn lower_subject_to_permanent_selector_with_zone(
             ..PermanentSelector::default()
         }),
         v2::SubjectRef::Anaphora(anaphora) => match anaphora {
-            v2::AnaphoraRef::EnchantedCreature | v2::AnaphoraRef::EquippedCreature => {
-                Ok(PermanentSelector {
-                    attached_to_source: true,
-                    required_types: BTreeSet::from([spellwake_engine::program::CardType::Creature]),
-                    ..PermanentSelector::default()
-                })
-            }
-            v2::AnaphoraRef::EnchantedPermanent => Ok(PermanentSelector {
+            v2::AnaphoraRef::EnchantedCreature
+            | v2::AnaphoraRef::EquippedCreature
+            | v2::AnaphoraRef::EnchantedPermanent => Ok(PermanentSelector {
                 attached_to_source: true,
                 ..PermanentSelector::default()
             }),
@@ -11772,6 +11785,19 @@ fn lower_temp_subject_rule(
                     query,
                     ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
                         BlockingRestriction::CanAttackAsThoughNoDefender,
+                    )]),
+                    duration,
+                ),
+            )));
+            Ok(())
+        }
+        v2::SubjectStaticRule::CanAttackAsThoughHaste => {
+            let query = lower_subject_to_query(subject, acc, ctx)?;
+            acc.push(Instruction::ApplyContinuous(Box::new(
+                ApplyContinuousSpec::resolved_parts(
+                    query,
+                    ResolvedPartsSpec(vec![ResolvedPartSpec::BlockingRestriction(
+                        BlockingRestriction::CanAttackAsThoughHaste,
                     )]),
                     duration,
                 ),
@@ -19293,6 +19319,50 @@ fn lower_zone_cast_permission_into_program(
                 }
                 return Err(LoweringError::Unsupported("v2:static-alt-cost-with-zone"));
             }
+            // Linked-exile alternative-cost cast permission where `zone` was omitted and the
+            // subject refers to the exiled card(s) (e.g. Hama, the Bloodbender: "For as long as
+            // you control Hama, you may cast the exiled card during your turn by waterbending {X}
+            // rather than paying its mana cost, where X is its mana value.").
+            if player == v2::PlayerRef::You
+                && matches!(
+                    subject,
+                    Some(v2::SubjectRef::Anaphora(
+                        v2::AnaphoraRef::TheExiledCard
+                            | v2::AnaphoraRef::ThatCard
+                            | v2::AnaphoraRef::It
+                            | v2::AnaphoraRef::Them
+                    ))
+                )
+                && let [v2::Cost::Waterbend(mc)] = costs.as_slice()
+                && mc
+                    .symbols
+                    .iter()
+                    .any(|s| matches!(s, v2::ManaSymbol::VariableX))
+            {
+                let ef = match filter {
+                    Some(f) => lower_object_filter(f, ctx)?,
+                    None => ObjectFilter::any(),
+                };
+                let (own_turn_only, remaining_cond) = extract_is_your_turn(condition);
+                let cond = lower_opt_static_cond(remaining_cond.as_ref(), ctx)?;
+                return push_static_ability(
+                    program,
+                    StaticContinuousAbility::CastPermission {
+                        id: ctx.alloc_static_id(),
+                        permission: CastPermissionRule::ZoneCastExt(Box::new(
+                            ZoneCastPermissionSpec {
+                                zones: vec![CastPermissionZone::Exile],
+                                filter: Box::new(ef),
+                                own_turn_only,
+                                linked_to_source: true,
+                                alt_cost: CastPermissionAltCost::WaterbendManaValue,
+                                ..ZoneCastPermissionSpec::default()
+                            },
+                        )),
+                    },
+                    cond,
+                );
+            }
             lower_static_alt_cost_for_matching(
                 player,
                 filter,
@@ -21551,6 +21621,20 @@ fn lower_subject_rule_into_program_body(
                     selector: sel,
                     parts: StaticParts(vec![StaticPart::BlockingRestriction(
                         BlockingRestriction::CanAttackAsThoughNoDefender,
+                    )]),
+                },
+                cond,
+            )
+        }
+        v2::SubjectStaticRule::CanAttackAsThoughHaste => {
+            let sel = lower_subject_to_permanent_selector(subject, ctx)?;
+            push_static_ability(
+                program,
+                StaticContinuousAbility::Battlefield {
+                    id: ctx.alloc_static_id(),
+                    selector: sel,
+                    parts: StaticParts(vec![StaticPart::BlockingRestriction(
+                        BlockingRestriction::CanAttackAsThoughHaste,
                     )]),
                 },
                 cond,
@@ -28387,6 +28471,33 @@ fn extract_zone_cast_rider_flags(
                     mutation: v2::ObjectMutation::GrantAbility(face),
                     ..
                 },
+            ] if !face.abilities.is_empty()
+                && face
+                    .abilities
+                    .iter()
+                    .all(|ab| matches!(ab, v2::Ability::Triggered { .. }))
+                && face.statics.is_empty()
+                && face.keywords.is_empty()
+                && face.spell_effects.is_empty()
+                && face.replacements.is_empty() =>
+            {
+                for ab in &face.abilities {
+                    if let v2::Ability::Triggered { trigger, body } = ab {
+                        let lowered = crate::v2_lowering::trigger::lower_triggered_ability(
+                            trigger, body, false, ctx,
+                        )
+                        .map_err(|_| {
+                            LoweringError::Unsupported("v2:static-zone-cast-permission-ext")
+                        })?;
+                        flags.granted_triggers.extend(lowered);
+                    }
+                }
+            }
+            [
+                v2::Effect::MutateObject {
+                    mutation: v2::ObjectMutation::GrantAbility(face),
+                    ..
+                },
             ] if face.abilities.is_empty()
                 && face.statics.is_empty()
                 && face.keywords.is_empty()
@@ -28965,6 +29076,7 @@ fn build_zone_cast_ext_spec(
         grant_plot_equal_to_mana_cost: false,
         per_permanent_type_each_turn: false,
         exiled_with_source_named: None,
+        granted_triggers: rider_flags.granted_triggers.clone(),
     };
     if spec.zones.contains(&CastPermissionZone::OutsideTheGame)
         && !spec.supports_outside_the_game_modifiers()
@@ -28987,6 +29099,7 @@ struct ZoneCastRiderFlags {
     exile_on_leave_battlefield: bool,
     grant_haste_eot: bool,
     on_cast_trigger: Option<Box<ExecutableBody>>,
+    granted_triggers: Vec<spellwake_engine::program::TriggeredAbility>,
 }
 
 impl ZoneCastRiderFlags {
@@ -28999,6 +29112,7 @@ impl ZoneCastRiderFlags {
             || self.exile_on_leave_battlefield
             || self.grant_haste_eot
             || self.on_cast_trigger.is_some()
+            || !self.granted_triggers.is_empty()
     }
 }
 
@@ -29199,11 +29313,27 @@ fn merge_land_or_spell_any_of(
     }
     norm_spell.any_permanent = false;
     norm_spell.any_spell = false;
+    // CR 202.3a: Lands always have mana value 0, so a `mana value <= N` (N >= 0) bound
+    // present only on the spell branch (e.g. Serra Paragon: "play a land ... or cast a
+    // permanent spell with mana value 3 or less") is trivially satisfied by all lands and
+    // can be carried onto the merged filter without widening or narrowing either branch.
+    let carried_mv_bounds: Vec<v2::StatBound> = if norm_land.stat_bounds.is_empty()
+        && !norm_spell.stat_bounds.is_empty()
+        && norm_spell.stat_bounds.iter().all(|sb| {
+            sb.stat == StatKind::ManaValue
+                && sb.op == spellwake_oracle_compiler::ast::CompareOp::Le
+                && matches!(sb.value.as_ref(), v2::ValueExpr::Const(n) if *n >= 0)
+        }) {
+        std::mem::take(&mut norm_spell.stat_bounds)
+    } else {
+        Vec::new()
+    };
     if norm_land != norm_spell {
         return None;
     }
     let mut merged = outer.clone();
     merged.predicates.clear();
+    merged.stat_bounds.extend(carried_mv_bounds);
     merged.flags = merged.flags.union(norm_land.flags);
     merged.required_supertypes = merged
         .required_supertypes

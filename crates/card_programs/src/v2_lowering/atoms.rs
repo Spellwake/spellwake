@@ -544,81 +544,7 @@ pub(crate) fn lower_mana_spec(
         }
         v2::ManaSpec::Scaled { base, scale } => {
             let lowered_scale = lower_value_expr(scale, ctx)?;
-            match base.as_ref() {
-                v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) | v2::ManaSpec::Either(_, _) => {
-                    let mut bundles = Vec::new();
-                    collect_choice_bundles(base, &mut bundles)?;
-                    lower_scaled_bundles(bundles, lowered_scale)
-                }
-                v2::ManaSpec::AnyColor {
-                    amount,
-                    single_color,
-                } => {
-                    let factor = lower_value_const(amount).filter(|&k| k > 0).ok_or(
-                        LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
-                    )?;
-                    if !*single_color {
-                        let scale_expr = lower_value_expr(scale, ctx)?;
-                        let total = if factor == 1 {
-                            scale_expr
-                        } else {
-                            EngineValueExpr::Scale {
-                                expr: Box::new(scale_expr),
-                                factor: RulesInteger::from(i64::from(factor)),
-                            }
-                        };
-                        return Ok(EffectManaYield::AnyCombination {
-                            colors: all_five_mana_colors(),
-                            amount: Box::new(total),
-                            restriction: None,
-                        });
-                    }
-                    let total = scale_expr(lowered_scale, factor);
-                    Ok(EffectManaYield::Choice {
-                        colors: all_five_mana_colors(),
-                        amount: total,
-                    })
-                }
-                v2::ManaSpec::ChosenColor(amount) => {
-                    let factor = lower_value_const(amount).filter(|&k| k > 0).ok_or(
-                        LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
-                    )?;
-                    let total = scale_expr(lowered_scale, factor);
-                    Ok(EffectManaYield::SourceChosenColor {
-                        amount: total,
-                        restriction: None,
-                    })
-                }
-                v2::ManaSpec::DifferentColors(amount) => {
-                    if lower_value_const(amount) != Some(1) {
-                        return Err(LoweringError::Unsupported(
-                            "v2:mana-spec:scaled-different-colors",
-                        ));
-                    }
-                    Ok(EffectManaYield::DistinctColors {
-                        amount: lowered_scale,
-                    })
-                }
-                v2::ManaSpec::ColorFromDomain { amount, domain } => {
-                    let factor = lower_value_const(amount).filter(|&k| k > 0).ok_or(
-                        LoweringError::Unsupported("v2:mana-spec:scaled-nonconst-base"),
-                    )?;
-                    let total = scale_expr(lowered_scale, factor);
-                    lower_mana_color_from_domain(domain, total, ctx)
-                }
-                v2::ManaSpec::ThatColor(_)
-                | v2::ManaSpec::Scaled { .. }
-                | v2::ManaSpec::AnyCombination { .. }
-                | v2::ManaSpec::EqualToObjectManaCost(_) => {
-                    Err(LoweringError::Unsupported("v2:mana-spec:nested-scaled"))
-                }
-                v2::ManaSpec::CircledColors
-                | v2::ManaSpec::LastNotedMana { .. }
-                | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
-                | v2::ManaSpec::DistinctColorsEach { .. } => {
-                    Err(LoweringError::Unsupported("v2:stage4c:mana-spec:scaled"))
-                }
-            }
+            lower_mana_spec_scaled(base, lowered_scale, ctx)
         }
         v2::ManaSpec::EqualToObjectManaCost(subj) => match subj.as_ref() {
             v2::SubjectRef::Anaphora(
@@ -674,6 +600,98 @@ pub(crate) fn lower_mana_spec(
         v2::ManaSpec::CircledColors => Ok(EffectManaYield::SourceCircledColors {
             amount: EngineValueExpr::literal(RulesInteger::from(1)),
         }),
+    }
+}
+
+/// Lower a scaled [`v2::ManaSpec`] base with a pre-lowered [`EngineValueExpr`] multiplier
+/// (used by [`lower_mana_spec`] and CR 608.2h delayed-trigger scalar snapshots).
+pub(crate) fn lower_mana_spec_scaled(
+    base: &v2::ManaSpec,
+    lowered_scale: EngineValueExpr,
+    ctx: &mut LowerCtx<'_>,
+) -> LowerResult<EffectManaYield> {
+    match base {
+        v2::ManaSpec::Exact(_) | v2::ManaSpec::Choice(_) | v2::ManaSpec::Either(_, _) => {
+            let mut bundles = Vec::new();
+            collect_choice_bundles(base, &mut bundles)?;
+            lower_scaled_bundles(bundles, lowered_scale)
+        }
+        v2::ManaSpec::AnyColor {
+            amount,
+            single_color,
+        } => {
+            let factor =
+                lower_value_const(amount)
+                    .filter(|&k| k > 0)
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:mana-spec:scaled-nonconst-base",
+                    ))?;
+            if !*single_color {
+                let total = if factor == 1 {
+                    lowered_scale
+                } else {
+                    EngineValueExpr::Scale {
+                        expr: Box::new(lowered_scale),
+                        factor: RulesInteger::from(i64::from(factor)),
+                    }
+                };
+                return Ok(EffectManaYield::AnyCombination {
+                    colors: all_five_mana_colors(),
+                    amount: Box::new(total),
+                    restriction: None,
+                });
+            }
+            let total = scale_expr(lowered_scale, factor);
+            Ok(EffectManaYield::Choice {
+                colors: all_five_mana_colors(),
+                amount: total,
+            })
+        }
+        v2::ManaSpec::ChosenColor(amount) => {
+            let factor =
+                lower_value_const(amount)
+                    .filter(|&k| k > 0)
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:mana-spec:scaled-nonconst-base",
+                    ))?;
+            let total = scale_expr(lowered_scale, factor);
+            Ok(EffectManaYield::SourceChosenColor {
+                amount: total,
+                restriction: None,
+            })
+        }
+        v2::ManaSpec::DifferentColors(amount) => {
+            if lower_value_const(amount) != Some(1) {
+                return Err(LoweringError::Unsupported(
+                    "v2:mana-spec:scaled-different-colors",
+                ));
+            }
+            Ok(EffectManaYield::DistinctColors {
+                amount: lowered_scale,
+            })
+        }
+        v2::ManaSpec::ColorFromDomain { amount, domain } => {
+            let factor =
+                lower_value_const(amount)
+                    .filter(|&k| k > 0)
+                    .ok_or(LoweringError::Unsupported(
+                        "v2:mana-spec:scaled-nonconst-base",
+                    ))?;
+            let total = scale_expr(lowered_scale, factor);
+            lower_mana_color_from_domain(domain, total, ctx)
+        }
+        v2::ManaSpec::ThatColor(_)
+        | v2::ManaSpec::Scaled { .. }
+        | v2::ManaSpec::AnyCombination { .. }
+        | v2::ManaSpec::EqualToObjectManaCost(_) => {
+            Err(LoweringError::Unsupported("v2:mana-spec:nested-scaled"))
+        }
+        v2::ManaSpec::CircledColors
+        | v2::ManaSpec::LastNotedMana { .. }
+        | v2::ManaSpec::AnyCombinationOfSubjectColors { .. }
+        | v2::ManaSpec::DistinctColorsEach { .. } => {
+            Err(LoweringError::Unsupported("v2:stage4c:mana-spec:scaled"))
+        }
     }
 }
 
@@ -2292,6 +2310,25 @@ pub(crate) fn lower_duration_with_ctx(
     dur: &v2::Duration,
     ctx: &mut LowerCtx<'_>,
 ) -> LowerResult<ResolvedDuration> {
+    // Inside a per-player loop (`ForEachPlayerQuery`), "that player's next turn" refers
+    // to `ResolvingPlayer::LoopPlayer`, NOT `UniqueRelatedPlayer` (which `lower_duration`
+    // otherwise selects for non-loop contexts).
+    if ctx.in_loop_player {
+        match dur {
+            v2::Duration::DuringNextTurnOf(v2::PlayerRef::ThatPlayer)
+            | v2::Duration::UntilEndOfPlayersNextTurn(v2::PlayerRef::ThatPlayer) => {
+                return Ok(ResolvedDuration::DuringPlayerSelectorNextTurn(Box::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                )));
+            }
+            v2::Duration::UntilNextTurnOf(v2::PlayerRef::ThatPlayer) => {
+                return Ok(ResolvedDuration::UntilPlayerSelectorNextTurn(Box::new(
+                    PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                )));
+            }
+            _ => {}
+        }
+    }
     match lower_duration(dur) {
         Ok(resolved) => Ok(resolved),
         Err(LoweringError::Unsupported("v2:duration:for-as-long-as")) => {
@@ -2319,6 +2356,26 @@ pub(crate) fn lower_duration_with_ctx(
                 )));
             }
             Err(LoweringError::Unsupported("v2:duration:until-next-turn-of"))
+        }
+        Err(LoweringError::Unsupported("v2:duration:during-next-turn-of")) => {
+            if matches!(
+                dur,
+                v2::Duration::DuringNextTurnOf(v2::PlayerRef::ThatPlayer)
+            ) {
+                if ctx.in_loop_player {
+                    return Ok(ResolvedDuration::DuringPlayerSelectorNextTurn(Box::new(
+                        PlayerSelector::Resolving(ResolvingPlayer::LoopPlayer),
+                    )));
+                }
+                if let Some(rp) = ctx.last_player_target {
+                    return Ok(ResolvedDuration::DuringPlayerSelectorNextTurn(Box::new(
+                        PlayerSelector::Resolving(rp),
+                    )));
+                }
+            }
+            Err(LoweringError::Unsupported(
+                "v2:duration:during-next-turn-of",
+            ))
         }
         Err(err) => Err(err),
     }
@@ -6677,7 +6734,13 @@ fn immediately_preceded_by_create_tokens(instructions: &[Instruction]) -> bool {
                 if matches!(spec.source, ObjectQuery::CreatedTokens) => {}
             Instruction::SetObjectTag { query, .. }
                 if matches!(&**query, ObjectQuery::CreatedTokens) => {}
-            Instruction::ScheduleDelayedStepTrigger { .. } => {}
+            Instruction::ScheduleDelayedStepTrigger { .. }
+            | Instruction::BranchCondition { .. } => {}
+            Instruction::PromptChoice(spec)
+                if matches!(
+                    spec.domain,
+                    spellwake_engine::toolbox::PromptDomain::Number { .. }
+                ) => {}
             _ => return false,
         }
     }
@@ -6703,6 +6766,21 @@ pub(crate) fn lower_anaphora_to_query(
         | v2::AnaphoraRef::ThoseCreatures
         | v2::AnaphoraRef::ThosePermanents
         | v2::AnaphoraRef::ThoseCards => {
+            // Inside a `ForEach` object loop (e.g. "For each of those creatures, its controller
+            // reveals cards from the top of their library until they reveal a creature card, puts
+            // that card onto the battlefield"), a reveal performed inside the current loop body
+            // binds `last_reveal_binding` in `acc.instructions`; subsequent `that card` /
+            // `those cards` refers to that newly revealed binding rather than the outer loop object.
+            if matches!(
+                anaph,
+                v2::AnaphoraRef::ThatCard | v2::AnaphoraRef::ThoseCards
+            ) && let Some(reveal_slot) = ctx.last_reveal_binding
+                && acc.instructions.iter().any(|ins| {
+                    matches!(ins, Instruction::ZoneOp(spec) if spec.bind_moved == Some(reveal_slot))
+                })
+            {
+                return Ok(ObjectQuery::Bound(reveal_slot));
+            }
             if let Some(binding) = ctx.in_loop_object {
                 return Ok(ObjectQuery::Bound(binding));
             }
@@ -6743,6 +6821,24 @@ pub(crate) fn lower_anaphora_to_query(
             ) && immediately_preceded_by_create_tokens(&acc.instructions)
             {
                 return Ok(ObjectQuery::CreatedTokens);
+            }
+            // CR 400.7: An anaphora (`it` / `that spell` / `that card`) following `StackOp(Counter)`
+            // refers to the countered card in its new zone (`ObjectQuery::LastMoved`, populated by
+            // `StackOpKind::Counter` with the new zone incarnation) rather than the now-gone stack target.
+            if matches!(
+                anaph,
+                v2::AnaphoraRef::It
+                    | v2::AnaphoraRef::ThatSpell
+                    | v2::AnaphoraRef::ThatCard
+                    | v2::AnaphoraRef::ThatObject
+            ) && acc.instructions.iter().any(|ins| {
+                matches!(
+                    ins,
+                    Instruction::StackOp(spec)
+                        if matches!(spec.op, spellwake_engine::toolbox::StackOpKind::Counter { .. })
+                )
+            }) {
+                return Ok(ObjectQuery::LastMoved);
             }
             // When an explicit target was chosen (e.g. `Choose target ...`) and no instruction
             // has consumed `ObjectQuery::Targets` yet, a non-targeting intervening zone move
@@ -7560,11 +7656,20 @@ fn lower_group_filter_to_query(
     if filter.zones.is_empty() && filter.flags.contains(v2::FilterFlags::EXILED_WITH_SELF) {
         let mut cleaned = filter.clone();
         cleaned.flags.0 &= !v2::FilterFlags::EXILED_WITH_SELF.0;
+        let exclude_last_moved = cleaned.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+            && ctx.last_moved_binding.is_some();
+        if exclude_last_moved {
+            cleaned.flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        }
         let ef = lower_object_filter(&cleaned, ctx)?;
-        return Ok(ObjectQuery::Filtered {
+        let q = ObjectQuery::Filtered {
             source: Box::new(ObjectQuery::LinkedExile { group: None }),
             filter: Box::new(ef),
-        });
+        };
+        if exclude_last_moved && let Some(b) = ctx.last_moved_binding {
+            return Ok(ObjectQuery::difference(q, ObjectQuery::Bound(b)));
+        }
+        return Ok(q);
     }
 
     if filter.zones.is_empty()
@@ -7930,16 +8035,29 @@ fn lower_group_filter_to_query(
         }
         return Ok(ObjectQuery::zone(QueryZone::Battlefield, obj_filter));
     }
+    let exclude_last_moved = filter.flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        && filter
+            .zones
+            .iter()
+            .all(|z| !matches!(z.zone, v2::ZoneKind::Battlefield))
+        && ctx.last_moved_binding.is_some();
+    let wrap_exclude = |q: ObjectQuery| -> ObjectQuery {
+        if exclude_last_moved && let Some(b) = ctx.last_moved_binding {
+            ObjectQuery::difference(q, ObjectQuery::Bound(b))
+        } else {
+            q
+        }
+    };
     if filter.zones.len() == 1 {
         let qz = lower_zone_ref(filter.zones[0], acc, ctx)?;
-        return Ok(ObjectQuery::zone(qz, obj_filter));
+        return Ok(wrap_exclude(ObjectQuery::zone(qz, obj_filter)));
     }
     let mut parts = Vec::with_capacity(filter.zones.len());
     for z in &filter.zones {
         let qz = lower_zone_ref(*z, acc, ctx)?;
         parts.push(ObjectQuery::zone(qz, obj_filter));
     }
-    Ok(ObjectQuery::Union(parts))
+    Ok(wrap_exclude(ObjectQuery::Union(parts)))
 }
 
 fn lower_duration_source_zone(zone: v2::ZoneRef) -> Option<SourceZoneFilter> {

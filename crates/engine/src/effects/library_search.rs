@@ -859,7 +859,7 @@ impl EffectWindow {
 
     /// Returns the smallest active CR 701.19 / 614.1a search-top-N replacement limit
     /// (such as Aven Mindcensor) applying to `searcher`, or `None` if unrestricted.
-    fn search_library_top_n_limit(
+    pub(super) fn search_library_top_n_limit(
         &self,
         evaluated: &EvaluatedCharacteristics,
         searcher: SeatId,
@@ -953,7 +953,7 @@ impl EffectWindow {
 
     /// Returns the controller of the active CR 718.5 control-while-searching effect
     /// (such as Opposition Agent) applying to `searcher`, with latest timestamp winning.
-    fn search_library_controller_override(
+    pub(super) fn search_library_controller_override(
         &self,
         evaluated: &EvaluatedCharacteristics,
         searcher: SeatId,
@@ -1036,7 +1036,7 @@ impl EffectWindow {
 
     /// Returns `(controller, play_while_exiled, spend_as_any_color)` if an active CR 701.19 / 614.1a
     /// search-library exile-instead replacement (such as Opposition Agent) applies to `searcher`.
-    fn search_library_exile_replacement(
+    pub(super) fn search_library_exile_replacement(
         &self,
         evaluated: &EvaluatedCharacteristics,
         searcher: SeatId,
@@ -1242,18 +1242,16 @@ impl EffectWindow {
         } else {
             None
         };
-        let search_eval = next.evaluated_characteristics()?;
-        let search_snaps: Vec<crate::toolbox::ObjectSnapshot> = exiled_ids
-            .iter()
-            .filter_map(|&id| next.capture_object_snapshot(id, &search_eval))
-            .collect();
+        // CR 701.23a / CR 400.7: When a replacement effect (e.g. Opposition Agent) exiles
+        // the searched card(s) instead of the searching spell/ability's own search instruction,
+        // follow-up instructions on the resolving spell (e.g. Beseech the Mirror) cannot track
+        // or cast those exiled cards.
         if let Some(cursor) = next.resolution_cursor_mut() {
-            let count = exiled_ids.len();
-            cursor.results.last_moved_objects = exiled_ids;
+            cursor.results.last_moved_objects.clear();
             cursor.results.last_action_lki.clear();
-            cursor.results.last_action_snapshots = search_snaps;
-            cursor.results.last_action_count = Some(RulesInteger::from_usize(count));
-            cursor.results.last_action_succeeded = count > 0;
+            cursor.results.last_action_snapshots.clear();
+            cursor.results.last_action_count = Some(RulesInteger::from(0));
+            cursor.results.last_action_succeeded = false;
         }
         next.advance_instruction()?;
         let progress = next.progress_rules(

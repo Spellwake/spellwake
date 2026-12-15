@@ -1,0 +1,1281 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3b-copy-triggers-legend-sba-scion-zada-and-mimeoplasm-linked",
+  "title": "Copy triggers & stack timing: Carnage + Glasspool Mimic, Scion + Colossal Grave-Reaver + Bladewing loops, Esper Terra 4-lore break, Zada Gift copies, and Mimeoplasm linked exile",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.7",
+        "summary": "A token that's in a zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "111.8",
+        "summary": "A token that has left the battlefield can't move to another zone or come back onto the battlefield."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source; losing the ability or countering the triggering spell does not erase the stack ability."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they activate an ability, they receive priority again immediately afterward, allowing multiple activations to be stacked before any resolves."
+      },
+      {
+        "rule": "117.5",
+        "summary": "State-based actions are performed before waiting triggered abilities are put onto the stack and before any player receives priority."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "When a single player controls multiple simultaneous triggers, that player chooses the order in which they are put on the stack."
+      },
+      {
+        "rule": "603.3d",
+        "summary": "Targets for a triggered ability are chosen when it is put onto the stack—after state-based actions such as the legend rule have already moved permanents to the graveyard."
+      },
+      {
+        "rule": "603.8",
+        "summary": "A state-triggered ability triggers whenever its condition is true, but won't trigger again while an instance of that ability is already on the stack."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "If an object has an ability printed on it that exiles cards and a second linked ability that refers to 'the exiled cards', the second ability refers only to cards exiled by the first ability."
+      },
+      {
+        "rule": "607.5",
+        "summary": "If an object acquires a pair of linked abilities or gains an unrelated exiling ability via a copy effect, cards exiled by the unrelated ability are outside the linked set."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or ability are illegal when it tries to resolve, it does not resolve and none of its effects happen."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Instructions of a resolving spell or ability are followed in the exact order written, so a card put into a graveyard from a library triggers abilities on the battlefield before a later instruction overwrites those abilities."
+      },
+      {
+        "rule": "702.174a",
+        "summary": "Gift is an optional additional cost chosen as a spell is cast; promising a gift can add targets or modify the spell's effects."
+      },
+      {
+        "rule": "702.174c",
+        "summary": "When a spell whose gift was promised is copied, the copy also has the gift promised and grants the gift to the chosen opponent."
+      },
+      {
+        "rule": "704.3",
+        "summary": "State-based actions are checked and performed before triggered abilities are placed onto the stack."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule SBA, if a player controls two or more legendary permanents with the same name, they choose one and put the rest into their owners' graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copy effects overwrite a permanent's Layer 1 copiable values."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell on the stack copies all decisions made while casting it, including promising a gift."
+      },
+      {
+        "rule": "707.10b",
+        "summary": "A triggered ability that copies a spell still copies it using last known information even if the original spell was countered before the trigger resolves."
+      },
+      {
+        "rule": "712.8a",
+        "summary": "While a modal double-faced card is in a graveyard, it has only the characteristics of its front face."
+      },
+      {
+        "rule": "714.2b",
+        "summary": "A Saga's chapter ability triggers when the number of lore counters on it becomes greater than or equal to the chapter number; adding multiple lore counters at once triggers each crossed chapter simultaneously."
+      },
+      {
+        "rule": "714.3a",
+        "summary": "As a Saga enters the battlefield, its controller puts a lore counter on it."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (UHeVI0axaeE-01, UYVHDeA4kXE-01, UYVHDeA4kXE-02, cyrOhe2AOqs-02, g9Q85djsm6Q-01, 2hBRPIE0Ap4-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Carnage, Crimson Chaos + Glasspool Mimic self-reanimation via Legend Rule SBA timing, Scion of the Ur-Dragon stacked activations copying Colossal Grave-Reaver before milling Bladewing the Risen, Clone + Bladewing the Risen keeping Clone to bin the Dragon card for Terror of the Peaks damage, Esper Terra token with 4 lore counters ordering Chapter IV first to break the loop, Zada copying Gift-promised Valley Rally despite Counterspell, and Mimeoplasm, Revered One's linked exile restriction against Phyrexian Devourer-exiled Triskelion."
+  },
+  "required_capabilities": [
+    "triggers.legend-rule-sba-before-etb-target-selection-603-3d",
+    "copy.scion-stacked-activations-mid-resolution-trigger-608-2c",
+    "sagas.esper-terra-chapter-iv-exile-fizzles-chapters-i-iii-608-2b",
+    "copy.zada-copies-promised-gift-after-original-countered-707-10b",
+    "linked.mimeoplasm-ignores-devourer-exiled-card-607-2a"
+  ],
+  "cards": {
+    "carnage": {
+      "name": "Carnage, Crimson Chaos",
+      "oracle_id": "c0efafc6-8ffb-4908-ae64-3f391722370a",
+      "mana_cost": "{2}{B}{R}",
+      "type_line": "Legendary Creature — Symbiote Villain",
+      "oracle_text": "Trample\nWhen Carnage enters, return target creature card with mana value 3 or less from your graveyard to the battlefield. It gains \"This creature attacks each combat if able\" and \"When this creature deals combat damage to a player, sacrifice it.\"\nMayhem {B}{R}",
+      "power": "4",
+      "toughness": "3"
+    },
+    "glasspool_mimic": {
+      "name": "Glasspool Mimic // Glasspool Shore",
+      "oracle_id": "c178953c-3888-4edd-9d0c-265bd82b1d24",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Shapeshifter Rogue // Land",
+      "oracle_text": "You may have this creature enter as a copy of a creature you control, except it's a Shapeshifter Rogue in addition to its other types.\n//\nThis land enters tapped.\n{T}: Add {U}.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "scion": {
+      "name": "Scion of the Ur-Dragon",
+      "oracle_id": "b4031540-584b-4c8a-9e4e-d68ae5cdec5b",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Legendary Creature — Dragon Avatar",
+      "oracle_text": "Flying\n{2}: Search your library for a Dragon permanent card and put it into your graveyard. If you do, Scion of the Ur-Dragon becomes a copy of that card until end of turn. Then shuffle.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "grave_reaver": {
+      "name": "Colossal Grave-Reaver",
+      "oracle_id": "df8e0d1b-b47c-4807-9c9b-84dcec835254",
+      "mana_cost": "{6}{B}{G}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nWhenever this creature enters or attacks, mill three cards.\nWhenever one or more creature cards are put into your graveyard from your library, put one of them onto the battlefield.",
+      "power": "7",
+      "toughness": "6"
+    },
+    "bladewing": {
+      "name": "Bladewing the Risen",
+      "oracle_id": "c22cc70a-9533-4bfc-b3ce-b2d43a73f0c1",
+      "mana_cost": "{3}{B}{B}{R}{R}",
+      "type_line": "Legendary Creature — Zombie Dragon",
+      "oracle_text": "Flying\nWhen Bladewing enters, you may return target Dragon permanent card from your graveyard to the battlefield.\n{B}{R}: Dragon creatures get +1/+1 until end of turn.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "terror": {
+      "name": "Terror of the Peaks",
+      "oracle_id": "f8e17f4f-080d-4bba-bd05-ca27e94ccecc",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nSpells your opponents cast that target this creature cost an additional 3 life to cast.\nWhenever another creature you control enters, this creature deals damage equal to that creature's power to any target.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "terra": {
+      "name": "Terra, Magical Adept // Esper Terra",
+      "oracle_id": "54ca5904-9099-497a-9684-101656025487",
+      "mana_cost": "{1}{R}{G}",
+      "type_line": "Legendary Creature — Human Wizard Warrior // Legendary Enchantment Creature — Saga Wizard",
+      "oracle_text": "When Terra enters, mill five cards. Put up to one enchantment card milled this way into your hand.\nTrance — {4}{R}{G}, {T}: Exile Terra, then return it to the battlefield transformed under its owner's control. Activate only as a sorcery.\n//\n(As this Saga enters and after your draw step, add a lore counter.)\nI, II, III — Create a token that's a copy of target nonlegendary enchantment you control. It gains haste. If it's a Saga, put up to three lore counters on it. Sacrifice it at the beginning of your next end step.\nIV — Add {W}{W}, {U}{U}, {B}{B}, {R}{R}, and {G}{G}. Exile Esper Terra, then return it to the battlefield (front face up).\nFlying",
+      "power": "4",
+      "toughness": "2"
+    },
+    "spark_double": {
+      "name": "Spark Double",
+      "oracle_id": "8dcb35e5-ae44-455f-86e3-4a77d496ff34",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Illusion",
+      "oracle_text": "You may have this creature enter as a copy of a creature or planeswalker you control, except it enters with an additional +1/+1 counter on it if it's a creature, it enters with an additional loyalty counter on it if it's a planeswalker, and it isn't legendary.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "zada": {
+      "name": "Zada, Hedron Grinder",
+      "oracle_id": "9f7d5e1c-bf5b-4ab9-bd6e-2627b4d22b36",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Creature — Goblin Ally",
+      "oracle_text": "Whenever you cast an instant or sorcery spell that targets only Zada, copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "valley_rally": {
+      "name": "Valley Rally",
+      "oracle_id": "5b919920-b1b6-499b-a7fe-c630778a7831",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Gift a Food (You may promise an opponent a gift as you cast this spell. If you do, they create a Food token before its other effects. It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nCreatures you control get +2/+0 until end of turn. If the gift was promised, target creature you control gains first strike until end of turn."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "mimeoplasm": {
+      "name": "Mimeoplasm, Revered One",
+      "oracle_id": "2b8c2882-dbca-466a-a0af-dd1d65edfe7c",
+      "mana_cost": "{X}{B}{G}{U}",
+      "type_line": "Legendary Creature — Ooze",
+      "oracle_text": "As Mimeoplasm enters, exile up to X creature cards from your graveyard. It enters with three +1/+1 counters on it for each creature card exiled this way.\n{2}: Mimeoplasm becomes a copy of target creature card exiled with it, except it's 0/0 and has this ability.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "devourer": {
+      "name": "Phyrexian Devourer",
+      "oracle_id": "28b1ed69-784c-4642-86c7-104792d5afc2",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Phyrexian Construct",
+      "oracle_text": "When this creature's power is 7 or greater, sacrifice it.\nExile the top card of your library: Put X +1/+1 counters on this creature, where X is the exiled card's mana value.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "triskelion": {
+      "name": "Triskelion",
+      "oracle_id": "74f67dcf-5afb-45aa-8d4b-3cdb23f6f2a1",
+      "mana_cost": "{6}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "This creature enters with three +1/+1 counters on it.\nRemove a +1/+1 counter from this creature: It deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "carnage-returns-glasspool-mimic-legend-sba-enables-self-targeting-etb-loop",
+      "name": "Glasspool Mimic returned by Carnage, Crimson Chaos copies Carnage, dies to the Legend Rule before ETB targeting, and targets itself in the graveyard to repeat",
+      "summary": "Carnage, Crimson Chaos enters and returns Glasspool Mimic (a front-face MV 3 creature card in the graveyard per CR 712.8a) to the battlefield. Glasspool Mimic enters copying Carnage, triggering its copied ETB ability. Before waiting triggers go on the stack and choose targets (CR 117.5, 603.3d, 704.3), the Legend Rule SBA (CR 704.5j) puts Glasspool Mimic into Player A's graveyard while original Carnage stays. Glasspool Mimic's pending ETB trigger can now legally target Glasspool Mimic itself in the graveyard and return it again to repeat the loop.",
+      "rules": [
+        "117.5",
+        "603.3d",
+        "704.3",
+        "704.5j",
+        "707.2",
+        "712.8a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "carnage",
+            "card": "carnage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mimic",
+            "card": "glasspool_mimic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "carnage",
+            "description": "Player A casts Carnage, Crimson Chaos ({2}{B}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "mimic",
+            "description": "Carnage enters and its ETB trigger goes on the stack targeting Glasspool Mimic (MV 3 creature card per CR 712.8a) in Player A's graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "carnage",
+            "description": "Carnage's ETB returns Glasspool Mimic copying Carnage; Legend Rule SBA puts Glasspool Mimic into Player A's graveyard BEFORE its copied ETB trigger stacks, allowing Mimic's ETB trigger to target Mimic itself in the graveyard."
+          },
+          "checkpoint": {
+            "id": "mimic-binned-by-legend-rule-with-self-targeting-etb-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "carnage",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mimic",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "mimic",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "mimic"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "carnage",
+            "description": "Mimic's self-targeting ETB resolves, returning Glasspool Mimic copying Carnage a second time; Legend Rule bins Mimic again and stacks a second self-targeting ETB trigger."
+          },
+          "checkpoint": {
+            "id": "self-reanimation-loop-repeats-cleanly",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "carnage",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mimic",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "mimic",
+                "count": 2
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "mimic"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "legend-rule-sba-moves-glasspool-mimic-to-graveyard-before-etb-targets-chosen",
+          "rules": [
+            "117.5",
+            "603.3d",
+            "704.5j",
+            "712.8a"
+          ],
+          "description": "Because the Legend Rule SBA moves Glasspool Mimic to the graveyard before its copied Carnage ETB trigger chooses targets, Mimic legally targets itself in the graveyard to repeat."
+        }
+      ]
+    },
+    {
+      "id": "scion-stacked-activations-copy-colossal-grave-reaver-to-reanimate-milled-bladewing",
+      "name": "Two stacked Scion of the Ur-Dragon activations copy Colossal Grave-Reaver first so the second activation's Bladewing mill triggers Grave-Reaver to reanimate Bladewing",
+      "summary": "Holding priority (CR 117.3c), Player A stacks two activations of Scion of the Ur-Dragon's {2} ability. The top activation resolves first, putting Colossal Grave-Reaver from library into graveyard and turning Scion into a copy of Colossal Grave-Reaver (the bottom activation stays independently on the stack per CR 113.7a). When the bottom activation resolves, its first instruction puts Bladewing the Risen from library into Player A's graveyard while Scion is still Colossal Grave-Reaver (CR 608.2c), triggering Grave-Reaver's reanimation ability before Scion becomes a copy of Bladewing. The Grave-Reaver trigger then puts Bladewing onto the battlefield, Legend Rule bins Scion, and Bladewing's ETB returns Colossal Grave-Reaver from the graveyard.",
+      "rules": [
+        "113.7a",
+        "117.3c",
+        "608.2c",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "scion",
+            "card": "scion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "grave_reaver",
+            "card": "grave_reaver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "bladewing",
+            "card": "bladewing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scion",
+            "ability": "search-dragon-copy",
+            "description": "Player A activates Scion of the Ur-Dragon's {2} ability (activation #1, bottom of stack)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scion",
+            "ability": "search-dragon-copy",
+            "description": "Holding priority (CR 117.3c), Player A activates Scion of the Ur-Dragon's {2} ability a second time (activation #2, top of stack)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "grave_reaver",
+            "description": "Activation #2 resolves: puts Colossal Grave-Reaver from library into graveyard and makes Scion become a copy of Colossal Grave-Reaver until end of turn."
+          },
+          "checkpoint": {
+            "id": "scion-is-colossal-grave-reaver-with-activation-1-still-stacked",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "scion",
+                "name": "Colossal Grave-Reaver"
+              },
+              {
+                "kind": "object-zone",
+                "object": "grave_reaver",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "scion"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "bladewing",
+            "description": "Activation #1 resolves: puts Bladewing the Risen from library into graveyard while Scion is still Colossal Grave-Reaver (triggering Grave-Reaver's reanimation ability per CR 608.2c), then Scion becomes a copy of Bladewing the Risen."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "bladewing",
+            "description": "Colossal Grave-Reaver's trigger puts Bladewing the Risen onto the battlefield; Legend Rule SBA keeps original Bladewing and sends Scion to graveyard, and Bladewing's ETB targets Colossal Grave-Reaver."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "grave_reaver",
+            "description": "Bladewing's ETB returns Colossal Grave-Reaver from Player A's graveyard to the battlefield (and Grave-Reaver's ETB mills three Islands)."
+          },
+          "checkpoint": {
+            "id": "bladewing-and-grave-reaver-both-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bladewing",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "grave_reaver",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "scion",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stacked-scion-copy-sees-later-library-to-graveyard-move-before-overwriting",
+          "rules": [
+            "113.7a",
+            "117.3c",
+            "608.2c",
+            "707.2"
+          ],
+          "description": "Stacking two Scion activations lets the first-resolving Colossal Grave-Reaver copy trigger on the second activation putting Bladewing into the graveyard from library before Scion becomes Bladewing."
+        }
+      ]
+    },
+    {
+      "id": "clone-copying-bladewing-keeps-clone-so-legend-sba-bins-dragon-for-etb-loop",
+      "name": "Clone copying Bladewing the Risen keeps Clone under the Legend Rule so original Bladewing (a Dragon card) enters the graveyard in time for ETB targeting and Terror of the Peaks damage",
+      "summary": "Player A controls Bladewing the Risen and Terror of the Peaks, and casts Clone copying Bladewing the Risen. Before waiting ETB triggers choose targets (CR 117.5, 603.3d, 704.3), the Legend Rule SBA (CR 704.5j) runs: Player A keeps Clone and puts original Bladewing the Risen (which is a Dragon permanent card in the graveyard, unlike Clone) into Player A's graveyard. Terror of the Peaks deals 4 damage to Player B, and Clone's copied Bladewing ETB legally targets and returns original Bladewing, which dies to the Legend Rule again, triggers Terror of the Peaks for 4 more damage (Player B at 12), and stacks its own self-targeting Dragon ETB.",
+      "rules": [
+        "117.5",
+        "603.3b",
+        "603.3d",
+        "704.3",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bladewing",
+            "card": "bladewing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "terror",
+            "card": "terror",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "target": "bladewing",
+            "description": "Player A casts Clone choosing Bladewing the Risen."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Clone enters as a 4/4 legendary Bladewing the Risen; Legend Rule SBA keeps Clone and puts original Bladewing (a Dragon card) into Player A's graveyard before Terror of the Peaks (targeting Player B) and Clone's ETB (targeting original Bladewing) stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "B",
+            "description": "Terror of the Peaks's first trigger resolves, dealing 4 damage to Player B (life 20 -> 16)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "bladewing",
+            "description": "Clone's copied Bladewing ETB returns original Bladewing to the battlefield; Legend Rule bins original Bladewing again before Terror of the Peaks (targeting B) and original Bladewing's self-targeting ETB stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "B",
+            "description": "Terror of the Peaks's second trigger resolves, dealing 4 more damage to Player B (life 16 -> 12), with original Bladewing's ETB still on the stack targeting itself in the graveyard."
+          },
+          "checkpoint": {
+            "id": "bladewing-loop-deals-8-and-keeps-dragon-reanimation-stacked",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              },
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bladewing",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "bladewing"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "legend-rule-bins-original-dragon-before-bladewing-etb-targets-chosen",
+          "rules": [
+            "603.3d",
+            "704.5j"
+          ],
+          "description": "Keeping Clone copying Bladewing puts the original Dragon card into the graveyard before Bladewing's ETB chooses its Dragon target, sustaining an indefinite Terror of the Peaks damage loop."
+        }
+      ]
+    },
+    {
+      "id": "esper-terra-token-four-lore-counters-stacks-chapter-iv-first-to-break-loop",
+      "name": "Putting three extra lore counters on an entering Esper Terra token triggers Chapters I-IV simultaneously; stacking Chapter IV on top exiles the token for 10 mana and fizzles Chapters I-III",
+      "summary": "Spark Double copies transformed Esper Terra as a nonlegendary Saga whose Chapter I targets itself, creating an Esper Terra token copy. The token enters with 1 lore counter (CR 714.3a) and receives 3 additional lore counters from Chapter I's resolution, reaching 4 lore counters and triggering Chapters I, II, III, and IV simultaneously (CR 714.2b). Ordering Chapter IV on top of the stack (CR 603.3b) while aiming Chapters I-III at the token itself resolves Chapter IV first—adding {W}{W}{U}{U}{B}{B}{R}{R}{G}{G} and exiling the token (which cannot return and ceases to exist per CR 111.7 and 111.8)—causing Chapters I-III to fizzle for lack of a legal target (CR 608.2b) and cleanly terminating the loop.",
+      "rules": [
+        "111.7",
+        "111.8",
+        "603.3b",
+        "608.2b",
+        "714.2b",
+        "714.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "U": 1,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "terra",
+            "card": "terra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spark_double",
+            "card": "spark_double",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "terra",
+            "ability": "trance-transform",
+            "description": "Player A pays {4}{R}{G} and taps Terra to exile and return it transformed as Esper Terra."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Terra transforms into legendary Esper Terra (1 lore counter; no nonlegendary enchantment to target for Chapter I)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "spark_double",
+            "target": "terra",
+            "description": "Player A casts Spark Double ({3}{U}) entering as a nonlegendary copy of Esper Terra."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "spark_double",
+            "description": "Spark Double enters as nonlegendary Esper Terra with 1 lore counter; Chapter I triggers targeting Spark Double itself."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "order": [
+              "chapter-iv",
+              "chapter-iii",
+              "chapter-ii",
+              "chapter-i"
+            ],
+            "description": "Spark Double's Chapter I creates an Esper Terra token (entering with 1 lore counter) and puts 3 additional lore counters on it (total 4), triggering Chapters I-IV simultaneously; Player A aims I-III at the token and stacks Chapter IV on top."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Chapter IV resolves first, adding {W}{W}{U}{U}{B}{B}{R}{R}{G}{G} and exiling the Esper Terra token (ceasing to exist per CR 111.7/111.8); Chapters III, II, and I then fizzle without a legal target (CR 608.2b)."
+          },
+          "checkpoint": {
+            "id": "chapter-iv-adds-ten-mana-exiles-token-and-fizzles-copy-chapters",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Esper Terra",
+                "count": 0
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana_pool": {
+                  "W": 2,
+                  "U": 2,
+                  "B": 2,
+                  "R": 2,
+                  "G": 2
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "spark_double",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ordering-chapter-iv-above-self-targeted-chapters-breaks-terra-loop",
+          "rules": [
+            "111.8",
+            "603.3b",
+            "608.2b",
+            "714.2b"
+          ],
+          "description": "Stacking Chapter IV on top of Chapters I-III aimed at the Esper Terra token itself exiles the token permanently for 10 mana and fizzles the remaining copy triggers."
+        }
+      ]
+    },
+    {
+      "id": "zada-gift-promised-valley-rally-multiplies-team-pump-despite-counterspell",
+      "name": "Promising a Gift on Valley Rally targeting only Zada triggers Zada; even if Counterspell counters the original, Zada's trigger resolves creating two Gift-promised copies that pump the whole team +4/+0",
+      "summary": "Player A casts Valley Rally promising the Food gift to Player B (CR 702.174a) so it targets only Zada, Hedron Grinder, triggering Zada's cast trigger. Player B counters the original Valley Rally with Counterspell, but Zada's independent trigger (CR 113.7a) still resolves using last known information (CR 707.10b) to copy Valley Rally for bear1 and bear2. Each copy inherits the gift-promised choice (CR 702.174c, 707.10): Player B receives 2 Food tokens, all three of Player A's creatures get +4/+0 total (+2/+0 per copy), and bear1 and bear2 gain first strike while Zada does not (since the original was countered).",
+      "rules": [
+        "113.7a",
+        "702.174a",
+        "702.174c",
+        "707.10",
+        "707.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zada",
+            "card": "zada",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear1",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear2",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "valley_rally",
+            "card": "valley_rally",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "valley_rally",
+            "target": "zada",
+            "ability": "gift-promised",
+            "description": "Player A casts Valley Rally promising the Food gift to Player B and targeting only Zada, Hedron Grinder, putting Zada's copy trigger on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "valley_rally",
+            "description": "In response, Player B casts Counterspell targeting the original Valley Rally."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Counterspell counters the original Valley Rally; Zada's trigger remains on the stack (CR 113.7a)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zada's trigger copies Valley Rally using LKI (CR 707.10b) for bear1 and bear2, preserving the promised Gift on both copies (CR 702.174c, 707.10); both copies resolve, giving Player B 2 Food tokens, giving all of Player A's creatures +4/+0 total, and granting first strike to bear1 and bear2."
+          },
+          "checkpoint": {
+            "id": "zada-copies-resolve-for-plus-4-0-and-two-food-tokens-despite-counterspell",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "valley_rally",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "zada",
+                "power": 7,
+                "toughness": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear1",
+                "power": 6,
+                "toughness": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear2",
+                "power": 6,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bear1",
+                "abilities": [
+                  "First strike"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bear2",
+                "abilities": [
+                  "First strike"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "zada",
+                "abilities": [
+                  "First strike"
+                ]
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Food",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "zada-trigger-survives-counterspell-and-copies-gift-team-pump",
+          "rules": [
+            "113.7a",
+            "702.174c",
+            "707.10",
+            "707.10b"
+          ],
+          "description": "Countering the original Gift-promised Valley Rally does not stop Zada's trigger from copying it with Gift promised for every other creature Player A controls, multiplying the +2/+0 team pump."
+        }
+      ]
+    },
+    {
+      "id": "mimeoplasm-copying-phyrexian-devourer-cannot-target-devourer-exiled-triskelion-607-2a",
+      "name": "Mimeoplasm, Revered One copying Phyrexian Devourer cannot target Triskelion exiled by Devourer's ability in response to the sacrifice state trigger (CR 607.2a, 607.5)",
+      "summary": "Mimeoplasm, Revered One enters with X=1 exiling Phyrexian Devourer from Player A's graveyard (3 +1/+1 counters) and activates its linked {2} ability to become a 0/0 copy of Phyrexian Devourer. Activating Phyrexian Devourer's library-exile ability exiles Triskelion (MV 6), putting 6 +1/+1 counters on Mimeoplasm (9/9) and stacking Devourer's power>=7 sacrifice state trigger (CR 603.8). In response, Player A attempts to activate Mimeoplasm's {2} ability targeting exiled Triskelion, but under CR 607.2a and 607.5 Triskelion was exiled by Devourer's unrelated ability rather than Mimeoplasm's linked ETB ability, so it is an illegal target and the sacrifice trigger subsequently sacrifices Mimeoplasm.",
+      "rules": [
+        "603.8",
+        "607.2a",
+        "607.5",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "G": 1,
+              "U": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mimeoplasm",
+            "card": "mimeoplasm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "devourer",
+            "card": "devourer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "triskelion",
+            "card": "triskelion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_isl1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mimeoplasm",
+            "target": "devourer",
+            "description": "Player A casts Mimeoplasm, Revered One with X=1 ({1}{B}{G}{U}), exiling Phyrexian Devourer from Player A's graveyard as it enters."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimeoplasm enters with 3 +1/+1 counters (3/3); Phyrexian Devourer is exiled in Mimeoplasm's linked set."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimeoplasm",
+            "target": "devourer",
+            "ability": "copy-exiled-creature",
+            "description": "Player A pays {2} to make Mimeoplasm become a 0/0 copy of exiled Phyrexian Devourer (retaining the linked {2} copy ability)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimeoplasm is now a 3/3 copy of Phyrexian Devourer (0/0 base with three +1/+1 counters)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimeoplasm",
+            "ability": "devourer-exile-top",
+            "description": "Player A activates Phyrexian Devourer's ability, exiling Triskelion (MV 6) from the top of Player A's library."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Devourer's ability puts 6 +1/+1 counters on Mimeoplasm (9/9), causing Phyrexian Devourer's state-triggered sacrifice ability to go onto the stack (CR 603.8)."
+          },
+          "checkpoint": {
+            "id": "triskelion-exiled-and-sacrifice-state-trigger-waiting",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "triskelion",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-stats",
+                "object": "mimeoplasm",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "mimeoplasm"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "mimeoplasm",
+            "target": "triskelion",
+            "ability": "copy-exiled-creature",
+            "description": "In response to the sacrifice state trigger, Player A tries to activate Mimeoplasm's linked {2} ability targeting Triskelion."
+          },
+          "checkpoint": {
+            "id": "triskelion-outside-mimeoplasm-linked-exile-set",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "not-exiled-by-linked-ability-607-2a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Phyrexian Devourer's state-triggered sacrifice ability resolves and sacrifices Mimeoplasm."
+          },
+          "checkpoint": {
+            "id": "mimeoplasm-sacrificed-by-state-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mimeoplasm",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "triskelion",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "devourer",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mimeoplasm-linked-copy-ability-excludes-cards-exiled-by-copied-devourer",
+          "rules": [
+            "603.8",
+            "607.2a",
+            "607.5"
+          ],
+          "description": "Triskelion exiled by Phyrexian Devourer's copied ability is outside Mimeoplasm, Revered One's linked exile set and cannot be targeted by Mimeoplasm's {2} copy ability."
+        }
+      ]
+    }
+  ]
+}

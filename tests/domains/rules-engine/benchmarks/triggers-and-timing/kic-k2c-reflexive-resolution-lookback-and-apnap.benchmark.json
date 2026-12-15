@@ -1,0 +1,1390 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k2c-reflexive-resolution-lookback-and-apnap",
+  "title": "Reflexive triggers (Spellbook Vendor) vs single-resolution Birthing Ritual, Tribute to the World Tree resolution power check, noncreature Heliod dies look-back (CR 603.10a), 3-player APNAP trigger exile (CR 800.4a), and Firebending X resolution scaling + LKI",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.7a",
+        "summary": "Once triggered, an ability exists on the stack independently of its source; removing the source does not stop the ability from resolving."
+      },
+      {
+        "rule": "117.2e",
+        "summary": "No player receives priority during the resolution of a spell or ability."
+      },
+      {
+        "rule": "500.5",
+        "summary": "Unspent mana normally empties as each step and phase ends unless an effect such as Firebending specifies a longer duration."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Simultaneously triggered abilities controlled by different players are placed on the stack in Active Player, Non-Active Player (APNAP) order."
+      },
+      {
+        "rule": "603.4",
+        "summary": "Only an intervening 'if' clause immediately following the trigger condition prevents an ability from triggering; conditional checks inside the effect do not prevent triggering."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers ('dies') look back in time to the game state immediately before the event to determine whether their trigger condition was met."
+      },
+      {
+        "rule": "603.12",
+        "summary": "A reflexive triggered ability ('When you do...') triggers when the cost or action in the parent ability is taken, placing a separate ability onto the stack that chooses targets and grants priority for responses."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or ability are illegal when it tries to resolve, it does not resolve and none of its effects happen."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The instructions of a resolving ability—such as Birthing Ritual's sacrifice and 'if you do' creature entry—execute sequentially during a single resolution."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "Effects that check a creature's power on resolution (Tribute to the World Tree, Firebending X) read current characteristics on resolution or last known information if the permanent left the battlefield."
+      },
+      {
+        "rule": "702.108a",
+        "summary": "Prowess triggers whenever its controller casts a noncreature spell, giving the creature +1/+1 until end of turn."
+      },
+      {
+        "rule": "702.189a",
+        "summary": "Firebending N/X is an attack-triggered ability that adds N/X {R} on resolution, and that mana is not lost as steps and phases end until end of combat."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "800.4a",
+        "summary": "When a player leaves a multiplayer game, all spells and abilities they control on the stack cease to exist immediately."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (66rS_Z0Lrxs, LnhIJYXyqY4, -40_dEQ0-HI, hPdeXr-drMw, NXhtfMXkRgY) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Spellbook Vendor's CR 603.12 reflexive trigger response window vs Birthing Ritual's single-resolution 'if you do', Tribute to the World Tree checking power on resolution with Slime Against Humanity and Giant Growth, noncreature Heliod dying without triggering Blood Artist (CR 603.10a), 3-player APNAP Blood Artist eliminating the active player and exiling pending Zulaport Cutthroat triggers (CR 800.4a), and Firebending Student's Firebending X scaling with Brute Force + Prowess and using LKI when Shocked before resolution."
+  },
+  "required_capabilities": [],
+  "cards": {
+    "spellbook_vendor": {
+      "name": "Spellbook Vendor",
+      "oracle_id": "51dad7d3-f91d-4bd8-aaed-235da42a448b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Peasant",
+      "oracle_text": "Vigilance\nAt the beginning of combat on your turn, you may pay {1}. When you do, create a Sorcerer Role token attached to target creature you control. (If you control another Role on it, put that one into the graveyard. Enchanted creature gets +1/+1 and has \"Whenever this creature attacks, scry 1.\")",
+      "power": "2",
+      "toughness": "2"
+    },
+    "birthing_ritual": {
+      "name": "Birthing Ritual",
+      "oracle_id": "37a5ab64-12e4-4aad-9a09-46a26fe9953b",
+      "mana_cost": "{1}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your end step, if you control a creature, look at the top seven cards of your library. Then you may sacrifice a creature. If you do, you may put a creature card with mana value X or less from among those cards onto the battlefield, where X is 1 plus the sacrificed creature's mana value. Put the rest on the bottom of your library in a random order."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "tribute_world_tree": {
+      "name": "Tribute to the World Tree",
+      "oracle_id": "72deedab-7c17-4505-aeca-4bc8596d80a5",
+      "mana_cost": "{G}{G}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control enters, draw a card if its power is 3 or greater. Otherwise, put two +1/+1 counters on it."
+    },
+    "slime_against_humanity": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "giant_growth": {
+      "name": "Giant Growth",
+      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "heliod": {
+      "name": "Heliod, Sun-Crowned",
+      "oracle_id": "63e596a2-9126-4af6-8782-c38687d664ad",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to white is less than five, Heliod isn't a creature.\nWhenever you gain life, put a +1/+1 counter on target creature or enchantment you control.\n{1}{W}: Another target creature gains lifelink until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "claws_of_gix": {
+      "name": "Claws of Gix",
+      "oracle_id": "c4d384d7-f294-4b2d-9971-a4689c150255",
+      "mana_cost": "{0}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, Sacrifice a permanent: You gain 1 life."
+    },
+    "phyrexian_vindicator": {
+      "name": "Phyrexian Vindicator",
+      "oracle_id": "9b5cfbb7-21ed-491d-b77d-547e4d30a7da",
+      "mana_cost": "{W}{W}{W}{W}",
+      "type_line": "Creature — Phyrexian Horror",
+      "oracle_text": "Flying\nIf damage would be dealt to this creature, prevent that damage. When damage is prevented this way, this creature deals that much damage to any other target.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "day_of_judgment": {
+      "name": "Day of Judgment",
+      "oracle_id": "d057289d-5e28-43d5-8ff3-4a1bc723477d",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures."
+    },
+    "zulaport_cutthroat": {
+      "name": "Zulaport Cutthroat",
+      "oracle_id": "76b003e0-15af-4f22-bdf2-1ade5430964a",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Human Rogue Ally",
+      "oracle_text": "Whenever this creature or another creature you control dies, each opponent loses 1 life and you gain 1 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "firebending_student": {
+      "name": "Firebending Student",
+      "oracle_id": "1ad3be51-f68b-46d6-b58e-400b50e384f1",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Monk",
+      "oracle_text": "Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nFirebending X, where X is this creature's power. (Whenever this creature attacks, add X {R}. This mana lasts until end of combat.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "brute_force": {
+      "name": "Brute Force",
+      "oracle_id": "9880ba09-d5b8-4675-bfb4-2161d86d2d41",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gets +3/+3 until end of turn."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    }
+  },
+  "cases": [
+    {
+      "id": "spellbook-vendor-reflexive-trigger-window-vs-birthing-ritual-if-you-do",
+      "name": "Spellbook Vendor's reflexive 'When you do' trigger opens a response window after paying {1}, whereas Birthing Ritual's 'If you do' completes in one resolution",
+      "summary": "At Beginning of Combat, Spellbook Vendor's trigger resolves without choosing a target until Player A pays {1}, which puts a CR 603.12 reflexive trigger on the stack targeting Grizzly Bears; Player B uses that priority window to kill Grizzly Bears with Lightning Bolt, fizzling the reflexive trigger (CR 608.2b). At End Step, Birthing Ritual's 'If you do' sacrifices Llanowar Elves and puts a 2-MV Grizzly Bears from the top 7 cards onto the battlefield in one uninterrupted resolution (CR 608.2c, 117.2e).",
+      "rules": [
+        "117.2e",
+        "603.12",
+        "608.2b",
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vendor",
+            "card": "spellbook_vendor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ritual",
+            "card": "birthing_ritual",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGIN_COMBAT",
+            "description": "Advance to Beginning of Combat; Spellbook Vendor's trigger goes on the stack with no target selected yet."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "pay",
+            "target": "bears_1",
+            "description": "Spellbook Vendor's trigger resolves: Player A pays {1}, firing the CR 603.12 reflexive trigger onto the stack targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "reflexive-trigger-stacked-after-payment",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "vendor"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "bears_1",
+            "description": "In the priority window created by the reflexive trigger, Player B casts Lightning Bolt targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt kills Grizzly Bears, causing Spellbook Vendor's reflexive trigger to fail to resolve due to illegal target (CR 608.2b)."
+          },
+          "checkpoint": {
+            "id": "reflexive-trigger-fizzled-zero-role-tokens",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Sorcerer",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to End Step; Birthing Ritual triggers (Player A controls creatures)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "elves",
+            "search_choice": "bears_2",
+            "description": "Birthing Ritual resolves in one step (CR 608.2c, 117.2e): Player A sacrifices Llanowar Elves (MV 1) and puts Grizzly Bears #2 (MV 2 <= 2) from the top 7 cards onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "birthing-ritual-sacrifices-and-puts-creature-in-one-resolution",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "elves",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reflexive-when-you-do-splits-stack-unlike-if-you-do",
+          "rules": [
+            "117.2e",
+            "603.12",
+            "608.2c"
+          ],
+          "description": "Reflexive 'When you do' triggers create a new stack object and response window after payment, whereas 'If you do' clauses execute within the same resolution."
+        }
+      ]
+    },
+    {
+      "id": "tribute-to-the-world-tree-checks-power-on-resolution-with-slime-and-pump",
+      "name": "Tribute to the World Tree has no intervening-if clause and checks creature power on resolution after Slime counters or Giant Growth",
+      "summary": "Tribute to the World Tree triggers whenever any creature enters under Player A's control (no intervening-if under CR 603.4) and checks power on resolution (CR 608.2h). With one Slime Against Humanity in graveyard, casting Slime Against Humanity creates a 0/0 Ooze and puts three +1/+1 counters on it during resolution (3/3), so Tribute draws a card instead of adding counters. Casting Grizzly Bears (2/2) still triggers Tribute; pumping it to 5/5 with Giant Growth in response makes Tribute draw a 2nd card, whereas an unpumped second Grizzly Bears receives two +1/+1 counters (4/4).",
+      "rules": [
+        "603.4",
+        "608.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tribute",
+            "card": "tribute_world_tree",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slime_gy",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "slime_hand",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giant_growth",
+            "card": "giant_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime_hand",
+            "description": "Player A casts Slime Against Humanity ({2}{G}) with one Slime Against Humanity already in graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slime Against Humanity creates a 0/0 Ooze and puts 3 +1/+1 counters on it (3/3); Tribute to the World Tree resolves checking power 3 >= 3 on resolution (CR 608.2h) and draws 1 card without adding counters."
+          },
+          "checkpoint": {
+            "id": "slime-ooze-is-3-3-and-tribute-draws-1",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ooze",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Ooze",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears_1",
+            "description": "Player A casts Grizzly Bears #1 ({1}{G}, 2/2)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Grizzly Bears #1 enters as 2/2; Tribute to the World Tree triggers and goes on the stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "giant_growth",
+            "target": "bears_1",
+            "description": "In response to Tribute's trigger, Player A casts Giant Growth ({G}) targeting Grizzly Bears #1."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Giant Growth boosts Grizzly Bears #1 to 5/5; Tribute checks power 5 >= 3 on resolution (CR 608.2h) and draws a 2nd card instead of adding counters."
+          },
+          "checkpoint": {
+            "id": "pumped-bears-draws-card-no-counters",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears_1",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_1",
+                "counters": {}
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears_2",
+            "description": "Player A casts Grizzly Bears #2 ({1}{G}, 2/2) with no pump."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears #2 enters as 2/2; Tribute sees power 2 < 3 on resolution and puts two +1/+1 counters on it (4/4) with no card drawn."
+          },
+          "checkpoint": {
+            "id": "unpumped-bears-gets-two-counters-no-extra-draw",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears_2",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears_2",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tribute-evaluates-power-on-resolution-not-intervening-if",
+          "rules": [
+            "603.4",
+            "608.2h"
+          ],
+          "description": "Tribute to the World Tree always triggers on creature entry and checks power only when resolving."
+        }
+      ]
+    },
+    {
+      "id": "noncreature-heliod-dies-does-not-trigger-blood-artist-603-10a",
+      "name": "Heliod without devotion moving from battlefield to graveyard does not trigger Blood Artist (CR 603.10a), but triggers Blood Artist once devotion reaches 5",
+      "summary": "With white devotion 1 (< 5), Heliod, Sun-Crowned is a noncreature Enchantment on the battlefield. Sacrificing Heliod to Claws of Gix puts a creature card into the graveyard, yet under CR 603.10a Blood Artist's 'dies' trigger looks back to the battlefield state immediately before Heliod left—when it was not a creature—and does not trigger. After casting Phyrexian Vindicator ({W}{W}{W}{W}) and Reanimating Heliod (bringing white devotion to 5 so Heliod is a creature), sacrificing Heliod again DOES trigger Blood Artist.",
+      "rules": [
+        "603.10a",
+        "604.2",
+        "700.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "B": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "heliod",
+            "card": "heliod",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blood_artist",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "claws",
+            "card": "claws_of_gix",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vindicator",
+            "card": "phyrexian_vindicator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "claws",
+            "choice": "heliod",
+            "description": "With white devotion 1 (< 5), Heliod is not a creature; Player A activates Claws of Gix ({1}), sacrificing Heliod to the graveyard."
+          },
+          "checkpoint": {
+            "id": "noncreature-heliod-sacrifice-does-not-trigger-blood-artist",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "heliod",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "blood_artist"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Claws of Gix resolves, gaining Player A 1 life (20 -> 21) while Player B remains at 20 life."
+          },
+          "checkpoint": {
+            "id": "player-b-unharmed-after-noncreature-heliod-dies",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vindicator",
+            "description": "Player A casts Phyrexian Vindicator ({W}{W}{W}{W}) to supply 4 white devotion."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Phyrexian Vindicator enters the battlefield."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reanimate",
+            "target": "heliod",
+            "description": "Player A casts Reanimate ({B}) targeting Heliod in graveyard (it is a creature card in the graveyard)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reanimate returns Heliod to the battlefield (Player A loses 3 life: 21 -> 18); with white devotion 5 (Vindicator 4 + Heliod 1), Heliod IS a Creature."
+          },
+          "checkpoint": {
+            "id": "heliod-is-creature-at-five-devotion",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "heliod",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-types",
+                "object": "heliod",
+                "types": [
+                  "Enchantment",
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "claws",
+            "choice": "heliod",
+            "description": "Player A sacrifices creature-Heliod to Claws of Gix ({1}); CR 603.10a sees Heliod was a creature immediately before leaving, triggering Blood Artist targeting Player B."
+          },
+          "checkpoint": {
+            "id": "creature-heliod-sacrifice-triggers-blood-artist",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "blood_artist",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Blood Artist drains Player B (20 -> 19) and gains Player A 1 life (18 -> 19), then Claws of Gix gains Player A 1 life (19 -> 20)."
+          },
+          "checkpoint": {
+            "id": "blood-artist-drained-b-once",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "dies-lookback-checks-battlefield-creature-status",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ],
+          "description": "Creature-death triggers look back at the permanent's battlefield characteristics immediately before leaving, ignoring that a Theros God becomes a creature card in the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "three-player-apnap-blood-artist-eliminates-ap-exiling-pending-triggers-800-4a",
+      "name": "In a 3-player wipe, APNAP resolves opponent's Blood Artist first to eliminate Active Player at 0 life, exiling AP's pending Zulaport Cutthroat triggers (CR 800.4a)",
+      "summary": "In a 3-player game (A at 4 life, B at 10, C at 10), Active Player A controls Zulaport Cutthroat + 3 Grizzly Bears and Non-Active Player B controls Blood Artist + 3 Memnites. Player A casts Day of Judgment destroying all 8 creatures simultaneously (CR 603.10a). Under CR 603.3b APNAP, A's 4 Zulaport Cutthroat triggers go on the bottom and B's 8 Blood Artist triggers (targeting A) go on top. After 4 Blood Artist triggers drop A from 4 to 0 life, SBA 704.5a eliminates Player A and CR 800.4a immediately removes all of A's pending Zulaport Cutthroat triggers from the stack, leaving Player C unharmed at 10 life while B's remaining 4 triggers targeting A fizzle (CR 608.2b).",
+      "rules": [
+        "603.3b",
+        "603.10a",
+        "608.2b",
+        "704.5a",
+        "800.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 4,
+            "mana_pool": {
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 10
+          },
+          {
+            "id": "C",
+            "life": 10
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "day_of_judgment",
+            "card": "day_of_judgment",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "cutthroat",
+            "card": "zulaport_cutthroat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bear_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bear_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bear_3",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blood_artist",
+            "card": "blood_artist",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mem_1",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mem_2",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mem_3",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "day_of_judgment",
+            "description": "Active Player A casts Day of Judgment ({2}{W}{W})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "A",
+            "description": "Day of Judgment destroys all 8 creatures. APNAP (CR 603.3b) stacks A's 4 Zulaport Cutthroat triggers on the bottom and B's 8 Blood Artist triggers (targeting A) on top."
+          },
+          "checkpoint": {
+            "id": "apnap-triggers-stacked-eight-blood-artist-over-four-cutthroat",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "cutthroat",
+                "count": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "blood_artist",
+                "count": 8
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The top 4 Blood Artist triggers resolve, dropping A to 0 life (B rises 10 -> 14); SBA 704.5a eliminates Player A, CR 800.4a exiles all 4 of A's pending Zulaport Cutthroat triggers, and B's remaining 4 triggers targeting departed Player A fizzle (CR 608.2b)."
+          },
+          "checkpoint": {
+            "id": "ap-eliminated-and-pending-cutthroat-triggers-removed",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": false
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "C",
+                "alive": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 10
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "player-elimination-removes-pending-triggers-protecting-other-opponents",
+          "rules": [
+            "603.3b",
+            "704.5a",
+            "800.4a"
+          ],
+          "description": "When APNAP eliminates the active player mid-stack, CR 800.4a removes all of that player's pending triggers so remaining opponents are never drained."
+        }
+      ]
+    },
+    {
+      "id": "firebending-student-x-scales-with-brute-force-prowess-and-uses-lki-on-shock",
+      "name": "Firebending Student adds 5 {R} after Brute Force + Prowess, cannot pay before resolution, uses LKI (1 {R}) if Shocked before resolution, and lasts through End of Combat",
+      "summary": "Player A attacks with two 1/2 Firebending Students (Firebending X where X is power, Prowess). Player B kills Student #2 with Shock before Brute Force is cast (last known power 1). Player A casts Brute Force ({R}) on Student #1, triggering Prowess (+1/+1) and proving Lightning Bolt cannot be cast before Firebending resolves. On resolution (CR 608.2h, 702.189a), Student #1 (now 5/6) adds 5 {R} and dead Student #2 adds 1 {R} via LKI (6 {R} total). All 6 {R} persists across Combat Damage (Player B 20 -> 15) into End of Combat (CR 511.1), funding Lightning Bolt (Player B 15 -> 12), before the remaining 5 {R} empties upon entering Postcombat Main (CR 500.5).",
+      "rules": [
+        "113.7a",
+        "500.5",
+        "608.2h",
+        "702.108a",
+        "702.189a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "fb_student_1",
+            "card": "firebending_student",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fb_student_2",
+            "card": "firebending_student",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "brute_force",
+            "card": "brute_force",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "fb_student_1",
+              "fb_student_2"
+            ],
+            "description": "Player A attacks Player B with Firebending Student #1 and #2, placing both Firebending X triggers on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "shock",
+            "target": "fb_student_2",
+            "description": "Before Firebending resolves, Player B casts Shock targeting 1/2 Firebending Student #2."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Shock resolves, killing Firebending Student #2 with last known power 1 while its Firebending trigger remains on the stack (CR 113.7a)."
+          },
+          "checkpoint": {
+            "id": "student-2-killed-before-firebending-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fb_student_2",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "brute_force",
+            "target": "fb_student_1",
+            "description": "Player A spends {R} to cast Brute Force on Firebending Student #1, triggering Prowess (+1/+1)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "With 0 {R} in pool while both Firebending triggers are still on the stack, Player A attempts to cast Lightning Bolt ({R})."
+          },
+          "checkpoint": {
+            "id": "cannot-spend-firebending-before-resolution",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Firebending mana is not added until its attack trigger resolves (CR 702.189a)"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Prowess (+1/+1) and Brute Force (+3/+3) make Student #1 a 5/6; Student #1's Firebending X adds 5 {R} (CR 608.2h) and dead Student #2's Firebending X adds 1 {R} via LKI (6 {R} total)."
+          },
+          "checkpoint": {
+            "id": "firebending-adds-five-plus-one-lki",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "fb_student_1",
+                "power": 5,
+                "toughness": 6
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 6
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Advance through Declare Blockers (0 blockers) to Combat Damage; 5/6 Firebending Student #1 deals 5 damage to Player B (20 -> 15)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_END",
+            "description": "Advance to End of Combat (CR 511.1); all 6 {R} Firebending mana remains in Player A's mana pool."
+          },
+          "checkpoint": {
+            "id": "six-red-mana-persists-into-end-of-combat",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 6
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "During End of Combat, Player A spends 1 of the Firebending {R} to cast Lightning Bolt targeting Player B."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Prowess boosts Student #1 to 6/7 and Lightning Bolt drops Player B from 15 to 12 with 5 {R} remaining."
+          },
+          "checkpoint": {
+            "id": "bolt-cast-in-end-of-combat-with-firebending-mana",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 5
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Entering Postcombat Main empties the remaining 5 {R} Firebending mana as combat ends (CR 500.5, 702.189a)."
+          },
+          "checkpoint": {
+            "id": "firebending-mana-empties-after-combat",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "firebending-x-checks-power-on-resolution-and-persists-through-combat",
+          "rules": [
+            "113.7a",
+            "500.5",
+            "608.2h",
+            "702.189a"
+          ],
+          "description": "Firebending X measures power on resolution (or LKI if the source died), adds no mana until resolution, and keeps that red mana until the combat phase ends."
+        }
+      ]
+    }
+  ]
+}

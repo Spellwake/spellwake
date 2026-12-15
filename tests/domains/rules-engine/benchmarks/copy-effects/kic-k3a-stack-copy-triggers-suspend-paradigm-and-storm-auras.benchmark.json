@@ -1,0 +1,1831 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3a-stack-copy-triggers-suspend-paradigm-and-storm-auras",
+  "title": "Copying Nykthos Paragon's once-per-turn trigger, Stifling and copying Suspend triggers, Zada Legend Rule fizzling Swords, Storm Aura copies on Pearl-Ear, Paradigm precombat main LKI after Pull from Eternity, Tomb of Horrors kicked Rite upgrade, and Calamity + Twinflame Tyrant eightfold damage",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another states it cannot happen, the restriction takes precedence."
+      },
+      {
+        "rule": "109.5",
+        "summary": "The words 'you' and 'your' on an object refer to that object's controller."
+      },
+      {
+        "rule": "111.13",
+        "summary": "A copy of a permanent spell becomes a token as it resolves and enters the battlefield without being 'created'."
+      },
+      {
+        "rule": "303.4b",
+        "summary": "An Aura spell resolving onto the battlefield enters attached to the object or player it targeted."
+      },
+      {
+        "rule": "309.6",
+        "summary": "When a dungeon's bottommost room ability leaves the stack, the dungeon is removed from the game as a state-based action."
+      },
+      {
+        "rule": "309.7",
+        "summary": "A player completes a dungeon when it is removed from the game after reaching its bottommost room."
+      },
+      {
+        "rule": "400.3",
+        "summary": "If an object would go to any library, graveyard, or hand other than its owner's, it goes to its owner's corresponding zone."
+      },
+      {
+        "rule": "510.2",
+        "summary": "All combat damage in a combat damage step is dealt simultaneously."
+      },
+      {
+        "rule": "603.2h",
+        "summary": "A triggered ability with an instruction followed by 'Do this only once each turn' restricts performing that action to once per turn."
+      },
+      {
+        "rule": "603.7a",
+        "summary": "A delayed triggered ability created by a resolving spell or ability triggers independently of the original card's later zone."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all of a spell's targets are illegal on resolution, the spell fails to resolve and is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information from the game (such as dungeon completion or last known information of an exiled card), it checks at resolution."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "If a resolving permanent spell is a copy of a spell, it enters the battlefield as a token under its controller's control."
+      },
+      {
+        "rule": "614.5",
+        "summary": "A replacement effect cannot apply more than once to the same event."
+      },
+      {
+        "rule": "614.15",
+        "summary": "Self-replacement effects modify how an ability's own effect resolves when checked at resolution time."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects apply to an event, each applicable effect applies once in the affected player's chosen order."
+      },
+      {
+        "rule": "702.33a",
+        "summary": "Kicker is an optional additional cost whose kicked choice is copied when the spell is copied on the stack."
+      },
+      {
+        "rule": "702.40a",
+        "summary": "Storm triggers on cast to create a copy of the spell for each other spell cast earlier that turn."
+      },
+      {
+        "rule": "702.62a",
+        "summary": "Suspend creates an upkeep trigger removing a time counter and a last-counter trigger allowing its controller to play the exiled card without paying its mana cost."
+      },
+      {
+        "rule": "702.62b",
+        "summary": "A card is suspended only while it is in exile with one or more time counters on it."
+      },
+      {
+        "rule": "702.171a",
+        "summary": "Saddle N is a sorcery-speed activated ability that taps other creatures with total power N or greater so the Mount becomes saddled until end of turn."
+      },
+      {
+        "rule": "702.192a",
+        "summary": "Paradigm creates a delayed trigger at the beginning of each of your precombat main phases (not upkeep) to create and cast a copy of the spell in exile via LKI even if the original card leaves exile."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Legend rule SBA puts all but one chosen legendary permanent sharing a name under the same controller into their owners' graveyards."
+      },
+      {
+        "rule": "704.5t",
+        "summary": "A dungeon on its bottommost room whose room ability is no longer on the stack is removed from the game as an SBA."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a permanent copies its copiable values."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell on the stack copies all cast-time choices (including kicker) and does not cast the copies."
+      },
+      {
+        "rule": "707.10b",
+        "summary": "A copy of an ability is controlled by the player who copied it and has the same source as the original ability."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "Copies of permanent spells (such as Aura spells copied by Storm) resolve onto the battlefield as tokens."
+      },
+      {
+        "rule": "707.12",
+        "summary": "Creating a copy of a card in exile allows the player to cast the copy from exile without paying its mana cost."
+      },
+      {
+        "rule": "726.2",
+        "summary": "Taking the initiative causes you to venture into The Undercity."
+      },
+      {
+        "rule": "726.5",
+        "summary": "When a player who already has the initiative takes the initiative, they venture into The Undercity again."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (H5MObAfrTd0-02, HJOyVDvi_9U-02, _TNaq-qGQ6I-01, TnK6eJ9E7HY-02, Wa3_Dj6oSLo-01, AWLgq6ND4mU-02, hLLZdS83yB8-01) verified independently against 2026-09-25 CR (including CR 702.192a precombat-main timing override on Wa3_Dj6oSLo-01).",
+    "scope_notes": "Declarative rules benchmark covering stack-copy and token-copy interactions: Return the Favor copying Nykthos Paragon's once-per-turn trigger (CR 603.2h, 707.10b), Stifling Suspend upkeep vs last-counter triggers and copying the play trigger (CR 702.62a/b), Cackling Counterpart + Legend Rule fizzling Swords to Plowshares on Zada (CR 704.5j, 608.2b), Tempest Technique Storm Aura copies on Pearl-Ear (CR 702.40a, 608.3f), Paradigm firing in precombat main (not upkeep) after Pull from Eternity removes the exiled card (CR 702.192a), Tomb of Horrors Adventurer completing The Undercity mid-stack to double a kicked Rite of Replication (CR 614.15, 707.10), and Calamity saddled by Twinflame Tyrant producing two copies for 8x (80 total) combat damage (CR 614.5, 616.1)."
+  },
+  "required_capabilities": [
+    "copy.return-the-favor-consumes-once-per-turn-trigger-603-2h-707-10b",
+    "copy.suspend-stifle-and-copy-last-counter-play-trigger-702-62a",
+    "copy.legend-rule-keep-token-fizzles-removal-704-5j-608-2b",
+    "copy.storm-aura-copies-become-tokens-without-casting-702-40a-608-3f",
+    "copy.paradigm-precombat-main-lki-after-pull-from-eternity-702-192a",
+    "copy.tomb-of-horrors-dungeon-completion-doubles-kicked-rite-614-15",
+    "copy.calamity-twinflame-tyrant-three-doublers-80-damage-616-1"
+  ],
+  "cards": {
+    "nykthos_paragon": {
+      "name": "Nykthos Paragon",
+      "oracle_id": "367ac7e2-5056-48f3-a296-87d6cb1f7b54",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Enchantment Creature — Human Soldier",
+      "oracle_text": "Whenever you gain life, you may put that many +1/+1 counters on each creature you control. Do this only once each turn.",
+      "power": "4",
+      "toughness": "6"
+    },
+    "healing_salve": {
+      "name": "Healing Salve",
+      "oracle_id": "8da8644c-75a1-4fe9-8e94-900d948d631c",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Target player gains 3 life.\n• Prevent the next 3 damage that would be dealt to any target this turn."
+    },
+    "return_the_favor": {
+      "name": "Return the Favor",
+      "oracle_id": "30377bd5-99ab-4888-9ea7-e5a069b527e8",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1} — Copy target instant spell, sorcery spell, activated ability, or triggered ability. You may choose new targets for the copy.\n+ {1} — Change the target of target spell or ability with a single target."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "stifle": {
+      "name": "Stifle",
+      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)"
+    },
+    "rift_bolt": {
+      "name": "Rift Bolt",
+      "oracle_id": "2b8afa9f-4236-4c02-a8d5-3c145caecfd6",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Rift Bolt deals 3 damage to any target.\nSuspend 1—{R} (Rather than cast this card from your hand, you may pay {R} and exile it with a time counter on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "zada": {
+      "name": "Zada, Hedron Grinder",
+      "oracle_id": "9f7d5e1c-bf5b-4ab9-bd6e-2627b4d22b36",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Creature — Goblin Ally",
+      "oracle_text": "Whenever you cast an instant or sorcery spell that targets only Zada, copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "cackling_counterpart": {
+      "name": "Cackling Counterpart",
+      "oracle_id": "9e2adca5-f39c-4a09-bcce-8238ebac2c4a",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nFlashback {5}{U}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "pearl_ear": {
+      "name": "Pearl-Ear, Imperial Advisor",
+      "oracle_id": "9bdc1e63-1cf9-4ddb-a7d5-f2a2eb91bdfd",
+      "mana_cost": "{1}{W}{W}",
+      "type_line": "Legendary Creature — Fox Advisor",
+      "oracle_text": "Lifelink\nEnchantment spells you cast have affinity for Auras. (They cost {1} less to cast for each Aura you control.)\nWhenever you cast an Aura spell that targets a modified permanent you control, draw a card. (Equipment, Auras you control, and counters are modifications.)",
+      "power": "3",
+      "toughness": "4"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "tempest_technique": {
+      "name": "Tempest Technique",
+      "oracle_id": "e86bd848-d712-47c5-a82b-8fd5ce1de76a",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Storm (When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies. Copies become tokens.)\nEnchant creature you control\nEnchanted creature gets +1/+1 for each enchantment you control."
+    },
+    "decorum_dissertation": {
+      "name": "Decorum Dissertation",
+      "oracle_id": "f4c57454-d36f-4f38-b7ac-76477a516c3e",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Sorcery — Lesson",
+      "oracle_text": "Target player draws two cards and loses 2 life.\nParadigm (Then exile this spell. After you first resolve a spell with this name, you may cast a copy of it from exile without paying its mana cost at the beginning of each of your first main phases.)"
+    },
+    "pull_from_eternity": {
+      "name": "Pull from Eternity",
+      "oracle_id": "2903bd66-6948-445b-a18a-12e2ce1a86c3",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Put target face-up exiled card into its owner's graveyard."
+    },
+    "tomb_of_horrors": {
+      "name": "Tomb of Horrors Adventurer",
+      "oracle_id": "4f429b99-6aca-409f-9d2e-5743d81f1f22",
+      "mana_cost": "{5}{U}",
+      "type_line": "Creature — Elf Monk",
+      "oracle_text": "When this creature enters, you take the initiative.\nWhenever you cast your second spell each turn, copy it. If you've completed a dungeon, copy that spell twice instead. You may choose new targets for the copies. (A copy of a permanent spell becomes a token.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "rite_of_replication": {
+      "name": "Rite of Replication",
+      "oracle_id": "fb60739e-1dc3-481d-a056-ad72e665c680",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Kicker {5} (You may pay an additional {5} as you cast this spell.)\nCreate a token that's a copy of target creature. If this spell was kicked, create five of those tokens instead."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "calamity": {
+      "name": "Calamity, Galloping Inferno",
+      "oracle_id": "eb37496e-374f-41b9-bd52-f52f37bdac31",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Creature — Horse Mount",
+      "oracle_text": "Haste\nWhenever Calamity attacks while saddled, choose a nonlegendary creature that saddled it this turn and create a tapped and attacking token that's a copy of it. Sacrifice that token at the beginning of the next end step. Repeat this process once.\nSaddle 1",
+      "power": "4",
+      "toughness": "6"
+    },
+    "twinflame_tyrant": {
+      "name": "Twinflame Tyrant",
+      "oracle_id": "321b5cc6-8df6-4292-97a0-a6a3a22f3b55",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nIf a source you control would deal damage to an opponent or a permanent an opponent controls, it deals double that damage instead.",
+      "power": "3",
+      "toughness": "5"
+    }
+  },
+  "cases": [
+    {
+      "id": "return-the-favor-copying-nykthos-paragon-consumes-once-each-turn-action",
+      "name": "Copying an opponent's Nykthos Paragon trigger with Return the Favor lets the copier add counters and consumes the source's once-each-turn action",
+      "summary": "Player A gains 3 life via Healing Salve, triggering Nykthos Paragon ('you may put that many +1/+1 counters on each creature you control. Do this only once each turn.'). Player B casts Return the Favor (Spree mode 1) copying the trigger; under CR 707.10b, the copy has the same source (Player A's Nykthos Paragon) while Player B controls it (CR 109.5). Player B's copy resolves first and puts three +1/+1 counters on Player B's Grizzly Bears (5/5), fulfilling the source's 'Do this only once each turn' limit (CR 603.2h, 101.2) so Player A's original trigger cannot add counters when it resolves.",
+      "rules": [
+        "101.2",
+        "109.5",
+        "603.2h",
+        "707.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "paragon",
+            "card": "nykthos_paragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_a",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "salve",
+            "card": "healing_salve",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "return_favor",
+            "card": "return_the_favor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "salve",
+            "mode": 0,
+            "target": "A",
+            "description": "Player A casts Healing Salve choosing mode 0 so Player A gains 3 life."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Healing Salve resolves; Player A gains 3 life (to 23) and Nykthos Paragon's triggered ability goes on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "return_favor",
+            "modes": [
+              0
+            ],
+            "target": "paragon",
+            "description": "Player B casts Return the Favor paying the first Spree cost ({1}{R}{R}) to copy Nykthos Paragon's triggered ability on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Return the Favor resolves, putting a copy of Nykthos Paragon's trigger on the stack controlled by Player B with the same source (CR 707.10b)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "yes",
+            "description": "Player B's copied trigger resolves first; Player B chooses to put three +1/+1 counters on bears_b, consuming the once-each-turn action for that source."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Player A's original Nykthos Paragon trigger resolves but cannot perform the action because the source's once-each-turn action was already taken this turn."
+          },
+          "checkpoint": {
+            "id": "player-b-got-counters-and-player-a-locked-out",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_b",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears_b",
+                "power": 5,
+                "toughness": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "paragon",
+                "counters": {}
+              },
+              {
+                "kind": "object-stats",
+                "object": "paragon",
+                "power": 4,
+                "toughness": 6
+              },
+              {
+                "kind": "object-counters",
+                "object": "bears_a",
+                "counters": {}
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears_a",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "copied-once-per-turn-trigger-shares-source-limit",
+          "rules": [
+            "101.2",
+            "109.5",
+            "603.2h",
+            "707.10b"
+          ],
+          "description": "A copy of a 'Do this only once each turn' triggered ability retains the original source; performing the action via the copy prevents the original trigger from also performing it that turn."
+        }
+      ]
+    },
+    {
+      "id": "suspend-stifle-upkeep-vs-last-counter-and-copying-play-trigger",
+      "name": "Stifling Suspend's upkeep trigger preserves the time counter, Stifling the last-counter trigger strands the card at 0 counters, and copying the last-counter trigger lets the opponent cast the exiled card",
+      "summary": "At Player A's upkeep, three suspended Rift Bolts each with 1 time counter trigger (CR 702.62a). Stifling rift_1's upkeep trigger leaves it suspended in exile with 1 time counter. Letting rift_2's upkeep trigger remove its last counter and Stifling its resulting play trigger strands rift_2 in exile at 0 time counters (no longer suspended under CR 702.62b). Letting rift_3's upkeep trigger remove its last counter and copying its play trigger with Player B's Return the Favor lets Player B cast Player A's exiled Rift Bolt for free targeting Player A (dealing 3 damage and moving rift_3 to Player A's graveyard under CR 400.3), leaving Player A's original trigger with nothing in exile to cast.",
+      "rules": [
+        "109.5",
+        "400.3",
+        "702.62a",
+        "702.62b",
+        "707.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "rift_1",
+            "card": "rift_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 1
+            }
+          },
+          {
+            "alias": "rift_2",
+            "card": "rift_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 1
+            }
+          },
+          {
+            "alias": "rift_3",
+            "card": "rift_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "EXILE",
+            "counters": {
+              "time": 1
+            }
+          },
+          {
+            "alias": "stifle_1",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "stifle_2",
+            "card": "stifle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "return_favor",
+            "card": "return_the_favor",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_1",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_2",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain_3",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Turn 5 Upkeep (Player A's turn); all three suspended Rift Bolts put their upkeep time-counter-removal triggers on the stack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island_1",
+            "description": "Player B taps b_island_1 for {U}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle_1",
+            "target": "rift_1",
+            "description": "Player B casts Stifle targeting rift_1's upkeep trigger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "stifle_1 counters rift_1's upkeep trigger so rift_1 retains its time counter in exile."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "rift_2's upkeep trigger resolves, removing its last time counter and putting rift_2's last-counter play trigger on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island_2",
+            "description": "Player B taps b_island_2 for {U}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "stifle_2",
+            "target": "rift_2",
+            "description": "Player B casts Stifle targeting rift_2's last-counter play trigger."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "stifle_2 counters rift_2's play trigger, stranding rift_2 in exile with 0 time counters."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "rift_3's upkeep trigger resolves, removing its last time counter and putting rift_3's last-counter play trigger on the stack."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain_1",
+            "description": "Player B taps b_mountain_1 for {R}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain_2",
+            "description": "Player B taps b_mountain_2 for {R}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain_3",
+            "description": "Player B taps b_mountain_3 for {R}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "return_favor",
+            "modes": [
+              0
+            ],
+            "target": "rift_3",
+            "description": "Player B casts Return the Favor (Spree mode 0) copying rift_3's last-counter play trigger."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "A",
+            "description": "Player B's copied play trigger resolves first, allowing Player B to cast Player A's exiled rift_3 for free targeting Player A (dealing 3 damage and sending rift_3 to Player A's graveyard); Player A's original play trigger then sees rift_3 is no longer in exile."
+          },
+          "checkpoint": {
+            "id": "suspend-stifle-and-stolen-play-trigger-outcomes",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rift_1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "rift_1",
+                "counters": {
+                  "time": 1
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "rift_2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-counters",
+                "object": "rift_2",
+                "counters": {}
+              },
+              {
+                "kind": "object-zone",
+                "object": "rift_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "suspend-triggers-can-be-stifled-or-copied-to-steal-cast",
+          "rules": [
+            "109.5",
+            "400.3",
+            "702.62a",
+            "702.62b",
+            "707.10b"
+          ],
+          "description": "Countering Suspend's upkeep trigger keeps the time counter; countering the last-counter trigger strands the card at 0 counters in exile; copying the last-counter trigger lets the copy's controller cast the exiled card."
+        }
+      ]
+    },
+    {
+      "id": "cackling-counterpart-zada-legend-rule-keeps-token-fizzling-swords",
+      "name": "Cackling Counterpart copying Zada in response to Swords to Plowshares lets the controller keep the token under the legend rule so Swords fails to resolve",
+      "summary": "Player B targets Player A's nontoken Zada, Hedron Grinder with Swords to Plowshares. In response, Player A casts Cackling Counterpart creating a token copy of Zada. Under the legend rule SBA (CR 704.5j), Player A chooses to keep the token and puts the original nontoken Zada into the graveyard. When Swords to Plowshares attempts to resolve, its sole target is gone and cannot switch to the surviving token, so Swords fails to resolve (CR 608.2b) and Player A gains 0 life.",
+      "rules": [
+        "608.2b",
+        "704.5j",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 1,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zada",
+            "card": "zada",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cackling",
+            "card": "cackling_counterpart",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "swords",
+            "target": "zada",
+            "description": "Player B casts Swords to Plowshares targeting nontoken Zada, Hedron Grinder."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "cackling",
+            "target": "zada",
+            "description": "In response, Player A casts Cackling Counterpart ({1}{U}{U}) targeting Zada (no other creatures controlled, so Zada creates 0 copies)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Zada's cast trigger resolves first above Cackling Counterpart (CR 603.2) and creates 0 copies because Player A controls no other creatures."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "keep-token",
+            "description": "Cackling Counterpart creates a Zada token; Legend Rule SBA (CR 704.5j) keeps the token and puts original Zada into Player A's graveyard."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Swords to Plowshares sees its sole target is illegal (cannot switch to the Zada token) and fails to resolve (CR 608.2b)."
+          },
+          "checkpoint": {
+            "id": "zada-token-survives-and-swords-fizzles",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "zada",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swords",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zada, Hedron Grinder",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "legend-rule-keeping-token-invalidates-removal-on-original",
+          "rules": [
+            "608.2b",
+            "704.5j",
+            "707.2"
+          ],
+          "description": "Putting the targeted original legendary creature into the graveyard under the legend rule while keeping its token copy makes removal targeting the original fizzle without switching targets."
+        }
+      ]
+    },
+    {
+      "id": "tempest-technique-storm-creates-aura-spell-copies-buffing-pearl-ear",
+      "name": "Tempest Technique cast after three prior spells creates three Storm Aura spell copies that resolve as token Auras on Pearl-Ear for +16/+16",
+      "summary": "After casting Ornithopter, Memnite, and Sol Ring (3 prior spells), Player A casts Tempest Technique targeting unmodified Pearl-Ear, Imperial Advisor. Storm (CR 702.40a) puts three Aura spell copies onto the stack, all retaining Pearl-Ear as target. None of the copies are cast (CR 707.10), so Pearl-Ear draws 0 cards. Each resolving Aura spell copy enters the battlefield as a token Aura attached to Pearl-Ear (CR 111.13, 303.4b, 608.3f, 707.10f); with 4 total Tempest Technique enchantments controlled, each grants +4/+4 (+16/+16 total), raising 3/4 Pearl-Ear to 19/20.",
+      "rules": [
+        "111.13",
+        "303.4b",
+        "608.3f",
+        "702.40a",
+        "707.10",
+        "707.10f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 4,
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "pearl_ear",
+            "card": "pearl_ear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ornithopter",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "memnite",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "tempest",
+            "card": "tempest_technique",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ornithopter",
+            "description": "Player A casts Ornithopter ({0}) as Spell 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ornithopter resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "memnite",
+            "description": "Player A casts Memnite ({0}) as Spell 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Memnite resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sol_ring",
+            "description": "Player A casts Sol Ring ({1}) as Spell 3."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sol Ring resolves; storm count is now 3."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tempest",
+            "target": "pearl_ear",
+            "description": "Player A casts Tempest Technique ({3}{W}) targeting unmodified Pearl-Ear, triggering Storm for 3 Aura spell copies."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Storm puts 3 Tempest Technique copies on the stack targeting Pearl-Ear; all 3 copies become Aura tokens attached to Pearl-Ear followed by the original Tempest Technique (4 enchantments total -> 4x +4/+4 = +16/+16)."
+          },
+          "checkpoint": {
+            "id": "pearl-ear-enchanted-by-four-tempest-techniques-is-19-20",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "tempest",
+                "attached_to": "pearl_ear"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tempest Technique",
+                "count": 3
+              },
+              {
+                "kind": "object-stats",
+                "object": "pearl_ear",
+                "power": 19,
+                "toughness": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "storm-aura-spell-copies-attach-as-tokens-without-cast-triggers",
+          "rules": [
+            "111.13",
+            "303.4b",
+            "608.3f",
+            "702.40a",
+            "707.10",
+            "707.10f"
+          ],
+          "description": "Storm copies of an Aura spell retain the target and enter as Aura tokens without being cast."
+        }
+      ]
+    },
+    {
+      "id": "paradigm-triggers-in-precombat-main-not-upkeep-even-after-pull-from-eternity",
+      "name": "Paradigm triggers at precombat main (NOT upkeep) and casts an LKI copy even after Pull from Eternity moves the original card out of exile",
+      "summary": "Player A resolves Decorum Dissertation (Paradigm), drawing 2, losing 2 life (to 18), exiling it, and establishing its Paradigm delayed trigger for the rest of the game (CR 702.192a). Player B immediately moves the exiled Decorum Dissertation to Player A's graveyard with Pull from Eternity. On Player A's next turn (Turn 7), Paradigm does NOT trigger during Upkeep (correcting the source video's upkeep misstatement per CR 702.192a), and DOES trigger at the beginning of Precombat Main to create and free-cast a copy via LKI (CR 603.7a, 608.2h, 707.12), leaving the physical card in the graveyard while Player A draws 2 more (5 total including draw step) and drops to 16 life.",
+      "rules": [
+        "603.7a",
+        "608.2h",
+        "702.192a",
+        "707.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "decorum",
+            "card": "decorum_dissertation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pull",
+            "card": "pull_from_eternity",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "decorum",
+            "target": "A",
+            "description": "Player A casts Decorum Dissertation ({3}{B}{B}) targeting Player A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Decorum Dissertation resolves: Player A draws 2, loses 2 life (to 18), exiles decorum, and creates its Paradigm delayed trigger (CR 702.192a)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pull",
+            "target": "decorum",
+            "description": "Player B casts Pull from Eternity ({W}) targeting face-up exiled Decorum Dissertation."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pull from Eternity moves Decorum Dissertation from exile into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "decorum-removed-from-exile-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "decorum",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 6 (Player B's turn)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Turn 7 Upkeep (Player A's turn); Paradigm must NOT trigger in upkeep under CR 702.192a."
+          },
+          "checkpoint": {
+            "id": "paradigm-does-not-trigger-during-upkeep",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance through Turn 7 draw step (Player A draws 1 for turn -> 3 total) into Precombat Main; Paradigm's delayed trigger fires despite decorum being in the graveyard."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "A",
+            "description": "Paradigm resolves via LKI (CR 608.2h, 707.12), creating a copy of Decorum Dissertation in exile and casting it for free targeting Player A (draws 2 more -> 5 total, loses 2 -> 16 life)."
+          },
+          "checkpoint": {
+            "id": "paradigm-casts-lki-copy-in-precombat-main-while-card-in-graveyard",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 16
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "decorum",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "paradigm-fires-at-precombat-main-even-after-original-leaves-exile",
+          "rules": [
+            "603.7a",
+            "608.2h",
+            "702.192a",
+            "707.12"
+          ],
+          "description": "Paradigm triggers at the beginning of each precombat main phase (not upkeep) and copies the spell via LKI even after the original card has left exile."
+        }
+      ]
+    },
+    {
+      "id": "tomb-of-horrors-adventurer-dungeon-completion-doubles-kicked-rite-of-replication",
+      "name": "Completing The Undercity mid-stack upgrades a waiting Tomb of Horrors Adventurer trigger to create two kicked copies of Rite of Replication",
+      "summary": "Player A controls two Tomb of Horrors Adventurers and Grizzly Bears, casts Opt (Spell 1), then casts kicked Rite of Replication targeting Grizzly Bears (Spell 2), stacking both Adventurer triggers while 0 dungeons are completed. Resolving tomb_2's trigger first creates 1 kicked copy of Rite of Replication (retaining kicker per CR 702.33a, 707.10) retargeted at tomb_1, creating 5 Tomb of Horrors Adventurer tokens whose 5 initiative triggers traverse all 5 rooms of The Undercity and complete the dungeon (CR 309.6, 309.7, 704.5t, 726.2, 726.5). When tomb_1's waiting trigger then resolves, its CR 614.15 self-replacement checks dungeon completion on resolution (CR 608.2h) and creates 2 kicked copies of Rite of Replication targeting Grizzly Bears — yielding 10 Grizzly Bears tokens from the two copies plus 5 from the original kicked spell (15 Grizzly Bears tokens total).",
+      "rules": [
+        "309.6",
+        "309.7",
+        "608.2h",
+        "614.15",
+        "702.33a",
+        "704.5t",
+        "707.10",
+        "726.2",
+        "726.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tomb_1",
+            "card": "tomb_of_horrors",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tomb_2",
+            "card": "tomb_of_horrors",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_a",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "rite",
+            "card": "rite_of_replication",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib_6",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt ({U}) as Spell 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves; Player A scries 1 and draws 1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rite",
+            "target": "bears_a",
+            "kicked": true,
+            "description": "Player A casts kicked Rite of Replication ({7}{U}{U}) targeting bears_a as Spell 2, stacking both tomb_1 and tomb_2 triggers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "tomb_1",
+            "description": "tomb_2's trigger resolves with 0 dungeons completed, creating 1 kicked copy of Rite of Replication retargeted at tomb_1."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The kicked Rite of Replication copy resolves, creating 5 Tomb of Horrors Adventurer tokens whose 5 initiative triggers venture through all 5 rooms of The Undercity and complete the dungeon (CR 309.6, 309.7, 704.5t)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bears_a",
+            "description": "After the 5 initiative triggers complete The Undercity, tomb_1's waiting trigger checks dungeon completion at resolution (CR 614.15) and creates 2 kicked copies of Rite of Replication targeting bears_a (10 Bear tokens), followed by the original kicked Rite (5 more Bear tokens, 15 total)."
+          },
+          "checkpoint": {
+            "id": "five-adventurer-tokens-and-fifteen-kicked-bear-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tomb of Horrors Adventurer",
+                "count": 5
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 15
+              },
+              {
+                "kind": "object-zone",
+                "object": "rite",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kicked-copy-status-and-resolution-time-dungeon-completion-upgrade",
+          "rules": [
+            "309.6",
+            "309.7",
+            "608.2h",
+            "614.15",
+            "702.33a",
+            "704.5t",
+            "707.10"
+          ],
+          "description": "Copying a kicked spell preserves kicker, and Tomb of Horrors Adventurer re-evaluates dungeon completion at resolution to double a waiting trigger from 1 copy to 2 copies."
+        }
+      ]
+    },
+    {
+      "id": "calamity-saddled-by-twinflame-tyrant-creates-two-copies-for-eightfold-damage",
+      "name": "Calamity saddled by Twinflame Tyrant creates two attacking Tyrant tokens so three multiplicative doublers deal 80 total combat damage",
+      "summary": "Player A saddles Calamity, Galloping Inferno (4/6) with Twinflame Tyrant (3/5) in Precombat Main (CR 702.171a) and attacks Player B. Calamity's attack trigger creates two tapped-and-attacking Twinflame Tyrant token copies (CR 707.2). With three Twinflame Tyrants on the battlefield, each damage-doubling replacement effect applies once to each unblocked attacker's combat damage (CR 614.5, 616.1, 510.2) for an 8x multiplier: 4x8 = 32 from Calamity and 3x8 = 24 from each Tyrant token, dealing 80 total combat damage (dropping Player B from 100 life to 20).",
+      "rules": [
+        "510.2",
+        "614.5",
+        "616.1",
+        "702.171a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 100
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "calamity",
+            "card": "calamity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "tyrant",
+            "card": "twinflame_tyrant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "calamity",
+            "ability": "saddle-1",
+            "description": "Player A activates Calamity's Saddle 1 ability at sorcery speed by tapping Twinflame Tyrant (power 3 >= 1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Saddle 1 resolves; Calamity is saddled by Twinflame Tyrant until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "calamity",
+            "targets": [
+              "calamity"
+            ],
+            "description": "Player A declares saddled Calamity attacking Player B, triggering Calamity's copy ability."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Calamity creates two tapped-and-attacking Twinflame Tyrant token copies."
+          },
+          "checkpoint": {
+            "id": "two-attacking-twinflame-tyrant-tokens-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Twinflame Tyrant",
+                "count": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "tyrant",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked combat damage is dealt simultaneously: 3 Twinflame Tyrants multiply Calamity (4 -> 32) and both Tyrant tokens (3 -> 24 each) by 8x for 80 total damage."
+          },
+          "checkpoint": {
+            "id": "player-b-takes-80-combat-damage-to-20-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Twinflame Tyrant",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "three-twinflame-tyrants-multiply-damage-eightfold",
+          "rules": [
+            "510.2",
+            "614.5",
+            "616.1",
+            "702.171a",
+            "707.2"
+          ],
+          "description": "Calamity copying Twinflame Tyrant twice produces three multiplicative damage doublers (2^3 = 8x), dealing 32 + 24 + 24 = 80 combat damage."
+        }
+      ]
+    }
+  ]
+}

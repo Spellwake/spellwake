@@ -1,0 +1,1331 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k1c-cascade-historic-first-strike-and-face-down-timing",
+  "title": "Triggers & Timing: Jenson + Galadriel Above Cascade with Kellan, Jodah Free Cast Triggering Traxos & Relic Tapping Summoning-Sick Legend, First-Strike Priority Draw Buffing Ms. Marvel, and Break Open on Magar's Face-Down Instant",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.4",
+        "summary": "Only artifacts, battles, creatures, enchantments, lands, and planeswalkers can exist face up as permanents on the battlefield; instants and sorceries cannot."
+      },
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness restricts only a creature's own activated abilities with the tap or untap symbol, not tapping that creature to pay another permanent's cost such as Relic of Legends."
+      },
+      {
+        "rule": "304.4",
+        "summary": "Instants cannot enter the battlefield or be turned face up on the battlefield."
+      },
+      {
+        "rule": "305.4",
+        "summary": "Effects that put a land onto the battlefield from hand (such as Kellan, the Kid or Galadriel of Lothlórien) do not count as playing a land and ignore the once-per-turn land play limit."
+      },
+      {
+        "rule": "510.3a",
+        "summary": "Triggered abilities that trigger on combat damage being dealt are put onto the stack and players receive priority before advancing to the next step."
+      },
+      {
+        "rule": "510.4",
+        "summary": "When a creature with first strike is in combat, there are two combat damage steps with a full priority round in between."
+      },
+      {
+        "rule": "601.2",
+        "summary": "Casting a spell without paying its mana cost from exile (via Cascade or Jodah) is still casting a spell and triggers cast-triggered abilities."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "When multiple triggered abilities controlled by the same player trigger simultaneously, that player chooses the order they are placed onto the stack."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies continuous effects that set a creature's base power and/or toughness, such as Ms. Marvel's hand-size base power ability."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies effects that modify power and toughness without setting base values (+1/+1, +0/+3), stacking on top of Layer 7b."
+      },
+      {
+        "rule": "613.5",
+        "summary": "The layer system is continuously and instantaneously re-evaluated as game state (such as hand size) changes."
+      },
+      {
+        "rule": "700.6",
+        "summary": "Artifacts, legendaries, and Sagas are historic; casting a legendary spell without paying its mana cost still triggers historic cast triggers."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade triggers when the spell is cast and allows casting the exiled lower-mana-value nonland card from exile without paying its mana cost."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with lethal damage marked on it is destroyed as a state-based action."
+      },
+      {
+        "rule": "708.10",
+        "summary": "If an effect attempts to turn a face-down instant or sorcery permanent face up (even when placed face down by a non-manifest, non-cloak effect like Magar), its controller reveals it and it remains face down without triggering turned-face-up abilities."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (CmNoDJAoRAg-01, 8D_ab--8BEI-01, b65lmugGcEI-01, 1RIMzh2t4bE-03) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering simultaneous cast-trigger stacking with Jenson/Galadriel/Kellan over Maelstrom Wanderer Cascade, Jodah free-cast historic triggering of Traxos plus Relic of Legends bypassing summoning sickness, first-strike priority window card draw dynamically raising Ms. Marvel's Layer 7b power before regular combat damage, and Break Open revealing Magar's non-manifested face-down instant while keeping it face down."
+  },
+  "required_capabilities": [
+    "triggers.stack-scry-and-galadriel-above-cascade-with-kellan-exile-cast",
+    "triggers.jodah-free-cast-triggers-traxos-and-relic-ignores-summoning-sickness",
+    "combat.first-strike-priority-draw-updates-layer7b-power-before-regular-damage",
+    "zones.break-open-on-non-manifest-face-down-instant-reveals-without-flipping"
+  ],
+  "cards": {
+    "wanderer": {
+      "name": "Maelstrom Wanderer",
+      "oracle_id": "ad9b7fbc-61c8-43ee-a65c-99206fd1e4df",
+      "mana_cost": "{5}{G}{U}{R}",
+      "type_line": "Legendary Creature — Elemental",
+      "oracle_text": "Creatures you control have haste.\nCascade, cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order. Then do it again.)",
+      "power": "7",
+      "toughness": "5"
+    },
+    "jenson": {
+      "name": "Jenson Carthalion, Druid Exile",
+      "oracle_id": "68cefb44-afad-4638-8fdc-65a099b51d55",
+      "mana_cost": "{G}{W}",
+      "type_line": "Legendary Creature — Human Druid",
+      "oracle_text": "Whenever you cast a multicolored spell, scry 1. If that spell was all colors, create a 4/4 white Angel creature token with flying and vigilance.\n{5}, {T}: Add {W}{U}{B}{R}{G}.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "galadriel": {
+      "name": "Galadriel of Lothlórien",
+      "oracle_id": "8d3c9646-2b6b-4315-939d-5a920efc0a60",
+      "mana_cost": "{1}{G}{U}",
+      "type_line": "Legendary Creature — Elf Noble",
+      "oracle_text": "Whenever the Ring tempts you, if you chose a creature other than Galadriel as your Ring-bearer, scry 3.\nWhenever you scry, you may reveal the top card of your library. If a land card is revealed this way, put it onto the battlefield tapped.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "kellan": {
+      "name": "Kellan, the Kid",
+      "oracle_id": "afacc200-16ff-40f3-9d43-268438131d24",
+      "mana_cost": "{G}{W}{U}",
+      "type_line": "Legendary Creature — Human Faerie Rogue",
+      "oracle_text": "Flying, lifelink\nWhenever you cast a spell from anywhere other than your hand, you may cast a permanent spell with equal or lesser mana value from your hand without paying its mana cost. If you don't, you may put a land card from your hand onto the battlefield.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "invasion_alara": {
+      "name": "Invasion of Alara // Awaken the Maelstrom",
+      "oracle_id": "8faa4330-07bb-4b65-810a-bbce29d3cd42",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Battle — Siege // Sorcery",
+      "oracle_text": "When this Siege enters, exile cards from the top of your library until you exile two nonland cards with mana value 4 or less. You may cast one of those two cards without paying its mana cost. Put one of them into your hand. Then put the other cards exiled this way on the bottom of your library in a random order.\n//\nAwaken the Maelstrom is all colors.\nTarget player draws two cards. You may put an artifact card from your hand onto the battlefield. Create a token that's a copy of a permanent you control. Distribute three +1/+1 counters among one, two, or three creatures you control. Destroy target permanent an opponent controls."
+    },
+    "jodah": {
+      "name": "Jodah, the Unifier",
+      "oracle_id": "490a8045-e160-4ccf-a05e-658ad2b7ac2d",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Legendary creatures you control get +X/+X, where X is the number of legendary creatures you control.\nWhenever you cast a legendary spell from your hand, exile cards from the top of your library until you exile a legendary nonland card with lesser mana value. You may cast that card without paying its mana cost. Put the rest on the bottom of your library in a random order.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "relic": {
+      "name": "Relic of Legends",
+      "oracle_id": "4d9554de-c005-41ab-a941-39328ebff9de",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add one mana of any color.\nTap an untapped legendary creature you control: Add one mana of any color."
+    },
+    "traxos": {
+      "name": "Traxos, Scourge of Kroog",
+      "oracle_id": "c1c78144-b335-4d22-a668-9173ab6a0d04",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact Creature — Dragon Construct",
+      "oracle_text": "Trample\nTraxos enters tapped and doesn't untap during your untap step.\nWhenever you cast a historic spell, untap Traxos. (Artifacts, legendaries, and Sagas are historic.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "venser": {
+      "name": "Venser, Shaper Savant",
+      "oracle_id": "0f41cefc-d6ff-4db7-ba35-502b7e081de1",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Flash (You may cast this spell any time you could cast an instant.)\nWhen Venser enters, return target spell or permanent to its owner's hand.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "purphoros": {
+      "name": "Purphoros, God of the Forge",
+      "oracle_id": "4fdbbec2-e921-4b63-958d-f9ba1e417197",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to red is less than five, Purphoros isn't a creature.\nWhenever another creature you control enters, Purphoros deals 2 damage to each opponent.\n{2}{R}: Creatures you control get +1/+0 until end of turn.",
+      "power": "6",
+      "toughness": "5"
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "cap": {
+      "name": "Captain America, Wings of Freedom",
+      "oracle_id": "942ac2ac-7528-4768-8398-8520a8ee15e5",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Human Soldier Hero",
+      "oracle_text": "Flying, first strike, ward {1}\nWhenever Captain America attacks, each other Hero you control gets +X/+X until end of turn, where X is Captain America's toughness.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "curiosity": {
+      "name": "Curiosity",
+      "oracle_id": "223fa044-d387-4884-bf4e-75f1b61c6a46",
+      "mana_cost": "{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nWhenever enchanted creature deals damage to an opponent, you may draw a card."
+    },
+    "ms_marvel": {
+      "name": "Ms. Marvel, Kamala Khan",
+      "oracle_id": "ebedff30-ae43-4861-aab2-afe1fc88337e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Legendary Creature — Mutant Inhuman Hero",
+      "oracle_text": "Reach, vigilance\nYou have no maximum hand size.\nEmbiggen Fist — Whenever you cast a spell that targets a creature you control, draw a card. Until end of turn, Ms. Marvel gains \"Ms. Marvel's base power is equal to the number of cards in your hand.\"",
+      "power": "1",
+      "toughness": "4"
+    },
+    "dive_down": {
+      "name": "Dive Down",
+      "oracle_id": "2f990b54-fbf3-4949-85bb-9ba39710e72a",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature you control gets +0/+3 and gains hexproof until end of turn. (It can't be the target of spells or abilities your opponents control.)"
+    },
+    "mastodon": {
+      "name": "Siege Mastodon",
+      "oracle_id": "b4c404d8-9f2d-4429-ac36-449ae319abb7",
+      "mana_cost": "{4}{W}",
+      "type_line": "Creature — Elephant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "5"
+    },
+    "break_open": {
+      "name": "Break Open",
+      "oracle_id": "1fcec3b2-47ba-4c56-9ce1-a4807e8ad262",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Turn target face-down creature an opponent controls face up."
+    },
+    "magar": {
+      "name": "Magar of the Magic Strings",
+      "oracle_id": "f6fee76b-5c34-4e95-962d-d2b38fcef540",
+      "mana_cost": "{1}{B}{R}",
+      "type_line": "Legendary Creature — Minotaur Performer",
+      "oracle_text": "{1}{B}{R}: Note the name of target instant or sorcery card in your graveyard and put it onto the battlefield face down. It's a 3/3 creature with \"Whenever this creature deals combat damage to a player, you may create a copy of the card with the noted name. You may cast the copy without paying its mana cost\" and \"If this creature would leave the battlefield, exile it instead of putting it anywhere else.\"",
+      "power": "3",
+      "toughness": "3"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "runecaster": {
+      "name": "Aphetto Runecaster",
+      "oracle_id": "949eb86a-94b2-4c9f-8040-f4ad8e1a7e33",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "Whenever a permanent is turned face up, you may draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "jenson-and-galadriel-stack-scry-above-maelstrom-wanderer-cascade",
+      "name": "Jenson Carthalion and Galadriel stack above Maelstrom Wanderer's Cascade to clear a top land, then cascading into five-color Invasion of Alara triggers Jenson and Kellan",
+      "summary": "Player A casts Maelstrom Wanderer ({5}{G}{U}{R}, MV 8) with Jenson Carthalion, Druid Exile, Galadriel of Lothlórien, and Kellan, the Kid on the battlefield. Stacking Jenson's multicolored cast trigger above both Cascade triggers (CR 603.3b) lets Jenson scry 1 (keeping top_forest), which triggers Galadriel above both Cascades to put top_forest onto the battlefield tapped (CR 305.4). Cascade #1 then exiles five-color Invasion of Alara (MV 5 < 8) and free-casts it from exile (CR 702.85a, 601.2), triggering both Jenson (scry 1 + 4/4 white Angel token) and Kellan (putting hand_plains onto the battlefield).",
+      "rules": [
+        "305.4",
+        "601.2",
+        "603.3b",
+        "702.85a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "U": 1,
+              "R": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jenson",
+            "card": "jenson",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "galadriel",
+            "card": "galadriel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "kellan",
+            "card": "kellan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wanderer",
+            "card": "wanderer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "top_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "invasion_alara",
+            "card": "invasion_alara",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wanderer",
+            "description": "Player A casts Maelstrom Wanderer ({5}{G}{U}{R}). Jenson's multicolored cast trigger and both Cascade triggers trigger simultaneously; Player A stacks Jenson above both Cascades (CR 603.3b)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "keep-top",
+            "description": "Jenson's trigger resolves above both Cascades: Player A scries 1 and keeps top_forest on top (no Angel created because Maelstrom Wanderer is 3 colors, not all 5). Scrying triggers Galadriel of Lothlórien above both Cascades."
+          },
+          "checkpoint": {
+            "id": "galadriel-triggered-above-cascades",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "galadriel",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Galadriel's trigger resolves: reveals top_forest and puts it onto the battlefield tapped before Cascade #1 resolves."
+          },
+          "checkpoint": {
+            "id": "top-land-ramped-before-cascade",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "top_forest",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "top_forest",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "cast-free",
+            "description": "Cascade #1 resolves: immediately exiles five-color Invasion of Alara (MV 5 < 8), and Player A casts it from exile without paying its mana cost (CR 702.85a). Free-casting from exile triggers both Jenson (all 5 colors) and Kellan, the Kid above Invasion of Alara (CR 601.2)."
+          },
+          "checkpoint": {
+            "id": "cascade-free-cast-triggers-jenson-and-kellan",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "invasion_alara"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "jenson",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "kellan",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "keep-top",
+            "description": "Jenson's trigger for five-color Invasion of Alara resolves: Player A scries 1 (keeping lib_island_1, triggering Galadriel) and creates a 4/4 white Angel token with flying and vigilance."
+          },
+          "checkpoint": {
+            "id": "five-color-free-cast-creates-angel-and-triggers-galadriel",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Angel",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "galadriel",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Galadriel's trigger resolves, revealing lib_island_1 and putting it onto the battlefield tapped."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "hand_plains",
+            "description": "Kellan, the Kid's trigger resolves: Player A declines casting a permanent from hand and instead puts hand_plains onto the battlefield untapped (CR 305.4)."
+          },
+          "checkpoint": {
+            "id": "galadriel-and-kellan-both-put-lands-onto-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_island_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lib_island_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "hand_plains",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "hand_plains",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cast-triggers-stack-above-cascade-and-free-exile-casts-retrigger",
+          "rules": [
+            "305.4",
+            "601.2",
+            "603.3b",
+            "702.85a"
+          ],
+          "description": "Simultaneous cast triggers can be ordered above Cascade to reshape the top of the library first, and free casts from exile via Cascade still fire multicolored and non-hand cast triggers."
+        }
+      ]
+    },
+    {
+      "id": "jodah-free-cast-triggers-traxos-and-relic-taps-summoning-sick-legend",
+      "name": "Jodah's free legendary cast from exile still untaps Traxos via historic cast trigger, and Relic of Legends taps summoning-sick Isamaru for mana",
+      "summary": "Player A casts Venser, Shaper Savant (MV 4, legendary) from hand with Jodah, the Unifier, Relic of Legends, tapped Traxos, Scourge of Kroog, and Purphoros, God of the Forge on the battlefield. Traxos untaps from Venser's cast and is tapped via Relic of Legends for {U}. Jodah's trigger exiles and free-casts Isamaru, Hound of Konda (MV 1) from exile: that free cast does not re-trigger Jodah (not from hand) but DOES trigger Traxos again as a historic cast (CR 601.2, 700.6). Once Isamaru enters (summoning sick), Relic of Legends legally taps Isamaru for {W} because CR 302.6 does not restrict paying another permanent's tap cost; Venser then resolves, bounces itself to hand, and Purphoros deals 4 total damage.",
+      "rules": [
+        "302.6",
+        "601.2",
+        "603.3b",
+        "700.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "jodah",
+            "card": "jodah",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "summoning_sick": false
+          },
+          {
+            "alias": "relic",
+            "card": "relic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "traxos",
+            "card": "traxos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true,
+            "summoning_sick": false
+          },
+          {
+            "alias": "purphoros",
+            "card": "purphoros",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "venser",
+            "card": "venser",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isamaru",
+            "card": "isamaru",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "venser",
+            "description": "Player A casts Venser, Shaper Savant ({2}{U}{U}) from hand, triggering both Jodah (legendary from hand) and Traxos (historic spell). Player A stacks Traxos above Jodah (CR 603.3b)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Traxos's untap trigger resolves, untapping Traxos."
+          },
+          "checkpoint": {
+            "id": "traxos-untapped-on-venser-cast",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "traxos",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "relic",
+            "ability": "tap-legend-add-u",
+            "target": "traxos",
+            "description": "Player A taps Traxos to pay Relic of Legends's second mana ability, adding {U}."
+          },
+          "checkpoint": {
+            "id": "relic-tapped-traxos-for-blue",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "traxos",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "cast-free",
+            "description": "Jodah's trigger resolves: exiles Isamaru, Hound of Konda (MV 1 < 4) and Player A casts Isamaru from exile without paying its mana cost. Free-casting a legendary spell from exile still triggers Traxos (CR 601.2, 700.6), but does not re-trigger Jodah."
+          },
+          "checkpoint": {
+            "id": "free-exile-cast-retriggers-traxos-not-jodah",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "isamaru"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "traxos",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Traxos's second untap trigger resolves, untapping Traxos again."
+          },
+          "checkpoint": {
+            "id": "traxos-untapped-again-from-jodah-free-cast",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "traxos",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Isamaru resolves and enters the battlefield with summoning sickness, triggering Purphoros for 2 damage to Player B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Purphoros's trigger resolves: Player B drops to 18 life."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "relic",
+            "ability": "tap-legend-add-w",
+            "target": "isamaru",
+            "description": "Even though Isamaru has summoning sickness, Player A legally taps Isamaru to pay Relic of Legends's mana ability cost for {W} (CR 302.6)."
+          },
+          "checkpoint": {
+            "id": "relic-taps-summoning-sick-isamaru",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "isamaru",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1,
+                  "W": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Venser resolves and enters the battlefield, triggering both Venser (targeting itself) and Purphoros."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Venser returns itself to Player A's hand and Purphoros deals 2 more damage to Player B (18 -> 16)."
+          },
+          "checkpoint": {
+            "id": "venser-bounced-and-purphoros-dealt-four",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "venser",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "isamaru",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "free-exile-cast-is-historic-and-relic-ignores-summoning-sickness",
+          "rules": [
+            "302.6",
+            "601.2",
+            "700.6"
+          ],
+          "description": "Casting a legendary card from exile via Jodah still counts as casting a historic spell for Traxos, and tapping a newly entered legendary creature to pay Relic of Legends's cost bypasses summoning sickness."
+        }
+      ]
+    },
+    {
+      "id": "first-strike-priority-draw-updates-ms-marvel-power-before-regular-damage",
+      "name": "First-strike combat damage triggers Curiosity and grants priority to draw a card, raising Ms. Marvel's Layer 7b power from 4 to 5 before regular combat damage kills a 3/5 blocker",
+      "summary": "Captain America, Wings of Freedom (3/1 first strike, enchanted with Curiosity) attacks alongside Ms. Marvel, Kamala Khan (1/4), giving Ms. Marvel +1/+1 until end of turn (2/5). Player B blocks Ms. Marvel with 3/5 Siege Mastodon while Captain America is unblocked. Casting Dive Down on Ms. Marvel triggers Embiggen Fist (drawing to 3 cards in hand and setting Ms. Marvel's base power to hand size in Layer 7b: 3 + 1 = 4/8, still short of lethal). During the first-strike combat damage step (CR 510.4), Captain America deals 3 damage and triggers Curiosity; in the priority window before regular combat damage (CR 510.3a), Curiosity draws a 4th card, instantaneously re-evaluating Ms. Marvel to 5/8 (CR 613.4b, 613.4c, 613.5) so her regular combat damage kills Siege Mastodon.",
+      "rules": [
+        "510.3a",
+        "510.4",
+        "613.4b",
+        "613.4c",
+        "613.5",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "BEGIN_COMBAT",
+        "objects": [
+          {
+            "alias": "cap",
+            "card": "cap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "curiosity",
+            "card": "curiosity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "cap"
+          },
+          {
+            "alias": "ms_marvel",
+            "card": "ms_marvel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "dive_down",
+            "card": "dive_down",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hand_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "mastodon",
+            "card": "mastodon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers step."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "cap",
+              "ms_marvel"
+            ],
+            "description": "Player A attacks Player B with Captain America (3/1 first strike) and Ms. Marvel (1/4), triggering Captain America's +X/+X Hero attack trigger (X = 1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Captain America's attack trigger resolves, giving Ms. Marvel +1/+1 until end of turn (2/5)."
+          },
+          "checkpoint": {
+            "id": "ms-marvel-buffed-by-cap-attack-trigger",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ms_marvel",
+                "power": 2,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers step."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "mastodon",
+                "attacker": "ms_marvel"
+              }
+            ],
+            "description": "Player B blocks Ms. Marvel with 3/5 Siege Mastodon and leaves Captain America unblocked."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dive_down",
+            "target": "ms_marvel",
+            "description": "In Declare Blockers, Player A casts Dive Down ({U}) targeting Ms. Marvel (hand size 3 -> 2), triggering Embiggen Fist."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Embiggen Fist draws a_lib1 (hand size = 3) and sets Ms. Marvel's base power equal to hand size in Layer 7b (3); Dive Down adds +0/+3 and hexproof alongside Cap's +1/+1 in Layer 7c -> Ms. Marvel is 4/8."
+          },
+          "checkpoint": {
+            "id": "ms-marvel-is-4-8-before-first-strike-damage",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ms_marvel",
+                "power": 4,
+                "toughness": 8
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "First-strike combat damage step (CR 510.4): unblocked Captain America deals 3 first-strike damage to Player B (20 -> 17), triggering Curiosity while Siege Mastodon has taken 0 damage."
+          },
+          "checkpoint": {
+            "id": "first-strike-damage-triggers-curiosity-before-regular-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "trigger-count",
+                "source": "curiosity",
+                "count": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "mastodon",
+                "damage": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "In the priority round between first-strike and regular combat damage (CR 510.3a, 510.4), Curiosity resolves and draws a_lib2 (hand size 3 -> 4). Layer 7b + 7c continuously updates Ms. Marvel from 4/8 to 5/8 (CR 613.5)."
+          },
+          "checkpoint": {
+            "id": "ms-marvel-updates-to-5-8-before-regular-damage",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ms_marvel",
+                "power": 5,
+                "toughness": 8
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "ms_marvel",
+                "target": "mastodon",
+                "amount": 5
+              },
+              {
+                "source": "mastodon",
+                "target": "ms_marvel",
+                "amount": 3
+              }
+            ],
+            "description": "Regular combat damage step (CR 510.4): Ms. Marvel deals 5 lethal damage to Siege Mastodon (3/5) and takes 3 damage; SBA 704.5g destroys Siege Mastodon while Ms. Marvel survives."
+          },
+          "checkpoint": {
+            "id": "mastodon-dies-to-updated-power-ms-marvel-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mastodon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ms_marvel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "ms_marvel",
+                "damage": 3
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "first-strike-priority-window-updates-dynamic-power-before-regular-damage",
+          "rules": [
+            "510.3a",
+            "510.4",
+            "613.4b",
+            "613.4c",
+            "613.5",
+            "704.5g"
+          ],
+          "description": "Triggers from first-strike combat damage resolve in a priority window before regular combat damage is assigned, dynamically updating hand-size-dependent power in Layer 7b."
+        }
+      ]
+    },
+    {
+      "id": "break-open-on-magar-face-down-instant-reveals-without-turning-face-up",
+      "name": "Break Open targeting a non-manifested face-down instant (placed by Magar of the Magic Strings) reveals it, leaves it face down as a 3/3, and does not trigger Aphetto Runecaster",
+      "summary": "Player B controls a face-down 3/3 Lightning Bolt placed onto the battlefield by Magar of the Magic Strings (neither manifested nor cloaked). Player A casts Break Open targeting that face-down creature while controlling Aphetto Runecaster. Because an instant card cannot exist face up on the battlefield (CR 110.4, 304.4, 708.10, Break Open Oracle ruling), Player B reveals Lightning Bolt to all players, it remains on the battlefield face down as a 3/3 creature, Aphetto Runecaster does not trigger, and Break Open goes to Player A's graveyard.",
+      "rules": [
+        "110.4",
+        "304.4",
+        "708.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "R": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "break_open",
+            "card": "break_open",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "runecaster",
+            "card": "runecaster",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "magar",
+            "card": "magar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "magar_bolt",
+            "card": "bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority so Player B can activate Magar of the Magic Strings."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "magar",
+            "target": "magar_bolt",
+            "description": "Player B activates Magar ({1}{B}{R}) targeting Lightning Bolt in Player B's graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Magar's ability resolves, putting Lightning Bolt onto the battlefield face down as a 3/3 creature."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "break_open",
+            "target": "magar_bolt",
+            "description": "Player A casts Break Open ({1}{R}) targeting Player B's face-down 3/3 Magar creature (underlying card: Lightning Bolt)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Break Open resolves: because the underlying card is an instant (CR 110.4, 304.4, 708.10), Lightning Bolt is revealed to all players, magar_bolt remains face down on the battlefield as a 3/3 creature, Aphetto Runecaster does not trigger, and Break Open goes to Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "magar-instant-stays-face-down-no-flip-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "magar_bolt",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "magar_bolt",
+                "face_down": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "magar_bolt",
+                "power": 3,
+                "toughness": 3
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "runecaster"
+              },
+              {
+                "kind": "object-zone",
+                "object": "break_open",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-manifest-face-down-instant-cannot-turn-face-up-under-break-open",
+          "rules": [
+            "110.4",
+            "304.4",
+            "708.10"
+          ],
+          "description": "Attempting to turn any face-down instant or sorcery permanent face up (even one created by Magar rather than manifest or cloak) reveals it and leaves it face down without firing turned-face-up triggers."
+        }
+      ]
+    }
+  ]
+}

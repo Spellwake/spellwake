@@ -1229,12 +1229,9 @@ pub(super) fn parse_subject_static_ability(
         &["can", "attack", "as", "though", "it", "had", "haste"],
         &["can", "attack", "as", "though", "they", "had", "haste"],
     ]) {
-        return Ok(StaticAbility::GrantKeywords {
+        return Ok(StaticAbility::SubjectRule {
             subject,
-            keywords: vec![crate::v2::ir::KeywordSpec {
-                kind: crate::v2::ir::KeywordKind::Haste,
-                param: None,
-            }],
+            rule: SubjectStaticRule::CanAttackAsThoughHaste,
             condition,
         });
     }

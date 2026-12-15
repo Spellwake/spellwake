@@ -1,0 +1,1168 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k3c-copy-priority-lki-casualty-rings-and-stack-ability",
+  "title": "Tomb of Horrors Adventurer LKI copy after counter, holding vs passing priority with Increasing Vengeance, Audacious Swap Casualty self-target sacrifice, Deserted Temple + Rings of Brighthearth non-mana untap copy, and Lightning Storm stack-only activation",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6m",
+        "summary": "An activated ability whose text states that it can be activated while the spell is on the stack (such as Lightning Storm) functions only on the stack and cannot be activated from hand."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability resolves, and a fresh round of priority occurs before any newly added stack object resolves."
+      },
+      {
+        "rule": "117.3c",
+        "summary": "If a player has priority when they cast a spell, that player receives priority immediately afterward and may hold priority to add another spell before opponents can respond."
+      },
+      {
+        "rule": "117.3d",
+        "summary": "Passing priority allows an opponent to respond; if that opponent casts a spell, priority reopens for the first player before that response resolves."
+      },
+      {
+        "rule": "117.4",
+        "summary": "The top object of the stack resolves only when all players pass priority in succession."
+      },
+      {
+        "rule": "122.1",
+        "summary": "Counters (such as charge counters on Lightning Storm) can be placed on a spell on the stack and are read when that spell resolves."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "Targets for a spell are chosen before total costs (including Casualty sacrifice costs) are paid."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Additional costs such as sacrificing a creature for Casualty 2 are paid after targets have already been chosen, so a spell may legally sacrifice its own chosen target."
+      },
+      {
+        "rule": "602.2",
+        "summary": "Any player permitted by an activated ability's text may activate it while they have priority."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability that has a target and does not add mana (such as Deserted Temple's untap ability) is not a mana ability and triggers Rings of Brighthearth."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or ability are illegal as it tries to resolve, it does not resolve (fizzles) and is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an untargeted copy effect refers to a spell that already left the stack, it uses the spell's last known information as it last existed on the stack."
+      },
+      {
+        "rule": "702.153a",
+        "summary": "Casualty N lets a player sacrifice a creature with power N or greater as an additional cost and triggers on cast to copy the spell with optional new targets."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with lethal damage marked on it is destroyed as a state-based action."
+      },
+      {
+        "rule": "707.10",
+        "summary": "Copying a spell puts the copy on top of the stack above existing spells and allows new targets if specified."
+      },
+      {
+        "rule": "707.10b",
+        "summary": "A spell copy created from an untargeted trigger uses last known information if the original spell was already countered or removed from the stack."
+      },
+      {
+        "rule": "707.10c",
+        "summary": "Copying an activated ability with Rings of Brighthearth allows choosing a new legal target for the copy on the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (KiVXfkAmBHM-01, hbe85xUXSks-02, hbe85xUXSks-03, acm67tsxtO8-01, Rqwle7fkpyk-02, 0w2r5Qv21y0-03) verified independently against 2026-09-25 CR (correcting acm67tsxtO8-01's flipped summary under CR 601.2c/601.2h/702.153a/608.2b).",
+    "scope_notes": "Declarative rules benchmark covering Tomb of Horrors Adventurer LKI copying of a countered second spell, holding vs passing priority with Increasing Vengeance and Counterspell, Audacious Swap Casualty 2 sacrificing its own chosen target so the retargeted copy resolves while the original fizzles, Deserted Temple + Rings of Brighthearth copying a non-mana untap ability for net positive mana, and Lightning Storm's stack-only activated ability usable by any player."
+  },
+  "required_capabilities": [
+    "copy.untargeted-trigger-copies-countered-spell-via-lki-707-10b",
+    "priority.holding-priority-vs-passing-reopens-copy-window-117-3c",
+    "casting.casualty-sacrifices-own-target-601-2c-601-2h",
+    "copy.rings-of-brighthearth-copies-non-mana-untap-605-1a",
+    "stack.lightning-storm-stack-only-activation-113-6m"
+  ],
+  "cards": {
+    "tomb_of_horrors": {
+      "name": "Tomb of Horrors Adventurer",
+      "oracle_id": "4f429b99-6aca-409f-9d2e-5743d81f1f22",
+      "mana_cost": "{5}{U}",
+      "type_line": "Creature — Elf Monk",
+      "oracle_text": "When this creature enters, you take the initiative.\nWhenever you cast your second spell each turn, copy it. If you've completed a dungeon, copy that spell twice instead. You may choose new targets for the copies. (A copy of a permanent spell becomes a token.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "seething_song": {
+      "name": "Seething Song",
+      "oracle_id": "64bf8929-f5f2-4d50-8667-13b1d007bcfc",
+      "mana_cost": "{2}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Add {R}{R}{R}{R}{R}."
+    },
+    "increasing_vengeance": {
+      "name": "Increasing Vengeance",
+      "oracle_id": "a5ca7bd9-0964-405f-adb9-7c27153595e6",
+      "mana_cost": "{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target instant or sorcery spell you control. If this spell was cast from a graveyard, copy that spell twice instead. You may choose new targets for the copies.\nFlashback {3}{R}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "audacious_swap": {
+      "name": "Audacious Swap",
+      "oracle_id": "40b0b93d-4075-42d6-bcd8-b2f9910cc7d2",
+      "mana_cost": "{3}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Casualty 2 (As you cast this spell, you may sacrifice a creature with power 2 or greater. When you do, copy this spell and you may choose a new target for the copy.)\nThe owner of target nonenchantment permanent shuffles it into their library, then exiles the top card of their library. If it's a land card, they put it onto the battlefield. Otherwise, they may cast it without paying its mana cost."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "deserted_temple": {
+      "name": "Deserted Temple",
+      "oracle_id": "9f12bf9a-6e1a-4377-b4af-e8cabd3ee58a",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}: Add {C}.\n{1}, {T}: Untap target land."
+    },
+    "scorched_ruins": {
+      "name": "Scorched Ruins",
+      "oracle_id": "6ee68855-c8c5-422b-88da-163c09a96416",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "If this land would enter, sacrifice two untapped lands instead. If you do, put this land onto the battlefield. If you don't, put it into its owner's graveyard.\n{T}: Add {C}{C}{C}{C}."
+    },
+    "rings_of_brighthearth": {
+      "name": "Rings of Brighthearth",
+      "oracle_id": "bbf9494c-c4bb-4d36-98fe-8387846b342e",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever you activate an ability, if it isn't a mana ability, you may pay {2}. If you do, copy that ability. You may choose new targets for the copy."
+    },
+    "lightning_storm": {
+      "name": "Lightning Storm",
+      "oracle_id": "2c0fceb6-d92d-4f4a-85a2-0af5be5bba81",
+      "mana_cost": "{1}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Storm deals X damage to any target, where X is 3 plus the number of charge counters on Lightning Storm.\nDiscard a land card: Put two charge counters on Lightning Storm. You may choose a new target for it. Any player may activate this ability but only if Lightning Storm is on the stack."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "tomb-of-horrors-copies-countered-second-spell-via-lki",
+      "name": "Tomb of Horrors Adventurer still copies a countered second spell using last known information and chooses targets as the copy is created",
+      "summary": "After casting Opt as spell 1, Player A casts Lightning Bolt targeting Player B as spell 2, triggering Tomb of Horrors Adventurer. Player B counters Lightning Bolt before Tomb's untargeted trigger resolves. Under CR 608.2h and 707.10b, Tomb's trigger still resolves using Lightning Bolt's last known information from the stack, creates a copy redirected to Player B's Grizzly Bears as it is made, and destroys the Bears.",
+      "rules": [
+        "608.2h",
+        "704.5g",
+        "707.10",
+        "707.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "R": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tomb",
+            "card": "tomb_of_horrors",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_a1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_a2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt ({U}) as their first spell of the turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves (scry 1 keeping top, draw lib_a1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Player A casts Lightning Bolt ({R}) targeting Player B as their second spell of the turn, stacking Tomb of Horrors Adventurer's untargeted copy trigger above it."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "bolt",
+            "description": "Player B responds with Counterspell ({U}{U}) targeting Lightning Bolt before Tomb's trigger resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Counterspell resolves, countering original Lightning Bolt into Player A's graveyard while Tomb's trigger remains on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "bears_b",
+            "description": "Tomb of Horrors Adventurer's trigger uses LKI (CR 608.2h, 707.10b) to create a Lightning Bolt copy and redirects its target to bears_b as the copy is created."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The Lightning Bolt copy resolves dealing 3 damage to bears_b, destroying it via SBA (CR 704.5g)."
+          },
+          "checkpoint": {
+            "id": "lki-copy-kills-bears-after-original-countered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bolt",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "untargeted-copy-trigger-uses-lki-when-original-leaves-stack",
+          "rules": [
+            "608.2h",
+            "707.10",
+            "707.10b"
+          ],
+          "description": "Removing the original spell before an untargeted copy trigger resolves does not stop the trigger from copying it via last known information and choosing targets as the copy is created."
+        }
+      ]
+    },
+    {
+      "id": "holding-priority-increasing-vengeance-fizzles-when-original-countered",
+      "name": "Holding priority to cast Increasing Vengeance immediately allows Counterspell on Seething Song to fizzle Increasing Vengeance",
+      "summary": "Player A casts Seething Song, holds priority under CR 117.3c, and casts Increasing Vengeance targeting Seething Song before passing. Player B responds with Counterspell targeting Seething Song. Counterspell removes Seething Song first, leaving Increasing Vengeance with an illegal target so it fizzles under CR 608.2b and Player A gains no mana.",
+      "rules": [
+        "117.3c",
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "song",
+            "card": "seething_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vengeance",
+            "card": "increasing_vengeance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "song",
+            "description": "Player A casts Seething Song ({2}{R}) and holds priority (CR 117.3c)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vengeance",
+            "target": "song",
+            "description": "While holding priority, Player A casts Increasing Vengeance ({R}{R}) targeting Seething Song."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B with both spells on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "song",
+            "description": "Player B responds with Counterspell ({U}{U}) targeting Seething Song."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Counterspell resolves first, countering Seething Song into Player A's graveyard."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Increasing Vengeance fails to resolve (fizzles under CR 608.2b) because its sole target Seething Song left the stack."
+          },
+          "checkpoint": {
+            "id": "vengeance-fizzles-zero-mana-added",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "song",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "vengeance",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0,
+                  "C": 0
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "holding-priority-exposes-targeted-copy-spell-to-original-counter",
+          "rules": [
+            "117.3c",
+            "608.2b"
+          ],
+          "description": "Stacking a targeted copy spell before passing priority allows an opponent to counter the original first and fizzle the copy spell."
+        }
+      ]
+    },
+    {
+      "id": "passing-priority-reopens-window-for-increasing-vengeance-above-counterspell",
+      "name": "Passing priority on Seething Song lets Counterspell reopen priority so Increasing Vengeance copies Seething Song before it is countered",
+      "summary": "Player A casts Seething Song and passes priority (CR 117.3d). Player B casts Counterspell targeting Seething Song and passes; under CR 117.3b and 117.4, a fresh priority round opens before Counterspell resolves. Player A then casts Increasing Vengeance on top of Counterspell, resolving a copy of Seething Song for {R}{R}{R}{R}{R} before Counterspell counters the original.",
+      "rules": [
+        "117.3b",
+        "117.3d",
+        "117.4",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "song",
+            "card": "seething_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vengeance",
+            "card": "increasing_vengeance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "song",
+            "description": "Player A casts Seething Song ({2}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority (CR 117.3d) without holding priority for Increasing Vengeance."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "song",
+            "description": "Player B casts Counterspell ({U}{U}) targeting Seething Song."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "B",
+            "description": "Player B passes priority; under CR 117.3b and 117.4, Player A receives priority again before Counterspell resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "vengeance",
+            "target": "song",
+            "description": "Player A casts Increasing Vengeance ({R}{R}) targeting Seething Song on top of Counterspell."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Increasing Vengeance resolves first, placing a copy of Seething Song on top of the stack (CR 707.10)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The copy of Seething Song resolves, adding {R}{R}{R}{R}{R} to Player A's mana pool."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell resolves and counters the original Seething Song, leaving Player A with {R}{R}{R}{R}{R}."
+          },
+          "checkpoint": {
+            "id": "copy-resolved-before-counterspell-adding-five-red",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "song",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "vengeance",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 5
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "opponent-response-reopens-priority-for-top-of-stack-copy",
+          "rules": [
+            "117.3b",
+            "117.3d",
+            "117.4",
+            "707.10"
+          ],
+          "description": "When an opponent responds to a spell, priority reopens before that counterspell resolves, letting a copy spell resolve above it."
+        }
+      ]
+    },
+    {
+      "id": "audacious-swap-casualty-sacrifices-own-target-copy-retargets-original-fizzles",
+      "name": "Audacious Swap can target Grizzly Bears in CR 601.2c and sacrifice it to Casualty 2 in CR 601.2h; the retargeted Casualty copy resolves while the original fizzles",
+      "summary": "Player A casts Audacious Swap targeting their own 2/2 Grizzly Bears (CR 601.2c) and sacrifices that same Grizzly Bears to pay Casualty 2 (CR 601.2h). When Casualty 2's trigger resolves (CR 702.153a), the copy chooses a new legal target (Player B's Sol Ring) and resolves, shuffling Sol Ring into Player B's empty library and exiling it; afterward, the original Audacious Swap still targets the sacrificed Grizzly Bears and fizzles under CR 608.2b.",
+      "rules": [
+        "601.2c",
+        "601.2h",
+        "608.2b",
+        "702.153a",
+        "707.10"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_a",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring_b",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swap",
+            "card": "audacious_swap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "swap",
+            "target": "bears_a",
+            "sacrifice": "bears_a",
+            "description": "Player A casts Audacious Swap ({3}{R}) choosing bears_a as target (CR 601.2c) and sacrificing bears_a for Casualty 2 (CR 601.2h), stacking Casualty 2's copy trigger."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "sol_ring_b",
+            "description": "Casualty 2's trigger resolves (CR 702.153a), copying Audacious Swap and choosing a new legal target (sol_ring_b)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "decline",
+            "description": "The retargeted copy resolves: Player B shuffles sol_ring_b into their empty library, exiles sol_ring_b as the top card, and declines to cast it."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The original Audacious Swap still targets the already-sacrificed bears_a and fizzles under CR 608.2b."
+          },
+          "checkpoint": {
+            "id": "casualty-copy-resolved-and-original-fizzled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sol_ring_b",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swap",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "casualty-self-target-sacrifice-fizzles-original-not-retargeted-copy",
+          "rules": [
+            "601.2c",
+            "601.2h",
+            "608.2b",
+            "702.153a"
+          ],
+          "description": "Targeting a creature before sacrificing it to Casualty 2 leaves the original spell with an illegal target (fizzling under CR 608.2b) while the Casualty copy may choose a new legal target and resolve."
+        }
+      ]
+    },
+    {
+      "id": "deserted-temple-rings-of-brighthearth-copies-non-mana-untap-for-net-mana",
+      "name": "Rings of Brighthearth copies Deserted Temple's non-mana untap ability onto itself and Scorched Ruins for net positive mana",
+      "summary": "Player A taps Scorched Ruins for {C}{C}{C}{C} (a mana ability that does not trigger Rings of Brighthearth), then activates Deserted Temple's '{1}, {T}: Untap target land' targeting Scorched Ruins. Because this targeted untap ability is not a mana ability (CR 605.1a), Rings of Brighthearth triggers; paying {2} copies the ability targeting Deserted Temple itself (CR 707.10c), leaving both lands untapped with {C} net floating.",
+      "rules": [
+        "605.1a",
+        "707.10c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "temple",
+            "card": "deserted_temple",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "ruins",
+            "card": "scorched_ruins",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "rings",
+            "card": "rings_of_brighthearth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "ruins",
+            "description": "Player A taps Scorched Ruins for {C}{C}{C}{C}; as a mana ability, this does not trigger Rings of Brighthearth."
+          },
+          "checkpoint": {
+            "id": "mana-ability-does-not-trigger-rings",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 4
+                }
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "rings"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "temple",
+            "ability": "untap_land",
+            "target": "ruins",
+            "description": "Player A activates Deserted Temple ({1}, {T}) targeting Scorched Ruins; because it is not a mana ability (CR 605.1a), Rings of Brighthearth triggers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "pay",
+            "target": "temple",
+            "description": "Rings of Brighthearth's trigger resolves: Player A pays {2} to copy Deserted Temple's untap ability, choosing Deserted Temple as the new target (CR 707.10c)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The copy untaps Deserted Temple and the original untaps Scorched Ruins, leaving both untapped with {C} net profit."
+          },
+          "checkpoint": {
+            "id": "both-lands-untapped-with-net-one-colorless",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "temple",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ruins",
+                "tapped": false
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              },
+              {
+                "kind": "trigger-count",
+                "source": "rings",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deserted-temple-untap-is-non-mana-ability-copied-by-rings",
+          "rules": [
+            "605.1a",
+            "707.10c"
+          ],
+          "description": "Targeted land-untapping abilities are non-mana abilities that trigger Rings of Brighthearth and can be copied with a new target to self-untap for positive net mana."
+        }
+      ]
+    },
+    {
+      "id": "lightning-storm-stack-only-activated-ability-redirects-and-scales-damage",
+      "name": "Lightning Storm's activated ability cannot be activated from hand, but any player may activate it while Lightning Storm is on the stack to add charge counters and change targets",
+      "summary": "Player A fails to activate Lightning Storm's ability while it is in hand (CR 113.6m), then casts Lightning Storm targeting Player B. On the stack, Player A activates it discarding Mountain (+2 charge counters), and Player B also activates it discarding Island (+2 more charge counters, redirecting target to Player A under CR 602.2 and 122.1). Lightning Storm resolves dealing 3 + 4 = 7 damage to Player A.",
+      "rules": [
+        "113.6m",
+        "122.1",
+        "602.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "storm",
+            "card": "lightning_storm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mtn_a",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "isl_b",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "storm",
+            "ability": "discard_land_add_charge",
+            "description": "Player A attempts to activate Lightning Storm's discard-a-land ability while Lightning Storm is still in hand."
+          },
+          "checkpoint": {
+            "id": "cannot-activate-from-hand",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "storm",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "storm",
+            "target": "B",
+            "description": "Player A casts Lightning Storm ({1}{R}{R}) targeting Player B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "storm",
+            "ability": "discard_land_add_charge",
+            "choice": "mtn_a",
+            "description": "While Lightning Storm is on the stack, Player A activates its stack-only ability (CR 113.6m) discarding Mountain."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "B",
+            "description": "Player A's activation puts 2 charge counters on Lightning Storm on the stack (CR 122.1), keeping target Player B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "storm",
+            "ability": "discard_land_add_charge",
+            "choice": "isl_b",
+            "description": "Player B activates Lightning Storm's stack ability (CR 602.2: 'Any player may activate this ability') discarding Island."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "A",
+            "description": "Player B's activation puts 2 more charge counters on Lightning Storm (total 4) and redirects Lightning Storm's target to Player A."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Storm resolves dealing 3 + 4 = 7 damage to Player A."
+          },
+          "checkpoint": {
+            "id": "lightning-storm-deals-seven-to-player-a",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mtn_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "isl_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "storm",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 13
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lightning-storm-stack-activation-adds-counters-and-redirects",
+          "rules": [
+            "113.6m",
+            "122.1",
+            "602.2"
+          ],
+          "description": "Lightning Storm's activated ability functions exclusively on the stack, allows any player to place charge counters on the spell, and redirects its target."
+        }
+      ]
+    }
+  ]
+}

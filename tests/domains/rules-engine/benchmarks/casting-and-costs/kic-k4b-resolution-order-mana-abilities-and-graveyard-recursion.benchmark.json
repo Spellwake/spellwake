@@ -1,0 +1,1229 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k4b-resolution-order-mana-abilities-and-graveyard-recursion",
+  "title": "Austere Command Mode Order vs Quarantine Field CR 610.3 Return, Ghostly Flicker CR 608.2n Timing with Archaeomancer & Mystic Sanctuary, Blood for Bones Non-Targeted Recursion, Angel of Indemnity Returning a Land, Quicksilver Elemental + Vivi Ornitier Fresh Ability Instances, and Wild Growth Triggered Mana Ability",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "110.4a",
+        "summary": "Land is a permanent type, so a land card in a graveyard is a permanent card."
+      },
+      {
+        "rule": "113.2c",
+        "summary": "An object may have multiple instances of an ability; each newly granted instance is independent with its own once-each-turn activation limit."
+      },
+      {
+        "rule": "201.5b",
+        "summary": "When an object gains an ability that refers to the source object by name, that name refers to the object that gained the ability."
+      },
+      {
+        "rule": "202.3a",
+        "summary": "The mana value of an object with no mana cost (such as a land card) is 0."
+      },
+      {
+        "rule": "305.4",
+        "summary": "Effects that put a land onto the battlefield are not playing a land and do not count toward the player's land-play limit."
+      },
+      {
+        "rule": "500.7",
+        "summary": "An effect creating an extra turn inserts that turn immediately after the current turn."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Additional costs such as sacrificing a creature for Blood for Bones are paid during casting before the spell resolves."
+      },
+      {
+        "rule": "602.5b",
+        "summary": "An activation restriction such as 'Activate only once each turn' applies separately to each distinct instance of that activated ability."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities that trigger during a spell's resolution are put onto the stack only after the resolving spell finishes resolving and moves to its graveyard."
+      },
+      {
+        "rule": "605.1b",
+        "summary": "A triggered ability that triggers from activating a mana ability, has no target, and could add mana (such as Wild Growth) is a triggered mana ability."
+      },
+      {
+        "rule": "605.4a",
+        "summary": "A triggered mana ability does not use the stack; it resolves immediately after the mana ability that triggered it."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "The controller of a resolving modal spell follows its chosen instructions in the printed order."
+      },
+      {
+        "rule": "608.2d",
+        "summary": "Choices for non-targeted instructions (such as Blood for Bones) are made during resolution rather than during casting."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final step of resolving an instant or sorcery spell, the card is put into its owner's graveyard before waiting triggered abilities are put onto the stack."
+      },
+      {
+        "rule": "610.3",
+        "summary": "A one-shot exile effect with a specified duration ('until this enchantment leaves the battlefield') immediately returns the exiled objects as soon as the duration ends, without using the stack."
+      },
+      {
+        "rule": "733.1",
+        "summary": "Attempting to activate a once-each-turn ability instance a second time in the same turn is illegal and reversed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Y9ZO3c-LYe8-01, y3npnmfaWjQ-01, _YIrX8kIFAI-01, XW7E3EWhZe0-02, WZSww_uTGoU-01, _YIrX8kIFAI-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Austere Command's sequential modes destroying Quarantine Field and immediately returning creatures via CR 610.3 before mode 4 destroys MV 4+ creatures; Ghostly Flicker entering the graveyard at CR 608.2n before Archaeomancer and Mystic Sanctuary ETBs stack to recur Flicker and top-deck Temporal Manipulation; Blood for Bones returning the creature sacrificed to cast it; Angel of Indemnity returning a MV-0 land card after the turn's land drop; Quicksilver Elemental acquiring fresh independent once-each-turn instances of Vivi Ornitier's mana ability using Quicksilver's power 3; and Wild Growth's triggered mana ability adding {G} immediately without using the stack."
+  },
+  "required_capabilities": [
+    "resolution.sequential-modes-and-duration-return-610-3",
+    "resolution.spell-to-graveyard-before-etb-targets-608-2n",
+    "resolution.non-targeted-recursion-sees-sacrificed-cost-608-2d",
+    "zones.return-land-as-mv-zero-permanent-305-4",
+    "abilities.repeated-grant-fresh-once-per-turn-instances-113-2c",
+    "mana-abilities.triggered-mana-ability-immediate-resolution-605-4a"
+  ],
+  "cards": {
+    "austere_command": {
+      "name": "Austere Command",
+      "oracle_id": "09cc8709-fe10-472a-b05c-e89f3523018d",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose two —\n• Destroy all artifacts.\n• Destroy all enchantments.\n• Destroy all creatures with mana value 3 or less.\n• Destroy all creatures with mana value 4 or greater."
+    },
+    "quarantine_field": {
+      "name": "Quarantine Field",
+      "oracle_id": "f8b07b1a-f9fb-427d-a5c8-b65a01f7b079",
+      "mana_cost": "{X}{X}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "This enchantment enters with X isolation counters on it.\nWhen this enchantment enters, for each isolation counter on it, exile up to one target nonland permanent an opponent controls until this enchantment leaves the battlefield."
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "temporal_manipulation": {
+      "name": "Temporal Manipulation",
+      "oracle_id": "6b6ac99a-7548-4cad-9fe5-ea611618ab9e",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Take an extra turn after this one."
+    },
+    "ghostly_flicker": {
+      "name": "Ghostly Flicker",
+      "oracle_id": "ad0070db-6454-41cb-861f-8f5b8fc2a3b8",
+      "mana_cost": "{2}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Exile two target artifacts, creatures, and/or lands you control, then return those cards to the battlefield under your control."
+    },
+    "archaeomancer": {
+      "name": "Archaeomancer",
+      "oracle_id": "a91a3266-cadd-47a0-9b20-160307f14c07",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "When this creature enters, return target instant or sorcery card from your graveyard to your hand.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "mystic_sanctuary": {
+      "name": "Mystic Sanctuary",
+      "oracle_id": "17b60106-a4c7-410a-8ac3-ec8e74e29a7c",
+      "mana_cost": "",
+      "type_line": "Land — Island",
+      "oracle_text": "({T}: Add {U}.)\nThis land enters tapped unless you control three or more other Islands.\nWhen this land enters untapped, you may put target instant or sorcery card from your graveyard on top of your library."
+    },
+    "blood_for_bones": {
+      "name": "Blood for Bones",
+      "oracle_id": "fc7439ec-32e3-47db-9ff4-6eb84cb33d89",
+      "mana_cost": "{3}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nReturn a creature card from your graveyard to the battlefield, then return another creature card from your graveyard to your hand."
+    },
+    "runeclaw_bear": {
+      "name": "Runeclaw Bear",
+      "oracle_id": "ec49dfcf-d16d-4621-af4b-4a6f09043221",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "angel_of_indemnity": {
+      "name": "Angel of Indemnity",
+      "oracle_id": "4f57a320-b6b5-49de-af0a-f2e2649758a7",
+      "mana_cost": "{5}{W}",
+      "type_line": "Creature — Angel Warrior",
+      "oracle_text": "Flying, lifelink\nWhen this creature enters, return target permanent card with mana value 4 or less from your graveyard to the battlefield.\nEncore {6}{W}{W} ({6}{W}{W}, Exile this card from your graveyard: For each opponent, create a token copy that attacks that opponent this turn if able. They gain haste. Sacrifice them at the beginning of the next end step. Activate only as a sorcery.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "quicksilver_elemental": {
+      "name": "Quicksilver Elemental",
+      "oracle_id": "c88e3aff-c539-4e8b-8ee1-a43b3d0962b4",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "{U}: This creature gains all activated abilities of target creature until end of turn. (If any of the abilities use that creature's name, use this creature's name instead.)\nYou may spend blue mana as though it were mana of any color to pay the activation costs of this creature's abilities.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "vivi_ornitier": {
+      "name": "Vivi Ornitier",
+      "oracle_id": "0452be2a-e97a-4269-a9e3-b616265ecb2e",
+      "mana_cost": "{1}{U}{R}",
+      "type_line": "Legendary Creature — Wizard",
+      "oracle_text": "{0}: Add X mana in any combination of {U} and/or {R}, where X is Vivi Ornitier's power. Activate only during your turn and only once each turn.\nWhenever you cast a noncreature spell, put a +1/+1 counter on Vivi Ornitier and it deals 1 damage to each opponent.",
+      "power": "0",
+      "toughness": "3"
+    },
+    "wild_growth": {
+      "name": "Wild Growth",
+      "oracle_id": "706ae742-1807-44b7-a4fa-f2e26f61519a",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant land\nWhenever enchanted land is tapped for mana, its controller adds an additional {G}."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "austere-command-mode-order-quarantine-field-immediate-return",
+      "name": "Austere Command destroys Quarantine Field in mode 2, immediately returning exiled creatures before mode 4 destroys MV 4+ Hill Giant while MV 2 Bears survive",
+      "summary": "Player A resolves Quarantine Field with X=2 exiling Player B's Hill Giant (MV 4) and Grizzly Bears (MV 2) 'until this enchantment leaves the battlefield.' Player A then casts Austere Command choosing mode 2 (destroy all enchantments) and mode 4 (destroy all creatures with MV 4 or greater). Under CR 608.2c, mode 2 destroys Quarantine Field first; under CR 610.3, both creatures return immediately without using the stack before mode 4 executes, so Hill Giant is destroyed while Grizzly Bears survives.",
+      "rules": [
+        "608.2c",
+        "610.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 4,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "quarantine_field",
+            "card": "quarantine_field",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "austere_command",
+            "card": "austere_command",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opp_hill_giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "quarantine_field",
+            "x_value": 2,
+            "description": "Player A casts Quarantine Field with X=2 ({4}{W}{W})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Quarantine Field enters with 2 isolation counters and triggers its ETB exile ability."
+          },
+          "checkpoint": {
+            "id": "quarantine-field-has-two-isolation-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "quarantine_field",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "quarantine_field",
+                "counters": {
+                  "isolation": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "opp_hill_giant",
+              "opp_bears"
+            ],
+            "description": "Quarantine Field's ETB exiles both Hill Giant (MV 4) and Grizzly Bears (MV 2) until Quarantine Field leaves the battlefield."
+          },
+          "checkpoint": {
+            "id": "both-creatures-exiled-by-quarantine-field",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_hill_giant",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bears",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "austere_command",
+            "modes": [
+              1,
+              3
+            ],
+            "description": "Player A casts Austere Command choosing modes 2 (destroy all enchantments) and 4 (destroy all creatures with MV 4 or greater)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Austere Command destroys Quarantine Field first, immediately returning Hill Giant and Grizzly Bears under CR 610.3, then destroys MV-4 Hill Giant while MV-2 Grizzly Bears survives."
+          },
+          "checkpoint": {
+            "id": "hill-giant-destroyed-after-immediate-return-bears-survive",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "quarantine_field",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_hill_giant",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opp_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-610-3-immediate-return-occurs-between-modal-spell-instructions",
+          "rules": [
+            "608.2c",
+            "610.3"
+          ],
+          "description": "Because Quarantine Field uses a CR 610.3 duration-based exile rather than an LTB trigger, creatures it exiles return mid-resolution as soon as mode 2 destroys it and are subject to mode 4."
+        }
+      ]
+    },
+    {
+      "id": "ghostly-flicker-graveyard-before-archaeomancer-mystic-sanctuary-extra-turn",
+      "name": "Ghostly Flicker enters the graveyard at CR 608.2n before Archaeomancer and Mystic Sanctuary ETBs stack, recurring Flicker and top-decking Temporal Manipulation for the extra turn",
+      "summary": "Player A resolves Temporal Manipulation to queue an extra turn (CR 500.7), then casts Ghostly Flicker targeting Archaeomancer and Mystic Sanctuary while controlling three other Islands. As Ghostly Flicker finishes resolving (CR 608.2n), it enters Player A's graveyard before the waiting ETB triggers are placed on the stack (CR 603.3). Archaeomancer legally targets and returns Ghostly Flicker to hand, Mystic Sanctuary (entering untapped) puts Temporal Manipulation on top of Player A's library, and Player A draws Temporal Manipulation on the extra turn.",
+      "rules": [
+        "500.7",
+        "603.3",
+        "608.2n"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "archaeomancer",
+            "card": "archaeomancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mystic_sanctuary",
+            "card": "mystic_sanctuary",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "temporal_manipulation",
+            "card": "temporal_manipulation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ghostly_flicker",
+            "card": "ghostly_flicker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "temporal_manipulation",
+            "description": "Player A casts Temporal Manipulation ({3}{U}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Temporal Manipulation resolves, creating an extra turn for Player A and moving to the graveyard."
+          },
+          "checkpoint": {
+            "id": "extra-turn-queued-and-manipulation-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "temporal_manipulation",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "turn-order",
+                "order": [
+                  "A",
+                  "B"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ghostly_flicker",
+            "targets": [
+              "archaeomancer",
+              "mystic_sanctuary"
+            ],
+            "description": "Player A casts Ghostly Flicker ({2}{U}) targeting Archaeomancer and Mystic Sanctuary."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Ghostly Flicker exiles and returns both permanents (Mystic Sanctuary enters untapped with 3 other Islands) and moves to graveyard under CR 608.2n before both ETB triggers are placed on the stack."
+          },
+          "checkpoint": {
+            "id": "flicker-in-graveyard-before-etb-triggers-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ghostly_flicker",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mystic_sanctuary",
+                "tapped": false
+              },
+              {
+                "kind": "trigger-count",
+                "source": "archaeomancer",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "mystic_sanctuary",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": [
+              "ghostly_flicker",
+              "temporal_manipulation"
+            ],
+            "description": "Archaeomancer returns Ghostly Flicker to Player A's hand and Mystic Sanctuary puts Temporal Manipulation on top of Player A's library."
+          },
+          "checkpoint": {
+            "id": "flicker-returned-and-manipulation-top-decked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ghostly_flicker",
+                "zone": "HAND"
+              },
+              {
+                "kind": "library-order",
+                "player": "A",
+                "top_to_bottom": [
+                  "temporal_manipulation",
+                  "a_lib_1",
+                  "a_lib_2"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Player A's extra turn; Player A draws Temporal Manipulation during the draw step."
+          },
+          "checkpoint": {
+            "id": "extra-turn-draws-temporal-manipulation",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "temporal_manipulation",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ghostly_flicker",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flicker-spell-is-in-graveyard-for-etb-targeting-on-returned-permanents",
+          "rules": [
+            "500.7",
+            "603.3",
+            "608.2n"
+          ],
+          "description": "Ghostly Flicker moves to its owner's graveyard at CR 608.2n before Archaeomancer's ETB selects targets, allowing Archaeomancer to return Ghostly Flicker while Mystic Sanctuary top-decks Temporal Manipulation for the extra turn."
+        }
+      ]
+    },
+    {
+      "id": "blood-for-bones-non-targeted-returns-sacrificed-creature",
+      "name": "Blood for Bones sacrifices a creature in CR 601.2h and makes non-targeted choices on resolution, returning the sacrificed creature itself to the battlefield",
+      "summary": "Blood for Bones requires sacrificing a creature as an additional cost (CR 601.2h) and contains no 'target' wording. Under CR 608.2d, its graveyard choices are made during resolution after the sacrificed Grizzly Bears is already in Player A's graveyard, allowing Grizzly Bears itself to return to the battlefield while Runeclaw Bear returns to hand.",
+      "rules": [
+        "601.2h",
+        "608.2d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_sac",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "runeclaw_gy",
+            "card": "runeclaw_bear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "blood_for_bones",
+            "card": "blood_for_bones",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blood_for_bones",
+            "sacrifice": "bears_sac",
+            "description": "Player A casts Blood for Bones ({3}{B}), sacrificing Grizzly Bears as the mandatory additional cost in CR 601.2h."
+          },
+          "checkpoint": {
+            "id": "sacrificed-creature-already-in-graveyard-before-resolution",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_sac",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "blood_for_bones"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": [
+              "bears_sac",
+              "runeclaw_gy"
+            ],
+            "description": "Blood for Bones resolves: Player A chooses the sacrificed Grizzly Bears to return to the battlefield and Runeclaw Bear to return to hand."
+          },
+          "checkpoint": {
+            "id": "sacrificed-creature-returned-to-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_sac",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "runeclaw_gy",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blood_for_bones",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "non-targeted-reanimation-can-choose-creature-sacrificed-as-cost",
+          "rules": [
+            "601.2h",
+            "608.2d"
+          ],
+          "description": "Because Blood for Bones does not target, its choices occur on resolution when the creature sacrificed as its additional cost is already in the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "angel-of-indemnity-returns-land-as-mv-zero-permanent",
+      "name": "Angel of Indemnity legally returns a land card (MV 0 permanent) from graveyard to battlefield even after the turn's land play is used",
+      "summary": "Under CR 110.4a and 202.3a, a land card in the graveyard is a permanent card with mana value 0 (<= 4), making it a legal target for Angel of Indemnity's ETB trigger. Under CR 305.4, returning a land via an effect does not count as playing a land, so Player A can play a Plains for turn and still return a second Plains from the graveyard with Angel of Indemnity.",
+      "rules": [
+        "110.4a",
+        "202.3a",
+        "305.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "angel",
+            "card": "angel_of_indemnity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "plains_hand",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "plains_gy",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "plains_hand",
+            "description": "Player A plays Plains from hand, consuming their land play for the turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "angel",
+            "description": "Player A casts Angel of Indemnity ({5}{W})."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Angel of Indemnity enters and triggers its ETB targeting Plains in Player A's graveyard."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "plains_gy",
+            "description": "Angel of Indemnity's ETB returns Plains (permanent card, MV 0 <= 4) from graveyard to battlefield."
+          },
+          "checkpoint": {
+            "id": "both-lands-and-angel-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "angel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "plains_hand",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "plains_gy",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "land-is-mv-zero-permanent-returned-without-using-land-drop",
+          "rules": [
+            "110.4a",
+            "202.3a",
+            "305.4"
+          ],
+          "description": "A land card in a graveyard is an eligible MV-0 permanent card for Angel of Indemnity's recursion and enters via effect without consuming a land play."
+        }
+      ]
+    },
+    {
+      "id": "quicksilver-elemental-vivi-ornitier-fresh-once-per-turn-instances",
+      "name": "Quicksilver Elemental gaining Vivi Ornitier's {0} mana ability uses Quicksilver's power 3, respects once-per-turn per instance, and nets +2 mana on each fresh {U} grant",
+      "summary": "Under CR 201.5b, when Quicksilver Elemental (3/4) gains Vivi Ornitier's (0/3) once-each-turn {0} mana ability, 'Vivi Ornitier's power' refers to Quicksilver Elemental's power (3), adding {U}{U}{U}. Re-activating that same instance is rejected (CR 602.5b), but spending {U} to activate Quicksilver Elemental again grants a brand-new independent instance of the ability (CR 113.2c) that can be activated for another {U}{U}{U}, netting +2 mana (reaching {U: 5}).",
+      "rules": [
+        "113.2c",
+        "201.5b",
+        "602.5b",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "quicksilver",
+            "card": "quicksilver_elemental",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vivi",
+            "card": "vivi_ornitier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "quicksilver",
+            "target": "vivi",
+            "ability": "gain-activated-abilities",
+            "description": "Player A pays {U} to activate Quicksilver Elemental targeting Vivi Ornitier."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Quicksilver Elemental gains Instance 1 of Vivi Ornitier's once-each-turn {0} mana ability."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "quicksilver",
+            "ability": "vivi-mana-instance-1",
+            "choice": "UUU",
+            "description": "Player A activates Instance 1 of the gained {0} mana ability using Quicksilver Elemental's power (3) to add {U}{U}{U}."
+          },
+          "checkpoint": {
+            "id": "first-instance-adds-three-blue",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "quicksilver",
+            "ability": "vivi-mana-instance-1",
+            "description": "Player A attempts to activate the already-used Instance 1 a second time this turn."
+          },
+          "checkpoint": {
+            "id": "same-instance-blocked-by-once-each-turn",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "once-each-turn-limit-reached-for-this-instance"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "quicksilver",
+            "target": "vivi",
+            "ability": "gain-activated-abilities",
+            "description": "Player A spends {U} (leaving {U}{U}) to activate Quicksilver Elemental targeting Vivi Ornitier again."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Quicksilver Elemental gains Instance 2—a fresh independent instance of Vivi Ornitier's {0} mana ability."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "quicksilver",
+            "ability": "vivi-mana-instance-2",
+            "choice": "UUU",
+            "description": "Player A activates fresh Instance 2 to add another {U}{U}{U}, netting +2 mana (reaching {U: 5})."
+          },
+          "checkpoint": {
+            "id": "fresh-instance-nets-two-mana",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 5
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "each-quicksilver-grant-creates-independent-once-per-turn-instance",
+          "rules": [
+            "113.2c",
+            "201.5b",
+            "602.5b"
+          ],
+          "description": "Repeatedly granting Vivi Ornitier's activated ability creates distinct ability instances with separate once-each-turn limits, each referencing Quicksilver Elemental's own power."
+        }
+      ]
+    },
+    {
+      "id": "wild-growth-triggered-mana-ability-immediate-extra-green",
+      "name": "Enchanting an untapped Forest with Wild Growth immediately produces {G}{G} via a triggered mana ability without using the stack",
+      "summary": "Player A casts Wild Growth ({G}) enchanting an untapped Forest. Once Wild Growth resolves, tapping that Forest triggers Wild Growth's triggered mana ability (CR 605.1b), which resolves immediately without using the stack (CR 605.4a) to produce {G}{G}—immediately funding Grizzly Bears ({1}{G}) on the same turn.",
+      "rules": [
+        "605.1b",
+        "605.4a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "wild_growth",
+            "card": "wild_growth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wild_growth",
+            "target": "forest_1",
+            "description": "Player A casts Wild Growth ({G}) targeting untapped forest_1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wild Growth resolves attached to untapped forest_1."
+          },
+          "checkpoint": {
+            "id": "wild-growth-attached-to-untapped-forest",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "wild_growth",
+                "target": "forest_1"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest_1",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "forest_1",
+            "ability": "Add {G}",
+            "description": "Player A immediately taps enchanted forest_1; Wild Growth's triggered mana ability resolves without using the stack to add an additional {G}."
+          },
+          "checkpoint": {
+            "id": "two-green-added-without-using-stack",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 2
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "description": "Player A spends the {G}{G} to cast Grizzly Bears ({1}{G})."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "bears-cast-with-wild-growth-mana",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "wild-growth-adds-extra-green-immediately-without-stack",
+          "rules": [
+            "605.1b",
+            "605.4a"
+          ],
+          "description": "Tapping a Wild Growth-enchanted land triggers a mana ability that resolves immediately without using the stack, immediately yielding {G}{G}."
+        }
+      ]
+    }
+  ]
+}

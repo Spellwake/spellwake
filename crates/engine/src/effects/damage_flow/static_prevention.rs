@@ -1760,6 +1760,24 @@ impl EffectWindow {
                                     crate::damage::DamageSource::Object { object, .. },
                                     Some(TargetRef::Object(tid)),
                                 ) => object.id() == tid,
+                                (
+                                    crate::damage::DamageSource::Object { object, .. },
+                                    Some(TargetRef::Stack(entry_id)),
+                                ) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .chain(self.window.resolving())
+                                    .find(|e| e.id() == entry_id)
+                                    .is_some_and(|e| {
+                                        self.window.spell_object(e) == Some(object.id())
+                                    }),
+                                (
+                                    crate::damage::DamageSource::SpellCopy {
+                                        entry: src_entry, ..
+                                    },
+                                    Some(TargetRef::Stack(entry_id)),
+                                ) => *src_entry == entry_id,
                                 _ => false,
                             };
                             if !target_match {
@@ -1875,6 +1893,24 @@ impl EffectWindow {
                                     crate::damage::DamageSource::Object { object, .. },
                                     Some(TargetRef::Object(tid)),
                                 ) => object.id() == tid,
+                                (
+                                    crate::damage::DamageSource::Object { object, .. },
+                                    Some(TargetRef::Stack(entry_id)),
+                                ) => self
+                                    .window
+                                    .entries()
+                                    .iter()
+                                    .chain(self.window.resolving())
+                                    .find(|e| e.id() == entry_id)
+                                    .is_some_and(|e| {
+                                        self.window.spell_object(e) == Some(object.id())
+                                    }),
+                                (
+                                    crate::damage::DamageSource::SpellCopy {
+                                        entry: src_entry, ..
+                                    },
+                                    Some(TargetRef::Stack(entry_id)),
+                                ) => *src_entry == entry_id,
                                 _ => false,
                             };
                             if !target_match {

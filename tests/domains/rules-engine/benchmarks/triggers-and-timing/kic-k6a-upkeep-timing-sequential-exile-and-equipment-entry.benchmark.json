@@ -1,0 +1,1384 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k6a-upkeep-timing-sequential-exile-and-equipment-entry",
+  "title": "Echo before first upkeep (CR 702.30a), Happily Ever After temporary color expiry vs Mimic Vat end-step delayed exile (CR 603.4, 603.7b), The War Doctor batch vs sequential exile (Commune with Lava vs Wand of Wonder), and Pre-War Formalwear reanimating Cloud unequipped (CR 608.2c)",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": null,
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "503.1a",
+        "summary": "Beginning-of-upkeep triggered abilities trigger as the upkeep step begins, before any player receives priority to activate abilities during upkeep."
+      },
+      {
+        "rule": "513.1",
+        "summary": "A delayed trigger set to fire 'at the beginning of the next end step' created after the current end step has already begun waits until the following turn's end step."
+      },
+      {
+        "rule": "514.2",
+        "summary": "'Until end of turn' continuous effects end during the cleanup step before the next turn's upkeep begins."
+      },
+      {
+        "rule": "603.2c",
+        "summary": "A trigger phrased 'whenever one or more cards are put into exile' fires once for a simultaneous batch exile, but once per card when cards are exiled one at a time until a condition is met."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening 'if' clause is checked at the moment the trigger event occurs; if it is false then, the ability does not trigger at all."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield triggers and static abilities that modify how many times they trigger are evaluated at the exact moment the permanent enters, before later instructions of the same resolution."
+      },
+      {
+        "rule": "603.7b",
+        "summary": "A delayed triggered ability triggers only once, at the next occurrence of its specified trigger event."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Instructions of a resolving spell or ability execute sequentially in written order (returning a creature first, then attaching an Equipment)."
+      },
+      {
+        "rule": "702.30a",
+        "summary": "Echo means 'At the beginning of your upkeep, if this permanent came under your control since the beginning of your last upkeep, sacrifice it unless you pay [cost].' If a player has never had a previous upkeep, that intervening-if condition is false."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (ZgZxd4Qq0bA, gxwsgwcC1uU, lflxNRPVIqE, uHDzAkVHEQ8) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Uktabi Drake flashed in before a player's first upkeep failing Echo's intervening-if (CR 702.30a), Scrapbasket/Scuttlemutt failing Happily Ever After's beginning-of-upkeep intervening-if (CR 514.2, 503.1a, 603.4), Mimic Vat activated during the preceding end step persisting into upkeep to win with Happily Ever After (CR 513.1, 603.7b), The War Doctor triggering once on Commune with Lava vs once per card on Wand of Wonder (CR 603.2c), and Pre-War Formalwear returning Cloud, Midgar Mercenary unequipped before attaching so Cloud's ETB triggers only once (CR 608.2c, 603.6a)."
+  },
+  "required_capabilities": [],
+  "cards": {
+    "leyline_of_anticipation": {
+      "name": "Leyline of Anticipation",
+      "oracle_id": "9dc65ffe-17fc-4280-b4bd-78073ac7e12b",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "If this card is in your opening hand, you may begin the game with it on the battlefield.\nYou may cast spells as though they had flash."
+    },
+    "elvish_spirit_guide": {
+      "name": "Elvish Spirit Guide",
+      "oracle_id": "6b0e23cf-7d68-4329-86db-7adc26abd86b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Creature — Elf Spirit",
+      "oracle_text": "Exile this card from your hand: Add {G}.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "uktabi_drake": {
+      "name": "Uktabi Drake",
+      "oracle_id": "c12b4b1a-fab0-4e9f-8e04-d8a409a965bc",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Drake",
+      "oracle_text": "Flying, haste\nEcho {1}{G}{G} (At the beginning of your upkeep, if this came under your control since the beginning of your last upkeep, sacrifice it unless you pay its echo cost.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "happily_ever_after": {
+      "name": "Happily Ever After",
+      "oracle_id": "7a4cc57b-9f85-446c-9ca0-98c72b9bb732",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, each player gains 5 life and draws a card.\nAt the beginning of your upkeep, if there are five colors among permanents you control, there are six or more card types among permanents you control and/or cards in your graveyard, and your life total is greater than or equal to your starting life total, you win the game."
+    },
+    "scrapbasket": {
+      "name": "Scrapbasket",
+      "oracle_id": "779269f9-78c1-4e65-bafe-b6dea40a2b24",
+      "mana_cost": "{4}",
+      "type_line": "Artifact Creature — Scarecrow",
+      "oracle_text": "{1}: This creature becomes all colors until end of turn.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "scuttlemutt": {
+      "name": "Scuttlemutt",
+      "oracle_id": "564c785b-c2fb-4857-a5bf-a14ae2cf6c93",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Scarecrow",
+      "oracle_text": "{T}: Add one mana of any color.\n{T}: Target creature becomes the color or colors of your choice until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "day_of_judgment": {
+      "name": "Day of Judgment",
+      "oracle_id": "d057289d-5e28-43d5-8ff3-4a1bc723477d",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures."
+    },
+    "mimic_vat": {
+      "name": "Mimic Vat",
+      "oracle_id": "6ebdc9f3-6b23-4716-8011-48f00d7e30c8",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — Whenever a nontoken creature dies, you may exile that card. If you do, return each other card exiled with this artifact to its owner's graveyard.\n{3}, {T}: Create a token that's a copy of a card exiled with this artifact. It gains haste. Exile it at the beginning of the next end step."
+    },
+    "fusion_elemental": {
+      "name": "Fusion Elemental",
+      "oracle_id": "a152674f-be29-40ab-8dd9-376fd4eb3bb8",
+      "mana_cost": "{W}{U}{B}{R}{G}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "",
+      "power": "8",
+      "toughness": "8"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "the_war_doctor": {
+      "name": "The War Doctor",
+      "oracle_id": "d97553bf-6763-4a7b-8d82-1b438a22aa62",
+      "mana_cost": "{2}{R}{W}",
+      "type_line": "Legendary Creature — Time Lord Doctor",
+      "oracle_text": "Whenever one or more other permanents phase out and whenever one or more other cards are put into exile from anywhere, put a time counter on The War Doctor.\nWhenever The War Doctor attacks, it deals damage equal to the number of time counters on it to any target. If a creature dealt damage this way would die this turn, exile it instead.",
+      "power": "3",
+      "toughness": "5"
+    },
+    "wand_of_wonder": {
+      "name": "Wand of Wonder",
+      "oracle_id": "8f1123dd-19b7-402b-8ecd-ab62494c9fd5",
+      "mana_cost": "{3}{R}",
+      "type_line": "Artifact",
+      "oracle_text": "{4}, {T}: Roll a d20. Each opponent exiles cards from the top of their library until they exile an instant or sorcery card, then shuffles the rest into their library. You may cast up to X instant and/or sorcery spells from among cards exiled this way without paying their mana costs.\n1—9 | X is one.\n10—19 | X is two.\n20 | X is three."
+    },
+    "commune_with_lava": {
+      "name": "Commune with Lava",
+      "oracle_id": "f4aa0f64-d202-42a1-af62-0e53bbe87782",
+      "mana_cost": "{X}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Exile the top X cards of your library. Until the end of your next turn, you may play those cards."
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "cloud": {
+      "name": "Cloud, Midgar Mercenary",
+      "oracle_id": "33d2584b-bf29-4c22-bd45-14ba2fb98c0e",
+      "mana_cost": "{W}{W}",
+      "type_line": "Legendary Creature — Human Soldier Mercenary",
+      "oracle_text": "When Cloud enters, search your library for an Equipment card, reveal it, put it into your hand, then shuffle.\nAs long as Cloud is equipped, if a triggered ability of Cloud or an Equipment attached to it triggers, that ability triggers an additional time.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "pre_war_formalwear": {
+      "name": "Pre-War Formalwear",
+      "oracle_id": "c5782f70-05c6-4df9-812d-7ecbe2dbaaff",
+      "mana_cost": "{2}{W}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "When this Equipment enters, return target creature card with mana value 3 or less from your graveyard to the battlefield and attach this Equipment to it.\nEquipped creature gets +2/+2 and has vigilance.\nEquip {3}"
+    },
+    "lightning_greaves": {
+      "name": "Lightning Greaves",
+      "oracle_id": "ca204b66-8d0c-431a-8d34-282f7c2d17da",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature has haste and shroud. (It can't be the target of spells or abilities.)\nEquip {0}"
+    },
+    "swiftfoot_boots": {
+      "name": "Swiftfoot Boots",
+      "oracle_id": "c8b143ad-43ec-4e0d-a440-e348daa31391",
+      "mana_cost": "{2}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature has hexproof and haste. (It can't be the target of spells or abilities your opponents control. It can attack and {T} no matter when it came under your control.)\nEquip {1} ({1}: Attach to target creature you control. Equip only as a sorcery.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "echo-before-first-upkeep-fails-intervening-if-702-30a",
+      "name": "Uktabi Drake flashed in before Player B's first upkeep never triggers Echo (CR 702.30a), whereas a second Uktabi Drake cast after Turn 2 upkeep does",
+      "summary": "On Turn 1 of the game (Player A's turn), Player B—who has not yet had an upkeep—starts with Leyline of Anticipation on the battlefield, exiles Elvish Spirit Guide for {G}, and flashes in Uktabi Drake #1. When Player B's first upkeep begins on Turn 2, CR 702.30a's intervening-if ('if this permanent came under your control since the beginning of your last upkeep') is false because Player B had no prior upkeep (CR 603.4), so Echo does not trigger. Casting Uktabi Drake #2 in Player B's Turn 2 main phase DOES satisfy the condition on Player B's Turn 4 upkeep, triggering Echo and sacrificing Drake #2 while Drake #1 remains untouched.",
+      "rules": [
+        "603.4",
+        "702.30a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 1,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "leyline",
+            "card": "leyline_of_anticipation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "esg_1",
+            "card": "elvish_spirit_guide",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "esg_2",
+            "card": "elvish_spirit_guide",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "drake_turn0",
+            "card": "uktabi_drake",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "drake_turn2",
+            "card": "uktabi_drake",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "esg_1",
+            "ability": "exile-for-green",
+            "description": "During Turn 1 (Player A's turn), Player B exiles Elvish Spirit Guide #1 from hand to add {G}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "drake_turn0",
+            "description": "Using Leyline of Anticipation's flash permission, Player B casts Uktabi Drake #1 ({G}) before Player B's first upkeep."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Uktabi Drake #1 enters the battlefield under Player B's control on Turn 1."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Turn 2 (Player B's first upkeep of the game): CR 702.30a's intervening-if fails because Player B has had no previous upkeep, so Echo does not trigger."
+          },
+          "checkpoint": {
+            "id": "echo-does-not-trigger-on-players-very-first-upkeep",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "drake_turn0"
+              },
+              {
+                "kind": "object-zone",
+                "object": "drake_turn0",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's Turn 2 Precombat Main Phase (after Player B's first upkeep has begun)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "esg_2",
+            "ability": "exile-for-green",
+            "description": "Player B exiles Elvish Spirit Guide #2 from hand to add {G}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "drake_turn2",
+            "description": "Player B casts Uktabi Drake #2 ({G}) after Turn 2's upkeep."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Uktabi Drake #2 enters the battlefield."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 3 (Player A's turn)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Turn 4 (Player B's second upkeep): Drake #2 entered since Player B's Turn 2 upkeep so its Echo triggers, while Drake #1 entered before Turn 2 upkeep and never triggers."
+          },
+          "checkpoint": {
+            "id": "drake-turn2-triggers-echo-while-drake-turn0-never-does",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "drake_turn2",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "drake_turn0"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B does not pay {1}{G}{G} for Uktabi Drake #2's Echo trigger, sacrificing Drake #2 while Drake #1 remains on the battlefield."
+          },
+          "checkpoint": {
+            "id": "drake-turn2-sacrificed-while-drake-turn0-survives",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "drake_turn2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "drake_turn0",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "echo-intervening-if-requires-prior-upkeep",
+          "rules": [
+            "603.4",
+            "702.30a"
+          ],
+          "description": "An Echo permanent entering under a player's control before that player has ever had an upkeep fails CR 702.30a's 'since the beginning of your last upkeep' intervening-if check."
+        }
+      ]
+    },
+    {
+      "id": "happily-ever-after-intervening-if-misses-temporary-colors",
+      "name": "Scrapbasket and Scuttlemutt's 'until end of turn' color effects cannot satisfy Happily Ever After's beginning-of-upkeep intervening-if (CR 514.2, 503.1a, 603.4)",
+      "summary": "Player A has 20 life and six card types across battlefield and graveyard, needing only four more colors alongside white Happily Ever After. Activating Scrapbasket during Player B's end step gives all five colors only until Player B's cleanup step (CR 514.2), expiring before Player A's upkeep begins so Happily Ever After's intervening-if fails to trigger (CR 603.4). Activating Scuttlemutt during Player A's upkeep once Player A receives priority comes too late because the beginning-of-upkeep event has already passed (CR 503.1a).",
+      "rules": [
+        "503.1a",
+        "514.2",
+        "603.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "hea",
+            "card": "happily_ever_after",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "scrapbasket",
+            "card": "scrapbasket",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "scuttlemutt",
+            "card": "scuttlemutt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "summoning_sick": false
+          },
+          {
+            "alias": "plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "bolt_gy",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "day_gy",
+            "card": "day_of_judgment",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sol_ring",
+            "ability": "add-cc",
+            "description": "During Player B's end step, Player A taps Sol Ring for {C}{C}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scrapbasket",
+            "ability": "become-all-colors",
+            "description": "Player A activates Scrapbasket ({1}) to make it all colors until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Scrapbasket becomes WUBRG until end of Player B's turn."
+          },
+          "checkpoint": {
+            "id": "scrapbasket-all-colors-during-opponents-end-step",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "scrapbasket",
+                "colors": [
+                  "W",
+                  "U",
+                  "B",
+                  "R",
+                  "G"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Player B's cleanup step ends Scrapbasket's 'until end of turn' effect (CR 514.2) before Player A's upkeep starts; Happily Ever After's intervening-if fails to trigger (CR 603.4)."
+          },
+          "checkpoint": {
+            "id": "scrapbasket-expired-before-upkeep-so-hea-never-triggered",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "scrapbasket",
+                "colorless": true
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "hea"
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scuttlemutt",
+            "target": "scrapbasket",
+            "ability": "change-colors",
+            "choices": [
+              "W",
+              "U",
+              "B",
+              "R",
+              "G"
+            ],
+            "description": "During Player A's upkeep once Player A receives priority, Player A taps Scuttlemutt to make Scrapbasket all five colors."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Scrapbasket becomes WUBRG during upkeep, but the beginning of upkeep has already passed (CR 503.1a), so Happily Ever After still does not trigger."
+          },
+          "checkpoint": {
+            "id": "upkeep-activation-is-too-late-for-hea-trigger",
+            "assertions": [
+              {
+                "kind": "object-colors",
+                "object": "scrapbasket",
+                "colors": [
+                  "W",
+                  "U",
+                  "B",
+                  "R",
+                  "G"
+                ]
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "hea"
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "temporary-colors-cannot-bridge-cleanup-into-upkeep-intervening-if",
+          "rules": [
+            "503.1a",
+            "514.2",
+            "603.4"
+          ],
+          "description": "Until-end-of-turn color effects expire in cleanup before the next upkeep begins, and activating them during upkeep is too late for Happily Ever After's intervening-if check."
+        }
+      ]
+    },
+    {
+      "id": "mimic-vat-end-step-token-persists-into-happily-ever-after-upkeep",
+      "name": "Mimic Vat activated during the preceding end step creates a five-color token whose delayed exile waits for the next end step, winning via Happily Ever After",
+      "summary": "Player A destroys Fusion Elemental in Player B's postcombat main phase and exiles it with Mimic Vat's Imprint trigger. After advancing into Player B's end step—once the beginning of that end step has passed (CR 513.1)—Player A activates Mimic Vat ({3}, {T}) to create an 8/8 WUBRG Fusion Elemental token. Under CR 603.7b, the delayed exile trigger waits until the beginning of Player A's next end step, so the WUBRG token persists through cleanup into Player A's upkeep, satisfying Happily Ever After's five-color, six-card-type, and life conditions to win the game.",
+      "rules": [
+        "111.1",
+        "513.1",
+        "603.4",
+        "603.7b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "POSTCOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hea",
+            "card": "happily_ever_after",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mimic_vat",
+            "card": "mimic_vat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "fusion_elem",
+            "card": "fusion_elemental",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring_1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "sol_ring_2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "day_gy",
+            "card": "day_of_judgment",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "fusion_elem",
+            "description": "In Player B's postcombat main phase, Player A casts Murder ({1}{B}{B}) targeting Fusion Elemental."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "exile",
+            "description": "Murder destroys Fusion Elemental (moving Murder to graveyard as the 6th card type: Instant); Mimic Vat's Imprint trigger resolves and exiles Fusion Elemental."
+          },
+          "checkpoint": {
+            "id": "fusion-elemental-imprinted-on-mimic-vat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "fusion_elem",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "murder",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player B's End Step; the beginning of Player B's end step has now passed (CR 513.1)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sol_ring_1",
+            "ability": "add-cc",
+            "description": "Player A taps Sol Ring #1 for {C}{C}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sol_ring_2",
+            "ability": "add-cc",
+            "description": "Player A taps Sol Ring #2 for {C}{C}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimic_vat",
+            "ability": "create-imprinted-token",
+            "description": "During Player B's end step, Player A activates Mimic Vat ({3}, {T}) to create a five-color Fusion Elemental token copy."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimic Vat creates an 8/8 WUBRG Fusion Elemental token with haste; its delayed exile trigger waits until the next end step (Player A's end step, CR 603.7b)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Turn 6 (Player A's Upkeep): the WUBRG Fusion Elemental token is still on the battlefield alongside 6 card types and 20 life, triggering Happily Ever After."
+          },
+          "checkpoint": {
+            "id": "mimic-vat-token-survives-into-upkeep-triggering-hea",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Fusion Elemental",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "hea",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Happily Ever After resolves and Player A wins the game."
+          },
+          "checkpoint": {
+            "id": "happily-ever-after-wins-game-for-player-a",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "A-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "end-step-delayed-exile-skips-current-end-step-and-persists-into-upkeep",
+          "rules": [
+            "111.1",
+            "513.1",
+            "603.7b"
+          ],
+          "description": "A token created by Mimic Vat during an end step skips that end step's beginning and persists through cleanup into the next turn's upkeep, where its colors satisfy Happily Ever After."
+        }
+      ]
+    },
+    {
+      "id": "war-doctor-commune-with-lava-batch-vs-wand-of-wonder-sequential-exile",
+      "name": "Commune with Lava (X=3) triggers The War Doctor once for a single batch exile, while Wand of Wonder's sequential 'exile until' triggers once per exiled card (CR 603.2c)",
+      "summary": "Player A controls The War Doctor and Wand of Wonder. Casting Commune with Lava for X=3 exiles the top three cards of Player A's library simultaneously as a single event, triggering The War Doctor once for 1 time counter (CR 603.2c). Activating Wand of Wonder instructs opponent Player B to exile cards from the top of their library one at a time until an instant or sorcery card is exiled (three Islands followed by Lightning Bolt = 4 separate exile events), triggering The War Doctor 4 additional times for 5 time counters total.",
+      "rules": [
+        "603.2c",
+        "608.2c",
+        "701.13a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "war_doctor",
+            "card": "the_war_doctor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "wand",
+            "card": "wand_of_wonder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "commune",
+            "card": "commune_with_lava",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "commune",
+            "x_value": 3,
+            "description": "Player A casts Commune with Lava with X=3 ({3}{R}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Commune with Lava exiles a_lib_0, a_lib_1, and a_lib_2 simultaneously as a single batch event, triggering The War Doctor exactly once (1 time counter)."
+          },
+          "checkpoint": {
+            "id": "commune-batch-exile-gives-one-time-counter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib_0",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "war_doctor",
+                "count": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "war_doctor",
+                "counters": {
+                  "time": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "wand",
+            "ability": "roll-and-exile",
+            "description": "Player A activates Wand of Wonder ({4}, {T})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "decline-cast",
+            "description": "Wand of Wonder makes Player B exile b_lib_0 (Island), b_lib_1 (Island), b_lib_2 (Island), and b_lib_3 (Lightning Bolt) one at a time until an instant/sorcery is exiled (4 separate exile events), triggering The War Doctor 4 more times (5 time counters total)."
+          },
+          "checkpoint": {
+            "id": "wand-sequential-exile-gives-four-more-time-counters",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "war_doctor",
+                "count": 5
+              },
+              {
+                "kind": "object-counters",
+                "object": "war_doctor",
+                "counters": {
+                  "time": 5
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-until-condition-creates-one-trigger-per-card-unlike-batch-exile",
+          "rules": [
+            "603.2c",
+            "701.13a"
+          ],
+          "description": "Fixed-size batch exiles (Commune with Lava) produce a single 'one or more cards put into exile' trigger, whereas sequential 'exile until' effects (Wand of Wonder) exile one card at a time and trigger once per card."
+        }
+      ]
+    },
+    {
+      "id": "pre-war-formalwear-reanimates-cloud-unequipped-single-etb-trigger",
+      "name": "Pre-War Formalwear returns Cloud, Midgar Mercenary before attaching, so Cloud enters unequipped and his Equipment-search ETB triggers only once (CR 608.2c, 603.6a)",
+      "summary": "Pre-War Formalwear's ETB trigger returns Cloud, Midgar Mercenary from Player A's graveyard to the battlefield and then attaches to it in written instruction order (CR 608.2c). At the exact instant Cloud enters (CR 603.6a), he is not yet equipped, so his static ability ('As long as Cloud is equipped, if a triggered ability of Cloud or an Equipment attached to it triggers, that ability triggers an additional time') does not apply. Cloud's search ETB triggers only once, fetching Lightning Greaves while Swiftfoot Boots stays in the library, even though Pre-War Formalwear finishes attaching immediately afterward.",
+      "rules": [
+        "603.2d",
+        "603.6a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "cloud",
+            "card": "cloud",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "formalwear",
+            "card": "pre_war_formalwear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "greaves",
+            "card": "lightning_greaves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "boots",
+            "card": "swiftfoot_boots",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "formalwear",
+            "description": "Player A casts Pre-War Formalwear ({2}{W})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "cloud",
+            "description": "Pre-War Formalwear enters the battlefield; its ETB trigger stacks targeting Cloud, Midgar Mercenary (MV 2 <= 3) in Player A's graveyard."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Pre-War Formalwear's ETB resolves sequentially (CR 608.2c): Cloud returns to the battlefield unequipped (triggering his ETB only once under CR 603.6a), and then Pre-War Formalwear attaches to Cloud (4/3 with vigilance)."
+          },
+          "checkpoint": {
+            "id": "cloud-attached-after-entry-with-only-one-etb-trigger",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cloud",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "formalwear",
+                "target": "cloud"
+              },
+              {
+                "kind": "object-stats",
+                "object": "cloud",
+                "power": 4,
+                "toughness": 3
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "cloud",
+                "abilities": [
+                  "Vigilance"
+                ]
+              },
+              {
+                "kind": "trigger-count",
+                "source": "cloud",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "greaves",
+            "description": "Cloud's single ETB trigger resolves, putting Lightning Greaves into Player A's hand while Swiftfoot Boots remains in the library."
+          },
+          "checkpoint": {
+            "id": "cloud-fetches-only-one-equipment",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "greaves",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "boots",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "post-entry-equipment-attachment-does-not-double-entry-trigger",
+          "rules": [
+            "603.2d",
+            "603.6a",
+            "608.2c"
+          ],
+          "description": "Because Pre-War Formalwear returns Cloud before attaching to him, Cloud is unequipped at the moment of entry and his ETB search triggers only once."
+        }
+      ]
+    }
+  ]
+}

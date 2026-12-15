@@ -374,10 +374,45 @@ pub(super) fn parse_subject_cant(
         if ts.eat_word("cast")
             && let Ok(mut flt) = try_parse(ts, crate::v2::filter::parse_object_filter)
         {
-            let duration = if ts.eat_any_phrase(&[
+            let during_that_players_next = ts.eat_any_phrase(&[
                 &["during", "that", "player's", "next", "turn"],
                 &["during", "their", "next", "turn"],
-            ]) {
+            ]);
+            if during_that_players_next
+                && matches!(player, PlayerRef::EachOpponent | PlayerRef::EachPlayer)
+            {
+                let per_player = Effect::ForEach {
+                    over: crate::v2::ir::ForEachDomain::PlayersMatching(Box::new(
+                        SubjectRef::Player(player),
+                    )),
+                    body: vec![apply_continuous(
+                        StaticAbility::CantCastSpellsMatching {
+                            player: PlayerRef::ThatPlayer,
+                            filter: flt,
+                            condition: None,
+                        },
+                        Duration::DuringNextTurnOf(PlayerRef::ThatPlayer),
+                    )],
+                };
+                let mut out = {
+                    let icp = ts.checkpoint();
+                    if ts.eat_word("if")
+                        && let Ok(cond) = try_parse(ts, parse_condition)
+                    {
+                        vec![Effect::BranchCondition {
+                            condition: cond,
+                            then_body: vec![per_player],
+                            else_body: Vec::new(),
+                        }]
+                    } else {
+                        ts.restore(icp);
+                        vec![per_player]
+                    }
+                };
+                let _ = &mut out;
+                return Ok(out);
+            }
+            let duration = if during_that_players_next {
                 Duration::UntilEndOfNextTurn
             } else {
                 parse_trailing_duration(ts).unwrap_or(Duration::UntilEndOfTurn)
