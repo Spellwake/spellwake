@@ -1599,6 +1599,7 @@ export function mountLiveMatchScene(
       spec?.premiumSlug === "prismatic_holo" ||
       spec?.premiumSlug === "opaline_nacre" ||
       spec?.premiumSlug === "cathedral_stained" ||
+      spec?.premiumSlug === "prism_mosaic" ||
       Boolean(patreonCfg?.isHolo);
     const isMetallic =
       fk === "premium-pbr" ||
@@ -1674,8 +1675,8 @@ export function mountLiveMatchScene(
         };
         reverse = ownMat(specialtyMaterial(
           pressed.mode,
-          load(pressed.path + ".svg"),
-          load(pressed.path + ".png"),
+          load(pressed.ink),
+          load(pressed.relief),
           wear,
         ));
         Object.assign(reverse, printedBackDepth);

@@ -11,6 +11,8 @@ import {
   specialtyFinish,
   specialtyMaterial,
 } from "./specialty-sleeve";
+import { applyPremiumPrint } from "./premium-material";
+import { premiumPrintPaths } from "./premium-prints";
 import { midnightPrintPaths, type MidnightSurface } from "./midnight-prints";
 import * as THREE from "three";
 import {
@@ -60,10 +62,11 @@ export type PremiumSleeveSlug =
   | "prismatic_holo"
   | "gilded_foil_obsidian"
   | "spellwake_gilded_flagship"
-  // Set B: 6 new premium collector sleeves
+  // Collector sleeves
   | "celestial_astrolabe"
   | "blood_ruby_lacquer"
   | "obsidian_kintsugi"
+  | "prism_mosaic"
   | "cathedral_stained"
   | "verdant_sanctuary"
   | "opaline_nacre";
@@ -145,7 +148,7 @@ export const PREMIUM_SLEEVE_CONFIGS: Readonly<
     stockHex: 0x101420,
     isMatte: false,
   },
-  // Set B: 6 new premium collector sleeves
+  // Collector sleeves
   celestial_astrolabe: {
     coat: 0.14,
     coatRough: 0.28,
@@ -175,6 +178,16 @@ export const PREMIUM_SLEEVE_CONFIGS: Readonly<
     fxMode: 1,
     stockHex: 0x16181f,
     isMatte: true,
+  },
+  prism_mosaic: {
+    coat: 0.92,
+    coatRough: 0.03,
+    normalScale: 1.35,
+    sheen: 0.0,
+    sheenColor: 0x000000,
+    fxMode: 3,
+    stockHex: 0x121520,
+    isMatte: false,
   },
   cathedral_stained: {
     coat: 0.92,
@@ -830,7 +843,8 @@ export function paintCosmeticSleeve2D(
   const fk = spec.finishKind;
   const pressed =
     fk === "premium-pbr" ? specialtyFinish(spec.premiumSlug) : null;
-  if (pressed || fk === "clear-rigid-toploader") {
+  const printMaps = premiumPrintPaths(spec.premiumSlug);
+  if (pressed || printMaps || fk === "clear-rigid-toploader") {
     const img = new Image();
     ctx.fillStyle = "#101723";
     ctx.fillRect(0, 0, width, height);
@@ -847,7 +861,7 @@ export function paintCosmeticSleeve2D(
     img.onerror = () => {
       if (!cancelled) console.error("Unable to load cosmetic", spec.id, img.src);
     };
-    img.src = (pressed?.path ?? `${sleeveAssetBase}cosmetics/sleeves/clear`) + ".webp";
+    img.src = pressed?.flat ?? sleeveAssetBase + (printMaps?.ink ?? "cosmetics/sleeves/clear.webp");
     return () => {
       cancelled = true;
     };
@@ -1031,6 +1045,11 @@ export function applyCollectorPbr(
   trackTex: <T extends THREE.Texture>(texture: T) => T,
   dynUniforms: Pick<DynamicFoilUniforms, "uTime">,
 ): void {
+  const maps = premiumPrintPaths(slug);
+  if (maps) {
+    applyPremiumPrint(mat, maps, loader, trackTex);
+    return;
+  }
   const cfg = PREMIUM_SLEEVE_CONFIGS[slug];
   const base = `${sleeveAssetBase}materials/sleeves/premium/${slug}`;
   const loadPremiumMap = (
@@ -1539,8 +1558,8 @@ export function mountCosmeticSleeve3D(
       backPanel = trackMat(
         specialtyMaterial(
           pressed.mode,
-          loadPanel(pressed.path + ".svg"),
-          loadPanel(pressed.path + ".png"),
+          loadPanel(pressed.ink),
+          loadPanel(pressed.relief),
         ),
       );
     } else {
