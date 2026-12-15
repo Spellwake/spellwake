@@ -80,9 +80,11 @@ fn original_vocabulary_bytes_survive_source_construction() {
 pub(in crate::native_game) fn source(pool: NativeProgramPool) -> &'static NativeProgramSource {
     static NINE: OnceLock<NativeProgramSource> = OnceLock::new();
     static KEYWORDS: OnceLock<NativeProgramSource> = OnceLock::new();
+    static DYNAMIC: OnceLock<NativeProgramSource> = OnceLock::new();
     static TWELVE: OnceLock<NativeProgramSource> = OnceLock::new();
     let cell = match pool {
         NativeProgramPool::KeywordGameplay => &KEYWORDS,
+        NativeProgramPool::DynamicCatalog => &DYNAMIC,
         NativeProgramPool::ResolutionSelection => &NINE,
         NativeProgramPool::ResolutionSelectionNaturalMana => &TWELVE,
     };
@@ -131,6 +133,7 @@ pub(in crate::native_game) fn spec() -> NativeInitialSpec {
             })
             .collect(),
         entropy: vec![0.into(); 200],
+        playing_for_ante: false,
     }
 }
 fn expected(reference: NativeArtifactRef) -> NativeInitialExpected {
@@ -274,6 +277,7 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
                         match card.zone {
                             NativeInitialZone::Library => ObjectDestination::LibraryBottom,
                             NativeInitialZone::Command => ObjectDestination::Command,
+                            NativeInitialZone::OutsideTheGame => ObjectDestination::OutsideTheGame,
                         },
                     )
                     .unwrap(),
@@ -292,6 +296,13 @@ fn actual_guarded_opening_matches_direct_native_setup_and_private_store_reconstr
         life,
         creature_vocabulary: Arc::clone(&source.vocabulary),
         name_rules: Arc::clone(&source.names),
+        table_variant: spellwake_engine::variants::TableVariant::StandardFfa,
+        seat_teams: std::collections::BTreeMap::new(),
+        range_of_influence: None,
+        planechase: None,
+        archenemy: None,
+        emperor: None,
+        kingdoms: None,
     };
     let before_shuffle = GameState::initialize(
         GameId(ids().game_id.as_u128()),

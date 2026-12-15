@@ -1,0 +1,73 @@
+import {
+  isUnlimitedBasicLandPrinting,
+  type PrintingSummary,
+} from "@spellwake/application-contracts";
+import { formatPrintingTreatment } from "../cosmetics/card-foils";
+import type { DeckLine } from "./deck-draft";
+import { scryfallImage } from "./scryfall-images";
+
+export type PrintingChoice = {
+  printingId: string;
+  faceUrl: string | null;
+  finish: string;
+  promoTypes: readonly string[] | null;
+  setCode: string | null;
+  layout?: string | null;
+  setName: string | null;
+  collectorNumber: string | null;
+  ownedCopies: number | null;
+};
+
+/** Use the same face and treatment for saved deck entries and picker results. */
+export function printingChoice(
+  printing: PrintingSummary,
+  ownedCopies: number | null,
+): PrintingChoice & { isUnlimitedBasic: boolean; isRawNonfoil: boolean } {
+  const isRawNonfoil = /^non-?foil$/i.test(printing.finish.trim());
+  const promoTypes =
+    !isRawNonfoil && printing.promoTypes?.length ? printing.promoTypes : null;
+  const setCode = printing.set.code?.toUpperCase() ?? null;
+  return {
+    printingId: printing.id,
+    faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
+    layout: printing.layout ?? null,
+    finish: formatPrintingTreatment({
+      finish: printing.finish,
+      promoTypes,
+      frameEffects: printing.frameEffects ?? null,
+      borderColor: printing.borderColor ?? null,
+      fullArt: printing.fullArt ?? null,
+    }),
+    promoTypes,
+    setCode,
+    setName: printing.set.name?.trim() || null,
+    collectorNumber: printing.collectorNumber,
+    ownedCopies,
+    isUnlimitedBasic: isUnlimitedBasicLandPrinting({
+      setCode,
+      collectorNumber: printing.collectorNumber,
+      finish: printing.finish,
+    }),
+    isRawNonfoil,
+  };
+}
+
+/** Saved rows have exact artwork immediately. Edits can add printings from the picker. */
+export function deckPrintingChoices(
+  lines: readonly DeckLine[],
+  saved: ReadonlyMap<string, PrintingChoice>,
+  choicesByDefinition: Readonly<Record<string, readonly PrintingChoice[]>>,
+): ReadonlyMap<string, PrintingChoice> {
+  let result: Map<string, PrintingChoice> | undefined;
+  for (const { card } of lines) {
+    if (!card?.printingId || saved.has(card.printingId)) continue;
+    const choice = choicesByDefinition[card.definitionId]?.find(
+      (p) => p.printingId === card.printingId,
+    );
+    if (choice) {
+      result ??= new Map(saved);
+      result.set(card.printingId, choice);
+    }
+  }
+  return result ?? saved;
+}

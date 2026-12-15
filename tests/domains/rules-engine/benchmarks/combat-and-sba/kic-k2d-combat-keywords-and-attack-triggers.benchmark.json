@@ -1,0 +1,1444 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/kic-k2d-combat-keywords-and-attack-triggers",
+  "title": "Combat keywords & attack triggers: Kaalia + Master of Cruelties, Chaos Lord vs Ognis haste check, Johan vs Serra's Blessing vigilance check, Queen Marchesa + Embercleave vs indestructible/protection Knights, Rampage 2 lock-in, and Flanking pre-damage SBA",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "108.1",
+        "summary": "A card's Oracle text is authoritative when checking whether an object has a specific keyword ability."
+      },
+      {
+        "rule": "113.1",
+        "summary": "A keyword ability check matches only objects that actually have that keyword ability, not functionally similar permissions."
+      },
+      {
+        "rule": "119.5",
+        "summary": "Setting a player's life total to a specific number (such as 1 via Master of Cruelties) changes their life total directly."
+      },
+      {
+        "rule": "120.6",
+        "summary": "Marked damage on a creature does not retain deathtouch status across separate combat damage steps when checking lethal damage for trample."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature cannot attack unless its controller has controlled it continuously since their most recent turn began, unless an ability grants haste or permission to attack as though it had haste."
+      },
+      {
+        "rule": "508.1f",
+        "summary": "Declaring a creature as an attacker taps it unless it has vigilance or an effect states that attacking doesn't cause it to tap."
+      },
+      {
+        "rule": "508.4",
+        "summary": "A creature put onto the battlefield attacking was never declared as an attacker."
+      },
+      {
+        "rule": "508.4c",
+        "summary": "Attacking restrictions such as 'can only attack alone' apply only when declaring attackers, not to creatures put onto the battlefield attacking."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "After blockers are declared, an attacking creature with no blockers is unblocked, while a blocked creature stays blocked even if a blocker leaves before combat damage."
+      },
+      {
+        "rule": "509.5a",
+        "summary": "Abilities that trigger whenever a creature becomes blocked or becomes blocked by a creature trigger during the declare blockers step."
+      },
+      {
+        "rule": "509.5g",
+        "summary": "Abilities that trigger 'whenever [a creature] attacks and isn't blocked' trigger during the declare blockers step even if the creature entered attacking rather than being declared."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature without trample assigns no combat damage to the defending player."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "Once a triggered ability that calculates a numeric value (such as Rampage) resolves, its continuous effect locks in that value and does not recalculate if the board changes later."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Control-changing effects such as Control Magic apply in Layer 2."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Ability-adding effects such as Serra's Blessing apply in Layer 6."
+      },
+      {
+        "rule": "702.2c",
+        "summary": "Any nonzero amount of combat damage being assigned by a source with deathtouch is considered lethal damage."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "A creature with double strike assigns and deals combat damage in both the first-strike and regular combat damage steps."
+      },
+      {
+        "rule": "702.10b",
+        "summary": "Permission to attack 'as though it had haste' allows attacking under summoning sickness without granting the haste keyword ability."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "Indestructible prevents destruction from lethal damage or deathtouch, while damage still remains marked on the permanent."
+      },
+      {
+        "rule": "702.16e",
+        "summary": "Protection prevents all damage that would be dealt by a source with the stated quality, leaving 0 damage marked."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "Trample requires assigning lethal damage to each blocker (accounting for already-marked damage vs toughness, not prior deathtouch) before assigning excess to the defending player."
+      },
+      {
+        "rule": "702.20a",
+        "summary": "Vigilance is a keyword ability; effects that merely prevent tapping when attacking (such as Johan) do not grant vigilance."
+      },
+      {
+        "rule": "702.23a",
+        "summary": "Rampage N triggers when a creature becomes blocked and gives +N/+N for each blocking creature beyond the first as the trigger resolves."
+      },
+      {
+        "rule": "702.25a",
+        "summary": "Flanking triggers for each blocking creature without flanking, giving each such blocker -1/-1 until end of turn before combat damage."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with lethal damage marked on it is destroyed as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (X__SX-3wxz4-01, flNRsln-O3E-01, _S8rLTnCZ0A-01, X_tJKRxFm1E-01, Rs7DI48PcGA-01, N8ti3GCCzrQ-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Kaalia putting Master of Cruelties onto the battlefield attacking, Chaos Lord's non-keyword haste permission failing Ognis, Johan's non-keyword untap attack failing Akroma's vigilance check vs Serra's Blessing, Queen Marchesa + Embercleave double-step deathtouch/trample math against indestructible and protection Knights, Rampage 2 locking its bonus at resolution, and Flanking killing a 1/1 blocker pre-damage."
+  },
+  "required_capabilities": [
+    "combat.deathtouch-trample-double-strike-indestructible-and-protection",
+    "combat.enters-attacking-master-of-cruelties-508-4c",
+    "keywords.as-though-haste-not-keyword-702-10b",
+    "keywords.flanking-kills-blocker-pre-damage-702-25a",
+    "keywords.johan-no-tap-not-vigilance-702-20a",
+    "keywords.rampage-locks-bonus-at-resolution-702-23a"
+  ],
+  "cards": {
+    "kaalia": {
+      "name": "Kaalia of the Vast",
+      "oracle_id": "cb8d80c9-ed58-4f2d-aa8c-c383370c7f1a",
+      "mana_cost": "{1}{R}{W}{B}",
+      "type_line": "Legendary Creature — Human Cleric",
+      "oracle_text": "Flying\nWhenever Kaalia attacks an opponent, you may put an Angel, Demon, or Dragon creature card from your hand onto the battlefield tapped and attacking that opponent.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "master_of_cruelties": {
+      "name": "Master of Cruelties",
+      "oracle_id": "d135c457-9be5-4a6e-a6fb-5b35cfb70cb0",
+      "mana_cost": "{3}{B}{R}",
+      "type_line": "Creature — Demon",
+      "oracle_text": "First strike, deathtouch\nThis creature can only attack alone.\nWhenever this creature attacks a player and isn't blocked, that player's life total becomes 1. This creature assigns no combat damage this combat.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "chaos_lord": {
+      "name": "Chaos Lord",
+      "oracle_id": "16d0aea2-4ca4-4a9d-8674-2863e085f514",
+      "mana_cost": "{4}{R}{R}{R}",
+      "type_line": "Creature — Human",
+      "oracle_text": "First strike\nAt the beginning of your upkeep, target opponent gains control of this creature if the number of permanents is even.\nThis creature can attack as though it had haste unless it entered this turn.",
+      "power": "7",
+      "toughness": "7"
+    },
+    "ognis": {
+      "name": "Ognis, the Dragon's Lash",
+      "oracle_id": "a6e50e06-6d1d-457d-8fbb-ec9a866960c3",
+      "mana_cost": "{1}{B/R}{R}{R/G}",
+      "type_line": "Legendary Creature — Lizard Warrior",
+      "oracle_text": "Haste\nWhenever a creature you control with haste attacks, create a tapped Treasure token.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "control_magic": {
+      "name": "Control Magic",
+      "oracle_id": "cd0d7141-46d2-4aa3-bc77-6b3b4513803e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nYou control enchanted creature."
+    },
+    "johan": {
+      "name": "Johan",
+      "oracle_id": "ad33ada7-4f89-4cab-88db-1f4d024baa36",
+      "mana_cost": "{3}{R}{G}{W}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "At the beginning of combat on your turn, you may have Johan gain \"Johan can't attack\" until end of combat. If you do, attacking doesn't cause creatures you control to tap this combat if Johan is untapped.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "serras_blessing": {
+      "name": "Serra's Blessing",
+      "oracle_id": "49cdd05c-feeb-4c24-9d88-069f5d2e08c3",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control have vigilance. (Attacking doesn't cause them to tap.)"
+    },
+    "akroma": {
+      "name": "Akroma, Vision of Ixidor",
+      "oracle_id": "b9be5ce9-08bb-4361-940c-9031e429ba86",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying, first strike, vigilance, trample\nAt the beginning of each combat, until end of turn, each other creature you control gets +1/+1 if it has flying, +1/+1 if it has first strike, and so on for double strike, deathtouch, haste, hexproof, indestructible, lifelink, menace, protection, reach, trample, vigilance, and partner.\nPartner",
+      "power": "6",
+      "toughness": "6"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "queen_marchesa": {
+      "name": "Queen Marchesa",
+      "oracle_id": "d7ac4be1-dcca-49b6-8ddb-d1b0e6cf2dcf",
+      "mana_cost": "{1}{R}{W}{B}",
+      "type_line": "Legendary Creature — Human Assassin",
+      "oracle_text": "Deathtouch, haste\nWhen Queen Marchesa enters, you become the monarch.\nAt the beginning of your upkeep, if an opponent is the monarch, create a 1/1 black Assassin creature token with deathtouch and haste.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "embercleave": {
+      "name": "Embercleave",
+      "oracle_id": "4d6120d6-fcce-40bc-9fc6-e1f5beb6c728",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Artifact — Equipment",
+      "oracle_text": "Flash\nThis spell costs {1} less to cast for each attacking creature you control.\nWhen Embercleave enters, attach it to target creature you control.\nEquipped creature gets +1/+1 and has double strike and trample.\nEquip {3}"
+    },
+    "knight_of_dusk": {
+      "name": "Knight of Dusk",
+      "oracle_id": "cd1ca3c8-1f03-4c03-a93a-0419ac205c18",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "{B}{B}: Destroy target creature blocking this creature.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "indestructibility": {
+      "name": "Indestructibility",
+      "oracle_id": "9aaa0a28-e342-48bd-8f59-0cd289491f98",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant permanent\nEnchanted permanent has indestructible. (Effects that say \"destroy\" don't destroy that permanent. A creature with indestructible can't be destroyed by damage.)"
+    },
+    "white_knight": {
+      "name": "White Knight",
+      "oracle_id": "ddb021df-ae4a-4ac1-8353-d0b375761714",
+      "mana_cost": "{W}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike (This creature deals combat damage before creatures without first strike.)\nProtection from black (This creature can't be blocked, targeted, dealt damage, or enchanted by anything black.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "wolverine_pack": {
+      "name": "Wolverine Pack",
+      "oracle_id": "d67d9d82-2786-48fc-8107-11d12c5813d0",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Wolverine",
+      "oracle_text": "Rampage 2 (Whenever this creature becomes blocked, it gets +2/+2 until end of turn for each creature blocking it beyond the first.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "benalish_cavalry": {
+      "name": "Benalish Cavalry",
+      "oracle_id": "0bf619f9-4b19-404c-995f-f23a4b859dd4",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "Flanking (Whenever a creature without flanking blocks this creature, the blocking creature gets -1/-1 until end of turn.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "eager_cadet": {
+      "name": "Eager Cadet",
+      "oracle_id": "39780477-01ba-40c6-8fe6-2178efb10b92",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "kaalia-master-of-cruelties-bypasses-alone-and-triggers-unblocked",
+      "name": "Kaalia puts Master of Cruelties onto the battlefield attacking, bypassing 'can only attack alone' and triggering its unblocked ability for a lethal combat",
+      "summary": "Player A declares Kaalia of the Vast attacking Player B and uses Kaalia's trigger to put Master of Cruelties onto the battlefield tapped and attacking Player B. Under CR 508.4 and 508.4c, Master of Cruelties's 'can only attack alone' restriction does not apply because it was never declared as an attacker. When Player B declares no blockers, Master of Cruelties's 'attacks a player and isn't blocked' ability triggers under CR 509.5g, setting Player B's life to 1 (CR 119.5) and preventing Master from assigning damage, after which unblocked Kaalia deals 2 lethal combat damage (CR 704.5a).",
+      "rules": [
+        "119.5",
+        "508.4",
+        "508.4c",
+        "509.1h",
+        "509.5g",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "kaalia",
+            "card": "kaalia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "master",
+            "card": "master_of_cruelties",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "kaalia->B"
+            ],
+            "description": "Player A declares Kaalia of the Vast attacking Player B, triggering Kaalia."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "master",
+            "description": "Kaalia's trigger puts Master of Cruelties from Player A's hand onto the battlefield tapped and attacking Player B alongside Kaalia."
+          },
+          "checkpoint": {
+            "id": "master-enters-attacking-alongside-kaalia",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "master",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "master",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [],
+            "description": "Player B declares no blockers; both Kaalia and Master of Cruelties become unblocked, triggering Master of Cruelties."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Master of Cruelties's unblocked trigger resolves, setting Player B's life total to 1 and stopping Master from assigning combat damage."
+          },
+          "checkpoint": {
+            "id": "master-unblocked-trigger-sets-life-to-1",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "master",
+                "count": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Master assigns 0 combat damage; unblocked Kaalia deals 2 regular combat damage to Player B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage and state-based actions resolve; Player B loses the game at -1 life."
+          },
+          "checkpoint": {
+            "id": "kaalia-finishes-player-b-after-master-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": -1
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "enters-attacking-triggers-unblocked-without-declaration",
+          "rules": [
+            "508.4c",
+            "509.5g"
+          ],
+          "description": "Master of Cruelties put onto the battlefield attacking bypasses 'can only attack alone' yet still triggers 'attacks a player and isn't blocked' during Declare Blockers."
+        }
+      ]
+    },
+    {
+      "id": "chaos-lord-as-though-haste-fails-ognis-keyword-check",
+      "name": "Stolen Chaos Lord attacks as though it had haste under summoning sickness but fails to trigger Ognis's haste check",
+      "summary": "Player A casts Control Magic on Player B's Chaos Lord (which entered on an earlier turn). Although Chaos Lord just changed controllers (CR 302.6), its static ability lets it attack 'as though it had haste unless it entered this turn' (CR 702.10b). Because it does not actually possess the haste keyword ability (CR 113.1), attacking with Chaos Lord does not trigger Ognis, the Dragon's Lash and creates 0 Treasure tokens.",
+      "rules": [
+        "113.1",
+        "302.6",
+        "613.1b",
+        "702.10b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ognis",
+            "card": "ognis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "control_magic",
+            "card": "control_magic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "chaos_lord",
+            "card": "chaos_lord",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "control_magic",
+            "target": "chaos_lord",
+            "description": "Player A casts Control Magic targeting Player B's Chaos Lord."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Control Magic resolves, transferring control of Chaos Lord to Player A without granting haste."
+          },
+          "checkpoint": {
+            "id": "chaos-lord-stolen-without-haste-keyword",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "chaos_lord",
+                "controller": "A"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "chaos_lord",
+                "abilities": [
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "chaos_lord->B"
+            ],
+            "description": "Player A legally attacks Player B with Chaos Lord via its 'as though it had haste' permission."
+          },
+          "checkpoint": {
+            "id": "chaos-lord-attacks-without-triggering-ognis",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "chaos_lord",
+                "tapped": true
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ognis"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked Chaos Lord deals 7 combat damage to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage resolves."
+          },
+          "checkpoint": {
+            "id": "chaos-lord-deals-7-still-zero-treasures",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "as-though-haste-does-not-satisfy-haste-keyword-triggers",
+          "rules": [
+            "113.1",
+            "702.10b"
+          ],
+          "description": "An effect allowing a creature to attack as though it had haste does not grant the haste keyword and never triggers abilities checking for creatures with haste."
+        }
+      ]
+    },
+    {
+      "id": "johan-no-tap-attack-vs-serras-blessing-vigilance-akroma-check",
+      "name": "Johan prevents Grizzly Bears from tapping to attack without granting Vigilance (0 boost from Akroma), unlike Serra's Blessing (+1/+1)",
+      "summary": "At Player A's Beginning of Combat, Johan's trigger resolves so attacking doesn't cause Player A's creatures to tap this combat. Under CR 108.1 and 702.20a, Johan does not grant the Vigilance keyword, so Akroma, Vision of Ixidor gives Grizzly Bears +0/+0 (staying 2/2) even though Bears stays untapped when attacking (CR 508.1f). After Player A casts Serra's Blessing (granting Vigilance in Layer 6, CR 613.1f), Akroma's trigger on the next combat sees Vigilance and buffs Grizzly Bears to 3/3.",
+      "rules": [
+        "108.1",
+        "508.1f",
+        "613.1f",
+        "702.20a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "johan",
+            "card": "johan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "akroma",
+            "card": "akroma",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "serras_blessing",
+            "card": "serras_blessing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGIN_COMBAT",
+            "description": "Advance to Player A's Beginning of Combat; Johan and Akroma both trigger."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "yes",
+            "description": "Johan's trigger resolves first (choosing yes so attacking doesn't tap Player A's creatures), then Akroma's trigger checks Grizzly Bears's keywords."
+          },
+          "checkpoint": {
+            "id": "johan-grants-no-vigilance-akroma-gives-zero",
+            "assertions": [
+              {
+                "kind": "object-abilities-absent",
+                "object": "bear",
+                "abilities": [
+                  "Vigilance"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "bear->B"
+            ],
+            "description": "Player A attacks Player B with Grizzly Bears; Johan's effect keeps Grizzly Bears untapped."
+          },
+          "checkpoint": {
+            "id": "bear-attacks-untapped-without-vigilance",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bear",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Advance to Postcombat Main."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "serras_blessing",
+            "description": "Player A casts Serra's Blessing to grant actual Vigilance to creatures they control."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Serra's Blessing resolves, granting Vigilance to Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "serras-blessing-grants-vigilance-keyword",
+            "assertions": [
+              {
+                "kind": "object-abilities-present",
+                "object": "bear",
+                "abilities": [
+                  "Vigilance"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "BEGIN_COMBAT",
+            "description": "Advance to Player B's Beginning of Combat; Akroma triggers ('at the beginning of each combat')."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Akroma's trigger now sees the Vigilance keyword on Grizzly Bears and gives it +1/+1."
+          },
+          "checkpoint": {
+            "id": "akroma-pumps-bear-to-3-3-with-vigilance",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "vigilance-keyword-check-follows-oracle-text-not-attack-behavior",
+          "rules": [
+            "108.1",
+            "508.1f",
+            "702.20a"
+          ],
+          "description": "Suppressing the tap for attacking via Johan looks identical during attack declaration yet fails keyword checks like Akroma, unlike actual Vigilance from Serra's Blessing."
+        }
+      ]
+    },
+    {
+      "id": "queen-marchesa-embercleave-vs-indestructible-and-protection-knights",
+      "name": "Embercleave-equipped Queen Marchesa (4/4 Deathtouch, Double Strike, Trample) assigns 1-1-2 in BOTH steps against indestructible and protection 2/2 Knights and dies to 4 return damage",
+      "summary": "Player A attacks with Queen Marchesa (3/3 Deathtouch, Haste) equipped with Embercleave (making her 4/4 Deathtouch, Double Strike, Trample). Player B double-blocks with Knight of Dusk (2/2 enchanted with Indestructibility) and White Knight (2/2 First Strike, Protection from black). In first-strike damage, Marchesa assigns 1 to Knight of Dusk (1 marked, survives), 1 to White Knight (prevented, 0 marked), and 2 trample to Player B (life 18), while White Knight deals 2 return damage to Marchesa (2 marked). In regular damage, Knight of Dusk has only 1 marked (< 2 toughness; marked damage does not remember deathtouch under CR 120.6 and 702.19b), so Marchesa must again assign 1 to each Knight and 2 trample to Player B (life 16), while Knight of Dusk deals 2 more damage to kill Marchesa (4 total marked, CR 704.5g).",
+      "rules": [
+        "120.6",
+        "702.2c",
+        "702.4b",
+        "702.12b",
+        "702.16e",
+        "702.19b",
+        "704.5g"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "marchesa",
+            "card": "queen_marchesa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "embercleave",
+            "card": "embercleave",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "attached_to": "marchesa"
+          },
+          {
+            "alias": "knight_of_dusk",
+            "card": "knight_of_dusk",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "indestructibility",
+            "card": "indestructibility",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "knight_of_dusk"
+          },
+          {
+            "alias": "white_knight",
+            "card": "white_knight",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "marchesa->B"
+            ],
+            "description": "Player A attacks Player B with 4/4 Embercleave-equipped Queen Marchesa."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "knight_of_dusk",
+                "attacker": "marchesa"
+              },
+              {
+                "blocker": "white_knight",
+                "attacker": "marchesa"
+              }
+            ],
+            "description": "Player B blocks Queen Marchesa with indestructible Knight of Dusk (2/2) and protection-from-black White Knight (2/2 First Strike)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "marchesa",
+                "target": "knight_of_dusk",
+                "amount": 1
+              },
+              {
+                "source": "marchesa",
+                "target": "white_knight",
+                "amount": 1
+              },
+              {
+                "source": "marchesa",
+                "target": "B",
+                "amount": 2
+              }
+            ],
+            "description": "First-strike damage: Marchesa assigns 1 to Knight of Dusk, 1 to White Knight (prevented), and 2 trample to Player B; White Knight deals 2 first-strike return damage to Marchesa."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-2-trample-and-2-marked-on-marchesa",
+            "assertions": [
+              {
+                "kind": "object-damage-marked",
+                "object": "knight_of_dusk",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "white_knight",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "marchesa",
+                "damage": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "marchesa",
+                "target": "knight_of_dusk",
+                "amount": 1
+              },
+              {
+                "source": "marchesa",
+                "target": "white_knight",
+                "amount": 1
+              },
+              {
+                "source": "marchesa",
+                "target": "B",
+                "amount": 2
+              }
+            ],
+            "description": "Regular combat damage: Knight of Dusk still has only 1 < 2 toughness marked and White Knight has 0, so Marchesa assigns 1-1-2 again; Knight of Dusk deals 2 return damage killing Marchesa."
+          },
+          "checkpoint": {
+            "id": "after-regular-damage-4-total-trample-and-marchesa-dies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "marchesa",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "embercleave",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "knight_of_dusk",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "knight_of_dusk",
+                "damage": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "white_knight",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "white_knight",
+                "damage": 0
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "deathtouch-trample-double-strike-reassigns-to-indestructible-2-2-and-protection",
+          "rules": [
+            "120.6",
+            "702.2c",
+            "702.19b",
+            "704.5g"
+          ],
+          "description": "1 damage marked from a first-strike deathtouch source does not satisfy lethal toughness on a 2/2 indestructible blocker in regular combat damage, so 1 must be assigned to both surviving Knights again while they deal lethal return damage."
+        }
+      ]
+    },
+    {
+      "id": "wolverine-pack-rampage-2-locks-at-resolution-ignoring-later-removal",
+      "name": "Wolverine Pack blocked by three Bears gets +4/+4 from Rampage 2 and keeps 6/8 even if one blocker is destroyed afterward",
+      "summary": "Player B triple-blocks Wolverine Pack (2/4, Rampage 2) with three Grizzly Bears. Under CR 702.23a, Rampage 2 triggers when Wolverine Pack becomes blocked and grants +2/+2 for each blocker beyond the first (+4/+4 total, making it 6/8) as the trigger resolves. Destroying one blocker with Murder after Rampage 2 resolves does not recalculate the locked-in bonus (CR 608.2h), leaving Wolverine Pack at 6/8.",
+      "rules": [
+        "509.5a",
+        "608.2h",
+        "702.23a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "wolverine",
+            "card": "wolverine_pack",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_3",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "wolverine->B"
+            ],
+            "description": "Player A attacks Player B with 2/4 Wolverine Pack."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "bear_1",
+                "attacker": "wolverine"
+              },
+              {
+                "blocker": "bear_2",
+                "attacker": "wolverine"
+              },
+              {
+                "blocker": "bear_3",
+                "attacker": "wolverine"
+              }
+            ],
+            "description": "Player B blocks Wolverine Pack with all three Grizzly Bears, triggering Rampage 2."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Rampage 2 resolves counting 2 blockers beyond the first, giving Wolverine Pack +4/+4 until end of turn."
+          },
+          "checkpoint": {
+            "id": "rampage-2-grants-plus-4-plus-4",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "wolverine",
+                "power": 6,
+                "toughness": 8
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "bear_3",
+            "description": "After Rampage 2 resolves, Player A casts Murder destroying one blocking Grizzly Bears."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys bear_3; Wolverine Pack's already-resolved Rampage 2 bonus does not recalculate."
+          },
+          "checkpoint": {
+            "id": "wolverine-retains-6-8-after-blocker-removal",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "wolverine",
+                "power": 6,
+                "toughness": 8
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rampage-locks-bonus-at-trigger-resolution",
+          "rules": [
+            "608.2h",
+            "702.23a"
+          ],
+          "description": "Rampage calculates +N/+N per extra blocker when its trigger resolves and never recalculates if blockers leave combat afterward."
+        }
+      ]
+    },
+    {
+      "id": "benalish-cavalry-flanking-kills-soldier-shrinks-bear-stays-blocked",
+      "name": "Benalish Cavalry's Flanking triggers kill a 1/1 Soldier via 0-toughness SBA before combat damage, shrink a Bear to 1/1, and leave Cavalry blocked",
+      "summary": "Player B blocks Benalish Cavalry (2/2, Flanking) with a 2/2 Grizzly Bears and a 1/1 Eager Cadet (neither has flanking). Under CR 702.25a, Flanking triggers separately for each non-flanking blocker. Before combat damage, Eager Cadet drops to 0/0 and dies to SBA (CR 704.5f), Grizzly Bears shrinks to 1/1, and Benalish Cavalry remains blocked (CR 509.1h, 510.1c), trading cleanly with the 1/1 Bear while dealing 0 to Player B.",
+      "rules": [
+        "509.1h",
+        "509.5a",
+        "510.1c",
+        "702.25a",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "cavalry",
+            "card": "benalish_cavalry",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cadet",
+            "card": "eager_cadet",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "cavalry->B"
+            ],
+            "description": "Player A attacks Player B with 2/2 Benalish Cavalry (Flanking)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "bear",
+                "attacker": "cavalry"
+              },
+              {
+                "blocker": "cadet",
+                "attacker": "cavalry"
+              }
+            ],
+            "description": "Player B double-blocks Benalish Cavalry with Grizzly Bears (2/2) and Eager Cadet (1/1), triggering Flanking twice."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Flanking triggers resolve before combat damage: Eager Cadet dies at 0/0 via SBA and Grizzly Bears shrinks to 1/1."
+          },
+          "checkpoint": {
+            "id": "flanking-kills-soldier-and-shrinks-bear-pre-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "cadet",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "combat-blocked-status",
+                "attacker": "cavalry",
+                "blocked": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage step: 2/2 Cavalry kills 1/1 Bear and takes 1 damage; blocked Cavalry deals 0 to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage and SBAs resolve."
+          },
+          "checkpoint": {
+            "id": "cavalry-survives-with-1-damage-and-defender-unharmed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "cavalry",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "cavalry",
+                "damage": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flanking-triggers-per-blocker-before-combat-damage",
+          "rules": [
+            "509.1h",
+            "702.25a",
+            "704.5f"
+          ],
+          "description": "Flanking shrinks each non-flanking blocker before combat damage, killing 1-toughness blockers via SBA while keeping the attacker blocked."
+        }
+      ]
+    }
+  ]
+}

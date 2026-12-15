@@ -48,6 +48,7 @@ fn prepared(power: i64, shield: bool) -> (EffectWindow, TurnScheduler) {
                             one_shot: true,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     ))],
                 ),

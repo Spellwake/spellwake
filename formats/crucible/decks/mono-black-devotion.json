@@ -1,0 +1,29 @@
+{
+  "sourceDeckRef": "crucible:s1:mono-black-devotion",
+  "name": "Mono-Black Devotion",
+  "tier": "competitive",
+  "archetypeTags": ["midrange", "devotion", "hybrid", "mono-black"],
+  "cards": [
+    { "name": "Thoughtseize", "quantity": 4, "section": "main" },
+    { "name": "Brain Maggot", "quantity": 3, "section": "main" },
+    { "name": "Bile Blight", "quantity": 4, "section": "main" },
+    { "name": "Hero's Downfall", "quantity": 4, "section": "main" },
+    { "name": "Read the Bones", "quantity": 4, "section": "main" },
+    { "name": "Ashenmoor Gouger", "quantity": 4, "section": "main" },
+    { "name": "Stillmoon Cavalier", "quantity": 3, "section": "main" },
+    { "name": "Erebos, God of the Dead", "quantity": 2, "section": "main" },
+    { "name": "Gray Merchant of Asphodel", "quantity": 4, "section": "main" },
+    { "name": "Demigod of Revenge", "quantity": 3, "section": "main" },
+    { "name": "Grave Titan", "quantity": 1, "section": "main" },
+    { "name": "Nykthos, Shrine to Nyx", "quantity": 3, "section": "main" },
+    { "name": "Mutavault", "quantity": 3, "section": "main" },
+    { "name": "Swamp", "quantity": 18, "section": "main" },
+    { "name": "Drown in Sorrow", "quantity": 4, "section": "sideboard" },
+    { "name": "Doom Blade", "quantity": 3, "section": "sideboard" },
+    { "name": "Shriekmaw", "quantity": 2, "section": "sideboard" },
+    { "name": "Faerie Macabre", "quantity": 2, "section": "sideboard" },
+    { "name": "Fulminator Mage", "quantity": 2, "section": "sideboard" },
+    { "name": "Whip of Erebos", "quantity": 1, "section": "sideboard" },
+    { "name": "Profane Command", "quantity": 1, "section": "sideboard" }
+  ]
+}

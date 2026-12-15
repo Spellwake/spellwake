@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { bakeRoom, type RoomLight } from "./room-lighting";
+import { sharedWebGLStudio } from "@spellwake/stage-3d";
 
 /**
  * A box's own visible canvas. The page's one WebGL renderer draws the box's
@@ -10,38 +11,54 @@ export type BoxSurface = {
   readonly canvas: HTMLCanvasElement;
   /** Size in CSS pixels; the drawing buffer follows the surface's pixel ratio. */
   setSize: (width: number, height: number) => void;
+  /** Link this box's shaders without blocking the first visible frame. */
+  prepare: (scene: THREE.Scene, camera: THREE.Camera, uploads: readonly THREE.Texture[]) => Promise<void>;
   /** Draw the scene now and show it. The scene's environment is the shared room. */
   render: (scene: THREE.Scene, camera: THREE.Camera) => void;
   dispose: () => void;
 };
 
 type Surface = {
-  width: number;
-  height: number;
   /** Draws the box again after the shared context has been restored. */
   redraw: () => void;
 };
 
 type SharedRenderer = {
   renderer: THREE.WebGLRenderer;
-  environment: THREE.WebGLRenderTarget;
+  environment: THREE.Texture;
   surfaces: Set<Surface>;
-  width: number;
-  height: number;
-  fitted: boolean;
 };
 
 let shared: SharedRenderer | undefined;
+let pendingRoom: Promise<THREE.DataTexture | null> | undefined;
 
-function roomEnvironment(
-  renderer: THREE.WebGLRenderer,
-): THREE.WebGLRenderTarget {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room);
-  room.dispose();
-  pmrem.dispose();
-  return environment;
+/** Prepare lighting once while the shared leather inputs download. */
+export function prepareBoxRoom(): Promise<THREE.DataTexture | null> {
+  pendingRoom ??= loadRoom().catch((error: unknown) => {
+    console.error("Deck lighting worker unavailable.", error);
+    return null;
+  });
+  return pendingRoom;
+}
+
+async function loadRoom(): Promise<THREE.DataTexture | null> {
+  if (typeof OffscreenCanvas === "undefined" || typeof Worker === "undefined") return null;
+  const worker = new Worker(new URL("./room-worker.ts", import.meta.url), { type: "module" });
+  try {
+    const { pixels, width, height, mapping } = await new Promise<RoomLight>((resolve, reject) => {
+      worker.onmessage = ({ data }: MessageEvent<RoomLight>) => resolve(data);
+      worker.onerror = reject;
+      worker.onmessageerror = reject;
+    });
+    const texture = new THREE.DataTexture(pixels, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+    texture.mapping = mapping;
+    texture.minFilter = texture.magFilter = THREE.LinearFilter;
+    texture.colorSpace = THREE.LinearSRGBColorSpace;
+    texture.needsUpdate = true;
+    return texture;
+  } finally {
+    worker.terminate();
+  }
 }
 
 /**
@@ -49,51 +66,26 @@ function roomEnvironment(
  * it spares the next arrival a new context and environment. A failed
  * creation throws to the box and is tried again by the next one.
  */
-function sharedRenderer(): SharedRenderer {
+function sharedRenderer(room: THREE.DataTexture | null): SharedRenderer {
   if (shared) return shared;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  // Surfaces have their own ratios, so this canvas is sized in device pixels.
-  renderer.setPixelRatio(1);
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.9;
-  renderer.shadowMap.enabled = true;
+  const renderer = sharedWebGLStudio.getRenderer();
+  if (!renderer) {
+    throw new Error("Shared WebGL studio renderer unavailable.");
+  }
   renderer.shadowMap.type = THREE.PCFShadowMap;
   const state: SharedRenderer = {
     renderer,
-    environment: roomEnvironment(renderer),
+    environment: room ?? bakeRoom(renderer).texture,
     surfaces: new Set(),
-    width: 0,
-    height: 0,
-    fitted: false,
   };
   // Three.js rebuilds its own state first; the environment's pixels were lost
   // with the context, so it is captured again and every box redrawn.
   renderer.domElement.addEventListener("webglcontextrestored", () => {
-    state.environment = roomEnvironment(renderer);
-    state.width = state.height = 0;
-    state.fitted = false;
+    if (!room) state.environment = bakeRoom(renderer).texture;
     for (const surface of state.surfaces) surface.redraw();
   });
   shared = state;
   return state;
-}
-
-/** The shared canvas is as large as the largest live surface, and no larger. */
-function fit(state: SharedRenderer): void {
-  if (state.fitted) return;
-  let width = 1;
-  let height = 1;
-  for (const surface of state.surfaces) {
-    width = Math.max(width, surface.width);
-    height = Math.max(height, surface.height);
-  }
-  if (width !== state.width || height !== state.height) {
-    state.renderer.setSize(width, height, false);
-    state.width = width;
-    state.height = height;
-  }
-  state.fitted = true;
 }
 
 /**
@@ -101,48 +93,76 @@ function fit(state: SharedRenderer): void {
  *
  * @throws When WebGL or a 2D canvas context is unavailable.
  */
-export function createBoxSurface(
+export async function createBoxSurface(
   pixelRatio: number,
   redraw: () => void,
-): BoxSurface {
-  const state = sharedRenderer();
+  signal?: AbortSignal,
+): Promise<BoxSurface> {
+  const room = await prepareBoxRoom();
+  signal?.throwIfAborted();
+  const state = sharedRenderer(room);
   const canvas = document.createElement("canvas");
   canvas.style.display = "block";
   const context = canvas.getContext("2d");
   if (!context) throw new Error("Canvas drawing is unavailable.");
-  const surface: Surface = { width: 0, height: 0, redraw };
+  const surface: Surface = { redraw };
   state.surfaces.add(surface);
   let disposed = false;
   return {
     canvas,
+    async prepare(scene, camera, uploads) {
+      const { renderer } = state;
+      scene.environment = state.environment;
+      const shadows = renderer.shadowMap.enabled;
+      renderer.shadowMap.enabled = true;
+      let linking;
+      try {
+        linking = renderer.compileAsync(scene, camera);
+      } finally {
+        renderer.shadowMap.enabled = shadows;
+      }
+      await linking;
+      // Keep a cold box's texture transfers out of the first visible draw.
+      let started = performance.now();
+      for (const texture of uploads) {
+        if (disposed || renderer.getContext().isContextLost()) return;
+        renderer.initTexture(texture);
+        if (performance.now() - started > 8) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          started = performance.now();
+        }
+      }
+    },
     setSize(width, height) {
       if (disposed) return;
       canvas.width = Math.floor(width * pixelRatio);
       canvas.height = Math.floor(height * pixelRatio);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      surface.width = canvas.width;
-      surface.height = canvas.height;
-      state.fitted = false;
     },
     render(scene, camera) {
       const { renderer } = state;
       if (disposed || !canvas.width || !canvas.height) return;
       // A lost context draws nothing; the box keeps its last picture until restored.
       if (renderer.getContext().isContextLost()) return;
-      fit(state);
-      scene.environment = state.environment.texture;
-      // The box is drawn in the shared canvas's lower left, its own size.
-      renderer.setViewport(0, 0, canvas.width, canvas.height);
-      renderer.render(scene, camera);
+      const vp = sharedWebGLStudio.prepareViewport(canvas.width, canvas.height);
+      if (!vp) return;
+      scene.environment = state.environment;
+      vp.renderer.toneMappingExposure = 0.9;
+      vp.renderer.shadowMap.enabled = true;
+      try {
+        vp.renderer.render(scene, camera);
+      } finally {
+        vp.renderer.shadowMap.enabled = false;
+      }
       // Copied in the same task, before the drawing buffer can be presented.
       context.clearRect(0, 0, canvas.width, canvas.height);
       context.drawImage(
-        renderer.domElement,
+        vp.renderer.domElement,
         0,
-        state.height - canvas.height,
-        canvas.width,
-        canvas.height,
+        vp.srcY,
+        vp.pixelW,
+        vp.pixelH,
         0,
         0,
         canvas.width,
@@ -153,9 +173,6 @@ export function createBoxSurface(
       if (disposed) return;
       disposed = true;
       state.surfaces.delete(surface);
-      state.fitted = false;
-      // Release a large surface's share of the buffer now, not at the next draw.
-      if (!state.renderer.getContext().isContextLost()) fit(state);
       canvas.remove();
     },
   };

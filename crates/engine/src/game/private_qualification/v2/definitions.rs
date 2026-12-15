@@ -263,6 +263,13 @@ pub(super) fn run(
                 })
             })
             .collect::<Result<_, String>>()?,
+        table_variant: crate::variants::TableVariant::StandardFfa,
+        seat_teams: std::collections::BTreeMap::new(),
+        range_of_influence: None,
+        planechase: None,
+        archenemy: None,
+        emperor: None,
+        kingdoms: None,
     };
     let result = crate::test_support::native_calls::effect_initialize_with_adoption(seed, false);
     let aliases = packet::AliasContext::from_card_aliases(&[])?;

@@ -1,0 +1,38 @@
+{
+  "sourceDeckRef": "crucible:s1:constellation",
+  "name": "Evening in Nyx",
+  "tier": "competitive",
+  "archetypeTags": [
+    "control",
+    "enchantments",
+    "constellation"
+  ],
+  "cards": [
+    {"name": "Birds of Paradise", "quantity": 4, "section": "main"},
+    {"name": "Sylvan Caryatid", "quantity": 4, "section": "main"},
+    {"name": "Nyx-Fleece Ram", "quantity": 3, "section": "main"},
+    {"name": "Courser of Kruphix", "quantity": 4, "section": "main"},
+    {"name": "Eidolon of Blossoms", "quantity": 4, "section": "main"},
+    {"name": "Doomwake Giant", "quantity": 3, "section": "main"},
+    {"name": "Enchanted Evening", "quantity": 2, "section": "main"},
+    {"name": "Idyllic Tutor", "quantity": 3, "section": "main"},
+    {"name": "Banishing Light", "quantity": 3, "section": "main"},
+    {"name": "Thoughtseize", "quantity": 3, "section": "main"},
+    {"name": "Elspeth, Sun's Champion", "quantity": 2, "section": "main"},
+    {"name": "Temple of Plenty", "quantity": 4, "section": "main"},
+    {"name": "Temple of Malady", "quantity": 4, "section": "main"},
+    {"name": "Temple of Silence", "quantity": 3, "section": "main"},
+    {"name": "Reflecting Pool", "quantity": 3, "section": "main"},
+    {"name": "Wooded Bastion", "quantity": 3, "section": "main"},
+    {"name": "Forest", "quantity": 4, "section": "main"},
+    {"name": "Plains", "quantity": 2, "section": "main"},
+    {"name": "Swamp", "quantity": 2, "section": "main"},
+    {"name": "Duress", "quantity": 3, "section": "sideboard"},
+    {"name": "Unravel the Aether", "quantity": 2, "section": "sideboard"},
+    {"name": "Kitchen Finks", "quantity": 3, "section": "sideboard"},
+    {"name": "Day of Judgment", "quantity": 2, "section": "sideboard"},
+    {"name": "Cloudthresher", "quantity": 2, "section": "sideboard"},
+    {"name": "Faerie Macabre", "quantity": 2, "section": "sideboard"},
+    {"name": "Erebos, God of the Dead", "quantity": 1, "section": "sideboard"}
+  ]
+}

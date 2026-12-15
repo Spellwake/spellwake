@@ -3,8 +3,12 @@
   "id": "triggers-and-timing/end-step-delayed-triggers-and-oblivion-ring",
   "title": "End-step delayed trigger timing, Oblivion Ring ETB/LTB stack order, and reflexive triggers",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-12T00:00:00Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

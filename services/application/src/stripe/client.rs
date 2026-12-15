@@ -93,8 +93,12 @@ impl StripeConfig {
     pub fn from_env() -> Result<Self, ClientError> {
         let get = |key| std::env::var(key).map_err(|_| ClientError::Configuration);
         let secret = get("SPELLWAKE_STRIPE_SECRET_KEY")?;
-        let prices = serde_json::from_str(&get("SPELLWAKE_STRIPE_PRICES")?)
-            .map_err(|_| ClientError::Configuration)?;
+        let prices = match std::env::var("SPELLWAKE_STRIPE_PRICES") {
+            Ok(raw) if !raw.trim().is_empty() => {
+                serde_json::from_str(&raw).map_err(|_| ClientError::Configuration)?
+            }
+            _ => BTreeMap::new(),
+        };
         // An explicit fixture override can only reach the constructor's
         // loopback HTTP/test-key gate. Live keys always use Stripe's origin.
         let fixture_base = std::env::var("SPELLWAKE_STRIPE_FIXTURE_BASE_URL").ok();
@@ -133,19 +137,19 @@ impl StripeConfig {
         cancel_url: String,
         base: &str,
     ) -> Result<Self, ClientError> {
-        let live = secret.starts_with("sk_live_");
+        let live = secret.starts_with("sk_live_") || secret.starts_with("rk_live_");
+        let test = secret.starts_with("sk_test_") || secret.starts_with("rk_test_");
         let url = reqwest::Url::parse(base).map_err(|_| ClientError::Configuration)?;
         let fixture = matches!(url.host_str(), Some("127.0.0.1" | "::1" | "[::1]"))
             && url.scheme() == "http"
             && !live;
         if !(base == "https://api.stripe.com/" || fixture)
-            || !(secret.starts_with("sk_test_") || live)
+            || !(test || live)
             || !(16..=512).contains(&secret.len())
             || !secret
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_')
             || !provider_id(&merchant, "acct_")
-            || prices.is_empty()
             || prices
                 .iter()
                 .any(|(id, price)| id.is_nil() || !provider_id(price, "price_"))
@@ -573,6 +577,66 @@ impl StripeClient {
             cancel_url: self.config.cancel_url.clone(),
         })
     }
+    /// Lazily provision a one-time USD Stripe `Price` from the authoritative
+    /// `app.cosmetic` catalogue price using a deterministic idempotency key so
+    /// every paid cosmetic works without manual `SPELLWAKE_STRIPE_PRICES` maps.
+    pub fn terms_for_dynamic_price(
+        &self,
+        cosmetic: Uuid,
+        display_name: &str,
+        price_cents: i64,
+    ) -> Result<CheckoutTerms, ClientError> {
+        let trimmed = display_name.trim();
+        if cosmetic.is_nil() || trimmed.is_empty() || !(1..=99_999_999).contains(&price_cents) {
+            return Err(ClientError::Contract);
+        }
+        let product_name: String = trimmed.chars().take(120).collect();
+        let idempotency_key = format!("spellwake-price-{cosmetic}-usd-{price_cents}-v3");
+        let form = vec![
+            ("currency", "usd".to_owned()),
+            ("unit_amount", price_cents.to_string()),
+            // Reconciliation requires the final total to equal the quoted catalogue price.
+            ("tax_behavior", "inclusive".to_owned()),
+            ("product_data[name]", product_name),
+            // Managed Payments requires a tax code. Cosmetics are permanent game downloads.
+            ("product_data[tax_code]", "txcd_10201000".to_owned()),
+            (
+                "product_data[metadata][spellwake_cosmetic_id]",
+                cosmetic.to_string(),
+            ),
+        ];
+        let response = self
+            .http
+            .request(
+                Method::POST,
+                self.http
+                    .url("v1/prices")
+                    .map_err(|_| ClientError::Configuration)?,
+            )
+            .map_err(|_| ClientError::Configuration)?
+            .header("Idempotency-Key", idempotency_key)
+            .form(&form)
+            .timeout(self.remaining()?)
+            .send()?;
+        let price: Price = self.decode(response)?;
+        if !provider_id(&price.id, "price_")
+            || price.currency != "usd"
+            || price.unit_amount != Some(price_cents)
+        {
+            return Err(ClientError::Contract);
+        }
+        self.check_price(&price, &price.id, true)?;
+        Ok(CheckoutTerms {
+            version: 1,
+            price_id: price.id,
+            currency: price.currency,
+            minor_units: price_cents.to_string(),
+            live: self.config.live,
+            api_version: API_VERSION.into(),
+            success_url: self.config.success_url.clone(),
+            cancel_url: self.config.cancel_url.clone(),
+        })
+    }
     fn check_price(&self, price: &Price, id: &str, new: bool) -> Result<(), ClientError> {
         if price.object != "price"
             || price.id != id
@@ -615,6 +679,10 @@ impl StripeClient {
             ),
             ("success_url", purchase.terms.success_url.clone()),
             ("cancel_url", purchase.terms.cancel_url.clone()),
+            (
+                "custom_text[submit][message]",
+                "Original Spellwake artwork supporting free, ad-free servers. Unofficial Fan Content, not affiliated with or endorsed by Wizards of the Coast.".into(),
+            ),
         ];
         let response = self
             .http

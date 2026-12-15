@@ -127,6 +127,12 @@ fn valid_record(metadata: &MetadataRecord) -> bool {
             .iter()
             .all(|finish| matches!(finish.as_str(), "foil" | "nonfoil" | "etched"))
         && metadata.finishes.iter().collect::<HashSet<_>>().len() == metadata.finishes.len()
+        && metadata.promo_types.iter().all(|tag| valid_text(tag, 64))
+        && metadata.frame_effects.iter().all(|tag| valid_text(tag, 64))
+        && metadata
+            .border_color
+            .as_deref()
+            .is_none_or(|value| valid_text(value, 32))
 }
 
 /// Read exactly the staged bytes while emitting bounded deterministic bodies. On

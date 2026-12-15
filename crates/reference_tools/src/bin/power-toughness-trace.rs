@@ -126,6 +126,9 @@ fn zone_name(zone: ObjectZone) -> &'static str {
         ObjectZone::Stack => "STACK",
         ObjectZone::Exile => "EXILE",
         ObjectZone::Command => "COMMAND",
+        ObjectZone::OutsideTheGame(_) => "OUTSIDE_THE_GAME",
+        ObjectZone::Ante => "ANTE",
+        ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => "ABSOLUTELY_REMOVED",
     }
 }
 

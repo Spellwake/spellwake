@@ -105,6 +105,41 @@ fn accepted_batch_matches_sequential_original_codec_replay_and_preserves_source(
     assert_eq!(restored, final_state);
 }
 #[test]
+fn cast_batch_commit_uses_verified_taps_and_cast_across_rotated_view_handles() {
+    let source = fixture();
+    let mut first = scope(&source, viewer_a());
+    let commands = inputs(&mut first, &source);
+    let batch = first.prepare_cast_batch(&commands).unwrap();
+    let mut state = source.clone();
+    for (index, (intent, step)) in commands.iter().zip(batch.steps()).enumerate() {
+        let mut current = scope(&state, viewer_a());
+        // Reissue the same physical cards and abilities with fresh opaque IDs.
+        inputs(&mut current, &state);
+        let mut rebased = intent.clone();
+        rebased.basis = current.basis().clone();
+        assert!(matches!(
+            current.propose(&rebased),
+            Err(NativeBridgeError::InvalidReference)
+        ));
+        assert_eq!(step.last, index == 2);
+        let (record, candidate) = step.verify(&current, &rebased).unwrap();
+        let restored = restore_input(&state, binding(&state, viewer_a()), record).unwrap();
+        assert!(restored.original() == &rebased);
+        assert_eq!(restored.candidate(), candidate);
+        let foreign = scope(&state, viewer_b());
+        assert!(step.verify(&foreign, &rebased).is_err());
+        let mut changed = rebased.clone();
+        changed.request_id = Uuid::new_v4();
+        assert!(step.verify(&current, &changed).is_err());
+        if index > 0 {
+            assert!(step.verify(&first, intent).is_err());
+        }
+        state = restored.into_parts().3.into_state();
+    }
+    assert_eq!(&state, batch.state());
+}
+
+#[test]
 fn late_cast_failure_drops_all_staged_mana_without_mutating_original() {
     let source = fixture();
     let before = source.clone();

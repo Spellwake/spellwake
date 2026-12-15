@@ -1076,7 +1076,6 @@ pub(super) fn compile(
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
-    use super::avacyn_restored::{activation, add_trigger};
     let (first, rest) = rules.split_once('\n').unwrap_or((&rules, ""));
     if let Some(exile) = first.strip_prefix("As an additional cost to cast this spell, exile ") {
         if exile == "X cards from your graveyard." {
@@ -1105,10 +1104,43 @@ pub(super) fn compile(
         }
         return Some(program);
     }
+    compile_part_1(card, &rules, vocabulary)
+        .or_else(|| compile_part_2(card, &rules, vocabulary))
+        .or_else(|| compile_part_3(card, &rules, vocabulary))
+        .or_else(|| compile_part_4(card, &rules, vocabulary))
+}
+
+#[inline(never)]
+fn finish_innistrad_triggers(
+    card: &InventoryCard,
+    vocabulary: &CreatureTypeVocabulary,
+    printed: &str,
+    triggers: Vec<(
+        spellwake_engine::program::TriggerSpec,
+        BodyTarget,
+        Vec<Instruction>,
+    )>,
+) -> Option<Program> {
+    let mut program = ordinary_creature(card, vocabulary, Profile::Current, Some(printed)).ok()?;
+    for (condition, target, instructions) in triggers {
+        super::avacyn_restored::add_trigger(&mut program, condition, target, instructions);
+    }
+    Some(program)
+}
+
+#[inline(never)]
+fn compile_part_1(
+    card: &InventoryCard,
+    rules: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Option<Program> {
+    let [face] = card.faces.as_slice() else {
+        return None;
+    };
+    use super::avacyn_restored::{activation, add_trigger};
     use BodyTarget::None as NoTarget;
     use Instruction::*;
-    use spellwake_engine::characteristics::{NumericExpression, NumericPair, StaticSubtypeOperand};
-    use spellwake_engine::program::AttackRequirement;
+    use spellwake_engine::characteristics::{NumericExpression, NumericPair};
     let price = || fixed_cost(face.mana_cost.as_deref()?);
     let literal_stats = |p: i64, t: i64| {
         StaticPart::ModifyPT(NumericPair {
@@ -1173,8 +1205,22 @@ pub(super) fn compile(
             instruction,
         ]
     };
+    let _ = (
+        &literal_stats,
+        &human,
+        &aura,
+        &attached,
+        &add_static,
+        &add_colorless,
+        &base,
+        &counter,
+        &damage_two,
+        &mill,
+        &etb,
+        &morbid,
+    );
 
-    let (printed, triggers) = match rules.as_str() {
+    let (printed, triggers) = match rules {
         "Equipped creature can't be blocked by Vampires or Zombies.\nEquipped creature has \"{T}, Sacrifice Blazing Torch: Blazing Torch deals 2 damage to any target.\"\nEquip {1}"
             if face.type_line.as_deref() == Some("Artifact — Equipment") =>
         {
@@ -1307,7 +1353,7 @@ pub(super) fn compile(
                 "Hexproof",
                 vec![(spellwake_engine::program::TriggerSpec::self_attacks(), NoTarget, vec![
                     CreateTokens { creations },
-                    Instruction::ScheduleDelayedStepTrigger { step: Step::EndCombat, own_step_only: false, step_owner: None, skip_current_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) },
+                    Instruction::ScheduleDelayedStepTrigger { step: spellwake_engine::turn::StepTarget::Exact(Step::EndCombat), own_step_only: false, step_owner: None, skip_current_turn: false, expires_end_of_turn: false, body: Box::new(ExecutableBody::new(BodyTarget::None, vec![Instruction::ZoneOp(Box::new(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::CreatedTokens, spellwake_engine::toolbox::ZoneDest::exile())))])) },
                 ])],
             )
         }
@@ -1518,7 +1564,7 @@ pub(super) fn compile(
                 NoTarget,
                 vec![tokens("a 5/5 black Demon creature token with flying", amount(1), false, vocabulary)?],
             );
-            program.activation_restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
+            program.activation_tables.restrictions.insert(ability.id, ActivationRestriction::condition(spellwake_engine::toolbox::ConditionExpr::morbid()));
             program.activated.push(ability);
             return Some(program);
         }
@@ -1651,6 +1697,105 @@ pub(super) fn compile(
                 )],
             )
         }
+        _ => return None,
+    };
+    finish_innistrad_triggers(card, vocabulary, printed, triggers)
+}
+
+#[inline(never)]
+fn compile_part_2(
+    card: &InventoryCard,
+    rules: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Option<Program> {
+    let [face] = card.faces.as_slice() else {
+        return None;
+    };
+    use super::avacyn_restored::{activation, add_trigger};
+    use BodyTarget::None as NoTarget;
+    use Instruction::*;
+    use spellwake_engine::characteristics::{NumericExpression, NumericPair, StaticSubtypeOperand};
+    use spellwake_engine::program::AttackRequirement;
+    let price = || fixed_cost(face.mana_cost.as_deref()?);
+    let literal_stats = |p: i64, t: i64| {
+        StaticPart::ModifyPT(NumericPair {
+            power: NumericExpression::Literal(p.into()),
+            toughness: NumericExpression::Literal(t.into()),
+        })
+    };
+    let human = || vocabulary.resolve_label("Human");
+    let aura = || {
+        (face.type_line.as_deref() == Some("Enchantment — Aura"))
+            .then(|| Some(Program::aura(Some(price()?), EnchantRestriction::Creature)))?
+    };
+    let attached = |subtype, excluded| PermanentSelector {
+        attached_to_source: true,
+        creature_subtype: subtype,
+        forbidden_creature_subtype: excluded,
+        ..Default::default()
+    };
+    let add_static = super::army_grants::add_battlefield_ability;
+    let add_colorless = |program: &mut Program| {
+        program.mana.push(ManaAbility {
+            id: ManaAbilityId(0),
+            output: ManaOutput::Fixed([(ManaType::Colourless, 1.into())].into()),
+        });
+    };
+    let base =
+        |keywords| ordinary_creature(card, vocabulary, Profile::Current, Some(keywords)).ok();
+    let counter = || {
+        crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+            spellwake_engine::effects::CounterKind::PlusOne,
+            amount(1),
+        )
+    };
+    let damage_two = || {
+        crate::keyword_creatures::toolbox_emit::deal_damage(
+            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            amount(2),
+            false,
+        )
+    };
+    let mill = |player, n| {
+        MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::mill(
+            player,
+            amount(n),
+        )))
+    };
+    let etb = spellwake_engine::program::TriggerSpec::enters(ObjectFilter::self_object());
+    let morbid = |instruction| {
+        vec![
+            BranchCondition {
+                condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                    Box::new(ResolutionCondition {
+                        left: spellwake_engine::program::ValueExpr::event(
+                            spellwake_engine::program::EventValueKind::CreaturesDiedThisTurn,
+                        ),
+                        comparison: Comparison::Greater,
+                        right: spellwake_engine::program::ValueExpr::Literal(0.into()),
+                    }),
+                )),
+                destination: 2,
+            },
+            instruction,
+        ]
+    };
+    let _ = (
+        &literal_stats,
+        &human,
+        &aura,
+        &attached,
+        &add_static,
+        &add_colorless,
+        &base,
+        &counter,
+        &damage_two,
+        &mill,
+        &etb,
+        &morbid,
+    );
+
+    let (printed, triggers) = match rules {
         "Enchant creature\nWhenever enchanted creature blocks, you gain 3 life." => {
             let mut program = aura()?;
             add_trigger(
@@ -1820,7 +1965,7 @@ pub(super) fn compile(
             program
                 .enchantment_subtypes
                 .insert(spellwake_engine::program::EnchantmentSubtype::Curse);
-            match rules.as_str() {
+            match rules {
                 "Enchant player\nCreatures enchanted player controls get -1/-1." => {
                     add_static(
                         &mut program,
@@ -2048,6 +2193,104 @@ pub(super) fn compile(
                 ],
             )],
         ),
+        _ => return None,
+    };
+    finish_innistrad_triggers(card, vocabulary, printed, triggers)
+}
+
+#[inline(never)]
+fn compile_part_3(
+    card: &InventoryCard,
+    rules: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Option<Program> {
+    let [face] = card.faces.as_slice() else {
+        return None;
+    };
+    use super::avacyn_restored::{activation, add_trigger};
+    use BodyTarget::None as NoTarget;
+    use Instruction::*;
+    use spellwake_engine::characteristics::{NumericExpression, NumericPair};
+    let price = || fixed_cost(face.mana_cost.as_deref()?);
+    let literal_stats = |p: i64, t: i64| {
+        StaticPart::ModifyPT(NumericPair {
+            power: NumericExpression::Literal(p.into()),
+            toughness: NumericExpression::Literal(t.into()),
+        })
+    };
+    let human = || vocabulary.resolve_label("Human");
+    let aura = || {
+        (face.type_line.as_deref() == Some("Enchantment — Aura"))
+            .then(|| Some(Program::aura(Some(price()?), EnchantRestriction::Creature)))?
+    };
+    let attached = |subtype, excluded| PermanentSelector {
+        attached_to_source: true,
+        creature_subtype: subtype,
+        forbidden_creature_subtype: excluded,
+        ..Default::default()
+    };
+    let add_static = super::army_grants::add_battlefield_ability;
+    let add_colorless = |program: &mut Program| {
+        program.mana.push(ManaAbility {
+            id: ManaAbilityId(0),
+            output: ManaOutput::Fixed([(ManaType::Colourless, 1.into())].into()),
+        });
+    };
+    let base =
+        |keywords| ordinary_creature(card, vocabulary, Profile::Current, Some(keywords)).ok();
+    let counter = || {
+        crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+            spellwake_engine::effects::CounterKind::PlusOne,
+            amount(1),
+        )
+    };
+    let damage_two = || {
+        crate::keyword_creatures::toolbox_emit::deal_damage(
+            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            amount(2),
+            false,
+        )
+    };
+    let mill = |player, n| {
+        MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::mill(
+            player,
+            amount(n),
+        )))
+    };
+    let etb = spellwake_engine::program::TriggerSpec::enters(ObjectFilter::self_object());
+    let morbid = |instruction| {
+        vec![
+            BranchCondition {
+                condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                    Box::new(ResolutionCondition {
+                        left: spellwake_engine::program::ValueExpr::event(
+                            spellwake_engine::program::EventValueKind::CreaturesDiedThisTurn,
+                        ),
+                        comparison: Comparison::Greater,
+                        right: spellwake_engine::program::ValueExpr::Literal(0.into()),
+                    }),
+                )),
+                destination: 2,
+            },
+            instruction,
+        ]
+    };
+    let _ = (
+        &literal_stats,
+        &human,
+        &aura,
+        &attached,
+        &add_static,
+        &add_colorless,
+        &base,
+        &counter,
+        &damage_two,
+        &mill,
+        &etb,
+        &morbid,
+    );
+
+    let (printed, triggers) = match rules {
         "Flying\nAt the beginning of your upkeep, return target Spirit card from your graveyard to your hand." => (
             "Flying",
             vec![(
@@ -2278,7 +2521,7 @@ pub(super) fn compile(
             let mut program = base("Intimidate")?;
             let werewolf = vocabulary.resolve_label("Werewolf")?;
             let wolf = vocabulary.resolve_label("Wolf")?;
-            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { subtype: werewolf, except: human()? } });
+            program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::Restriction { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticRestriction::PreventControlledTransform { selector: Box::new(spellwake_engine::characteristics::PermanentSelector { controller: spellwake_engine::characteristics::ControllerSelector::SourceController, creature_subtype: Some(werewolf), forbidden_creature_subtype: Some(human()?), ..spellwake_engine::characteristics::PermanentSelector::default() }), face_up_only: false, during_controller_turn_only: false } });
             for (kind, excluded) in [(werewolf, None), (wolf, Some(werewolf))] {
                 add_static(
                     &mut program,
@@ -2522,6 +2765,105 @@ pub(super) fn compile(
             )?;
             return Some(program);
         }
+        _ => return None,
+    };
+    finish_innistrad_triggers(card, vocabulary, printed, triggers)
+}
+
+#[inline(never)]
+fn compile_part_4(
+    card: &InventoryCard,
+    rules: &str,
+    vocabulary: &CreatureTypeVocabulary,
+) -> Option<Program> {
+    let [face] = card.faces.as_slice() else {
+        return None;
+    };
+    use super::avacyn_restored::{activation, add_trigger};
+    use BodyTarget::None as NoTarget;
+    use Instruction::*;
+    use spellwake_engine::characteristics::{NumericExpression, NumericPair, StaticSubtypeOperand};
+    use spellwake_engine::program::AttackRequirement;
+    let price = || fixed_cost(face.mana_cost.as_deref()?);
+    let literal_stats = |p: i64, t: i64| {
+        StaticPart::ModifyPT(NumericPair {
+            power: NumericExpression::Literal(p.into()),
+            toughness: NumericExpression::Literal(t.into()),
+        })
+    };
+    let human = || vocabulary.resolve_label("Human");
+    let aura = || {
+        (face.type_line.as_deref() == Some("Enchantment — Aura"))
+            .then(|| Some(Program::aura(Some(price()?), EnchantRestriction::Creature)))?
+    };
+    let attached = |subtype, excluded| PermanentSelector {
+        attached_to_source: true,
+        creature_subtype: subtype,
+        forbidden_creature_subtype: excluded,
+        ..Default::default()
+    };
+    let add_static = super::army_grants::add_battlefield_ability;
+    let add_colorless = |program: &mut Program| {
+        program.mana.push(ManaAbility {
+            id: ManaAbilityId(0),
+            output: ManaOutput::Fixed([(ManaType::Colourless, 1.into())].into()),
+        });
+    };
+    let base =
+        |keywords| ordinary_creature(card, vocabulary, Profile::Current, Some(keywords)).ok();
+    let counter = || {
+        crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+            spellwake_engine::effects::CounterKind::PlusOne,
+            amount(1),
+        )
+    };
+    let damage_two = || {
+        crate::keyword_creatures::toolbox_emit::deal_damage(
+            spellwake_engine::toolbox::DamageTargetQuery::Targets,
+            amount(2),
+            false,
+        )
+    };
+    let mill = |player, n| {
+        MutatePlayer(Box::new(spellwake_engine::toolbox::MutatePlayerSpec::mill(
+            player,
+            amount(n),
+        )))
+    };
+    let etb = spellwake_engine::program::TriggerSpec::enters(ObjectFilter::self_object());
+    let morbid = |instruction| {
+        vec![
+            BranchCondition {
+                condition: Box::new(spellwake_engine::toolbox::ConditionExpr::Resolution(
+                    Box::new(ResolutionCondition {
+                        left: spellwake_engine::program::ValueExpr::event(
+                            spellwake_engine::program::EventValueKind::CreaturesDiedThisTurn,
+                        ),
+                        comparison: Comparison::Greater,
+                        right: spellwake_engine::program::ValueExpr::Literal(0.into()),
+                    }),
+                )),
+                destination: 2,
+            },
+            instruction,
+        ]
+    };
+    let _ = (
+        &literal_stats,
+        &human,
+        &aura,
+        &attached,
+        &add_static,
+        &add_colorless,
+        &base,
+        &counter,
+        &damage_two,
+        &mill,
+        &etb,
+        &morbid,
+    );
+
+    let (printed, triggers) = match rules {
         "Enchant creature\nEnchanted creature gets +X/+X, where X is the number of creature cards in your graveyard." =>
         {
             let mut program = aura()?;
@@ -2571,9 +2913,11 @@ pub(super) fn compile(
                 &mut program,
                 PermanentSelector {
                     controller: ControllerSelector::SourceItself,
-                    source_condition: Some(spellwake_engine::toolbox::ConditionExpr::source_has_keyword(
-                        KeywordAbility::Defender,
-                    )),
+                    source_condition: Some(
+                        spellwake_engine::toolbox::ConditionExpr::source_has_keyword(
+                            KeywordAbility::Defender,
+                        ),
+                    ),
                     ..Default::default()
                 },
                 StaticParts(vec![StaticPart::Abilities(AbilityChange::grant_keywords(
@@ -2602,13 +2946,19 @@ pub(super) fn compile(
         {
             let mut program = Program::enchantment(Some(price()?));
             let (target, effect) = if rules.ends_with("draw a card.") {
-                (NoTarget, crate::keyword_creatures::toolbox_emit::draw_controller(amount(1)))
+                (
+                    NoTarget,
+                    crate::keyword_creatures::toolbox_emit::draw_controller(amount(1)),
+                )
             } else {
                 (BodyTarget::SINGLE_ANY_TARGET, damage_two())
             };
             add_trigger(
                 &mut program,
-                spellwake_engine::program::TriggerSpec::spell_cast(PlayerRelation::Controller, spellwake_engine::program::SpellFilter::any().from_graveyard()),
+                spellwake_engine::program::TriggerSpec::spell_cast(
+                    PlayerRelation::Controller,
+                    spellwake_engine::program::SpellFilter::any().from_graveyard(),
+                ),
                 target,
                 vec![effect],
             );
@@ -2617,23 +2967,23 @@ pub(super) fn compile(
         "Morbid — When this creature enters, if a creature died this turn, you gain 5 life." => (
             "",
             vec![(
-                spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                spellwake_engine::program::TriggerSpec::self_enters()
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                 NoTarget,
-                morbid(
-                    crate::keyword_creatures::toolbox_emit::gain_life(
-                        spellwake_engine::toolbox::PlayerSelector::Resolving(
-                            ResolvingPlayer::Controller,
-                        ),
-                        amount(5),
+                morbid(crate::keyword_creatures::toolbox_emit::gain_life(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        ResolvingPlayer::Controller,
                     ),
-                ),
+                    amount(5),
+                )),
             )],
         ),
         "Morbid — When this creature enters, if a creature died this turn, target creature gets -4/-4 until end of turn." => {
             (
                 "",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                    spellwake_engine::program::TriggerSpec::self_enters()
+                        .only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     BodyTarget::SINGLE_CREATURE,
                     morbid(modify(vec![ResolvedPartSpec::ModifyPT(stats(-4, -4))])),
                 )],
@@ -2643,7 +2993,8 @@ pub(super) fn compile(
             (
                 "",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                    spellwake_engine::program::TriggerSpec::self_enters()
+                        .only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     NoTarget,
                     morbid(tokens(
                         "a 2/2 black Zombie creature token",
@@ -2658,12 +3009,15 @@ pub(super) fn compile(
             (
                 "",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::self_enters().only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                    spellwake_engine::program::TriggerSpec::self_enters()
+                        .only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
                     BodyTarget::SINGLE_CREATURE,
-                    morbid(crate::keyword_creatures::toolbox_emit::put_counters_on_target(
-                        spellwake_engine::effects::CounterKind::PlusOne,
-                        amount(2),
-                    )),
+                    morbid(
+                        crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                            spellwake_engine::effects::CounterKind::PlusOne,
+                            amount(2),
+                        ),
+                    ),
                 )],
             )
         }
@@ -2671,11 +3025,25 @@ pub(super) fn compile(
             (
                 "Flying",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::step_began(Step::End, spellwake_engine::program::PlayerRelation::AnyParticipant).only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
-                    BodyTarget::filtered_permanent(ObjectFilter::creature().without_subtype(
-                        vocabulary.resolve_label("Demon")?,
+                    spellwake_engine::program::TriggerSpec::step_began(
+                        Step::End,
+                        spellwake_engine::program::PlayerRelation::AnyParticipant,
+                    )
+                    .only_if(spellwake_engine::toolbox::ConditionExpr::morbid()),
+                    BodyTarget::filtered_permanent(
+                        ObjectFilter::creature()
+                            .without_subtype(vocabulary.resolve_label("Demon")?),
+                    ),
+                    morbid(crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
                     )),
-                    morbid(crate::keyword_creatures::toolbox_emit::zone_op(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy { allow_regenerate: true } }))),
                 )],
             )
         }
@@ -2693,7 +3061,16 @@ pub(super) fn compile(
                         chooser: ResolvingPlayer::Controller,
                         instructions: 1,
                     },
-                    crate::keyword_creatures::toolbox_emit::zone_op(spellwake_engine::toolbox::ZoneOpSpec::move_all(spellwake_engine::toolbox::ObjectQuery::Targets, spellwake_engine::toolbox::ZoneDest::Graveyard { semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy { allow_regenerate: true } })),
+                    crate::keyword_creatures::toolbox_emit::zone_op(
+                        spellwake_engine::toolbox::ZoneOpSpec::move_all(
+                            spellwake_engine::toolbox::ObjectQuery::Targets,
+                            spellwake_engine::toolbox::ZoneDest::Graveyard {
+                                semantics: spellwake_engine::toolbox::GraveyardSemantics::Destroy {
+                                    allow_regenerate: true,
+                                },
+                            },
+                        ),
+                    ),
                 ],
             )],
         ),
@@ -2711,9 +3088,18 @@ pub(super) fn compile(
             (
                 "Indestructible",
                 vec![
-                    (spellwake_engine::program::TriggerSpec::self_attacks(), NoTarget, vec![counter()]),
                     (
-                        spellwake_engine::program::TriggerSpec::new(spellwake_engine::program::TriggerEvent::Dies { subject: spellwake_engine::program::ObjectFilter::creature(), mode: spellwake_engine::program::DiesTriggerMode::DamagedBySource }),
+                        spellwake_engine::program::TriggerSpec::self_attacks(),
+                        NoTarget,
+                        vec![counter()],
+                    ),
+                    (
+                        spellwake_engine::program::TriggerSpec::new(
+                            spellwake_engine::program::TriggerEvent::Dies {
+                                subject: spellwake_engine::program::ObjectFilter::creature(),
+                                mode: spellwake_engine::program::DiesTriggerMode::DamagedBySource,
+                            },
+                        ),
                         NoTarget,
                         vec![counter()],
                     ),
@@ -2722,19 +3108,19 @@ pub(super) fn compile(
         }
         "Enchant creature\nWhen this Aura enters, tap enchanted creature.\nEnchanted creature doesn't untap during its controller's untap step." =>
         {
-            use spellwake_engine::characteristics::{StaticAbilityId};
+            use spellwake_engine::characteristics::StaticAbilityId;
             let mut program = aura()?;
             program.continuous = Some(spellwake_engine::characteristics::StaticContinuousAbility::UntapRule { id: StaticAbilityId(0), rule: spellwake_engine::characteristics::StaticUntapRule::EnchantedCreatureSkipsUntap });
             add_trigger(
                 &mut program,
                 etb,
                 NoTarget,
-                vec![
-                    crate::keyword_creatures::toolbox_emit::mutate_all(
-                        spellwake_engine::toolbox::ObjectQuery::AttachedHost,
-                        spellwake_engine::toolbox::ObjectMutation::TapState(spellwake_engine::toolbox::TapStateOp::Set(true)),
+                vec![crate::keyword_creatures::toolbox_emit::mutate_all(
+                    spellwake_engine::toolbox::ObjectQuery::AttachedHost,
+                    spellwake_engine::toolbox::ObjectMutation::TapState(
+                        spellwake_engine::toolbox::TapStateOp::Set(true),
                     ),
-                ],
+                )],
             );
             return Some(program);
         }
@@ -2743,7 +3129,9 @@ pub(super) fn compile(
                 "",
                 vec![(
                     etb,
-                    BodyTarget::filtered_permanent(ObjectFilter::creature().with_keyword(KeywordAbility::Flying)),
+                    BodyTarget::filtered_permanent(
+                        ObjectFilter::creature().with_keyword(KeywordAbility::Flying),
+                    ),
                     vec![
                         OptionalSequence {
                             chooser: ResolvingPlayer::Controller,
@@ -2855,7 +3243,8 @@ pub(super) fn compile(
                 ],
             );
             program
-                .activation_restrictions
+                .activation_tables
+                .restrictions
                 .insert(ability.id, ActivationRestriction::once_each_turn());
             program.activated.push(ability);
             return Some(program);
@@ -2878,7 +3267,12 @@ pub(super) fn compile(
                 vec![(
                     spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(),
                     NoTarget,
-                    vec![crate::keyword_creatures::toolbox_emit::put_counters_on_source(spellwake_engine::effects::CounterKind::PlusOne, amount(2))],
+                    vec![
+                        crate::keyword_creatures::toolbox_emit::put_counters_on_source(
+                            spellwake_engine::effects::CounterKind::PlusOne,
+                            amount(2),
+                        ),
+                    ],
                 )],
             )
         }
@@ -2930,17 +3324,23 @@ pub(super) fn compile(
         }
         "When this creature dies, put a +1/+1 counter on target creature you control. If that creature is a Human, put two +1/+1 counters on it instead." =>
         {
-            let counters = |n: i64| crate::keyword_creatures::toolbox_emit::put_counters_on_target(
-                spellwake_engine::effects::CounterKind::PlusOne,
-                amount(n),
-            );
+            let counters = |n: i64| {
+                crate::keyword_creatures::toolbox_emit::put_counters_on_target(
+                    spellwake_engine::effects::CounterKind::PlusOne,
+                    amount(n),
+                )
+            };
             (
                 "",
                 vec![(
                     spellwake_engine::program::TriggerSpec::dies(ObjectFilter::self_object()),
                     BodyTarget::filtered_permanent(ObjectFilter::creature().controlled()),
                     choose_effect(
-                        spellwake_engine::program::ValueExpr::object_matches(spellwake_engine::program::MatchObjectRef::TargetObject, spellwake_engine::program::ObjectFilter::creature().with_subtype(human()?)),
+                        spellwake_engine::program::ValueExpr::object_matches(
+                            spellwake_engine::program::MatchObjectRef::TargetObject,
+                            spellwake_engine::program::ObjectFilter::creature()
+                                .with_subtype(human()?),
+                        ),
                         Comparison::Equal,
                         1,
                         counters(2),
@@ -2951,18 +3351,30 @@ pub(super) fn compile(
         }
         "Whenever this creature deals combat damage to a player, put a +1/+1 counter on it." => (
             "",
-            vec![(spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(), NoTarget, vec![counter()])],
+            vec![(
+                spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(),
+                NoTarget,
+                vec![counter()],
+            )],
         ),
         "Haste\nWhenever this creature deals combat damage to a player, put a +1/+1 counter on it." => {
             (
                 "Haste",
-                vec![(spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(), NoTarget, vec![counter()])],
+                vec![(
+                    spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(),
+                    NoTarget,
+                    vec![counter()],
+                )],
             )
         }
         "Double strike\nWhenever this creature deals combat damage to a player, put a +1/+1 counter on it." => {
             (
                 "Double strike",
-                vec![(spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(), NoTarget, vec![counter()])],
+                vec![(
+                    spellwake_engine::program::TriggerSpec::self_deals_combat_damage_to_player(),
+                    NoTarget,
+                    vec![counter()],
+                )],
             )
         }
         "When this creature dies, it deals 3 damage to any target." => (
@@ -2970,20 +3382,21 @@ pub(super) fn compile(
             vec![(
                 spellwake_engine::program::TriggerSpec::dies(ObjectFilter::self_object()),
                 BodyTarget::SINGLE_ANY_TARGET,
-                vec![
-                    crate::keyword_creatures::toolbox_emit::deal_damage(
-                        spellwake_engine::toolbox::DamageTargetQuery::Targets,
-                        amount(3),
-                        false,
-                    ),
-                ],
+                vec![crate::keyword_creatures::toolbox_emit::deal_damage(
+                    spellwake_engine::toolbox::DamageTargetQuery::Targets,
+                    amount(3),
+                    false,
+                )],
             )],
         ),
         "Flying\nAt the beginning of your upkeep, target player draws a card and loses 1 life." => {
             (
                 "Flying",
                 vec![(
-                    spellwake_engine::program::TriggerSpec::step_began(Step::Upkeep, PlayerRelation::Controller),
+                    spellwake_engine::program::TriggerSpec::step_began(
+                        Step::Upkeep,
+                        PlayerRelation::Controller,
+                    ),
                     BodyTarget::SINGLE_PLAYER,
                     vec![
                         crate::keyword_creatures::toolbox_emit::draw_target_player(amount(1)),
@@ -3007,13 +3420,15 @@ pub(super) fn compile(
         ),
         "Haste\nWhen this creature enters, up to two target creatures can't block this turn." => {
             let mut program = base("Haste")?;
-            program.triggered.push(spellwake_engine::program::TriggeredAbility {
-                id: spellwake_engine::program::TriggeredAbilityId(0),
-                condition: etb,
-                grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
-                body: ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![cannot_block()])
-                    .with_permanent_target_bounds(0, 2),
-            });
+            program
+                .triggered
+                .push(spellwake_engine::program::TriggeredAbility {
+                    id: spellwake_engine::program::TriggeredAbilityId(0),
+                    condition: etb,
+                    grouping: spellwake_engine::program::TriggerGrouping::EachOccurrence,
+                    body: ExecutableBody::new(BodyTarget::SINGLE_CREATURE, vec![cannot_block()])
+                        .with_permanent_target_bounds(0, 2),
+                });
             return Some(program);
         }
         "This creature can't block.\nYou may cast this card from your graveyard as long as you control a Zombie." =>
@@ -3038,11 +3453,7 @@ pub(super) fn compile(
         }
         _ => return None,
     };
-    let mut program = base(printed)?;
-    for (condition, target, instructions) in triggers {
-        super::avacyn_restored::add_trigger(&mut program, condition, target, instructions);
-    }
-    Some(program)
+    finish_innistrad_triggers(card, vocabulary, printed, triggers)
 }
 
 pub(super) fn compile_name_restriction(

@@ -1,12 +1,66 @@
 import { describe, expect, test } from "bun:test";
+import { queueTiming } from "../data/ranked-queue-timing";
 import {
   activeEntry,
+  elapsedTime,
   enqueueFailure,
   enqueueRequest,
   queueChoices,
   queueEntries,
+  queueSeatCounts,
   searchTerms,
+  waitLabel,
 } from "./find-match";
+
+describe("ranked queue timing", () => {
+  test("elapsed time stays in minutes and seconds across rollovers", () => {
+    expect([0, 9, 59, 60, 599, 600, 6000].map(elapsedTime)).toEqual([
+      "0:00",
+      "0:09",
+      "0:59",
+      "1:00",
+      "9:59",
+      "10:00",
+      "100:00",
+    ]);
+  });
+
+  test("shows the same total range until it expires, never a countdown", () => {
+    const range = { lowSeconds: 30, highSeconds: 45 };
+    expect(waitLabel(range, 0)).toBe("Estimated wait · 30–45 seconds");
+    expect(waitLabel(range, 38)).toBe(waitLabel(range, 0));
+    expect(waitLabel(range, 45)).toBeNull();
+    expect(waitLabel(range, 90)).toBeNull();
+    expect(waitLabel(null, 0)).toBeNull();
+    expect(waitLabel(undefined, 0)).toBeNull();
+    expect(waitLabel({ lowSeconds: 0, highSeconds: 5 }, 1)).toBe(
+      "Estimated wait · Up to 5 seconds",
+    );
+    expect(waitLabel({ lowSeconds: 10, highSeconds: 10 }, 1)).toBe(
+      "Estimated wait · About 10 seconds",
+    );
+  });
+
+  test("accepts timing without an estimate and rejects invalid samples", () => {
+    const timing = {
+      elapsedSeconds: 37,
+      estimate: null,
+      structure: "bo1" as const,
+      seats: 4,
+    };
+    expect(queueTiming.parse(timing)).toEqual(timing);
+    for (const estimate of [
+      { lowSeconds: -1, highSeconds: 5 },
+      { lowSeconds: 10, highSeconds: 5 },
+      { lowSeconds: 10, highSeconds: 301 },
+      { lowSeconds: 1, highSeconds: "20" },
+    ]) {
+      expect(queueTiming.safeParse({ ...timing, estimate }).success).toBe(
+        false,
+      );
+    }
+  });
+});
 
 const id = (n: number) =>
   `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
@@ -49,6 +103,26 @@ const configurations = new Map([
 ]);
 
 describe("the tables a format can be queued for", () => {
+  test("a live policy change overrides previously cached ranked descriptors", () => {
+    const cached = new Map([
+      [DUEL, [configuration(0, "modern-ranked-bo1", MODERN, "2", "bo1")]],
+      [
+        PRIVATE_ONLY,
+        [configuration(0, "modern-ranked-bo3", MODERN, "2", "bo3")],
+      ],
+    ]);
+    for (const enabled of [false, true, false]) {
+      const current = [profile(DUEL, true), profile(PRIVATE_ONLY, enabled)];
+      const choices = queueChoices(current, cached, MODERN, "collection");
+      expect(choices.single).toHaveLength(1);
+      expect(choices.three).toHaveLength(enabled ? 1 : 0);
+      expect(queueSeatCounts(current, cached, MODERN, "collection")).toEqual({
+        single: 2,
+        three: enabled ? 2 : null,
+      });
+    }
+  });
+
   test("are its configurations on matchmaking profiles, by match length", () => {
     expect(queueChoices(profiles, configurations, MODERN)).toEqual({
       single: [{ profileId: DUEL, configurationKey: "modern-bo1" }],
@@ -64,6 +138,76 @@ describe("the tables a format can be queued for", () => {
     expect(queueChoices(profiles, configurations, id(9))).toEqual({
       single: [],
       three: [],
+    });
+  });
+
+  test("excludes Collection-only Ranked queues in Open Play mode", () => {
+    const duelFmt = id(7);
+    const rankedConfigs = new Map([
+      [
+        DUEL,
+        [
+          configuration(0, "duel-ranked-bo1", duelFmt, "2", "bo1"),
+          configuration(1, "duel-ranked-bo3", duelFmt, "2", "bo3"),
+        ],
+      ],
+    ]);
+    expect(
+      queueChoices(profiles, rankedConfigs, duelFmt, "collection"),
+    ).toEqual({
+      single: [{ profileId: DUEL, configurationKey: "duel-ranked-bo1" }],
+      three: [{ profileId: DUEL, configurationKey: "duel-ranked-bo3" }],
+    });
+    expect(queueChoices(profiles, rankedConfigs, duelFmt, "open")).toEqual({
+      single: [],
+      three: [],
+    });
+  });
+
+  test("reports uniform seat counts per match length, respecting mode scoping", () => {
+    expect(queueSeatCounts(profiles, configurations, MODERN)).toEqual({
+      single: 2,
+      three: 2,
+    });
+    expect(queueSeatCounts(profiles, configurations, COMMANDER)).toEqual({
+      single: 4,
+      three: null,
+    });
+    const cedhConfigs = new Map([
+      [
+        FREE_FOR_ALL,
+        [configuration(0, "commander-ranked-bo1", COMMANDER, "4", "bo1")],
+      ],
+    ]);
+    expect(
+      queueSeatCounts(profiles, cedhConfigs, COMMANDER, "collection"),
+    ).toEqual({ single: 4, three: null });
+    expect(queueSeatCounts(profiles, cedhConfigs, COMMANDER, "open")).toEqual({
+      single: null,
+      three: null,
+    });
+    const mixedConfigs = new Map([
+      [DUEL, [configuration(0, "modern-2", MODERN, "2", "bo1")]],
+      [FREE_FOR_ALL, [configuration(0, "modern-4", MODERN, "4", "bo1")]],
+    ]);
+    expect(queueSeatCounts(profiles, mixedConfigs, MODERN)).toEqual({
+      single: null,
+      three: null,
+    });
+    const nonMatchmakingDifferentSeats = new Map([
+      [DUEL, [configuration(0, "modern-bo1", MODERN, "2", "bo1")]],
+      [PRIVATE_ONLY, [configuration(0, "modern-6p", MODERN, "6", "bo1")]],
+    ]);
+    expect(
+      queueSeatCounts(profiles, nonMatchmakingDifferentSeats, MODERN),
+    ).toEqual({ single: 2, three: null });
+    const invalidSeatConfigs = new Map([
+      [DUEL, [configuration(0, "modern-invalid", MODERN, "1", "bo1")]],
+      [FREE_FOR_ALL, [configuration(0, "modern-nan", MODERN, "abc", "bo3")]],
+    ]);
+    expect(queueSeatCounts(profiles, invalidSeatConfigs, MODERN)).toEqual({
+      single: null,
+      three: null,
     });
   });
 });
@@ -128,6 +272,24 @@ describe("the request that queues a deck", () => {
         choices,
       }),
     ).toBeNull();
+    expect(
+      enqueueRequest({
+        requestId: id(50),
+        mode: "open",
+        ranked: true,
+        deckRevisionId: id(60),
+        choices: [{ profileId: DUEL, configurationKey: "modern-ranked-bo1" }],
+      }),
+    ).toBeNull();
+    expect(
+      enqueueRequest({
+        requestId: id(50),
+        mode: "collection",
+        ranked: false,
+        deckRevisionId: id(60),
+        choices: [{ profileId: DUEL, configurationKey: "modern-ranked-bo1" }],
+      }),
+    ).toBeNull();
   });
 });
 
@@ -180,6 +342,12 @@ describe("the dialog's words", () => {
       "Modern · Best of three · Ranked",
     );
     expect(searchTerms("Modern", "single", false)).toBe("Modern · Single game");
+    expect(searchTerms("Modern", "single", true, 2)).toBe(
+      "Modern · Single game · Ranked",
+    );
+    expect(searchTerms("Commander", "single", true, 4)).toBe(
+      "Commander · 4-player · Single game · Ranked",
+    );
   });
 
   test("say why a search could not start", () => {

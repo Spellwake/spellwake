@@ -86,6 +86,7 @@ fn check_triggered(
         BodyContext::TriggerBound {
             condition: &crate::program::TriggerSpec::self_cast(),
             grouping,
+            bound_player: false,
         },
     )
 }

@@ -5,6 +5,14 @@
  * date. Bets are whole coins on Yes or No; one accepted bet per prediction.
  */
 
+import {
+  cardMatchesFacets,
+  type CardColor,
+  type CardQuery,
+  type Rarity,
+} from "../collection/card-sources";
+import type { BookSummary } from "./prediction-book-quote";
+
 export type Side = "yes" | "no";
 export type Condition = "reached_by" | "at_deadline";
 export type Outcome = "yes" | "no" | "void";
@@ -14,8 +22,18 @@ export interface PrintingLabel {
   printingId: string;
   name: string;
   setCode: string | null;
+  setName?: string | null;
+  collectorNumber?: string | null;
   finish: string;
+  promoTypes?: readonly string[] | null;
   faceUrl: string | null;
+  rarity?: Rarity | null;
+  type?: string | null;
+  manaValue?: number | null;
+  colors?: readonly CardColor[] | null;
+  identity?: readonly CardColor[] | null;
+  legality?: Readonly<Record<string, string>> | null;
+  isUniversesBeyond?: boolean;
 }
 
 /**
@@ -33,6 +51,10 @@ export interface Prediction {
   id: string;
   card: PrintingLabel;
   targetUsd: string;
+  /** Current / reference USD market price when known. */
+  currentUsd?: string | null;
+  /** Live or cached orderbook odds & depth summary when available. */
+  bookSummary?: BookSummary | null;
   condition: Condition;
   /** The end date, a UTC calendar date (YYYY-MM-DD). */
   deadline: string;
@@ -123,9 +145,17 @@ export function questionOf(prediction: {
     : `Will ${prediction.card.name} be at least ${price} on ${day}?`;
 }
 
-/** "M11 · Nonfoil". */
-export const printingLine = (card: PrintingLabel): string =>
-  [card.setCode, card.finish].filter(Boolean).join(" · ");
+/** "DMU #369 · Borderless · Textured Foil" or "M11 · Nonfoil". */
+export const printingLine = (card: PrintingLabel): string => {
+  const setPart = card.setCode
+    ? card.collectorNumber
+      ? `${card.setCode} #${card.collectorNumber}`
+      : card.setCode
+    : card.collectorNumber
+      ? `#${card.collectorNumber}`
+      : null;
+  return [setPart, card.finish].filter(Boolean).join(" · ");
+};
 
 /** Coins a resolved bet returned: the fixed win, nothing, or its cost back on a void. */
 export function returnedOf(
@@ -161,6 +191,30 @@ export function questionStatus(
       : "Void";
 }
 
+/** The set key the set filter uses for predictions: code when known, else set name. */
+export const predictionSetKey = (card: PrintingLabel): string =>
+  card.setCode ?? card.setName ?? "";
+
+/** Unique sets present across predictions, sorted by display name. */
+export function predictionSets(
+  predictions: readonly Prediction[],
+): { key: string; name: string; code: string | null }[] {
+  const sets = new Map<
+    string,
+    { key: string; name: string; code: string | null }
+  >();
+  for (const { card } of predictions) {
+    const key = predictionSetKey(card);
+    if (!key) continue;
+    sets.set(key, {
+      key,
+      name: card.setName ?? card.setCode ?? key,
+      code: card.setCode,
+    });
+  }
+  return [...sets.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Search by card name, set code or the question itself. */
 export function matchPredictions(
   predictions: readonly Prediction[],
@@ -172,12 +226,43 @@ export function matchPredictions(
     [
       prediction.card.name,
       prediction.card.setCode ?? "",
+      prediction.card.setName ?? "",
       questionOf(prediction),
     ]
       .join(" ")
       .toLowerCase()
       .includes(needle),
   );
+}
+
+/** Apply search plus shared card facets (format, set, color, type, rarity, mana value, finish, UB). */
+export function filterPredictions(
+  predictions: readonly Prediction[],
+  query: Omit<CardQuery, "sort">,
+): Prediction[] {
+  const searched = matchPredictions(predictions, query.search);
+  return searched.filter((prediction) => {
+    const { card } = prediction;
+    if (
+      query.sets.length > 0 &&
+      !query.sets.includes(predictionSetKey(card))
+    ) {
+      return false;
+    }
+    return cardMatchesFacets(
+      {
+        type: card.type ?? null,
+        manaValue: card.manaValue ?? null,
+        colors: card.colors ?? null,
+        identity: card.identity ?? null,
+        legality: card.legality ?? null,
+        rarity: card.rarity ?? null,
+        finish: card.finish,
+        isUniversesBeyond: card.isUniversesBeyond ?? false,
+      },
+      query,
+    );
+  });
 }
 
 /** A bet is a positive whole number of coins the wallet can cover. */
@@ -213,11 +298,20 @@ export interface Schedule {
   latest: string;
 }
 export const BETTING_DAYS = 7;
+/** Mandatory 24-hour anti-front-running cutoff between trading close and price observation start. */
+export const OBSERVATION_CUTOFF_MS = 86_400_000;
 export function scheduleFrom(now: Date): Schedule {
   const closes = new Date(
     Math.floor(now.getTime() / 1000) * 1000 + BETTING_DAYS * 86_400_000,
   );
-  const earliest = addDays(utcDay(closes), 1);
+  const obsStart = new Date(closes.getTime() + OBSERVATION_CUTOFF_MS);
+  const obsDay = utcDay(obsStart);
+  // Daily price evidence slots run at 12:00-13:00 UTC; if observation starts
+  // strictly after 12:00:00Z, the first complete daily slot is the next UTC day.
+  const earliest =
+    obsStart.getTime() > Date.parse(`${obsDay}T12:00:00Z`)
+      ? addDays(obsDay, 1)
+      : obsDay;
   return {
     closesAt: closes.toISOString().replace(".000Z", "Z"),
     earliest,
@@ -236,7 +330,9 @@ export function dateProblem(ymd: string | null, schedule: Schedule) {
 export function publicationTimes(ymd: string, schedule: Schedule) {
   return {
     tradingClosesAt: schedule.closesAt,
-    observationStartsAt: new Date(Date.parse(schedule.closesAt) + 1000)
+    observationStartsAt: new Date(
+      Date.parse(schedule.closesAt) + OBSERVATION_CUTOFF_MS,
+    )
       .toISOString()
       .replace(".000Z", "Z"),
     deadline: `${ymd}T23:59:59Z`,
@@ -246,7 +342,13 @@ export function publicationTimes(ymd: string, schedule: Schedule) {
 /** What one side's fresh terms say for the entered amount. */
 export type SideQuote =
   | { kind: "checking" }
-  | { kind: "ready"; win: number; revision: string }
+  | {
+      kind: "ready";
+      win: number;
+      revision: string;
+      limitCostCoins?: number;
+      matchedContracts?: number;
+    }
   | { kind: "expired" }
   | { kind: "failed" }
   | { kind: "unavailable" }
@@ -254,6 +356,8 @@ export type SideQuote =
 export interface Quote {
   predictionId: string;
   amount: number;
+  limitCostCoins?: number | null;
+  book?: BookSummary | null;
   yes: SideQuote;
   no: SideQuote;
 }
@@ -279,7 +383,7 @@ export interface CardResults {
 }
 export type PriceCheck =
   | { printingId: string; state: "checking" }
-  | { printingId: string; state: "ready" }
+  | { printingId: string; state: "ready"; currentUsd?: string | null }
   | { printingId: string; state: "unavailable" }
   | { printingId: string; state: "failed" };
 export interface PredictionDraft {
@@ -292,6 +396,15 @@ export interface PredictionDraft {
 export type Completed =
   { kind: "bet" } | { kind: "created"; predictionId: string };
 
+export interface OpenPredictionOrder {
+  id: string;
+  prediction: Prediction;
+  side: Side;
+  limitCost: number;
+  remainingQuantity: number;
+  reservedCoins: number;
+}
+
 export interface ReadyPredictions {
   status: "ready";
   balance: number | null;
@@ -302,12 +415,22 @@ export interface ReadyPredictions {
     hasMore: boolean;
     loadMore: () => void;
   };
-  mine: { bets: Group; created: Group };
+  mine: { bets: Group };
+  /** Unfilled open resting prediction orders owned by the signed-in account. */
+  openOrders?: readonly OpenPredictionOrder[];
+  /** Cancel an open resting prediction order and release its reserved coins. */
+  cancelOrder?: (
+    orderId: string,
+  ) => Promise<{ ok: true } | { ok: false; message: string }>;
   /** A read failed: the passive notice. Known content stays. */
   failure: string | null;
   dismissFailure: () => void;
   /** Ask for fresh terms on both sides for an amount; null stops asking. */
-  quoteFor: (predictionId: string | null, amount: number) => void;
+  quoteFor: (
+    predictionId: string | null,
+    amount: number,
+    limitCostCoins?: number | null,
+  ) => void;
   quote: Quote | null;
   /** Why no bet can start here, whatever the prediction. */
   betBlock: BetBlock | null;
@@ -316,6 +439,7 @@ export interface ReadyPredictions {
     side: Side,
     amount: number,
     revision: string,
+    limitCostCoins?: number | null,
   ) => void;
   betPending: boolean;
   searchCards: (query: string | null) => void;

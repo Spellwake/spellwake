@@ -213,6 +213,9 @@ impl EffectWindow {
             .search_shuffle(work.player, tape)
             .map_err(EffectError::from)?;
         self.window = window;
+        // CR 401.2 / 701.24a: Shuffling a player's library mid-resolution invalidates
+        // any in-library `LookOnly` bindings for that library.
+        work.cursor.env.invalidate_look_only_library(work.player);
         self.emit_from(cause, &shuffle_before, None, &mut append, |_, _, _| {
             Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())])
         })?;
@@ -281,6 +284,58 @@ impl EffectWindow {
                 DrawJournal::default(),
                 append,
             )?,
+            entropy,
+            shuffle,
+        ))
+    }
+
+    pub(crate) fn post_resolution_shuffle_pending(&self) -> bool {
+        !self.pending_post_resolution_shuffles.is_empty()
+    }
+
+    pub(crate) fn preflight_post_resolution_shuffle(
+        &self,
+        tape: &EntropyTape,
+    ) -> Result<(), crate::shuffle::EntropyError> {
+        let Some((player, _)) = self.pending_post_resolution_shuffles.front() else {
+            return Ok(());
+        };
+        let candidates = self.window.cards().library(*player).to_vec();
+        tape.shuffled(candidates)?;
+        Ok(())
+    }
+
+    pub(crate) fn finish_post_resolution_shuffle(
+        mut self,
+        tape: &EntropyTape,
+    ) -> Result<(RuleProgress, EntropyTape, ShuffleRecord), crate::game::GameError> {
+        let Some((player, cause)) = self.pending_post_resolution_shuffles.pop_front() else {
+            return Err(EffectError::WrongResolutionFrame.into());
+        };
+        let mut append = RulesJournal::default();
+        let shuffle_before = self.rules_snapshot(None)?;
+        let (window, entropy, shuffle) = self
+            .window
+            .post_resolution_shuffle(player, tape)
+            .map_err(EffectError::from)?;
+        self.window = window;
+        self.emit_from(cause, &shuffle_before, None, &mut append, |_, _, _| {
+            Ok(vec![RulesOccurrence::Shuffled(shuffle.clone())])
+        })?;
+        Ok((
+            RuleProgress::new(
+                self,
+                RuleResult::Complete {
+                    checks: CheckJournal::default(),
+                    draws: DrawJournal::default(),
+                    completion: RuleCompletion::Resolution,
+                    journal: DamageJournal::default(),
+                    declarations: Vec::new(),
+                    assignments: Vec::new(),
+                    permanent_entry: None,
+                },
+                append,
+            ),
             entropy,
             shuffle,
         ))

@@ -1,11 +1,11 @@
 import { useEffect, useId, useState, type ReactElement } from "react";
-import { SelectMenu, TextField } from "@spellwake/ui";
+import { SelectMenu, SettingSwitch, TextField } from "@spellwake/ui";
 import type { CardQuery } from "../../collection/card-sources";
 import {
-  FINISH_LABELS,
+  KIND_LABELS,
   readWhole,
-  type Finish,
   type ListingFacets,
+  type ListingKind,
   type ListingQuery,
 } from "../../market/listing-sources";
 import { CardFilters } from "../cards/CardFilters";
@@ -17,6 +17,8 @@ const NO_CARD_FACETS = {
   type: false,
   rarity: false,
   manaValue: false,
+  finish: false,
+  universesBeyond: true,
 } as const;
 
 /**
@@ -36,7 +38,7 @@ export function ListingFilters({
   onChange: (next: Partial<ListingQuery>) => void;
 }): ReactElement {
   const id = useId();
-  const isCards = query.kind === "cards";
+  const showCardFacets = query.kind === "all" || query.kind === "cards";
   const [min, setMin] = useState(query.priceMin?.toString() ?? "");
   const [max, setMax] = useState(query.priceMax?.toString() ?? "");
   // Reset filters, or a removed chip, clears the typed bounds too.
@@ -65,33 +67,35 @@ export function ListingFilters({
 
   return (
     <>
+      <section className={s.facet} aria-labelledby={`${id}-kind`}>
+        <h3 className={s.facetLabel} id={`${id}-kind`}>
+          Product type
+        </h3>
+        <div>
+          <SelectMenu
+            label="Product type"
+            searchable
+            value={query.kind}
+            options={(Object.keys(KIND_LABELS) as ListingKind[]).map(
+              (value) => ({ value, label: KIND_LABELS[value] }),
+            )}
+            onValueChange={(value) =>
+              onChange({ kind: value as ListingKind })
+            }
+          />
+        </div>
+      </section>
       <CardFilters
         query={cardQuery}
-        facets={isCards ? facets : NO_CARD_FACETS}
+        facets={showCardFacets ? facets : NO_CARD_FACETS}
         sets={sets}
+        hideUniversesBeyond
         // Card filters never change the sort, which is Listings' own.
         onChange={(next) => onChange(next as Partial<Omit<CardQuery, "sort">>)}
       />
-      {isCards && (
-        <section className={s.facet} aria-labelledby={`${id}-finish`}>
-          <h3 className={s.facetLabel} id={`${id}-finish`}>
-            Finish
-          </h3>
-          <div>
-            <SelectMenu
-              label="Finish"
-              value={query.finish}
-              options={(Object.keys(FINISH_LABELS) as Finish[]).map(
-                (value) => ({ value, label: FINISH_LABELS[value] }),
-              )}
-              onValueChange={(value) => onChange({ finish: value as Finish })}
-            />
-          </div>
-        </section>
-      )}
       <section className={s.facet} aria-labelledby={`${id}-price`}>
         <h3 className={s.facetLabel} id={`${id}-price`}>
-          Total price
+          Price
         </h3>
         <div className={s.range}>
           <TextField
@@ -125,6 +129,27 @@ export function ListingFilters({
           </p>
         )}
       </section>
+      {(showCardFacets ? facets.universesBeyond : NO_CARD_FACETS.universesBeyond) && (
+        <section className={s.facet} aria-labelledby={`${id}-ub`}>
+          <div className={s.facetSwitchRow}>
+            <label
+              className={s.facetSwitchLabel}
+              id={`${id}-ub`}
+              htmlFor={`${id}-ub-switch`}
+            >
+              Universes Beyond
+            </label>
+            <SettingSwitch
+              id={`${id}-ub-switch`}
+              label="Universes Beyond"
+              checked={query.includeUniversesBeyond}
+              onCheckedChange={(includeUniversesBeyond) =>
+                onChange({ includeUniversesBeyond })
+              }
+            />
+          </div>
+        </section>
+      )}
     </>
   );
 }

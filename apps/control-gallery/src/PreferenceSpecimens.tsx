@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { AudioLines, Droplet, Music, Volume2 } from "lucide-react";
 import { RangeSlider, RadioGroup, SettingSwitch } from "@spellwake/ui";
+import { LayoutList, RectangleVertical } from "@spellwake/ui/icons";
 import { type View } from "./references";
 
 const channels = [
@@ -95,6 +96,48 @@ const badges = [
   { value: "none", label: "None" },
   { value: "supporter", label: "Supporter", decoration: "✷" },
 ];
+function SegmentedChoices() {
+  const [view, setView] = useState("list");
+  const [length, setLength] = useState("single");
+  return (
+    <div className="preference-stage account-stage">
+      <div className="segment-specimen">
+        <RadioGroup
+          label="View mode"
+          treatment="segmented"
+          segmentSize="compact"
+          value={view}
+          onValueChange={setView}
+          options={[
+            { value: "list", label: "List", icon: <LayoutList /> },
+            { value: "cards", label: "Cards", icon: <RectangleVertical /> },
+          ]}
+        />
+        <RadioGroup
+          label="Match length"
+          treatment="segmented"
+          value={length}
+          onValueChange={setLength}
+          options={[
+            { value: "single", label: "Single game" },
+            { value: "three", label: "Best of three" },
+          ]}
+        />
+        <RadioGroup
+          label="Allow custom cards"
+          treatment="segmented"
+          value="off"
+          onValueChange={() => {}}
+          options={[
+            { value: "off", label: "Off" },
+            { value: "on", label: "On", disabled: true },
+          ]}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function BadgeChoice() {
   const [badge, setBadge] = useState("none");
   return (
@@ -113,6 +156,10 @@ export function BadgeChoice() {
         <strong>Badge draft</strong>
         <span>{badge === "none" ? "None" : "Supporter ✷"}</span>
       </div>
+      <div className="readout">
+        <strong>Segmented choices</strong>
+      </div>
+      <SegmentedChoices />
     </>
   );
 }
@@ -133,7 +180,7 @@ export const preferenceUses = [
   {
     name: "Radio group",
     id: "radio-group",
-    description: "Draft a profile badge from the eligible choices.",
+    description: "Profile badges, compact view modes and full-width segmented choices.",
     screens: ["AS-R04"],
   },
 ] as const;

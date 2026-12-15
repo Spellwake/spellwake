@@ -74,6 +74,12 @@ impl From<DamageMultiplierId> for DamageEffectId {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DamageAttemptId(u64);
+impl DamageAttemptId {
+    #[must_use]
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct DamageBatchId(u64);
 
@@ -152,6 +158,8 @@ pub enum DamageEffectTarget {
     Player(SeatId),
     /// A player and all current permanents they control share one capacity.
     PlayerAndPermanents(SeatId),
+    /// Any damage recipient (permanent or player), paired with a source filter (e.g. Overblaze).
+    Any,
 }
 impl DamageEffectTarget {
     /// Match identity after the executor admits an actual damage recipient.
@@ -164,6 +172,7 @@ impl DamageEffectTarget {
                 | DamageRecipient::Battle(actual),
             ) => expected == actual,
             (Self::Player(expected), DamageRecipient::Player(actual)) => expected == actual,
+            (Self::Any, _) => true,
             _ => false,
         }
     }
@@ -180,6 +189,7 @@ pub enum DamageOrigin {
     PreventionFollowup {
         batch: DamageBatchId,
         creator: StackEntryId,
+        creator_controller: SeatId,
     },
     /// Noncombat damage caused by an immediately resolving mana ability.
     ManaAbility {
@@ -241,7 +251,7 @@ pub enum TurnPreventionFilter {
 }
 
 /// Source restriction when choosing a source of damage at resolution (CR 609.7a).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DamageSourceChoiceFilter {
     /// Any legal public damage source (permanent, spell/copy on stack, ability source, face-up command-zone object/emblem).
     Any,
@@ -249,6 +259,9 @@ pub enum DamageSourceChoiceFilter {
     Colors(crate::program::ColorMask),
     /// Any legal creature damage source (e.g. a creature of your choice).
     Creature,
+    /// Any legal public damage source matching an arbitrary [`crate::program::ObjectFilter`]
+    /// (e.g. "an artifact source of your choice", "a creature of your choice with shadow").
+    Matching(Box<crate::program::ObjectFilter>),
 }
 
 /// Structured characteristic filter for turn-long damage prevention sources.
@@ -305,6 +318,10 @@ pub enum PreventionSourceSpec {
     CreaturesOtherThanTarget,
     /// Creatures other than the resolving ability source.
     CreaturesOtherThanAbilitySource,
+    /// Damage caused by a spell or ability that targets the damage recipient (Silhouette).
+    TargetingRecipient,
+    /// Damage caused by the object(s) bound to an execution environment slot (e.g. inside `ForEach`).
+    Bound(crate::toolbox::BindingId),
 }
 
 /// Which damage recipients a generalized turn-long prevention effect protects.
@@ -344,6 +361,11 @@ pub struct TurnPreventionSpec {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ActiveTurnPrevention {
     pub controller: SeatId,
+    /// When true ("The next time ... prevent that damage"), consumed after preventing one damage batch.
+    pub one_shot: bool,
+    /// Batch in which a `one_shot` prevention already applied (so simultaneous recipients in the
+    /// same event are still prevented, while later batches this turn are not).
+    pub consumed_in_batch: Option<DamageBatchId>,
     pub kind: ActiveTurnPreventionKind,
 }
 
@@ -373,6 +395,8 @@ pub(crate) enum ResolvedPreventionSource {
     Filter(PreventionSourceFilter),
     /// Creatures other than a specific excluded permanent incarnation.
     CreaturesOtherThan(ObjectId),
+    /// Damage caused by a currently resolving spell or ability that targets the damage recipient (Silhouette).
+    TargetingRecipient,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -505,9 +529,32 @@ pub struct ActiveDamageBatch {
     phase: DamageBatchPhase,
 }
 impl ActiveDamageBatch {
+    pub(crate) fn attempted_recipients(&self) -> Vec<DamageRecipient> {
+        self.components
+            .values()
+            .filter(|component| !component.recipient_unavailable)
+            .map(|component| component.attempt.target)
+            .collect()
+    }
+
     pub(crate) fn disallow_prevention_from(&mut self, sources: &BTreeSet<DamageSourceId>) {
         for component in self.components.values_mut() {
             component.preventable = !sources.contains(&component.attempt.source.id());
+        }
+    }
+
+    pub(crate) fn disallow_prevention_to(&mut self, recipients: &BTreeSet<ObjectId>) {
+        if recipients.is_empty() {
+            return;
+        }
+        for component in self.components.values_mut() {
+            if let DamageRecipient::Creature(id)
+            | DamageRecipient::Planeswalker(id)
+            | DamageRecipient::Battle(id) = component.attempt.target
+                && recipients.contains(&id)
+            {
+                component.preventable = false;
+            }
         }
     }
 
@@ -779,6 +826,24 @@ impl ActiveDamageBatch {
         Ok(())
     }
 
+    /// Record that an optional damage replacement effect was declined for this event (CR 614.5).
+    pub(crate) fn consume_declined_application(
+        &mut self,
+        application: DamageApplication,
+    ) -> Result<(), DamageError> {
+        if self.phase != DamageBatchPhase::Selecting || self.consumed_shields.contains(&application)
+        {
+            return Err(DamageError::InapplicableEffect);
+        }
+        let stage = self
+            .stage
+            .checked_add(1)
+            .ok_or(DamageError::StageExhausted)?;
+        self.consumed_shields.insert(application);
+        self.stage = stage;
+        Ok(())
+    }
+
     /// Redirect up to `amount` damage from one component to `new_target` (CR 614.9, 614.5).
     /// When `amount < component.remaining`, splits the redirected portion into a fresh component
     /// using `split_id` and marks both original and split components consumed for `application.effect`.
@@ -907,6 +972,35 @@ impl ActiveDamageBatch {
         self.consumed_shields.insert(application);
         self.stage = stage;
         Ok(allocations)
+    }
+    /// Record a non-preventing damage replacement effect (such as `DamagePreventMode::NoneReflect`)
+    /// as applied to this damage batch (CR 614.5) while leaving all remaining damage unchanged.
+    pub(crate) fn consume_non_preventing_application(
+        &mut self,
+        application: DamageApplication,
+        eligible: &[DamageAttemptId],
+    ) -> Result<(), DamageError> {
+        if self.phase != DamageBatchPhase::Selecting
+            || eligible.is_empty()
+            || self.consumed_shields.contains(&application)
+        {
+            return Err(DamageError::InapplicableEffect);
+        }
+        for id in eligible {
+            let component = self
+                .components
+                .get(id)
+                .filter(|c| c.remaining.is_positive())
+                .ok_or(DamageError::InapplicableEffect)?;
+            let _ = component;
+        }
+        let stage = self
+            .stage
+            .checked_add(1)
+            .ok_or(DamageError::StageExhausted)?;
+        self.consumed_shields.insert(application);
+        self.stage = stage;
+        Ok(())
     }
     pub(crate) fn set_recipient_controllers(
         &mut self,
@@ -1655,7 +1749,9 @@ impl DamageState {
     pub(crate) fn retain_recipients(&mut self, live_battlefield: &BTreeSet<ObjectId>) {
         let live = |target: DamageEffectTarget| match target {
             DamageEffectTarget::Permanent(object) => live_battlefield.contains(&object),
-            DamageEffectTarget::Player(_) | DamageEffectTarget::PlayerAndPermanents(_) => true,
+            DamageEffectTarget::Player(_)
+            | DamageEffectTarget::PlayerAndPermanents(_)
+            | DamageEffectTarget::Any => true,
         };
         self.shields.retain(|_, shield| live(shield.target));
         self.reflections

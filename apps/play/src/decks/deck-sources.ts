@@ -1,4 +1,9 @@
+import type {
+  DeckBracketBadge,
+  PrintingSummary,
+} from "@spellwake/application-contracts";
 import type { BoxAppearance } from "@spellwake/deck-box";
+import type { MtgColorFilterValue } from "../components/ColorSelector";
 import type {
   AppearanceOptions,
   DefaultSelection,
@@ -43,6 +48,8 @@ export type ShelfDeck = {
   name: string;
   format: FormatChoice;
   appearance: BoxAppearance;
+  /** Non-empty when the deck has format legality issues (banned cards, wrong size, etc.). */
+  issues?: readonly string[];
 };
 
 export type DeckShelfSource =
@@ -54,17 +61,34 @@ export type DeckShelfSource =
       /** The format last chosen on this shelf, for the next new deck. */
       lastFormatId: string | null;
       rememberFormat: (formatId: string) => void;
+      importLoading: boolean;
       /** Saves an empty Untitled deck. The caller opens it in the builder. */
       createDeck: (formatId: string) => Promise<Outcome<{ deckId: string }>>;
       /**
-       * Saves one Untitled deck holding the cards a list names that are
-       * found. The caller opens it in the builder. `message` on failure is
-       * ready to show, and tells a failed import from an unconfirmed one.
+       * Saves one deck holding the cards a list names that are found. Defaults
+       * to "Untitled" when `name` is omitted. The caller opens it in the builder.
+       * `message` on failure is ready to show, and tells a failed import from
+       * an unconfirmed one.
        */
       importDeck: (
         formatId: string,
         text: string,
-      ) => Promise<Outcome<{ deckId: string }>>;
+        name?: string,
+      ) => Promise<
+        Outcome<{
+          deckId: string;
+          importedCount?: number;
+          totalCount?: number;
+          missingCount?: number;
+        }>
+      >;
+      /**
+       * Fetches a public Moxfield or Archidekt deck link and returns its deck
+       * list text and optional deck name.
+       */
+      resolveDeckLink: (
+        url: string,
+      ) => Promise<Outcome<{ name: string | null; text: string }>>;
     };
 
 export type DeckDraft = {
@@ -73,6 +97,8 @@ export type DeckDraft = {
   lines: DeckLine[];
   /** The card shown on the deck box, by name. Null for plain leather. */
   faceCard: string | null;
+  /** Specific printing of `faceCard` shown on the deck box, when pinned. */
+  facePrintingId?: string | null;
   /** The deck's sleeves, card back, dice, playmat and pet. Null where the source keeps none. */
   appearance: DefaultSelection | null;
 };
@@ -88,10 +114,12 @@ export type SearchCard = {
 export type CardSearch = {
   query: string;
   setQuery: (query: string) => void;
-  /** Colour and type filters, or null where the source cannot filter by them. */
+  /** Optional hook so the search source scopes results to the active format. */
+  setFormat?: (formatName: string) => void;
+  /** Colour, type, and Universes Beyond filters, or null where the source cannot filter by them. */
   filters: {
-    color: string;
-    setColor: (color: string) => void;
+    color: MtgColorFilterValue;
+    setColor: (color: MtgColorFilterValue) => void;
     type: string;
     setType: (type: string) => void;
   } | null;
@@ -111,8 +139,11 @@ export type DeckBuilderSource =
         formatId: string;
         mode: PlayMode;
         lines: readonly DeckLine[];
+        /** Exact saved printings, available before the printing picker loads. */
+        printings: readonly PrintingSummary[];
         appearance: DefaultSelection | null;
         faceCard: string | null;
+        facePrintingId?: string | null;
       };
       /** Whether a face card can be chosen and kept. False where the source has nowhere to keep one. */
       canChooseFaceCard: boolean;
@@ -133,6 +164,8 @@ export type DeckBuilderSource =
       search: CardSearch;
       hasCardsFailed: boolean;
       save: (draft: DeckDraft) => Promise<Outcome>;
+      /** Optional server-verified Commander Bracket badge for the saved revision. */
+      serverBracketBadge?: DeckBracketBadge | null;
       /** Null where the source has no such command. */
       duplicate: ((draft: DeckDraft) => Promise<Outcome>) | null;
       /** Null where the source has no such command. */

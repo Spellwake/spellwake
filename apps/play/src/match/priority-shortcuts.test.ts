@@ -7,6 +7,7 @@ import {
   resolvePriorityShortcut,
   shouldAutoPassPriority,
   toggleAlwaysYieldSource,
+  togglePhaseStop,
 } from "./priority-shortcuts";
 
 describe("priority-shortcuts", () => {
@@ -74,6 +75,33 @@ describe("priority-shortcuts", () => {
     ).toBeNull();
   });
 
+  it("passes only confirmed empty windows by default, even with an opposing spell", () => {
+    const state = createInitialPriorityState();
+    const empty = {
+      hasPriority: true,
+      hasPriorityAction: false,
+      stackTopSourceKey: "opposing-spell",
+      opponentActedOnStack: true,
+      blockersRequired: false,
+      mandatoryChoicePending: false,
+      currentStepKey: "upkeep",
+    };
+    expect(shouldAutoPassPriority(state, empty)).toBe(true);
+    for (const override of [
+      { hasPriority: false }, { hasPriorityAction: undefined }, { hasPriorityAction: true },
+      { mandatoryChoicePending: true }, { blockersRequired: true },
+    ]) {
+      expect(shouldAutoPassPriority(state, { ...empty, ...override })).toBe(false);
+    }
+    expect(shouldAutoPassPriority(togglePhaseStop(state, "upkeep"), empty)).toBe(false);
+    const once = applyPriorityShortcut(state, { kind: "arm_full_control_once" });
+    expect(shouldAutoPassPriority(once, empty)).toBe(false);
+    const locked = applyPriorityShortcut(state, { kind: "toggle_full_control" });
+    expect(shouldAutoPassPriority(resetYieldsOnNewTurn(locked), empty)).toBe(false);
+    const unlocked = applyPriorityShortcut(locked, { kind: "toggle_full_control" });
+    expect(shouldAutoPassPriority(unlocked, empty)).toBe(true);
+  });
+
   it("enforces smart/hard F6 yield, Always Yield source, Full Control, and turn reset", () => {
     let state = createInitialPriorityState();
     state = applyPriorityShortcut(state, { kind: "toggle_smart_yield_eot" });
@@ -96,6 +124,31 @@ describe("priority-shortcuts", () => {
         mandatoryChoicePending: false,
       }),
     ).toBe(false);
+    // Smart F6 pauses when the player has armed a stop on the current phase or combat step.
+    state = togglePhaseStop(state, "declare-blockers");
+    expect(
+      shouldAutoPassPriority(state, {
+        hasPriority: true,
+        stackTopSourceKey: null,
+        opponentActedOnStack: false,
+        blockersRequired: false,
+        mandatoryChoicePending: false,
+        currentPhaseKey: "combat",
+        currentStepKey: "declare-blockers",
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoPassPriority(state, {
+        hasPriority: true,
+        stackTopSourceKey: null,
+        opponentActedOnStack: false,
+        blockersRequired: false,
+        mandatoryChoicePending: false,
+        currentPhaseKey: "combat",
+        currentStepKey: "beginning-combat",
+      }),
+    ).toBe(true);
+    state = togglePhaseStop(state, "declare-blockers");
 
     // Hard Shift+F6 passes even when opponent acts, but still never skips blockers.
     state = applyPriorityShortcut(state, { kind: "toggle_hard_yield_eot" });

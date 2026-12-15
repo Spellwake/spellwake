@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from "motion/react";
-import { Check, Circle } from "lucide-react";
+import { Check, Circle } from "../icons";
 import { controlMotion } from "../control-motion";
 import { useAllowsControlMotion } from "../useAllowsControlMotion";
 import * as s from "./readiness.css";

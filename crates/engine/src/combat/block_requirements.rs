@@ -45,6 +45,11 @@ impl BlockersDecision {
                 self.blocked_attacker_requirement(attacker)
                     + self.must_block_pair(blocker, attacker)
                     + usize::from(self.require_at_least_one_block.contains(&attacker))
+                    + self
+                        .require_at_least_one_filtered_block
+                        .iter()
+                        .filter(|(att, set)| *att == attacker && set.contains(&blocker))
+                        .count()
             })
             .collect::<Vec<_>>();
         scores.sort_unstable_by(|left, right| right.cmp(left));
@@ -60,6 +65,7 @@ impl BlockersDecision {
             && self.blocked_attacker_requirements.is_empty()
             && self.must_block_pairs.is_empty()
             && self.require_at_least_one_block.is_empty()
+            && self.require_at_least_one_filtered_block.is_empty()
         {
             return 0;
         }
@@ -71,7 +77,9 @@ impl BlockersDecision {
             return upper_scores.max().unwrap_or(0);
         }
         let upper_bound = upper_scores.sum();
-        if (self.block_minimums.is_empty() && self.require_at_least_one_block.is_empty())
+        if (self.block_minimums.is_empty()
+            && self.require_at_least_one_block.is_empty()
+            && self.require_at_least_one_filtered_block.is_empty())
             || upper_bound == 0
         {
             return upper_bound;
@@ -85,11 +93,16 @@ impl BlockersDecision {
             .enumerate()
             .map(|(index, attacker)| (*attacker, index))
             .collect();
-        let minimums = group_minimums.values().copied().collect::<Vec<_>>();
-        let required = group_minimums
+        let filtered_base = group_minimums.len();
+        let mut minimums = group_minimums.values().copied().collect::<Vec<_>>();
+        let mut required = group_minimums
             .keys()
             .map(|id| self.require_at_least_one_block.contains(id))
             .collect::<Vec<_>>();
+        for _ in &self.require_at_least_one_filtered_block {
+            minimums.push(1);
+            required.push(true);
+        }
         let required_score = |counts: &[usize]| {
             counts
                 .iter()
@@ -102,9 +115,21 @@ impl BlockersDecision {
             let mut assignments = BTreeMap::from([((vec![0; minimums.len()], 0), 0)]);
             for &attacker in self.legal_attackers(blocker) {
                 let group = constrained.get(&attacker).copied();
+                let filtered_groups: Vec<usize> = self
+                    .require_at_least_one_filtered_block
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, (att, set))| {
+                        (*att == attacker && set.contains(&blocker)).then_some(filtered_base + i)
+                    })
+                    .collect();
                 let score = self.blocked_attacker_requirement(attacker)
                     + self.must_block_pair(blocker, attacker);
-                if group.is_none() && score == 0 && self.block_requirement(blocker) == 0 {
+                if group.is_none()
+                    && filtered_groups.is_empty()
+                    && score == 0
+                    && self.block_requirement(blocker) == 0
+                {
                     continue;
                 }
                 for ((mut counts, assigned), previous) in assignments.clone() {
@@ -113,6 +138,9 @@ impl BlockersDecision {
                     }
                     if let Some(group) = group {
                         add_block(&mut counts, &minimums, group);
+                    }
+                    for &fg in &filtered_groups {
+                        add_block(&mut counts, &minimums, fg);
                     }
                     let generic_requirement = if assigned == 0 {
                         self.block_requirement(blocker)

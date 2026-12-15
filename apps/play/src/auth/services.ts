@@ -1,12 +1,27 @@
 /** Public client configuration only. SDK persistence is separate from demo state. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { ApplicationApi } from "../data/application-api";
+import { matchAppearanceClient } from "../data/match-appearances";
+import { matchSideboardClient } from "../data/match-sideboard";
+import { rankedQueueTimingClient } from "../data/ranked-queue-timing";
+import { openingLoadClient } from "../data/opening-load";
+import { openingThrowClient } from "../data/opening-throw";
+import { announcementClient } from "../data/system-announcements";
+import { tableInvitationClient } from "../data/table-invite";
 import { parsePublicConfiguration } from "../lib/public-config";
 import { createAuthPersistence, type AuthPersistence } from "./storage";
+import { createSessionFetch } from "./session-recovery";
 
 export type ApplicationServices = {
   auth: SupabaseClient["auth"];
   api: ApplicationApi;
+  matchAppearances?: ReturnType<typeof matchAppearanceClient>;
+  matchSideboard: ReturnType<typeof matchSideboardClient>;
+  rankedQueueTiming: ReturnType<typeof rankedQueueTimingClient>;
+  openingLoad?: ReturnType<typeof openingLoadClient>;
+  openingThrow?: ReturnType<typeof openingThrowClient>;
+  announcements?: ReturnType<typeof announcementClient>;
+  tableInvites: ReturnType<typeof tableInvitationClient>;
   authOrigin: string;
   persistence: AuthPersistence;
 };
@@ -55,6 +70,7 @@ export function createApplicationServices(
   if (!api) return { status: "unconfigured" };
   const persistence = createAuthPersistence(authUrl);
   const client = createClient(authUrl, key, {
+    global: { fetch: createSessionFetch() },
     auth: {
       flowType: "pkce",
       detectSessionInUrl: false,
@@ -67,6 +83,18 @@ export function createApplicationServices(
   });
   return {
     status: "ready",
-    services: { auth: client.auth, api, authOrigin: authUrl, persistence },
+    services: {
+      auth: client.auth,
+      api,
+      matchAppearances: matchAppearanceClient(client),
+      matchSideboard: matchSideboardClient(client),
+      rankedQueueTiming: rankedQueueTimingClient(client),
+      openingLoad: openingLoadClient(client),
+      openingThrow: openingThrowClient(client),
+      announcements: announcementClient(client),
+      tableInvites: tableInvitationClient(client),
+      authOrigin: authUrl,
+      persistence,
+    },
   };
 }

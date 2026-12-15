@@ -1,0 +1,448 @@
+{
+  "schema": "spellwake-format-manifest-v2",
+  "formatKey": "crucible",
+  "name": "Crucible",
+  "tagline": "Where worlds collide",
+  "deckRules": {
+    "minMain": 60,
+    "maxSideboard": 15,
+    "maxCopies": 4,
+    "startingLife": 20,
+    "matchStructure": "bo3"
+  },
+  "rotationPolicy": {
+    "cadence": "quarterly",
+    "quarterAlignment": "Seasons begin on January 1, April 1, July 1 and October 1 at midnight UTC.",
+    "blockLifespanSeasons": 4,
+    "coreSetLifespanSeasons": 4,
+    "summary": "Seasons 1 and 2 share the same eight inaugural sets. Starting July 1, 2027, one group of sets rotates out each quarter and a new group joins for a year. A card stays legal if it appears in another legal set and isn’t banned."
+  },
+  "seasons": [
+    {
+      "seasonId": "2027-q1",
+      "seasonLabel": "Season 1 · Inaugural",
+      "effectiveAt": "2026-12-13T00:00:00Z",
+      "endsAt": "2027-07-01T00:00:00Z",
+      "continuation": {
+        "seasonId": "2027-q2",
+        "seasonLabel": "Season 2 · Inaugural",
+        "effectiveAt": "2027-04-01T00:00:00Z"
+      },
+      "status": "scheduled",
+      "blocks": [
+        {
+          "slot": "block-a",
+          "name": "Theros Block",
+          "era": "2013–2014",
+          "rotatesOutLabel": "Season 3 · Q3 2027 (Jul 1, 2027)",
+          "rotatesOutAt": "2027-07-01T00:00:00Z",
+          "sets": [
+            { "code": "THS", "name": "Theros", "releasedAt": "2013-09-27" },
+            { "code": "BNG", "name": "Born of the Gods", "releasedAt": "2014-02-07" },
+            { "code": "JOU", "name": "Journey into Nyx", "releasedAt": "2014-05-02" }
+          ]
+        },
+        {
+          "slot": "block-b",
+          "name": "Lorwyn Block",
+          "era": "2007–2008",
+          "rotatesOutLabel": "Season 5 · Q1 2028 (Jan 1, 2028)",
+          "rotatesOutAt": "2028-01-01T00:00:00Z",
+          "sets": [
+            { "code": "LRW", "name": "Lorwyn", "releasedAt": "2007-10-12" },
+            { "code": "MOR", "name": "Morningtide", "releasedAt": "2008-02-01" }
+          ]
+        },
+        {
+          "slot": "block-c",
+          "name": "Shadowmoor Block",
+          "era": "2008",
+          "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
+          "rotatesOutAt": "2027-10-01T00:00:00Z",
+          "sets": [
+            { "code": "SHM", "name": "Shadowmoor", "releasedAt": "2008-05-02" },
+            { "code": "EVE", "name": "Eventide", "releasedAt": "2008-07-25" }
+          ]
+        },
+        {
+          "slot": "core",
+          "name": "Magic 2011",
+          "era": "2010",
+          "rotatesOutLabel": "Season 6 · Q2 2028 (Apr 1, 2028)",
+          "rotatesOutAt": "2028-04-01T00:00:00Z",
+          "sets": [
+            { "code": "M11", "name": "Magic 2011", "releasedAt": "2010-07-16" }
+          ]
+        }
+      ],
+      "banlist": {
+        "revision": "crucible-2027-q1-v4",
+        "effectiveAt": "2026-12-13T00:00:00Z",
+        "entries": []
+      },
+      "watchlist": {
+        "revision": "crucible-2027-q1-watchlist-v3",
+        "effectiveAt": "2026-12-13T00:00:00Z",
+        "entries": [
+          {
+            "cardName": "Nykthos, Shrine to Nyx",
+            "printingId": "834b27a0-dfd7-4f96-8cde-cacac4b24acc",
+            "priority": "critical",
+            "reason": "Hybrid pips from Shadowmoor/Eventide (Figure of Destiny, Boggart Ram-Gang, Ashenmoor Gouger, Wistful Selkie) supercharge Devotion mana across multiple mono-color shells."
+          },
+          {
+            "cardName": "Heritage Druid",
+            "printingId": "a726acbd-724e-46c5-a4cf-4aee7c2abb16",
+            "priority": "critical",
+            "reason": "Paired with Nettle Sentinel, Llanowar Elves, Nykthos, and Regal Force, Elfball can generate explosive turn-3/4 mana."
+          },
+          {
+            "cardName": "Bitterblossom",
+            "printingId": "8145fed6-6b51-420a-84cf-4ea5e0aa1883",
+            "priority": "critical",
+            "reason": "Gives Dimir Faeries a steady flying clock and Spellstutter Sprite/Mistbind Clique fodder while leaving mana open for countermagic."
+          },
+          {
+            "cardName": "Garruk Wildspeaker",
+            "printingId": "ca6f13a2-9243-4ce9-9f71-bed74355b781",
+            "priority": "high",
+            "reason": "Untapping Nykthos, Shrine to Nyx doubles Devotion mana output and threatens fast Overrun kills."
+          },
+          {
+            "cardName": "Master of Waves",
+            "printingId": "19242db3-660d-4d66-800c-d6cee636bcaf",
+            "priority": "high",
+            "reason": "Protected by Cursecatcher and boosted by Merrow Reejerey, Silvergill Adept, and Thassa in Merfolk Devotion."
+          },
+          {
+            "cardName": "Primeval Titan",
+            "printingId": "feee9327-b937-46ba-a2aa-6c015ab6cdd5",
+            "priority": "high",
+            "reason": "Fetches Nykthos, Shrine to Nyx and Mutavault on entry and attack, turning ramp shells into immediate finishers."
+          },
+          {
+            "cardName": "Devoted Druid",
+            "printingId": "820e2f07-f637-4144-b45a-0e1430dcf55e",
+            "priority": "high",
+            "reason": "Shadowmoor mana engine monitored for untap combos and fast turn-3 Titan/Command ramp."
+          }
+        ]
+      },
+      "notes": "Season 2 begins April 1, 2027 with the same sets. The first rotation is July 1, 2027."
+    },
+    {
+      "seasonId": "2027-q3",
+      "seasonLabel": "Season 3 · Q3 2027",
+      "effectiveAt": "2027-07-01T00:00:00Z",
+      "endsAt": "2027-10-01T00:00:00Z",
+      "status": "to_be_announced",
+      "blocks": [
+        {
+          "slot": "block-b",
+          "name": "Lorwyn Block",
+          "era": "2007–2008",
+          "rotatesOutLabel": "Season 5 · Q1 2028 (Jan 1, 2028)",
+          "rotatesOutAt": "2028-01-01T00:00:00Z",
+          "sets": [
+            { "code": "LRW", "name": "Lorwyn", "releasedAt": "2007-10-12" },
+            { "code": "MOR", "name": "Morningtide", "releasedAt": "2008-02-01" }
+          ]
+        },
+        {
+          "slot": "block-c",
+          "name": "Shadowmoor Block",
+          "era": "2008",
+          "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
+          "rotatesOutAt": "2027-10-01T00:00:00Z",
+          "sets": [
+            { "code": "SHM", "name": "Shadowmoor", "releasedAt": "2008-05-02" },
+            { "code": "EVE", "name": "Eventide", "releasedAt": "2008-07-25" }
+          ]
+        },
+        {
+          "slot": "core",
+          "name": "Magic 2011",
+          "era": "2010",
+          "rotatesOutLabel": "Season 6 · Q2 2028 (Apr 1, 2028)",
+          "rotatesOutAt": "2028-04-01T00:00:00Z",
+          "sets": [
+            { "code": "M11", "name": "Magic 2011", "releasedAt": "2010-07-16" }
+          ]
+        }
+      ],
+      "banlist": {
+        "revision": "crucible-2027-q3-preliminary",
+        "effectiveAt": "2027-07-01T00:00:00Z",
+        "entries": []
+      },
+      "watchlist": {
+        "revision": "crucible-2027-q3-watchlist-preliminary",
+        "effectiveAt": "2027-07-01T00:00:00Z",
+        "entries": [
+          {
+            "cardName": "Heritage Druid",
+            "printingId": "a726acbd-724e-46c5-a4cf-4aee7c2abb16",
+            "priority": "critical",
+            "reason": "Nettle Sentinel and cheap Elves can generate large amounts of mana early."
+          },
+          {
+            "cardName": "Bitterblossom",
+            "printingId": "8145fed6-6b51-420a-84cf-4ea5e0aa1883",
+            "priority": "critical",
+            "reason": "Gives Dimir Faeries a steady flying clock and Spellstutter Sprite/Mistbind Clique fodder while leaving mana open for countermagic."
+          },
+          {
+            "cardName": "Garruk Wildspeaker",
+            "printingId": "ca6f13a2-9243-4ce9-9f71-bed74355b781",
+            "priority": "high",
+            "reason": "Untapping lands accelerates threats, and the Overrun ability rewards a wide board."
+          },
+          {
+            "cardName": "Primeval Titan",
+            "printingId": "feee9327-b937-46ba-a2aa-6c015ab6cdd5",
+            "priority": "high",
+            "reason": "Finds utility lands including Mutavault while accelerating the next threat."
+          },
+          {
+            "cardName": "Devoted Druid",
+            "printingId": "820e2f07-f637-4144-b45a-0e1430dcf55e",
+            "priority": "high",
+            "reason": "Shadowmoor mana engine monitored for untap combos and fast turn-3 Titan/Command ramp."
+          }
+        ]
+      },
+      "notes": "We’ll announce the incoming sets and any changes to the banlist or watchlist before the season starts."
+    }
+  ],
+  "weeklyEvents": [
+    {
+      "slotKey": "mon-crucible-eu",
+      "title": "Crucible",
+      "formatKey": "crucible",
+      "day": "Monday",
+      "timeEt": "12:00 PM ET",
+      "regionalLabel": "Europe"
+    },
+    {
+      "slotKey": "tue-crucible-west",
+      "title": "Crucible",
+      "formatKey": "crucible",
+      "day": "Tuesday",
+      "timeEt": "11:00 PM ET",
+      "regionalLabel": "West Coast & APAC"
+    },
+    {
+      "slotKey": "fri-draft-apac",
+      "title": "Crucible Keeper Draft",
+      "formatKey": "draft",
+      "day": "Friday",
+      "timeEt": "4:00 AM ET",
+      "regionalLabel": "APAC"
+    },
+    {
+      "slotKey": "fri-phantom-draft-eu",
+      "title": "Crucible Phantom Draft",
+      "formatKey": "draft",
+      "day": "Friday",
+      "timeEt": "1:00 PM ET",
+      "regionalLabel": "Europe"
+    },
+    {
+      "slotKey": "fri-crucible-na",
+      "title": "Crucible",
+      "formatKey": "crucible",
+      "day": "Friday",
+      "timeEt": "7:00 PM ET",
+      "regionalLabel": "Americas"
+    },
+    {
+      "slotKey": "fri-draft-na",
+      "title": "Crucible Keeper Draft",
+      "formatKey": "draft",
+      "day": "Friday",
+      "timeEt": "8:00 PM ET",
+      "regionalLabel": "Americas"
+    },
+    {
+      "slotKey": "sat-sealed-challenge",
+      "title": "Crucible Keeper Sealed",
+      "formatKey": "sealed",
+      "day": "Saturday",
+      "timeEt": "12:00 PM ET",
+      "regionalLabel": "Weekend Prime"
+    }
+  ],
+  "announcements": [
+    {
+      "id": "2026-12-13-season-1-launch",
+      "printingId": "834b27a0-dfd7-4f96-8cde-cacac4b24acc",
+      "publishedAt": "2026-12-13T00:00:00Z",
+      "title": "Season 1 · Three eras collide",
+      "summary": "Welcome to Crucible! Shadowmoor’s hybrid mana fuels devotion from Theros, and Lorwyn’s changelings join the Elves and Merfolk of Magic 2011. We’re kicking things off with eight sets, no bans, and seven cards on the watchlist!"
+    }
+  ],
+  "curatedDecks": [
+    {
+      "ref": "crucible:s1:mono-black-devotion",
+      "name": "Mono-Black Devotion",
+      "archetype": "Midrange",
+      "colors": ["B"],
+      "tier": "competitive",
+      "summary": "Pairs Theros Devotion staples (Gray Merchant of Asphodel, Hero's Downfall, Nykthos) with Ashenmoor Gouger, Stillmoon Cavalier, Demigod of Revenge, and Grave Titan.",
+      "file": "decks/mono-black-devotion.json"
+    },
+    {
+      "ref": "crucible:s1:merfolk-devotion",
+      "name": "Merfolk Devotion",
+      "archetype": "Tempo",
+      "colors": ["U"],
+      "tier": "competitive",
+      "summary": "Combines Cursecatcher, Silvergill Adept, and Merrow Reejerey with Wistful Selkie (three blue devotion pips), Thassa, Master of Waves, and Merfolk Sovereign.",
+      "file": "decks/merfolk-devotion.json"
+    },
+    {
+      "ref": "crucible:s1:nykthos-elves",
+      "name": "Nykthos Elves & Titans",
+      "archetype": "Ramp",
+      "colors": ["G"],
+      "tier": "competitive",
+      "summary": "Explosive Heritage Druid + Nettle Sentinel + Wistful Selkie mana engine fueling Garruk Wildspeaker, Primal Command, Regal Force, and Primeval Titan.",
+      "file": "decks/nykthos-elves.json"
+    },
+    {
+      "ref": "crucible:s1:mono-red-devotion",
+      "name": "Mono-Red Devotion",
+      "archetype": "Aggro",
+      "colors": ["R"],
+      "tier": "competitive",
+      "summary": "Hybrid red devotion curve of Figure of Destiny, Eidolon of the Great Revel, Boggart Ram-Gang, and Ashenmoor Gouger closing with Fanatic of Mogis, Demigod of Revenge, and Flame Javelin.",
+      "file": "decks/mono-red-devotion.json"
+    },
+    {
+      "ref": "crucible:s1:boros-heroic-burn",
+      "name": "Boros Heroic Burn",
+      "archetype": "Aggro",
+      "colors": ["R", "W"],
+      "tier": "competitive",
+      "summary": "Low-curve Boros aggro blending Figure of Destiny, Theros Heroic threats, and Eidolon of the Great Revel with M11 burn, Rugged Prairie, and combat protection.",
+      "file": "decks/boros-heroic-burn.json"
+    },
+    {
+      "ref": "crucible:s1:boros-giants-titans",
+      "name": "Boros Giants & Titans",
+      "archetype": "Midrange",
+      "colors": ["R", "W"],
+      "tier": "competitive",
+      "summary": "Lorwyn Giant tribal synergy (Stinkdrinker Daredevil, Giant Harbinger, Brion Stoutarm, Sunrise Sovereign) ramping into M11 Sun Titan and Inferno Titan with Kitchen Finks.",
+      "file": "decks/boros-giants-titans.json"
+    },
+    {
+      "ref": "crucible:s1:dimir-faeries",
+      "name": "Dimir Faeries",
+      "archetype": "Tempo",
+      "colors": ["U", "B"],
+      "tier": "competitive",
+      "summary": "Bitterblossom feeds Spellstutter Sprite while Mistbind Clique and Cryptic Command keep opponents off balance.",
+      "file": "decks/dimir-faeries.json"
+    },
+    {
+      "ref": "crucible:s1:doran-guard",
+      "name": "Doran and the Flock",
+      "archetype": "Midrange",
+      "colors": ["W", "B", "G"],
+      "tier": "competitive",
+      "summary": "Treefolk Harbinger finds Doran, letting Nyx-Fleece Ram and Courser of Kruphix attack with their toughness.",
+      "file": "decks/doran-guard.json"
+    },
+    {
+      "ref": "crucible:s1:kithkin-heights",
+      "name": "Kithkin Heights",
+      "archetype": "Aggro",
+      "colors": ["W"],
+      "tier": "competitive",
+      "summary": "Goldmeadow Stalwart and Wizened Cenn attack early. Spectral Procession supplies the attackers for Windbrisk Heights.",
+      "file": "decks/kithkin-heights.json"
+    },
+    {
+      "ref": "crucible:s1:quillspike",
+      "name": "Quillspike Harvest",
+      "archetype": "Combo",
+      "colors": ["B", "G"],
+      "tier": "competitive",
+      "summary": "Devoted Druid grows Quillspike for Rite of Consumption. Persist creatures and Fauna Shaman support a second plan in combat.",
+      "file": "decks/quillspike.json"
+    },
+    {
+      "ref": "crucible:s1:constellation",
+      "name": "Evening in Nyx",
+      "archetype": "Control",
+      "colors": ["W", "B", "G"],
+      "tier": "competitive",
+      "summary": "Enchanted Evening lets lands trigger Eidolon of Blossoms and Doomwake Giant. Idyllic Tutor finds an enchantment for the matchup.",
+      "file": "decks/constellation.json"
+    },
+    {
+      "ref": "crucible:s1:azorius-control",
+      "name": "Azorius Sun Titan",
+      "archetype": "Control",
+      "colors": ["W", "U"],
+      "tier": "competitive",
+      "summary": "Counters and Day of Judgment buy time for Sun Titan to recover Jace Beleren, Oblivion Ring or a spent land.",
+      "file": "decks/azorius-control.json"
+    },
+    {
+      "ref": "crucible:s1:cloud-patrol",
+      "name": "Cloud Patrol",
+      "archetype": "Tempo",
+      "colors": ["W", "U"],
+      "tier": "starter",
+      "summary": "Cheap flyers slip past ground creatures while Blinding Mage and Unsummon clear a path.",
+      "file": "decks/cloud-patrol.json"
+    },
+    {
+      "ref": "crucible:s1:moonlit-marsh",
+      "name": "Moonlit Marsh",
+      "archetype": "Control",
+      "colors": ["U", "B"],
+      "tier": "starter",
+      "summary": "Scroll Thief and Liliana’s Specter help win long games. Gravedigger brings a creature back for another turn.",
+      "file": "decks/moonlit-marsh.json"
+    },
+    {
+      "ref": "crucible:s1:ember-feast",
+      "name": "Ember Feast",
+      "archetype": "Aggro",
+      "colors": ["B", "R"],
+      "tier": "starter",
+      "summary": "Trade creatures with Act of Treason and Bloodthrone Vampire. Fling turns a large attacker into a final burst of damage.",
+      "file": "decks/ember-feast.json"
+    },
+    {
+      "ref": "crucible:s1:wild-trail",
+      "name": "The Wild Trail",
+      "archetype": "Ramp",
+      "colors": ["R", "G"],
+      "tier": "starter",
+      "summary": "Sylvan Ranger and Cultivate find lands for Garruk’s Packleader and a herd of large creatures.",
+      "file": "decks/wild-trail.json"
+    },
+    {
+      "ref": "crucible:s1:sunlit-auras",
+      "name": "Sunlit Auras",
+      "archetype": "Midrange",
+      "colors": ["W", "G"],
+      "tier": "starter",
+      "summary": "Sacred Wolf carries Auras safely. A flying creature can carry the same bonuses over a crowded board.",
+      "file": "decks/sunlit-auras.json"
+    },
+    {
+      "ref": "crucible:s1:dawn-and-dusk",
+      "name": "Dawn and Dusk",
+      "archetype": "Midrange",
+      "colors": ["W", "B"],
+      "tier": "starter",
+      "summary": "Child of Night and Ajani’s Mantra grow Ajani’s Pridemate while flying creatures chip away at life totals.",
+      "file": "decks/dawn-and-dusk.json"
+    }
+  ]
+}

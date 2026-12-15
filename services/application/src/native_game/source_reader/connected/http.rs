@@ -546,7 +546,12 @@ pub(super) fn configuration(
         std::env::var("SPELLWAKE_SUPABASE_PUBLISHABLE_KEY").unwrap(),
         key.into(),
         format!("{}/auth/v1", issuer_base.trim_end_matches('/')),
-        [free.back_id, free.sleeve_id, free.dice_id],
+        [
+            free.back_id,
+            free.sleeve_id
+                .expect("free presentation includes starter sleeve"),
+            free.dice_id,
+        ],
         vec![],
     )
     .unwrap()

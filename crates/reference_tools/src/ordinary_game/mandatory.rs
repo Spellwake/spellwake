@@ -193,7 +193,7 @@ impl RecipeStep {
 }
 fn inputs() -> Result<Inputs, String> {
     let bytes = include_bytes!("mandatory-inputs-v1.json");
-    if format!("{:x}", Sha256::digest(bytes))
+    if crate::ordinary_game::embedded_json_digest(bytes)
         != "767b6f92ba29a49ab5f5de1694e2a6cfbfec1625eb0a41cfed068ef4a8aa100b"
     {
         return Err("compiled mandatory input authority mismatch".into());

@@ -1,10 +1,21 @@
 import { expect, test } from "bun:test";
 import {
+  authDestination,
   parseAuthReturn,
   NATIVE_AUTH_CALLBACK,
   browserAuthCallback,
 } from "../auth/oauth";
-import { createClient } from "@supabase/supabase-js";
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthSessionMissingError,
+  createClient,
+} from "@supabase/supabase-js";
+import {
+  credentialFailure,
+  recoveryDelay,
+  createSessionFetch,
+} from "../auth/session-recovery";
 import { parsePublicConfiguration } from "../lib/public-config";
 import {
   nativeDevOrigin,
@@ -17,6 +28,87 @@ const publicValues = {
   VITE_APPLICATION_API_URL: "https://api.example",
   VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_synthetic_only",
 };
+test("only confirmed credential failures stop automatic recovery", () => {
+  for (const error of [
+    new AuthRetryableFetchError("offline", 0),
+    new AuthApiError("busy", 429, undefined),
+    new AuthApiError("unavailable", 503, undefined),
+    new DOMException("timeout", "TimeoutError"),
+  ])
+    expect(credentialFailure(error)).toBe("unavailable");
+  for (const error of [
+    new AuthSessionMissingError(),
+    new AuthApiError("invalid refresh", 400, "refresh_token_not_found"),
+    new AuthApiError("unauthorized", 401, undefined),
+    new AuthApiError("forbidden", 403, undefined),
+  ])
+    expect(credentialFailure(error)).toBe("rejected");
+  expect([0, 1, 2, 3, 4, 1000].map(recoveryDelay)).toEqual([
+    2000, 4000, 8000, 16000, 30000, 30000,
+  ]);
+});
+
+test("only refresh requests get a deadline and caller cancellation still wins", async () => {
+  const token = "https://auth.example/auth/v1/token?grant_type=";
+  const controller = new AbortController();
+  const init = { method: "POST", signal: controller.signal };
+  const calls: (RequestInit | undefined)[] = [];
+  const request = createSessionFetch(async (_, options) => {
+    calls.push(options);
+    return new Response();
+  });
+  await request(token + "pkce", init);
+  await request("https://auth.example/auth/v1/otp", init);
+  expect(calls[0]).toBe(init);
+  expect(calls[1]).toBe(init);
+  await request(token + "refresh_token", init);
+  const bounded = calls[2];
+  expect(bounded?.signal).not.toBe(controller.signal);
+  expect(bounded?.signal?.aborted).toBe(false);
+  expect(bounded?.method).toBe("POST");
+  controller.abort();
+  expect(bounded?.signal?.aborted).toBe(true);
+  await request(new Request(token + "refresh_token", init));
+  expect(calls[3]?.signal?.aborted).toBe(true);
+});
+
+test("temporary refresh responses take the SDK retry path while rejections pass through", async () => {
+  const token = "https://auth.example/auth/v1/token?grant_type=";
+  for (const status of [408, 429, 503]) {
+    const request = createSessionFetch(
+      async () => new Response(null, { status }),
+    );
+    await expect(request(token + "refresh_token")).rejects.toThrow(
+      "temporarily unavailable",
+    );
+    expect((await request(token + "pkce")).status).toBe(status);
+  }
+  const rejected = createSessionFetch(
+    async () => new Response(null, { status: 401 }),
+  );
+  expect((await rejected(token + "refresh_token")).status).toBe(401);
+});
+
+test("a match survives the provider return without allowing arbitrary redirects", () => {
+  const match = "/match?match=00000000-0000-4000-8000-000000000001";
+  const callback = new URL(NATIVE_AUTH_CALLBACK);
+  callback.searchParams.set("code", "synthetic_code");
+  callback.searchParams.set("sb_flow_id", "a".repeat(32));
+  callback.searchParams.set("next", match);
+  expect(parseAuthReturn(callback.href, NATIVE_AUTH_CALLBACK)?.next).toBe(
+    match,
+  );
+  for (const invalid of [
+    "/match?match=invalid",
+    "/" + match,
+    match + "&other=1",
+    match + "#fragment",
+    match + "&match=2",
+    "https://example.org" + match,
+  ])
+    expect(authDestination(invalid)).toBe("/collection");
+});
+
 test("one public config supplies exact CSP origins without keys or wildcard development access", () => {
   expect(parsePublicConfiguration({}).status).toBe("unconfigured");
   expect(

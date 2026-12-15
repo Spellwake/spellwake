@@ -143,13 +143,26 @@ impl StripeService {
                 data: std::collections::BTreeMap::from([("account".into(), "unavailable".into())]),
             });
         }
-        if !self.config.prices.contains_key(&cosmetic) {
-            return Ok(ApiResponse::Fail {
-                data: std::collections::BTreeMap::from([("cosmetic".into(), "unavailable".into())]),
-            });
-        }
+        let dynamic_cosmetic = if self.config.prices.contains_key(&cosmetic) {
+            None
+        } else {
+            let Some(found) = self.read_paid_cosmetic(cosmetic)? else {
+                return Ok(ApiResponse::Fail {
+                    data: std::collections::BTreeMap::from([(
+                        "cosmetic".into(),
+                        "unavailable".into(),
+                    )]),
+                });
+            };
+            Some(found)
+        };
         let client = StripeClient::new(self.config.clone())?;
-        let terms = client.terms(cosmetic)?;
+        let terms = match dynamic_cosmetic {
+            Some((display_name, price_cents)) => {
+                client.terms_for_dynamic_price(cosmetic, &display_name, price_cents)?
+            }
+            None => client.terms(cosmetic)?,
+        };
         let mut reserve = identity;
         reserve["p_terms"] = serde_json::to_value(terms).map_err(|_| ServiceError::Contract)?;
         let response: ApiResponse<CommandAck> = self.rpc("reserve_stripe_purchase", reserve)?;
@@ -161,6 +174,46 @@ impl StripeService {
             }
         }
         Ok(settled_reservation_response(response, request, cosmetic))
+    }
+    fn read_paid_cosmetic(&self, cosmetic: Uuid) -> Result<Option<(String, i64)>, ServiceError> {
+        #[derive(serde::Deserialize)]
+        struct CosmeticRow {
+            display_name: Option<String>,
+            name: Option<String>,
+            price_cents: Option<i64>,
+            state: String,
+            is_free: bool,
+        }
+        let bytes = self.backend.select_bytes_bounded(
+            "cosmetic",
+            &[
+                ("id", format!("eq.{cosmetic}")),
+                (
+                    "select",
+                    "display_name,name,price_cents,state,is_free".into(),
+                ),
+                ("limit", "1".into()),
+            ],
+            8192,
+        )?;
+        let rows: Vec<CosmeticRow> =
+            serde_json::from_slice(&bytes).map_err(|_| ServiceError::Contract)?;
+        let Some(row) = rows.into_iter().next() else {
+            return Ok(None);
+        };
+        let Some(price_cents) = row.price_cents else {
+            return Ok(None);
+        };
+        if row.state != "active" || row.is_free || !(1..=99_999_999).contains(&price_cents) {
+            return Ok(None);
+        }
+        let label = row
+            .display_name
+            .or(row.name)
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Spellwake Cosmetic".to_owned());
+        Ok(Some((label, price_cents)))
     }
     fn ticket(&self, id: Uuid) -> Result<Purchase, ServiceError> {
         self.backend

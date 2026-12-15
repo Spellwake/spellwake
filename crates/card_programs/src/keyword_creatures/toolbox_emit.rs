@@ -524,7 +524,7 @@ pub(crate) fn goad_target() -> Instruction {
         ObjectQuery::Targets,
         spellwake_engine::toolbox::ObjectMutation::Goad {
             by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-            permanent: false,
+            duration: spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn,
         },
     )
 }
@@ -538,7 +538,7 @@ pub(crate) fn goad_other_players_creatures() -> Instruction {
         ),
         spellwake_engine::toolbox::ObjectMutation::Goad {
             by: PlayerSelector::Resolving(ResolvingPlayer::Controller),
-            permanent: false,
+            duration: spellwake_engine::characteristics::ResolvedDuration::UntilControllerNextTurn,
         },
     )
 }
@@ -828,7 +828,11 @@ pub(crate) fn deal_damage(
         source: spellwake_engine::toolbox::DamageSourceQuery::EntrySource,
         recipients,
         amount: spellwake_engine::program::DamageAmountSpec::Expr(amount),
-        exile_if_dies,
+        exile_if_dies: if exile_if_dies {
+            spellwake_engine::toolbox::ExileIfDiesMode::CreatureDealtDamage
+        } else {
+            spellwake_engine::toolbox::ExileIfDiesMode::None
+        },
     }))
 }
 
@@ -843,7 +847,11 @@ pub(crate) fn deal_damage_from(
         source,
         recipients,
         amount,
-        exile_if_dies,
+        exile_if_dies: if exile_if_dies {
+            spellwake_engine::toolbox::ExileIfDiesMode::CreatureDealtDamage
+        } else {
+            spellwake_engine::toolbox::ExileIfDiesMode::None
+        },
     }))
 }
 

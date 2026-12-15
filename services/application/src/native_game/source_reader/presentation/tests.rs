@@ -9,9 +9,13 @@ const PATH: &str = "/rest/v1/rpc/read_native_human_presentation";
 fn free() -> AppearanceSelection {
     AppearanceSelection {
         back_id: id(10),
-        sleeve_id: id(11),
+        sleeve_id: Some(id(11)),
         dice_id: id(12),
         playmat_id: None,
+        pet_id: None,
+        card_effect_id: None,
+        sleeve_effect_id: None,
+        playmat_effect_id: None,
     }
 }
 fn fixture() -> Value {

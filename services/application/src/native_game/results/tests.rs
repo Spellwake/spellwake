@@ -1,6 +1,49 @@
 //! Arithmetic controls are synthetic. Native outcome tests use actual GameState
 //! mechanisms with explicit genuine vocabulary, never whole card qualification.
 use super::*;
+#[cfg(debug_assertions)]
+#[test]
+fn developer_adjustments_preserve_terminal_loss_without_milestone_credit() {
+    use crate::native_game::tests::fixture::*;
+    use spellwake_engine::{effects::developer::DeveloperAction, game::GameCommand};
+
+    let source = state(vec![]);
+    let activity = NativeActivity {
+        seats: [(A, viewer_a()), (B, viewer_b())]
+            .map(|(native_seat, seat_id)| {
+                (
+                    NativeSeatBinding {
+                        native_seat,
+                        seat_id,
+                    },
+                    0,
+                )
+            })
+            .into(),
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: vec![super::milestone_activity::MilestoneFact {
+            seat: B,
+            kind: "prior".into(),
+            value: 1,
+        }],
+    };
+    let candidate = source
+        .advance(GameInput {
+            basis: source.basis().clone(),
+            actor: A,
+            command: GameCommand::Developer(DeveloperAction::SetLife(0.into())),
+        })
+        .unwrap();
+    let next = activity.advance(&source, &candidate).unwrap();
+    assert!(next.milestone_facts().is_empty());
+    let terminal =
+        NativeTerminal::derive(candidate.state(), &binding(candidate.state(), viewer_a()))
+            .unwrap()
+            .unwrap();
+    assert_eq!(terminal.losing_seat_ids(), &[viewer_a()]);
+    assert_eq!(terminal.winner_seat_ids(), &[viewer_b()]);
+}
+
 #[test]
 fn unknown_seat_and_turn_count_overflow_preserve_the_counter() {
     let seat = NativeSeatBinding {
@@ -9,6 +52,8 @@ fn unknown_seat_and_turn_count_overflow_preserve_the_counter() {
     };
     let mut activity = NativeActivity {
         seats: vec![(seat, u64::MAX)],
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: Vec::new(),
     };
     assert!(activity.credit_turn(SeatId(8)).is_err());
     assert!(activity.credit_turn(SeatId(9)).is_err());
@@ -265,6 +310,8 @@ fn synthetic_calendar_controls_reject_gaps_and_accept_legal_step_repetitions_wit
                 0,
             ),
         ],
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: Vec::new(),
     };
     let first = first_position(1);
     let start = TurnTransition {
@@ -424,6 +471,8 @@ fn foreign_candidate_base_and_multiplayer_pending_loss_do_not_create_results_or_
             .iter()
             .map(|seat| (*seat, 0))
             .collect(),
+        milestones: super::milestone_activity::MilestoneGameTracker::default(),
+        last_milestone_facts: Vec::new(),
     };
     let wrong = GameState::initialize(GameId(91), context(&vocabulary()), seed(vec![])).unwrap();
     assert!(activity.advance(wrong.state(), &candidate).is_err());

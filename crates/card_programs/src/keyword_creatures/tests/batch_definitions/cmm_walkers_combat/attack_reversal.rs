@@ -134,8 +134,9 @@ fn cmm_baird_reverses_a_creature_sacrifice_without_recomputing_retained_variable
         vec![
             source(
                 3,
-                ManaOutput::Fixed([(Black, 1.into())].into())
-                    .sacrifice(spellwake_engine::mana::ManaSacrificeCost::ControlledCreature),
+                ManaOutput::Fixed([(Black, 1.into())].into()).sacrifice(
+                    spellwake_engine::mana::ManaSacrificeCost::ControlledCreature { tap: false },
+                ),
             ),
             source(
                 4,

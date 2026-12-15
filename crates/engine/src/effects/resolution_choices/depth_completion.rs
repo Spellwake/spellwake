@@ -1035,6 +1035,7 @@ fn both_actual_optional_damage_orders_retain_locals_and_targets_through_denials_
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     })),
                     Instruction::ApplyContinuous(Box::new(
                         crate::toolbox::ApplyContinuousSpec::damage_multiplier(2.into()),
@@ -1049,7 +1050,7 @@ fn both_actual_optional_damage_orders_retain_locals_and_targets_through_denials_
                         amount: crate::program::DamageAmountSpec::Expr(
                             crate::program::ValueExpr::Literal(3.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                     })),
                     gain(2),
                 ],

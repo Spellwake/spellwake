@@ -1,4 +1,21 @@
 import * as THREE from "three";
+import { analyzeBoxArtwork, computeCoverCropRect } from "./cube-art-palette";
+import {
+  burnishLeatherSides,
+  paintLeatherGrain,
+  leatherInkMask,
+  printOnLeather,
+  surface,
+} from "./leather-finish";
+import {
+  addLeatherShader,
+  boxImage,
+  LEATHER_TILES_PER_UNIT,
+  loadLeatherMaps,
+  setLeatherSurface,
+  yieldForPaint,
+  type LeatherMaps,
+} from "./leather-material";
 import { makeFrameRamp } from "./color-blend";
 import { BOX_PALETTE } from "./material-palette";
 import { MANA_INK } from "./appearance";
@@ -11,6 +28,8 @@ import {
 const WIDTH = 1.6;
 const HEIGHT = 1.92;
 const LENGTH = 3.558407044966673;
+// Rest length at the start of the front bend, in the flap's own UV space.
+const PRINT_START = 2.1742035224833365;
 const SIZE = 1024;
 const SYMBOL_CODES = ["W", "U", "B", "R", "G", "C"] as const;
 type SymbolCode = (typeof SYMBOL_CODES)[number];
@@ -123,8 +142,8 @@ async function glyphPair(
   const maskUrl = buildVariant("#ffffff");
   try {
     const [colorImg, maskImg] = await Promise.all([
-      image(colorUrl),
-      image(maskUrl),
+      boxImage(colorUrl),
+      boxImage(maskUrl),
     ]);
     const color = trimGlyph(colorImg);
     const mask: Glyph = {
@@ -141,105 +160,8 @@ async function glyphPair(
   }
 }
 
-/**
- * Soft, tileable abrasion for the leather, drawn in code: layered value
- * noise, brighter where the surface has been rubbed. Shared by every box.
- */
-let wearCanvas: HTMLCanvasElement | null = null;
-function wearPattern(): HTMLCanvasElement {
-  if (wearCanvas) return wearCanvas;
-  const size = 512;
-  let seed = 0x9e3779b9;
-  const random = (): number => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return seed / 2 ** 32;
-  };
-  const octaves = [4, 8, 16, 32, 64, 128].map((cells, index) => ({
-    cells,
-    weight: 0.55 ** index,
-    values: Float32Array.from({ length: cells * cells }, random),
-  }));
-  const total = octaves.reduce((sum, octave) => sum + octave.weight, 0);
-  const ease = (t: number): number => t * t * (3 - 2 * t);
-  const context = surface(size, size);
-  const pixels = context.createImageData(size, size);
-  for (let y = 0; y < size; y += 1) {
-    for (let x = 0; x < size; x += 1) {
-      let value = 0;
-      for (const { cells, weight, values } of octaves) {
-        const fx = (x / size) * cells;
-        const fy = (y / size) * cells;
-        const x0 = Math.floor(fx) % cells;
-        const y0 = Math.floor(fy) % cells;
-        const x1 = (x0 + 1) % cells;
-        const y1 = (y0 + 1) % cells;
-        const tx = ease(fx - Math.floor(fx));
-        const ty = ease(fy - Math.floor(fy));
-        const at = (cx: number, cy: number): number =>
-          values[cy * cells + cx] ?? 0;
-        const top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
-        const bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
-        value += (top + (bottom - top) * ty) * weight;
-      }
-      const level = Math.min(1, Math.max(0, (value / total - 0.32) * 1.6));
-      const index = (y * size + x) * 4;
-      const tone = Math.round((0.22 + level * 0.42) * 255);
-      pixels.data[index] = tone;
-      pixels.data[index + 1] = tone;
-      pixels.data[index + 2] = tone;
-      pixels.data[index + 3] = 255;
-    }
-  }
-  context.putImageData(pixels, 0, 0);
-  wearCanvas = context.canvas;
-  return wearCanvas;
-}
-
-function surface(height = SIZE, width = SIZE): CanvasRenderingContext2D {
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  if (!context) throw new Error("Canvas textures are unavailable");
-  return context;
-}
-
-async function image(url: string): Promise<HTMLImageElement> {
-  const result = new Image();
-  const isLocalBlobOrData = url.startsWith("blob:") || url.startsWith("data:");
-  // Card art may come from Scryfall's servers; it must not taint the texture canvas.
-  if (!isLocalBlobOrData) {
-    result.crossOrigin = "anonymous";
-  }
-  result.src = url;
-  try {
-    await result.decode();
-  } catch (cause) {
-    if (isLocalBlobOrData) {
-      throw new Error(
-        `Unable to decode local box texture: ${url.slice(0, 32)}`,
-        {
-          cause,
-        },
-      );
-    }
-    console.warn(`Retrying box texture after decode failure: ${url}`, cause);
-    const retryUrl = new URL(url);
-    retryUrl.searchParams.set("retry", "1");
-    result.src = retryUrl.href;
-    try {
-      await result.decode();
-    } catch (retryCause) {
-      throw new Error(`Unable to decode box texture: ${url}`, {
-        cause: retryCause,
-      });
-    }
-  }
-  return result;
-}
-
 function trimGlyph(source: HTMLImageElement): Glyph {
-  const ctx = surface(source.naturalHeight, source.naturalWidth);
+  const ctx = surface(source.naturalHeight, source.naturalWidth, { willReadFrequently: true });
   ctx.drawImage(source, 0, 0);
   const { width, height } = ctx.canvas;
   const pixels = ctx.getImageData(0, 0, width, height).data;
@@ -561,10 +483,10 @@ function mapMesh(mesh: THREE.Mesh, cover: boolean): void {
       y = position.getY(i),
       z = position.getZ(i);
     uv[i * 2] = (x + WIDTH / 2) / WIDTH;
-    uv[i * 2 + 1] = cover ? 1 - y / LENGTH : (y + 0.96) / HEIGHT;
+    uv[i * 2 + 1] = cover ? y / LENGTH : (0.96 - y) / HEIGHT;
     const side = !cover && Math.abs(normal.getX(i)) > 0.7;
-    grainUv[i * 2] = (side ? z : x) * 2;
-    grainUv[i * 2 + 1] = y * 2;
+    grainUv[i * 2] = (side ? z : x) * LEATHER_TILES_PER_UNIT;
+    grainUv[i * 2 + 1] = y * LEATHER_TILES_PER_UNIT;
   }
   geometry.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   geometry.setAttribute("uv1", new THREE.BufferAttribute(grainUv, 2));
@@ -646,13 +568,24 @@ function bakeToolingMaps(
   normalCtx: CanvasRenderingContext2D,
   aoRoughCtx: CanvasRenderingContext2D,
   slopeGain = 5.5,
+  yStart = 0,
+  yEnd = h,
 ): void {
   const nImg = normalCtx.createImageData(w, h);
   const nData = nImg.data;
   const arImg = aoRoughCtx.createImageData(w, h);
   const arData = arImg.data;
 
-  for (let y = 0; y < h; y++) {
+  // Flat-fill untouched rows outside the active tooling band (neutral normal 128,128,255; neutral AR 255,255,128).
+  const n32 = new Uint32Array(nData.buffer);
+  const ar32 = new Uint32Array(arData.buffer);
+  n32.fill(0xffff8080);
+  ar32.fill(0xff80ffff);
+
+  const y0 = Math.max(0, yStart);
+  const y1 = Math.min(h, yEnd);
+
+  for (let y = y0; y < y1; y++) {
     const ym = Math.max(0, y - 1) * w;
     const yc = y * w;
     const yp = Math.min(h - 1, y + 1) * w;
@@ -669,11 +602,11 @@ function bakeToolingMaps(
       const bc = heightField[yp + x] ?? 0.5;
       const br = heightField[yp + xp] ?? 0.5;
 
-      // Canvas +X is +U (+T); Canvas +Y is -V (-B) because CanvasTexture flipY = true.
+      // Canvas +X is +U (+T); Canvas +Y is -V (-B) in the tooling tangent frame.
       const gx = (tl + 2 * ml + bl - (tr + 2 * mr + br)) * 0.125 * slopeGain;
       const gy = (bl + 2 * bc + br - (tl + 2 * tc + tr)) * 0.125 * slopeGain;
       const gz = 1.0;
-      const invLen = 1.0 / Math.hypot(gx, gy, gz);
+      const invLen = 1.0 / Math.sqrt(gx * gx + gy * gy + 1);
 
       const i4 = (yc + x) * 4;
       nData[i4] = Math.round((gx * invLen * 0.5 + 0.5) * 255);
@@ -847,15 +780,55 @@ function buildDebossToolingMaps(
     stampCircularMagnetsIntoFields(height, ao, rough, w, h, magnets, 1.0);
   }
 
-  bakeToolingMaps(height, ao, rough, w, h, normalCtx, aoRoughCtx, slopeGain);
+  bakeToolingMaps(
+    height,
+    ao,
+    rough,
+    w,
+    h,
+    normalCtx,
+    aoRoughCtx,
+    slopeGain,
+    Math.max(0, yStart - 2),
+    Math.min(h, yEnd + 2),
+  );
+}
+
+/** Module-level cache of decoded face-card artwork across mounts and tab switches. */
+const faceImagePromises = new Map<string, Promise<HTMLImageElement>>();
+const faceImageLoaded = new Map<string, HTMLImageElement>();
+
+function loadFaceArt(url: string): Promise<HTMLImageElement> {
+  const pending = faceImagePromises.get(url);
+  if (pending) return pending;
+  const request = boxImage(url)
+    .then((image) => {
+      faceImageLoaded.set(url, image);
+      return image;
+    })
+    .finally(() => faceImagePromises.delete(url));
+  faceImagePromises.set(url, request);
+  return request;
+}
+
+/** Module-level cache of baked front-apron deboss tooling canvases keyed by mana-symbol combo. */
+const frontToolingCache = new Map<
+  string,
+  { norm: HTMLCanvasElement; ar: HTMLCanvasElement }
+>();
+
+/** Preloads shared leather PBR maps, mana glyphs, and wear masks in parallel with the GLB. */
+export function preloadSharedBoxInputs(artworkUrl: string): Promise<void> {
+  return sharedInputs(artworkUrl).then(async () => {
+    if (sharedLiner) return;
+    await yieldForPaint();
+    linerMaps();
+  });
 }
 
 type SharedInputs = {
-  normal: HTMLImageElement;
-  roughness: HTMLImageElement;
+  leather: LeatherMaps;
   glyphs: Map<SymbolCode, GlyphPair>;
-  /** The leather photograph as a neutral grain, for tinting and wear. */
-  grain: CanvasRenderingContext2D;
   /** Refined cleaner ink abrasion mask (0.97 - abrasion * 0.10). */
   inkMask: CanvasRenderingContext2D;
   /** The Spellwake mark (the approved SVG), stamped on a box with no face card. */
@@ -870,56 +843,21 @@ let shared: Promise<SharedInputs> | null = null;
  */
 function sharedInputs(artworkUrl: string): Promise<SharedInputs> {
   shared ??= (async () => {
-    const material = (name: string) =>
-      image(artwork(artworkUrl, `materials/${name}`));
-    const [leather, normal, roughness, glyphEntries, emblem] =
-      await Promise.all([
-        material("leather-color.jpg"),
-        material("leather-normal.jpg"),
-        material("leather-roughness.jpg"),
-        Promise.all(
-          SYMBOL_CODES.map(async (code): Promise<[SymbolCode, GlyphPair]> => [
-            code,
-            await glyphPair(artworkUrl, code),
-          ]),
-        ),
-        image(artwork(artworkUrl, "logo.svg")),
-      ]);
-    const wear = wearPattern();
-    const inkMask = surface();
-    inkMask.drawImage(wear, 0, 0, SIZE, SIZE);
-    const inkPixels = inkMask.getImageData(0, 0, SIZE, SIZE);
-    for (let i = 0; i < inkPixels.data.length; i += 4) {
-      const abrasion = Math.max(
-        0,
-        Math.min(1, ((inkPixels.data[i] ?? 0) / 255 - 0.2) / 0.4),
-      );
-      inkPixels.data[i] = 255;
-      inkPixels.data[i + 1] = 255;
-      inkPixels.data[i + 2] = 255;
-      inkPixels.data[i + 3] = Math.round(255 * (0.97 - abrasion * 0.1));
-    }
-    inkMask.putImageData(inkPixels, 0, 0);
-    const grain = surface();
-    grain.drawImage(leather, 0, 0, SIZE, SIZE);
-    const grainPixels = grain.getImageData(0, 0, SIZE, SIZE);
-    for (let i = 0; i < grainPixels.data.length; i += 4) {
-      const value =
-        178 +
-        ((grainPixels.data[i] ?? 0) * 0.3 +
-          (grainPixels.data[i + 1] ?? 0) * 0.6 +
-          (grainPixels.data[i + 2] ?? 0) * 0.1) *
-          0.5;
-      grainPixels.data[i] = value;
-      grainPixels.data[i + 1] = value;
-      grainPixels.data[i + 2] = value;
-    }
-    grain.putImageData(grainPixels, 0, 0);
+    const [leather, glyphEntries, emblem] = await Promise.all([
+      loadLeatherMaps(artworkUrl),
+      Promise.all(
+        SYMBOL_CODES.map(async (code): Promise<[SymbolCode, GlyphPair]> => [
+          code,
+          await glyphPair(artworkUrl, code),
+        ]),
+      ),
+      boxImage(artwork(artworkUrl, "logo.svg")),
+    ]);
+    await yieldForPaint();
+    const inkMask = leatherInkMask();
     return {
-      normal,
-      roughness,
+      leather,
       glyphs: new Map(glyphEntries),
-      grain,
       inkMask,
       emblem,
     };
@@ -930,39 +868,15 @@ function sharedInputs(artworkUrl: string): Promise<SharedInputs> {
   return shared;
 }
 
-type SharedMaps = {
-  normalMap: THREE.Texture;
-  roughnessMap: THREE.Texture;
-  wearMap: THREE.Texture;
-  grainMap: THREE.Texture;
+type LinerMaps = {
   linerToolNormTex: THREE.Texture;
   linerToolARTex: THREE.Texture;
 };
-let leatherMaps: SharedMaps | null = null;
+let sharedLiner: LinerMaps | null = null;
 
-/**
- * The leather maps and geometry-invariant inner-flap magnet tooling maps made
- * once per page so the shared WebGL renderer uploads them once.
- */
-function sharedMaps(inputs: SharedInputs): SharedMaps {
-  if (leatherMaps) return leatherMaps;
-  const wearMap = new THREE.CanvasTexture(wearPattern());
-  const imageTexture = (source: HTMLImageElement): THREE.Texture => {
-    const texture = new THREE.Texture(source);
-    texture.needsUpdate = true;
-    return texture;
-  };
-  const normalMap = imageTexture(inputs.normal);
-  const roughnessMap = imageTexture(inputs.roughness);
-  for (const texture of [normalMap, roughnessMap, wearMap]) {
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.channel = 1;
-    texture.anisotropy = 4;
-  }
-  const grainMap = new THREE.CanvasTexture(inputs.grain.canvas);
-  grainMap.wrapS = grainMap.wrapT = THREE.RepeatWrapping;
-  grainMap.anisotropy = 4;
-
+/** Only the deck box needs the inner-flap magnet impressions. */
+function linerMaps(): LinerMaps {
+  if (sharedLiner) return sharedLiner;
   const linerToolNorm = surface(2048, SIZE);
   const linerToolAR = surface(2048, SIZE);
   buildDebossToolingMaps(
@@ -977,27 +891,26 @@ function sharedMaps(inputs: SharedInputs): SharedMaps {
     LINER_MAGNETS,
   );
   const linerToolNormTex = new THREE.CanvasTexture(linerToolNorm.canvas);
+  linerToolNormTex.flipY = false;
   linerToolNormTex.colorSpace = THREE.NoColorSpace;
   linerToolNormTex.anisotropy = 4;
   linerToolNormTex.needsUpdate = true;
   const linerToolARTex = new THREE.CanvasTexture(linerToolAR.canvas);
+  linerToolARTex.flipY = false;
   linerToolARTex.colorSpace = THREE.NoColorSpace;
   linerToolARTex.anisotropy = 4;
   linerToolARTex.needsUpdate = true;
 
-  leatherMaps = {
-    normalMap,
-    roughnessMap,
-    wearMap,
-    grainMap,
-    linerToolNormTex,
-    linerToolARTex,
-  };
-  return leatherMaps;
+  sharedLiner = { linerToolNormTex, linerToolARTex };
+  return sharedLiner;
 }
 
 export type BoxTextures = {
-  repaint: (appearance: BoxAppearance) => void;
+  /** Initial material inputs, including textures bound by the leather shader. */
+  uploads: readonly THREE.Texture[];
+  frameState: () => "ready" | "pending";
+  /** Returns true when the appearance changed and textures were repainted. */
+  repaint: (appearance: BoxAppearance) => boolean;
   /** Updates dynamic closed-flap contact shadow attenuation (`0` = closed, `1` = open). */
   setOpenProgress: (openProgress: number) => void;
   dispose: () => void;
@@ -1016,7 +929,7 @@ type LeatherMaterialOptions = {
 /**
  * Applies the refined Spellwake leather finish, clearer cover art integration,
  * physically debossed world-square mana symbols, twin subtle hidden-magnet
- * impressions, and 360-degree imprinted charcoal-black stitching to the 3D box.
+ * impressions, and charcoal saddle stitching to the 3D box.
  * `onRepaint` is called when face art finishes loading so the caller can redraw.
  */
 export async function createBoxTextures(
@@ -1024,19 +937,21 @@ export async function createBoxTextures(
   artworkUrl: string,
   signal?: AbortSignal,
   onRepaint?: () => void,
+  initialAppearance?: BoxAppearance,
+  onArtworkError?: (error: unknown) => void,
 ): Promise<BoxTextures> {
   signal?.throwIfAborted();
-  const inputs = await sharedInputs(artworkUrl);
+  const initialFaceArt = initialAppearance?.faceArt ?? null;
+  const [inputs] = await Promise.all([
+    sharedInputs(artworkUrl),
+    initialFaceArt && !faceImageLoaded.has(initialFaceArt)
+      ? loadFaceArt(initialFaceArt)
+      : undefined,
+  ]);
   signal?.throwIfAborted();
-  const { glyphs, grain, inkMask } = inputs;
-  const {
-    normalMap,
-    roughnessMap,
-    wearMap,
-    grainMap,
-    linerToolNormTex,
-    linerToolARTex,
-  } = sharedMaps(inputs);
+  const { glyphs, leather, inkMask } = inputs;
+  const { grain, normalMap, roughnessMap } = leather;
+  const { linerToolNormTex, linerToolARTex } = linerMaps();
 
   const front = surface(SIZE, SIZE);
   const wrap = surface(2048, SIZE);
@@ -1045,19 +960,22 @@ export async function createBoxTextures(
 
   const frontToolNorm = surface(SIZE, SIZE);
   const frontToolAR = surface(SIZE, SIZE);
-  const frontManaMask = surface(SIZE, SIZE);
+  const frontManaMask = surface(SIZE, SIZE, { willReadFrequently: true });
   const tintScratch = surface(256, 256);
 
   const maps = [front, wrap, plain, liner].map((ctx) => {
     const texture = new THREE.CanvasTexture(ctx.canvas);
+    texture.flipY = false;
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.anisotropy = 4;
     return texture;
   });
   const frontToolNormTex = new THREE.CanvasTexture(frontToolNorm.canvas);
+  frontToolNormTex.flipY = false;
   frontToolNormTex.colorSpace = THREE.NoColorSpace;
   frontToolNormTex.anisotropy = 4;
   const frontToolARTex = new THREE.CanvasTexture(frontToolAR.canvas);
+  frontToolARTex.flipY = false;
   frontToolARTex.colorSpace = THREE.NoColorSpace;
   frontToolARTex.anisotropy = 4;
 
@@ -1080,18 +998,10 @@ export async function createBoxTextures(
     const result = new THREE.MeshStandardMaterial({
       ...(map ? { map } : {}),
       color: lining ? 0x9c958b : 0xffffff,
-      normalMap,
-      normalScale: new THREE.Vector2(
-        lining ? 0.44 : 0.32,
-        lining ? 0.44 : 0.32,
-      ),
-      roughnessMap,
-      roughness: lining ? 0.95 : 0.9,
-      metalness: 0.04,
     });
+    setLeatherSurface(result, leather, lining);
     result.onBeforeCompile = (shader) => {
-      shader.uniforms.wearMap = { value: wearMap };
-      shader.uniforms.grainMap = { value: grainMap };
+      addLeatherShader(shader, leather);
       shader.uniforms.surfaceDetail = { value: detail ? 1.0 : 0.0 };
       shader.uniforms.printedCover = { value: cover && !lining ? 1.0 : 0.0 };
       shader.uniforms.coverSurface = { value: cover ? 1.0 : 0.0 };
@@ -1110,14 +1020,14 @@ export async function createBoxTextures(
       shader.uniforms.uFlapOpen = uFlapOpen;
 
       shader.vertexShader =
-        "attribute vec2 aStitch;\nvarying vec2 vWearUv;\nvarying vec2 vToolingUv;\nvarying vec3 vWearPosition;\nvarying vec2 vStitch;\n" +
+        "attribute vec2 aStitch;\nvarying vec2 vToolingUv;\nvarying vec3 vWearPosition;\nvarying vec2 vStitch;\n" +
         shader.vertexShader;
       shader.vertexShader = shader.vertexShader.replace(
         "#include <uv_vertex>",
-        "#include <uv_vertex>\nvWearUv = uv1 * 0.4;\nvToolingUv = uv;\nvWearPosition = position;\nvStitch = aStitch;",
+        "#include <uv_vertex>\nvToolingUv = uv;\nvWearPosition = position;\nvStitch = aStitch;",
       );
       shader.fragmentShader =
-        "uniform sampler2D wearMap;\nuniform sampler2D grainMap;\nuniform float surfaceDetail;\nuniform float printedCover;\nuniform float coverSurface;\nuniform float wearStrength;\nuniform float hasToolingMap;\nuniform sampler2D toolingNormalMap;\nuniform sampler2D toolingAoRoughMap;\nuniform float toolingStrength;\nuniform float hasDynamicFlapShadow;\nuniform float uFlapOpen;\nvarying vec2 vWearUv;\nvarying vec2 vToolingUv;\nvarying vec3 vWearPosition;\nvarying vec2 vStitch;\n" +
+        "uniform float surfaceDetail;\nuniform float printedCover;\nuniform float coverSurface;\nuniform float wearStrength;\nuniform float hasToolingMap;\nuniform sampler2D toolingNormalMap;\nuniform sampler2D toolingAoRoughMap;\nuniform float toolingStrength;\nuniform float hasDynamicFlapShadow;\nuniform float uFlapOpen;\nvarying vec2 vToolingUv;\nvarying vec3 vWearPosition;\nvarying vec2 vStitch;\n" +
         shader.fragmentShader;
 
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -1147,23 +1057,8 @@ export async function createBoxTextures(
         float detailMask = surfaceDetail * (1.0 - printedCover * smoothstep(2.04, 2.26, vWearPosition.y));
         detailMask *= (1.0 - manaInkMask * 0.85);
 
-        // Continuous dark oil-rubbed weathered patina across the full hide (no chalky white spray).
-        float wearMask = clamp((mix(0.26, 0.64, detailMask) + corner * 0.72 + edge * 0.22) * wearStrength, 0.0, 1.0);
-        wearMask *= (1.0 - manaInkMask * 0.88);
-        float wearNorm = clamp((texture2D(wearMap, vWearUv).r - 0.22) / 0.42, 0.0, 1.0);
-        float wearSample = mix(0.12, 0.53, wearNorm);
-        float wear = mix(0.5, wearSample, wearMask);
-
-        float leatherGrain = texture2D(grainMap, vWearUv * 1.6).r;
-        float baseLift = mix(0.76, 0.87, max(printedCover * smoothstep(2.14, 2.36, vWearPosition.y), manaInkMask));
-        diffuseColor.rgb *= baseLift * mix(1.0, 0.46 + leatherGrain * 0.64, detailMask);
-        float panelShade = mix(1.0, 0.80 + 0.20 * (1.0 - edge), detailMask);
-        diffuseColor.rgb *= panelShade;
-
-        vec3 rubbedTone = min(diffuseColor.rgb * 1.12 + vec3(0.010, 0.007, 0.003), vec3(0.72));
-        diffuseColor.rgb = wear <= 0.5
-          ? diffuseColor.rgb * mix(0.40, 1.0, wear * 2.0)
-          : mix(diffuseColor.rgb, rubbedTone, (wear - 0.5) * 0.26);
+        float printMask = printedCover * smoothstep(2.14, 2.36, vWearPosition.y);
+        float wear = waxLeather(diffuseColor.rgb, edge, corner, printMask, detailMask, manaInkMask, wearStrength);
 
         // UV0 tooling crevice occlusion for debossed mana walls and subtle magnet impressions.
         diffuseColor.rgb *= mix(1.0, toolAo, 0.92);
@@ -1191,7 +1086,7 @@ export async function createBoxTextures(
         if (hasToolingMap > 0.5) {
           vec3 toolN = texture2D(toolingNormalMap, vToolingUv).xyz * 2.0 - 1.0;
           toolN.xy *= toolingStrength;
-          mat3 tbnTool = getTangentFrame( - vViewPosition, normal, vToolingUv );
+          mat3 tbnTool = getTangentFrame( - vViewPosition, normal, vec2(vToolingUv.x, 1.0 - vToolingUv.y) );
           #ifdef DOUBLE_SIDED
             tbnTool[0] *= faceDirection;
             tbnTool[1] *= faceDirection;
@@ -1204,14 +1099,13 @@ export async function createBoxTextures(
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
-        roughnessFactor *= mix(1.0, 0.78, smoothstep(0.45, 0.65, wear));
-        roughnessFactor = clamp(roughnessFactor * toolRoughMod, 0.28, 0.98);
+        roughnessFactor = waxRoughness(roughnessFactor, wear, toolRoughMod);
         roughnessFactor = mix(roughnessFactor, 0.38, stitchThread * 0.88);
       `,
       );
     };
-    result.customProgramCacheKey = () =>
-      `refined-leather-v5-${toolingNormalMap ? "tool" : "plain"}-${dynamicFlapShadow ? "dyn" : "stat"}`;
+    // Tooling and flap shadow selection are uniforms, not shader variants.
+    result.customProgramCacheKey = () => "waxed-leather-v7";
     return result;
   };
 
@@ -1252,12 +1146,13 @@ export async function createBoxTextures(
       : [frontMaterial, plainMaterial];
   });
 
-  // Face art, by URL, once loaded. A repaint asked for while art is loading
-  // prints plain leather now and the art when it arrives.
-  const faces = new Map<string, Promise<HTMLImageElement | null>>();
-  const loaded = new Map<string, HTMLImageElement | null>();
-  let latest: BoxAppearance = DEFAULT_APPEARANCE;
+  // Face art is cached at module level so switching tabs or remounting shelves is instant.
+  let latest: BoxAppearance = initialAppearance ?? DEFAULT_APPEARANCE;
+  let lastPaintSignature = "";
   let disposed = false;
+
+  // Reusable 1-row offscreen strip so fillDyedLeather paints a gradient in 1 draw call instead of 1024 fillRect calls.
+  const rampStrip = surface(1, SIZE);
 
   function fillDyedLeather(
     ctx: CanvasRenderingContext2D,
@@ -1269,22 +1164,19 @@ export async function createBoxTextures(
     const w = ctx.canvas.width;
     const h = ctx.canvas.height;
     ctx.clearRect(0, 0, w, h);
+    const rowImg = rampStrip.createImageData(w, 1);
+    const rowData = rowImg.data;
     for (let x = 0; x < w; x++) {
       const color = ramp[x] ?? [0.5, 0.5, 0.5];
-      ctx.fillStyle = `rgb(${color.map((channel) => Math.round(channel * 255)).join(" ")})`;
-      ctx.fillRect(x, 0, 1, h);
+      const i4 = x * 4;
+      rowData[i4] = Math.round(color[0] * 255);
+      rowData[i4 + 1] = Math.round(color[1] * 255);
+      rowData[i4 + 2] = Math.round(color[2] * 255);
+      rowData[i4 + 3] = 255;
     }
-    if (applyUv0Grain) {
-      ctx.save();
-      ctx.globalCompositeOperation = "multiply";
-      const pattern = ctx.createPattern(grain.canvas, "repeat");
-      if (pattern) {
-        pattern.setTransform(new DOMMatrix().scale(0.5));
-        ctx.fillStyle = pattern;
-        ctx.fillRect(0, 0, w, h);
-      }
-      ctx.restore();
-    }
+    rampStrip.putImageData(rowImg, 0, 0);
+    ctx.drawImage(rampStrip.canvas, 0, 0, w, 1, 0, 0, w, h);
+    if (applyUv0Grain) paintLeatherGrain(ctx, grain.canvas, WIDTH);
     if (verticalDepth) {
       const depth = ctx.createLinearGradient(0, 0, 0, h);
       depth.addColorStop(0, "rgba(0,0,0,.34)");
@@ -1294,50 +1186,55 @@ export async function createBoxTextures(
       ctx.fillStyle = depth;
       ctx.fillRect(0, 0, w, h);
     }
-    if (softBurnish) {
-      const hEdge = ctx.createLinearGradient(0, 0, w, 0);
-      hEdge.addColorStop(0, "rgba(8,5,3,.56)");
-      hEdge.addColorStop(0.055, "rgba(8,5,3,.24)");
-      hEdge.addColorStop(0.1, "rgba(8,5,3,0)");
-      hEdge.addColorStop(0.9, "rgba(8,5,3,0)");
-      hEdge.addColorStop(0.945, "rgba(8,5,3,.24)");
-      hEdge.addColorStop(1, "rgba(8,5,3,.56)");
-      ctx.fillStyle = hEdge;
-      ctx.fillRect(0, 0, w, h);
-    }
+    if (softBurnish) burnishLeatherSides(ctx, WIDTH);
   }
 
-  function repaint(appearance: BoxAppearance): void {
+  function appearanceSignature(appearance: BoxAppearance): string {
+    const ordered = MANA_ORDER.filter((c) => appearance.colors.includes(c));
+    const faceUrl = appearance.faceArt ?? "";
+    return `${ordered.join(",")}|${faceUrl}`;
+  }
+
+  function repaint(appearance: BoxAppearance): boolean {
     latest = appearance;
     const { faceArt } = appearance;
-    if (faceArt && !loaded.has(faceArt) && !faces.has(faceArt)) {
-      faces.set(
-        faceArt,
-        image(faceArt)
-          .catch((error: unknown) => {
-            console.warn("Showing plain leather without the face card.", error);
-            return null;
-          })
-          .then((art) => {
-            loaded.set(faceArt, art);
-            if (!disposed && latest.faceArt === faceArt) {
-              paint(latest);
-              onRepaint?.();
-            }
-            return art;
-          }),
+    if (faceArt && !faceImageLoaded.has(faceArt)) {
+      void loadFaceArt(faceArt).then(
+        () => {
+          if (disposed || latest.faceArt !== faceArt) return;
+          repaint(latest);
+          onRepaint?.();
+        },
+        (error: unknown) => {
+          if (!disposed && latest.faceArt === faceArt) onArtworkError?.(error);
+        },
       );
+      return false;
     }
-    paint(appearance);
+    const sig = appearanceSignature(appearance);
+    if (sig === lastPaintSignature) return false;
+    lastPaintSignature = sig;
+    const steps = paint(appearance);
+    while (!steps.next().done) {
+      // A live change must replace every material together before the next draw.
+    }
+    return true;
   }
 
-  function paint({ colors, faceArt }: BoxAppearance): void {
+  function* paint({ colors, faceArt }: BoxAppearance): Generator<void> {
     const ordered = MANA_ORDER.filter((color) => colors.includes(color));
-    const codes =
-      ordered.length >= 3 ? ["gold"] : ordered.length ? ordered : ["C"];
+    const isGold = ordered.length >= 3;
+    const codes = isGold ? ["gold"] : ordered.length ? ordered : ["C"];
     const ramp = makeFrameRamp(
       codes.map((code) => BOX_PALETTE[code] ?? BOX_PALETTE.C ?? "#899197"),
     );
+
+    const exteriorMetalness = isGold ? 0.24 : 0.04;
+    const exteriorRoughness = isGold ? 0.72 : 0.9;
+    for (const mat of [frontMaterial, wrapMaterial, plainMaterial]) {
+      mat.metalness = exteriorMetalness;
+      mat.roughness = exteriorRoughness;
+    }
 
     fillDyedLeather(front, ramp, true, true, true);
     fillDyedLeather(wrap, ramp, false, false, true);
@@ -1346,73 +1243,25 @@ export async function createBoxTextures(
 
     paintCircularMagnetShade(front, FRONT_MAGNETS, 0.24);
     paintCircularMagnetShade(liner, LINER_MAGNETS, 0.28);
+    yield;
 
-    const source = faceArt ? loaded.get(faceArt) : null;
+    const source = faceArt ? faceImageLoaded.get(faceArt) : null;
     if (source) {
-      const x = 0;
-      const width = SIZE;
-      const y = (2.174 / LENGTH) * 2048;
-      const height = ((LENGTH - 2.174) / LENGTH) * 2048;
-      const print = surface(2048, SIZE);
-      print.save();
-      print.beginPath();
-      print.rect(x, y, width, height);
-      print.clip();
-      print.filter = "saturate(1.06) contrast(1.05) brightness(1.04)";
-      const ratio = WIDTH / (LENGTH - 2.174);
-      const cropWidth = Math.min(
+      const length = LENGTH - PRINT_START;
+      const { alignment } = analyzeBoxArtwork(source, WIDTH / length);
+      const crop = computeCoverCropRect(
         source.naturalWidth,
-        source.naturalHeight * ratio,
+        source.naturalHeight,
+        WIDTH,
+        length,
+        alignment,
       );
-      const cropHeight = cropWidth / ratio;
-      print.drawImage(
-        source,
-        (source.naturalWidth - cropWidth) / 2,
-        (source.naturalHeight - cropHeight) * 0.44,
-        cropWidth,
-        cropHeight,
-        x,
-        y,
-        width,
-        height,
-      );
-      print.filter = "none";
-      print.globalCompositeOperation = "multiply";
-      print.globalAlpha = 0.24;
-      print.drawImage(grain.canvas, x, y, width, height);
-      print.globalAlpha = 1;
-      print.globalCompositeOperation = "destination-in";
-      print.drawImage(inkMask.canvas, x, y, width, height);
-      const vFade = print.createLinearGradient(0, y, 0, y + height);
-      vFade.addColorStop(0, "rgba(0,0,0,0)");
-      vFade.addColorStop(0.05, "rgba(0,0,0,.30)");
-      vFade.addColorStop(0.14, "rgba(0,0,0,.91)");
-      vFade.addColorStop(0.89, "rgba(0,0,0,.91)");
-      vFade.addColorStop(0.955, "rgba(0,0,0,.42)");
-      vFade.addColorStop(1, "rgba(0,0,0,.06)");
-      print.fillStyle = vFade;
-      print.fillRect(x, y, width, height);
-      const hFade = print.createLinearGradient(0, 0, SIZE, 0);
-      hFade.addColorStop(0, "rgba(0,0,0,0)");
-      hFade.addColorStop(0.05, "rgba(0,0,0,.08)");
-      hFade.addColorStop(0.11, "rgba(0,0,0,1)");
-      hFade.addColorStop(0.89, "rgba(0,0,0,1)");
-      hFade.addColorStop(0.95, "rgba(0,0,0,.08)");
-      hFade.addColorStop(1, "rgba(0,0,0,0)");
-      print.fillStyle = hFade;
-      print.fillRect(x, y, width, height);
-      print.restore();
-
-      wrap.save();
-      wrap.globalCompositeOperation = "multiply";
-      wrap.globalAlpha = 0.14;
-      wrap.drawImage(print.canvas, 0, 0);
-      wrap.restore();
-      wrap.drawImage(print.canvas, 0, 0);
+      const y = Math.floor((PRINT_START / LENGTH) * wrap.canvas.height);
+      printOnLeather(wrap, source, crop, grain.canvas, WIDTH, y);
     } else {
       // A deck with no cards has no face card yet; stamp the approved Spellwake mark.
-      const flapTop = (2.174 / LENGTH) * 2048;
-      const flapHeight = ((LENGTH - 2.174) / LENGTH) * 2048;
+      const flapTop = (PRINT_START / LENGTH) * 2048;
+      const flapHeight = ((LENGTH - PRINT_START) / LENGTH) * 2048;
       const height = flapHeight * 0.4;
       const width =
         (height * inputs.emblem.naturalWidth) / inputs.emblem.naturalHeight;
@@ -1430,16 +1279,7 @@ export async function createBoxTextures(
       wrap.restore();
     }
 
-    // Warm oil-rubbed edge burnish along both flap side edges.
-    const wrapEdge = wrap.createLinearGradient(0, 0, SIZE, 0);
-    wrapEdge.addColorStop(0, "rgba(8,5,3,.56)");
-    wrapEdge.addColorStop(0.055, "rgba(8,5,3,.24)");
-    wrapEdge.addColorStop(0.1, "rgba(8,5,3,0)");
-    wrapEdge.addColorStop(0.9, "rgba(8,5,3,0)");
-    wrapEdge.addColorStop(0.945, "rgba(8,5,3,.24)");
-    wrapEdge.addColorStop(1, "rgba(8,5,3,.56)");
-    wrap.fillStyle = wrapEdge;
-    wrap.fillRect(0, 0, SIZE, 2048);
+    burnishLeatherSides(wrap, WIDTH);
 
     // Organic bottom-edge burnish on the front apron.
     const bottomRim = front.createLinearGradient(0, 880, 0, 1024);
@@ -1603,27 +1443,58 @@ export async function createBoxTextures(
       cellLeft += cellW + cellGap;
     }
 
-    buildDebossToolingMaps(
-      frontManaMask.canvas,
-      SIZE,
-      SIZE,
-      frontToolNorm,
-      frontToolAR,
-      500,
-      990,
-      6.8,
-      FRONT_MAGNETS,
-    );
+    yield;
+    const symKey = symCodes.join("");
+    let cachedTooling = frontToolingCache.get(symKey);
+    if (!cachedTooling) {
+      const normCanvasCtx = surface(SIZE, SIZE);
+      const arCanvasCtx = surface(SIZE, SIZE);
+      buildDebossToolingMaps(
+        frontManaMask.canvas,
+        SIZE,
+        SIZE,
+        normCanvasCtx,
+        arCanvasCtx,
+        500,
+        990,
+        6.8,
+        FRONT_MAGNETS,
+      );
+      cachedTooling = {
+        norm: normCanvasCtx.canvas,
+        ar: arCanvasCtx.canvas,
+      };
+      frontToolingCache.set(symKey, cachedTooling);
+    }
+    frontToolNorm.clearRect(0, 0, SIZE, SIZE);
+    frontToolNorm.drawImage(cachedTooling.norm, 0, 0);
+    frontToolAR.clearRect(0, 0, SIZE, SIZE);
+    frontToolAR.drawImage(cachedTooling.ar, 0, 0);
 
     for (const map of maps) map.needsUpdate = true;
     frontToolNormTex.needsUpdate = true;
     frontToolARTex.needsUpdate = true;
   }
 
-  repaint(DEFAULT_APPEARANCE);
+  // Initial geometry, dye, cover and tooling are independent blocking jobs.
+  // Let input through between them. No texture becomes visible until all finish.
+  lastPaintSignature = appearanceSignature(latest);
+  const initial = paint(latest);
+  do {
+    await yieldForPaint();
+  } while (!signal?.aborted && !initial.next().done);
 
   return {
+    uploads: [
+      normalMap, roughnessMap, leather.wearMap, leather.grainMap,
+      linerToolNormTex, linerToolARTex, frontToolNormTex, frontToolARTex, ...maps,
+    ],
     repaint,
+    frameState: () => {
+      const url = latest.faceArt;
+      if (!url || faceImageLoaded.get(url)) return "ready";
+      return "pending";
+    },
     setOpenProgress(openProgress: number): void {
       uFlapOpen.value = THREE.MathUtils.clamp(openProgress, 0, 1);
     },

@@ -1,0 +1,28 @@
+{
+  "sourceDeckRef": "crucible:s1:merfolk-devotion",
+  "name": "Merfolk Devotion",
+  "tier": "competitive",
+  "archetypeTags": ["tempo", "merfolk", "devotion", "hybrid", "mono-blue"],
+  "cards": [
+    { "name": "Cursecatcher", "quantity": 4, "section": "main" },
+    { "name": "Ponder", "quantity": 4, "section": "main" },
+    { "name": "Silvergill Adept", "quantity": 4, "section": "main" },
+    { "name": "Stonybrook Banneret", "quantity": 2, "section": "main" },
+    { "name": "Merfolk Sovereign", "quantity": 4, "section": "main" },
+    { "name": "Mana Leak", "quantity": 3, "section": "main" },
+    { "name": "Merrow Reejerey", "quantity": 4, "section": "main" },
+    { "name": "Wistful Selkie", "quantity": 4, "section": "main" },
+    { "name": "Thassa, God of the Sea", "quantity": 3, "section": "main" },
+    { "name": "Master of Waves", "quantity": 4, "section": "main" },
+    { "name": "Cryptic Command", "quantity": 2, "section": "main" },
+    { "name": "Nykthos, Shrine to Nyx", "quantity": 2, "section": "main" },
+    { "name": "Mutavault", "quantity": 4, "section": "main" },
+    { "name": "Island", "quantity": 16, "section": "main" },
+    { "name": "Negate", "quantity": 4, "section": "sideboard" },
+    { "name": "Spellstutter Sprite", "quantity": 4, "section": "sideboard" },
+    { "name": "Mistbind Clique", "quantity": 2, "section": "sideboard" },
+    { "name": "Dissolve", "quantity": 2, "section": "sideboard" },
+    { "name": "Frost Titan", "quantity": 2, "section": "sideboard" },
+    { "name": "Mana Leak", "quantity": 1, "section": "sideboard" }
+  ]
+}

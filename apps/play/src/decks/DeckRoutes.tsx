@@ -1,129 +1,128 @@
-import type { ReactElement } from "react";
-import { parseAsString, useQueryState } from "nuqs";
+import { Suspense, lazy, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
+import { useSetAtom } from "jotai";
 import { useAccount } from "../auth/AccountProvider";
-import { lobbyPath } from "../lobby/LobbyRoutes";
+import { tableIntro } from "../match/table-intro";
+import { LENGTH_LABEL } from "../play/find-match";
+import { useConnectedIdentity } from "../account/connected-account";
+import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { useConnectedFindMatch } from "../play/connected-find-match";
 import { useConnectedQuests } from "../play/connected-quests";
-import { useDemoFindMatch } from "../play/demo-find-match";
-import { useDemoQuests } from "../play/demo-quests";
-import { DeckBuilderPage } from "../routes/builder/DeckBuilderPage";
+import { routeLoaders } from "../routes/route-preload";
 import {
   DeckShelfPage,
   type PlayProps,
 } from "../routes/collection/DeckShelfPage";
 import { PlayDialog } from "../routes/collection/PlayDialog";
+import { useRankedMotion } from "../routes/collection/ranked-motion";
 import {
   useConnectedDeckBuilder,
   useConnectedDeckShelf,
 } from "./connected-sources";
 import type { PlayMode } from "./deck-sources";
-import { useDemoDeckBuilder, useDemoDeckShelf } from "./demo-sources";
 
-/**
- * Chooses where the deck screens get their data. A build that names an
- * application API always uses the account, and shows the account's own state
- * when it cannot be read. Only a build with no API configured uses the local
- * preview, so a deployment can never fall back to preview data by accident.
- */
-const useIsPreview = (): boolean =>
-  useAccount().state.status === "unconfigured";
+const LazyDeckBuilderPage = lazy(() =>
+  routeLoaders.deckBuilder().then((m) => ({ default: m.DeckBuilderPage })),
+);
 
-function AccountPlay({
-  mode,
+function CollectionPlay({
   deck,
-  onFriends,
+  onCreateTable,
   onClose,
-}: PlayProps & { mode: PlayMode }): ReactElement {
+}: PlayProps): ReactElement {
   const navigate = useNavigate();
+  const identity = useConnectedIdentity();
+  const { state } = useAccount();
+  const setIntro = useSetAtom(tableIntro);
+  const motion = useRankedMotion();
   const find = useConnectedFindMatch(
-    mode,
+    "collection",
     deck,
-    (found) =>
+    (found) => {
+      if (found.to === "table" && state.status === "ready" && state.session.accountId) {
+        const active = find.recoveredDeck ?? (find.terms ? deck : null);
+        setIntro({
+          mode: "ranked",
+          roomId: found.roomId,
+          accountId: state.session.accountId,
+          length: find.searchingLength ? LENGTH_LABEL[find.searchingLength] : null,
+          badge: { portrait: identity.portrait, sealId },
+          deck: active ? {
+            name: active.name,
+            appearance: active.appearance,
+            format: find.recoveredDeck?.format.name ?? deck.format,
+          } : null,
+        });
+      }
       // A seat that could not be readied is shown its room, where it can be.
       void navigate(
         found.to === "table"
           ? `/match?room=${found.roomId}`
-          : `${lobbyPath(mode)}?room=${found.roomId}`,
-      ),
+          : `/collection/lobby?room=${found.roomId}`,
+        { viewTransition: motion && found.to === "table" },
+      );
+    },
   );
+  const format = find.recoveredDeck?.format;
+  const sealId =
+    identity.formatRankSeals?.[format?.id ?? deck.formatId] ??
+    identity.formatRankSeals?.[(format?.name ?? deck.format).toLowerCase()] ??
+    DEFAULT_UNBADGED_SEAL_ID;
   return (
     <PlayDialog
       deck={deck}
-      mode={mode}
       find={find}
-      onFriends={onFriends}
-      onClose={onClose}
-    />
-  );
-}
-const DEMO_SEARCHES = ["waits", "refused", "single-only", "none"] as const;
-function PreviewPlay({
-  mode,
-  deck,
-  onFriends,
-  onClose,
-}: PlayProps & { mode: PlayMode }): ReactElement {
-  const navigate = useNavigate();
-  // `?search=` chooses how the preview's search behaves; it finds a match otherwise.
-  const [param] = useQueryState("search", parseAsString);
-  const behaviour = DEMO_SEARCHES.find((name) => name === param) ?? "finds";
-  const find = useDemoFindMatch(deck, behaviour, () => void navigate("/match"));
-  return (
-    <PlayDialog
-      deck={deck}
-      mode={mode}
-      find={find}
-      onFriends={onFriends}
+      player={{ portrait: identity.portrait, formatRankSealId: sealId }}
+      onCreateTable={onCreateTable}
       onClose={onClose}
     />
   );
 }
 
-function AccountShelf({ mode }: { mode: PlayMode }): ReactElement {
+function AccountCollectionShelf(): ReactElement {
+  const collectionQuests = useConnectedQuests();
   return (
     <DeckShelfPage
-      mode={mode}
-      source={useConnectedDeckShelf(mode)}
-      play={(props) => <AccountPlay mode={mode} {...props} />}
-      quests={useConnectedQuests()}
+      mode="collection"
+      source={useConnectedDeckShelf("collection")}
+      play={(props) => <CollectionPlay {...props} />}
+      quests={collectionQuests}
     />
   );
 }
-const DEMO_QUESTS = ["one", "none", "refused"] as const;
-function PreviewShelf({ mode }: { mode: PlayMode }): ReactElement {
-  // `?quests=` chooses how the preview's daily quests behave.
-  const [questsParam] = useQueryState("quests", parseAsString);
-  return (
-    <DeckShelfPage
-      mode={mode}
-      source={useDemoDeckShelf(mode)}
-      play={(props) => <PreviewPlay mode={mode} {...props} />}
-      quests={useDemoQuests(
-        DEMO_QUESTS.find((name) => name === questsParam) ?? "three",
-      )}
-    />
-  );
+
+function AccountOpenShelf(): ReactElement {
+  return <DeckShelfPage mode="open" source={useConnectedDeckShelf("open")} />;
 }
+
 export function DeckShelfRoute({ mode }: { mode: PlayMode }): ReactElement {
-  return useIsPreview() ? (
-    <PreviewShelf mode={mode} />
+  return mode === "collection" ? (
+    <AccountCollectionShelf />
   ) : (
-    <AccountShelf mode={mode} />
+    <AccountOpenShelf />
   );
 }
 
-function AccountBuilder({ deckId }: { deckId: string | undefined }) {
-  return <DeckBuilderPage source={useConnectedDeckBuilder(deckId)} />;
-}
-function PreviewBuilder({ deckId }: { deckId: string | undefined }) {
-  return <DeckBuilderPage source={useDemoDeckBuilder(deckId)} />;
-}
 export function DeckBuilderRoute(): ReactElement {
   const { deckId } = useParams();
-  return useIsPreview() ? (
-    <PreviewBuilder deckId={deckId} />
-  ) : (
-    <AccountBuilder deckId={deckId} />
+  return (
+    <Suspense
+      fallback={
+        <div
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <EmblemLoader label="Loading deck builder" />
+        </div>
+      }
+    >
+      <LazyDeckBuilderPage source={useConnectedDeckBuilder(deckId)} />
+    </Suspense>
   );
 }

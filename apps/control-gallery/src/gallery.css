@@ -399,6 +399,12 @@ details img {
 .zoom-specimen {
   width: min(100%, 426px);
 }
+.segment-specimen {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 338px);
+  gap: 18px;
+}
 .badge-specimen {
   width: 210px;
   padding-left: 2px;

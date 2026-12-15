@@ -11,6 +11,7 @@
  * 6. Account deletion requires confirmation, sends one deletion request, holds the account outside
  *    the app while pending, polls status without bearer credentials, and clears storage once deleted.
  * 7. Mobile viewport (390x844) sign-in renders with zero horizontal overflow.
+ * 8. Signed-out visitors can open the previous privacy document and follow policy tabs.
  *
  * Usage: node apps/play/scripts/qualify-auth.ts
  */
@@ -348,7 +349,7 @@ await withPlayE2eRuntime(
 
             await codeField.fill(GOOD_CODE);
             await heading("Choose your username").waitFor();
-            await page.waitForURL(/\/username$/);
+            await page.waitForURL(/\/onboarding(?:[?#]|$)/);
 
             await username.fill("moon watcher");
             await username.press("Enter");
@@ -366,7 +367,7 @@ await withPlayE2eRuntime(
 
             await username.fill("Stargazer_7");
             await username.press("Enter");
-            await page.getByText("No decks yet").waitFor();
+            await heading("Two ways to play. Both free forever.").waitFor();
             assertCondition(
               sent("/v1/account").length === 2 &&
                 sent("/v1/account")[1]?.["username"] === "Stargazer_7",
@@ -417,6 +418,21 @@ await withPlayE2eRuntime(
             await page.goto(`${runtime.origin}/collection/decks`);
             await page.getByRole("heading", { name: "Goblins" }).waitFor();
             await page.getByRole("button", { name: "Account" }).click();
+            for (const [name, url] of [
+              ["Discord", "https://discord.gg/KBquKDGFuA"],
+              ["Patreon", "https://patreon.spellwake.com/membership"],
+            ] as const) {
+              const item = page.getByRole("menuitem", { name, exact: true });
+              await item.waitFor();
+              const rel = (await item.getAttribute("rel"))?.split(/\s+/);
+              assertCondition(
+                (await item.getAttribute("href")) === url &&
+                  (await item.getAttribute("target")) === "_blank" &&
+                  rel?.includes("noopener") === true &&
+                  rel.includes("noreferrer"),
+                `${name} must open its approved destination in an isolated tab`,
+              );
+            }
             await page.getByRole("menuitem", { name: "Sign out" }).click();
             await page
               .getByRole("heading", { name: "Sign in to Spellwake" })
@@ -448,14 +464,12 @@ await withPlayE2eRuntime(
           async () => {
             await page.goto(`${runtime.origin}/collection/decks?account=profile`);
             const dialog = page.getByRole("dialog", {
-              name: "Account settings",
+              name: "Account",
+              exact: true,
             });
-            await dialog.getByRole("heading", { name: "Planeswalker" }).waitFor();
-            await dialog.getByRole("tab", { name: "Account" }).click();
+            await dialog.getByRole("button", { name: "Danger zone" }).click();
 
-            const confirm = page.getByRole("dialog", {
-              name: "Delete your account?",
-            });
+            const confirm = dialog.getByRole("alert").filter({ hasText: "This cannot be undone." });
             await dialog
               .getByRole("button", { name: "Delete account" })
               .click();
@@ -470,7 +484,7 @@ await withPlayE2eRuntime(
               .getByRole("button", { name: "Delete account" })
               .click();
             await confirm
-              .getByRole("button", { name: "Delete account" })
+              .getByRole("button", { name: "Confirm delete" })
               .click();
             await dialog
               .getByRole("heading", { name: "Deletion requested" })
@@ -523,6 +537,31 @@ await withPlayE2eRuntime(
               !overflow,
               "Horizontal overflow detected on /sign-in at 390x844",
             );
+          },
+        );
+      },
+    );
+
+    await runtime.withGuestPage(
+      { answer, serveAuth: makeServeAuth() },
+      async ({ page }) => {
+        await runtime.runCheck(
+          "public policy: legacy privacy links and tab history work without signing in",
+          async () => {
+            await page.goto(`${runtime.origin}/privacy/index.html`);
+            await page.waitForURL(`${runtime.origin}/privacy`);
+            const privacy = page.getByRole("tab", {
+              name: "Privacy policy",
+              selected: true,
+            });
+            await privacy.waitFor();
+            await page.getByRole("tab", { name: "Terms & conditions" }).click();
+            await page.waitForURL(`${runtime.origin}/terms`);
+            await page
+              .getByRole("tab", { name: "Terms & conditions", selected: true })
+              .waitFor();
+            await page.goBack();
+            await privacy.waitFor();
           },
         );
       },

@@ -31,6 +31,22 @@ describe("cube-importer", () => {
     const tiny = parseCubeCobraList("Sol Ring\nLightning Bolt");
     expect(tiny.valid).toBe(false);
     expect(tiny.warnings.length).toBeGreaterThan(0);
+
+    const forgeAndXmage = parseCubeCobraList(
+      [
+        "[metadata]",
+        "name=Foundations Student Cube",
+        "[Main]",
+        "1 Healer's Hawk|FDN",
+        "1 [FDN:730] Hinterland Sanctifier",
+        "[Maybeboard]",
+        "1 Ignored Card|FDN",
+      ].join("\n"),
+    );
+    expect(forgeAndXmage.cards).toEqual([
+      "Healer's Hawk",
+      "Hinterland Sanctifier",
+    ]);
   });
 
   it("validates 40-card Limited decks and fails closed on NaN or prototype-key pools", () => {

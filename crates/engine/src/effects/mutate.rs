@@ -58,7 +58,10 @@ impl EffectWindow {
             && self.copiable_program(object).is_some_and(|p| {
                 matches!(
                     p.conditional_cost,
-                    Some(crate::program::ConditionalCastCost::Mutate(_))
+                    Some(
+                        crate::program::ConditionalCastCost::Mutate(_)
+                            | crate::program::ConditionalCastCost::MutateHybrid(_)
+                    )
                 )
             }))
         .then_some(object)
@@ -116,11 +119,11 @@ impl EffectWindow {
         let host_base = host
             .base_program(&self.programs)
             .ok_or(EffectError::InconsistentProgram)?;
-        // If a face-up spell goes over a face-down component, the latter
-        // supplies its face-down characteristics. Underneath a face-down host,
-        // the actual face remains available when the permanent is turned up.
-        let face_down_under = host.face_down().filter(|_| on_top);
-        let base = face_down_under.map_or(host_base, |kind| kind.definition());
+        // CR 730.2e: A merged permanent has the face-up/face-down status of its topmost
+        // component. When a face-up mutating spell merges on top of a face-down creature,
+        // the resulting permanent is face up and retains the underlying component's printed
+        // face-up abilities (including Morph/Disguise costs).
+        let base = host_base;
         let combine = |old: &Program| {
             if on_top {
                 spell.with_component_abilities(old)
@@ -136,13 +139,11 @@ impl EffectWindow {
         let combined = combine(base)?;
         let mut next = self.clone();
         next.revision = revision;
-        if face_down_under.is_none() {
-            next.characteristics.update_copy_components(
-                frame.host,
-                on_top.then_some(spell),
-                combine,
-            )?;
-        }
+        next.characteristics.update_copy_components(
+            frame.host,
+            on_top.then_some(spell),
+            combine,
+        )?;
         next.window.merge_resolving_spell(
             frame.entry,
             frame.spell,
@@ -189,7 +190,7 @@ impl EffectWindow {
 }
 
 impl Program {
-    fn with_component_abilities(&self, lower: &Program) -> Result<Program, EffectError> {
+    pub(super) fn with_component_abilities(&self, lower: &Program) -> Result<Program, EffectError> {
         let mut result = self.clone();
         result.printed_keywords.extend(&lower.printed_keywords);
         if let Some(toxic) = &lower.printed_toxic {
@@ -209,8 +210,7 @@ impl Program {
         result
             .cast_reductions
             .extend(lower.cast_reductions.iter().cloned());
-        result.combat_limits.one_attacker |= lower.combat_limits.one_attacker;
-        result.combat_limits.one_blocker |= lower.combat_limits.one_blocker;
+        result.combat_limits.merge_from(lower.combat_limits);
         if let Some(req) = lower.attack_requirement {
             if result.attack_requirement.is_none() {
                 result.attack_requirement = Some(req);
@@ -241,16 +241,27 @@ impl Program {
                 result.activated.iter().map(|a| a.id.0),
                 ability.id.0,
             )?);
-            if let Some(limit) = lower.activation_restrictions.get(&ability.id) {
+            if let Some(limit) = lower.activation_tables.restrictions.get(&ability.id) {
                 result
-                    .activation_restrictions
+                    .activation_tables
+                    .restrictions
                     .insert(added.id, limit.clone());
             }
-            if let Some(cost) = lower.loyalty_costs.get(&ability.id) {
-                result.loyalty_costs.insert(added.id, *cost);
+            if let Some(cost) = lower.activation_tables.loyalty_costs.get(&ability.id) {
+                result
+                    .activation_tables
+                    .loyalty_costs
+                    .insert(added.id, *cost);
             }
-            if lower.variable_loyalty_costs.contains(&ability.id) {
-                result.variable_loyalty_costs.insert(added.id);
+            if lower
+                .activation_tables
+                .variable_loyalty_costs
+                .contains(&ability.id)
+            {
+                result
+                    .activation_tables
+                    .variable_loyalty_costs
+                    .insert(added.id);
             }
             result.activated.push(added);
         }
@@ -296,7 +307,10 @@ impl Program {
     }
 }
 
-fn next_component_id(ids: impl Iterator<Item = u64>, printed: u64) -> Result<u64, EffectError> {
+pub(super) fn next_component_id(
+    ids: impl Iterator<Item = u64>,
+    printed: u64,
+) -> Result<u64, EffectError> {
     let mut high = 0;
     let mut used = false;
     for id in ids {

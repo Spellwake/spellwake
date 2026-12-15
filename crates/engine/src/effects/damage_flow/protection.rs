@@ -36,16 +36,73 @@ impl EffectWindow {
         }
     }
 
+    fn damage_protection_source(
+        &self,
+        evaluated: &EvaluatedCharacteristics,
+        source: &DamageSource,
+        colors: &BTreeSet<Color>,
+    ) -> crate::effects::protection::ProtectionSource {
+        use crate::effects::protection::ProtectionSource;
+
+        let mut out = match source {
+            DamageSource::Object { object, .. } => {
+                let mut s = evaluated
+                    .get(object.id())
+                    .map(ProtectionSource::from)
+                    .or_else(|| {
+                        self.departed_damage_sources
+                            .get(&object.id())
+                            .map(|dep| ProtectionSource {
+                                colors: dep.colors.clone(),
+                                creature_subtypes: dep.creature_subtypes.clone(),
+                                is_creature: dep.was_creature,
+                                object_id: Some(object.id()),
+                                ..Default::default()
+                            })
+                    })
+                    .or_else(|| {
+                        object
+                            .base_program(&self.programs)
+                            .map(ProtectionSource::from)
+                    })
+                    .unwrap_or_default();
+                s.object_id = Some(object.id());
+                s
+            }
+            DamageSource::SpellCopy { entry, .. } => {
+                let mut s = match self.payloads.get(entry) {
+                    Some(StackPayload::Instructions(payload)) => payload
+                        .copiable_traits
+                        .as_ref()
+                        .map(ProtectionSource::from)
+                        .unwrap_or_default(),
+                    _ => ProtectionSource::default(),
+                };
+                s.is_spell = true;
+                s.is_permanent = false;
+                s
+            }
+            DamageSource::Emblem { .. } => ProtectionSource {
+                is_ability: true,
+                ..Default::default()
+            },
+        };
+        out.colors = colors.clone();
+        out.controller = Some(source.controller());
+        if let Some(reflection) = self.current_damage_reflection(source) {
+            out.creature_subtypes = reflection.creature_types.clone();
+            out.is_creature = reflection.is_creature;
+        }
+        out
+    }
+
     pub(super) fn protection_applications(
         &self,
         evaluated: &EvaluatedCharacteristics,
         batch: &ActiveDamageBatch,
     ) -> BTreeMap<DamageApplication, Vec<DamageAttemptId>> {
         let mut applications = BTreeMap::<_, Vec<_>>::new();
-        for component in batch
-            .components()
-            .filter(|component| component.can_prevent_damage())
-        {
+        for component in batch.components().filter(|c| c.can_prevent_damage()) {
             let attempt = component.attempt();
             let colors = self.source_colors_for_damage(evaluated, &attempt.source);
             let id = match attempt.target {
@@ -111,6 +168,15 @@ impl EffectWindow {
                         .get(&player)
                         .into_iter()
                         .flatten()
+                        .map(|&kw| (None, kw))
+                        .chain(
+                            evaluated
+                                .player_sourced_keywords
+                                .get(&player)
+                                .into_iter()
+                                .flatten()
+                                .map(|&(grant_id, kw)| (Some(grant_id), kw)),
+                        )
                         .chain(
                             self.temporary_rules
                                 .iter()
@@ -124,15 +190,15 @@ impl EffectWindow {
                                         ..
                                     } = &active.rule
                                     {
-                                        Some(keywords.iter())
+                                        Some(keywords.iter().map(|&kw| (None, kw)))
                                     } else {
                                         None
                                     }
                                 })
                                 .flatten(),
                         );
-                    for kw in player_keywords {
-                        let matched_effect = match kw {
+                    for (grant_id, kw) in player_keywords {
+                        let matched_effect = match &kw {
                             KeywordAbility::ProtectionFromWhite
                                 if colors.contains(&Color::White) =>
                             {
@@ -157,12 +223,66 @@ impl EffectWindow {
                             KeywordAbility::ProtectionFromMulticolored if colors.len() >= 2 => {
                                 Some(DamageEffectId::ProtectionMulticolored)
                             }
+                            KeywordAbility::ProtectionFromSubtype(sub) => {
+                                let prot_source = self.damage_protection_source(
+                                    evaluated,
+                                    &attempt.source,
+                                    &colors,
+                                );
+                                sub.matches(&prot_source.creature_subtypes, prot_source.is_creature)
+                                    .then_some(DamageEffectId::ProtectionSubtype(*sub))
+                            }
                             KeywordAbility::ProtectionFrom(quality) => {
                                 let ok = match quality {
                                     crate::characteristics::ProtectionFromQuality::Everything => {
                                         true
                                     }
-                                    crate::characteristics::ProtectionFromQuality::Colorless => {
+                                    crate::characteristics::ProtectionFromQuality::WithCounter(
+                                        kind,
+                                    ) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        prot_source.is_permanent
+                                            && prot_source.object_id.is_some_and(|sid| {
+                                                self.counters_of_kind(sid, *kind).is_positive()
+                                            })
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Clause(
+                                        clause,
+                                    ) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        Self::protection_clause_matches(
+                                            clause,
+                                            &prot_source,
+                                            Some(player),
+                                            grant_id.and_then(|gid| evaluated.get(gid)),
+                                            evaluated,
+                                            Some(self),
+                                        )
+                                    }
+                                    crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                                        let prot_source = self.damage_protection_source(
+                                            evaluated,
+                                            &attempt.source,
+                                            &colors,
+                                        );
+                                        Self::dynamic_protection_matches(
+                                            *dq,
+                                            &prot_source,
+                                            Some(player),
+                                            grant_id.and_then(|gid| evaluated.get(gid)),
+                                            evaluated,
+                                            Some(self),
+                                        )
+                                    }
+                        crate::characteristics::ProtectionFromQuality::Colorless => {
                                         colors.is_empty()
                                     }
                                     crate::characteristics::ProtectionFromQuality::Monocolored => {
@@ -324,6 +444,38 @@ impl EffectWindow {
                     };
                     let source_is_creature = source_card_types.contains(&CardType::Creature);
                     let matched = match quality {
+                        crate::characteristics::ProtectionFromQuality::WithCounter(kind) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            prot_source.is_permanent
+                                && prot_source.object_id.is_some_and(|sid| {
+                                    self.counters_of_kind(sid, *kind).is_positive()
+                                })
+                        }
+                        crate::characteristics::ProtectionFromQuality::Clause(clause) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            Self::protection_clause_matches(
+                                clause,
+                                &prot_source,
+                                target.controller,
+                                Some(target),
+                                evaluated,
+                                Some(self),
+                            )
+                        }
+                        crate::characteristics::ProtectionFromQuality::Dynamic(dq) => {
+                            let prot_source =
+                                self.damage_protection_source(evaluated, &attempt.source, &colors);
+                            Self::dynamic_protection_matches(
+                                *dq,
+                                &prot_source,
+                                target.controller,
+                                Some(target),
+                                evaluated,
+                                Some(self),
+                            )
+                        }
                         crate::characteristics::ProtectionFromQuality::Colorless => {
                             colors.is_empty()
                         }

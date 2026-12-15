@@ -8,7 +8,6 @@ use crate::ordinary_game::{
     record::{self, RunReport},
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use spellwake_contracts::{RulesInteger, creature_types::CreatureTypeVocabulary, names::NameRules};
 use spellwake_engine::{
     combat::CombatRules,
@@ -28,7 +27,7 @@ const RECIPES_SHA256: &str = "ce084e897cd3e6b3af4412ab6d431e600642a7d6b1c0bf8949
 
 fn recipes() -> Result<Inputs<OptionalCase>, String> {
     let bytes = include_bytes!("../optional-recipes-v2.json");
-    if format!("{:x}", Sha256::digest(bytes)) != RECIPES_SHA256 {
+    if crate::ordinary_game::embedded_json_digest(bytes) != RECIPES_SHA256 {
         return Err("optional finite recipe authority mismatch".into());
     }
     let recipes: Inputs<OptionalCase> = serde_json::from_slice(bytes)

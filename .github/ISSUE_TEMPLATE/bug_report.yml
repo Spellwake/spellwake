@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a problem with Spellwake or an unexpected card interaction.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please [search existing issues](https://github.com/Spellwake/spellwake/issues) first.
+        **Reports are public.** Remove personal details, private chat, invite codes, payment information, and credentials from text and attachments.
+        For a security issue, ask a maintainer for a private reporting channel before sharing details.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did you see the problem?
+      options:
+        - Card or rules interaction
+        - Match or multiplayer connection
+        - Deck builder or collection
+        - Sign-in or account
+        - Display or controls
+        - Installation or startup
+        - Other or unsure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Include the game mode and the shortest sequence of steps you remember.
+      placeholder: |
+        1. Start a game in Open Play.
+        2. Open the graveyard during combat.
+        3. Close the graveyard and select a blocker.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include any error message and whether it happens every time.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Device and app or browser version
+      placeholder: "Windows 11, Brave on the web, or iPhone, Safari on iOS"
+    validations:
+      required: true
+  - type: textarea
+    id: interaction
+    attributes:
+      label: Card names and game state
+      description: For rules issues, list the exact card names, whose turn it was, the phase or step, and the order of spells, triggers, and choices.
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots or additional context
+      description: Only attach material you can share publicly.

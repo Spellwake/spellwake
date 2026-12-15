@@ -4,6 +4,13 @@ import {
   createPressedSleeveSeam,
   type SleeveFilmProfile,
 } from "./sleeve-profile";
+import {
+  createCardSilhouette,
+  createCardStockGeometry,
+  createDeckLayerGeometry,
+  createDeckStackBandGeometry,
+  createSoftSleeveGeometries,
+} from "./card-geometry";
 
 const contour = [
   new THREE.Vector2(-1, -2),
@@ -67,4 +74,71 @@ test("the sleeve opening has no closing triangles and shading normals remain fin
     Array.from(geometry.getAttribute("normal").array).every(Number.isFinite),
   ).toBe(true);
   geometry.dispose();
+});
+
+function triangleCount(geometry: THREE.BufferGeometry): number {
+  const index = geometry.getIndex();
+  return index ? index.count / 3 : geometry.getAttribute("position").count / 3;
+}
+
+test("table-detail card and sleeve geometries preserve bounds while cutting triangle cost", () => {
+  const shape = createCardSilhouette();
+  const highSleeve = createSoftSleeveGeometries("high");
+  const tableSleeve = createSoftSleeveGeometries("table");
+  const highStock = createCardStockGeometry(shape, "high");
+  const tableStock = createCardStockGeometry(shape, "table");
+
+  expect(triangleCount(tableSleeve.seam)).toBeLessThan(
+    triangleCount(highSleeve.seam) / 3,
+  );
+  expect(triangleCount(tableStock)).toBeLessThan(triangleCount(highStock) / 4);
+
+  tableSleeve.seam.computeBoundingBox();
+  highSleeve.seam.computeBoundingBox();
+  expect(tableSleeve.seam.boundingBox!.min.z).toBeCloseTo(
+    highSleeve.seam.boundingBox!.min.z,
+    5,
+  );
+  expect(tableSleeve.seam.boundingBox!.max.z).toBeCloseTo(
+    highSleeve.seam.boundingBox!.max.z,
+    5,
+  );
+
+  for (const geo of [
+    highSleeve.backFace,
+    highSleeve.stock,
+    highSleeve.seam,
+    highSleeve.frontFilm,
+    tableSleeve.backFace,
+    tableSleeve.stock,
+    tableSleeve.seam,
+    tableSleeve.frontFilm,
+    highStock,
+    tableStock,
+  ]) {
+    geo.dispose();
+  }
+});
+
+test("deck stack band omits occluded caps, spans unit Z, and has outward finite normals", () => {
+  const band = createDeckStackBandGeometry(5);
+  const fullPlate = createDeckLayerGeometry();
+  expect(triangleCount(band)).toBeLessThan(triangleCount(fullPlate) / 2);
+
+  band.computeBoundingBox();
+  expect(band.boundingBox!.min.z).toBeCloseTo(-0.5, 5);
+  expect(band.boundingBox!.max.z).toBeCloseTo(0.5, 5);
+
+  const pos = band.getAttribute("position");
+  const norm = band.getAttribute("normal");
+  for (let i = 0; i < pos.count; i++) {
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    const nz = norm.getZ(i);
+    expect(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz)).toBe(true);
+    expect(Math.abs(nz)).toBeLessThan(1e-4);
+    expect(nx * pos.getX(i) + ny * pos.getY(i)).toBeGreaterThan(0);
+  }
+  band.dispose();
+  fullPlate.dispose();
 });

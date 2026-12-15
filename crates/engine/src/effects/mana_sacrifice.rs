@@ -14,48 +14,86 @@ impl EffectWindow {
         ability: crate::mana::ManaAbilityRef,
         parent: ManaParent,
         tap: bool,
+        discard_hand: bool,
         was_land: bool,
         output: ManaOutput,
+        spend: &[crate::mana::ManaSpend],
+        payment: Option<&crate::mana::ManaPayment>,
+        restricted: &[crate::mana::RestrictedManaSpend],
     ) -> Result<ManaActivationProgress, EffectError> {
         let before = self.rules_snapshot(None)?;
+        let mut next = self.clone();
+        next.revision = revision;
+        let mut append = RulesJournal::default();
+        if tap {
+            next.turn_face_up_if_pending_before_event(
+                source.id(),
+                crate::face_down::TurnFaceUpBeforeEventKind::BecomeTapped,
+                EventCause::MechanismUnit,
+                &mut append,
+            )?;
+        }
         let window = match (&parent, tap) {
             (ManaParent::CombatPayment(_), true) => {
-                self.window
-                    .record_declaration_taps(self.window.revision(), actor, &[source.id()])?
+                next.window
+                    .record_declaration_taps(next.window.revision(), actor, &[source.id()])?
                     .0
             }
             (ManaParent::CombatPayment(_), false) => {
-                self.window
-                    .record_declaration_taps(self.window.revision(), actor, &[])?
+                next.window
+                    .record_declaration_taps(next.window.revision(), actor, &[])?
                     .0
             }
             (ManaParent::Priority, true) => {
-                self.window
-                    .record_tap_action(self.window.revision(), actor, source.id())?
+                next.window
+                    .record_tap_action(next.window.revision(), actor, source.id())?
             }
-            (ManaParent::Priority, false) => self
+            (ManaParent::Priority, false) => next
                 .window
-                .record_mana_action(self.window.revision(), actor)?,
-            (ManaParent::Casting(entry) | ManaParent::Recovery(_, entry), true) => self
+                .record_mana_action(next.window.revision(), actor)?,
+            (ManaParent::Recovery(_, None) | ManaParent::AbilityActivation, true) => next
                 .window
-                .record_resolution_tap(self.window.revision(), *entry, actor, source.id())?,
-            (ManaParent::Casting(entry) | ManaParent::Recovery(_, entry), false) => self
+                .record_recovery_multi_tap_action(next.window.revision(), actor, &[source.id()])?,
+            (ManaParent::Recovery(_, None) | ManaParent::AbilityActivation, false) => {
+                next.window
+                    .record_recovery_mana_action(next.window.revision())?
+            }
+            (ManaParent::Casting(entry) | ManaParent::Recovery(_, Some(entry)), true) => next
                 .window
-                .record_resolution_mana_action(self.window.revision(), *entry)?,
-            (ManaParent::Payment(work), true) => self.window.record_resolution_tap(
-                self.window.revision(),
+                .record_resolution_tap(next.window.revision(), *entry, actor, source.id())?,
+            (ManaParent::Casting(entry) | ManaParent::Recovery(_, Some(entry)), false) => next
+                .window
+                .record_resolution_mana_action(next.window.revision(), *entry)?,
+            (ManaParent::Payment(work), true) => next.window.record_resolution_tap(
+                next.window.revision(),
                 work.cursor.entry,
                 actor,
                 source.id(),
             )?,
-            (ManaParent::Payment(work), false) => self
+            (ManaParent::Payment(work), false) => next
                 .window
-                .record_resolution_mana_action(self.window.revision(), work.cursor.entry)?,
+                .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
+            (ManaParent::LibraryTop(work), true) => next.window.record_resolution_tap(
+                next.window.revision(),
+                work.cursor.entry,
+                actor,
+                source.id(),
+            )?,
+            (ManaParent::LibraryTop(work), false) => next
+                .window
+                .record_resolution_mana_action(next.window.revision(), work.cursor.entry)?,
         };
-        let mut next = self.clone();
-        next.revision = revision;
         next.window = window;
-        let mut append = RulesJournal::default();
+        if !spend.is_empty() || !restricted.is_empty() {
+            next.debit_restricted_mana(actor, restricted)?;
+            next.spend_mana_lots(
+                actor,
+                spend,
+                restricted,
+                payment.map(|allocation| &allocation.from_lots),
+            )?;
+            next.debit_mana(actor, spend);
+        }
         if tap {
             let after = next
                 .window
@@ -82,6 +120,47 @@ impl EffectWindow {
                 },
             )?;
         }
+        if discard_hand {
+            let hand_ids: Vec<ObjectId> = next
+                .window
+                .cards()
+                .iter()
+                .filter(|c| c.zone() == ObjectZone::Hand(actor))
+                .map(GameObject::id)
+                .collect();
+            if !hand_ids.is_empty() {
+                let moves: Vec<_> = hand_ids
+                    .iter()
+                    .map(|&id| (id, ObjectDestination::Graveyard))
+                    .collect();
+                let snap = next.rules_snapshot(None)?;
+                let (window, movements) = next.window.record_linked_return_moves(&moves)?;
+                next.window = window;
+                next.emit_from(
+                    EventCause::ManaAbilityCost {
+                        source: source.id(),
+                        ability,
+                    },
+                    &snap,
+                    None,
+                    &mut append,
+                    |old, cur, ctrls| {
+                        movements
+                            .iter()
+                            .map(|m| {
+                                occurrence_flow::zone_occurrence_at(
+                                    old,
+                                    cur,
+                                    m,
+                                    ZoneReason::Discard { player: actor },
+                                    ctrls,
+                                )
+                            })
+                            .collect()
+                    },
+                )?;
+            }
+        }
         let batch = next.begin_zone_replacements(zone_replacement::AuthorizedZoneBatch {
             cause: EventCause::ManaAbilityCost {
                 source: source.id(),
@@ -105,24 +184,18 @@ impl EffectWindow {
             .and_then(|_| before.view().appearance(source.id()))
             .map(Box::new);
         let was_artifact = source_view.has_type(CardType::Artifact);
-        let was_snow = source_view
-            .current_supertypes
-            .contains(&crate::program::Supertype::Snow);
-        let was_treasure = source_view
-            .current_artifact_subtypes
-            .contains(&crate::program::ArtifactSubtype::Treasure);
-        let was_creature = source_view.is_creature();
+        let source_traits = super::mana_provenance::mana_source_traits_for_evaluated(&source_view);
+        let lki = Some(Box::new(source_view.clone()));
         let names = source_view.current_names;
         let source_tap = SacrificedManaSource {
             tapped: tap,
             was_land,
             was_artifact,
-            was_snow,
-            was_treasure,
-            was_creature,
+            source_traits,
             names,
             spend_effect,
             source_appearance,
+            lki,
         };
         let source = next
             .window
@@ -291,7 +364,9 @@ impl EffectWindow {
                     return Ok(ManaActivationResult::Pending { frame });
                 }
                 self.pending_work = match work.parent {
-                    ManaParent::Priority | ManaParent::Casting(_) => None,
+                    ManaParent::Priority
+                    | ManaParent::AbilityActivation
+                    | ManaParent::Casting(_) => None,
                     ManaParent::CombatPayment(cursor) => Some(PendingWork::Combat(*cursor)),
                     ManaParent::Recovery(frame, _) => {
                         Some(PendingWork::CastRecovery(Box::new(frame)))
@@ -299,6 +374,7 @@ impl EffectWindow {
                     ManaParent::Payment(parent) => {
                         Some(PendingWork::ResolutionPayment(Box::new(parent)))
                     }
+                    ManaParent::LibraryTop(work) => Some(PendingWork::LibraryTop(work)),
                 };
                 Ok(ManaActivationResult::Complete { production })
             }

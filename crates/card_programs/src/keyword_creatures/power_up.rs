@@ -61,7 +61,8 @@ pub(super) fn compile(
             source_cost: SourceCost::None,
         });
         program
-            .activation_restrictions
+            .activation_tables
+            .restrictions
             .insert(id, ActivationRestriction::PowerUp);
     }
     Some(program)

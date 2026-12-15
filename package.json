@@ -9,6 +9,10 @@
   ],
   "scripts": {
     "dev": "bun run app:dev",
+    "local:dev": "bun scripts/dev-local.ts",
+    "local:check": "bun scripts/dev-local.ts --check",
+    "local:reset": "bun scripts/local-reset.ts",
+    "local:build:linux": "docker buildx build --resource memory=6g --resource memory-swap=8g --resource cpu-quota=200000 --target local-binaries --build-arg APPLICATION_OPT_LEVEL=2 --output type=local,dest=services/application/target/local-linux --file services/application/Dockerfile .",
     "build": "bun run app:build",
     "tauri": "tauri",
     "app:dev": "bun apps/play/scripts/tauri.ts dev",
@@ -17,10 +21,14 @@
     "app:icons": "bun apps/play/scripts/generate-icons.ts",
     "app:frontend:dev": "bun run --cwd apps/play dev --mode tauri",
     "app:frontend:build": "bun run app:icons && bun run play:check && bun run --cwd apps/play build --mode tauri",
+    "site:dev": "bun apps/site/build.mjs --serve",
+    "site:build": "bun apps/site/build.mjs",
+    "site:portable": "bun apps/site/build.mjs --portable",
+    "site:verify": "tsc -p apps/site && bun run site:build && bun run site:portable && node apps/site/verify.mjs",
     "play:dev": "bun run --cwd apps/play dev",
     "play:build": "bun run --cwd apps/play build",
     "play:check": "bun run --cwd apps/play check",
-    "play:test": "bun test ./benchmarks/browser-rendering/src/*.test.ts ./packages/application-contracts/src/*.test.ts ./apps/play/src/cosmetics/*.test.ts ./apps/play/src/custom-cards/*.test.ts ./apps/play/src/collection/data/*.test.ts ./apps/play/src/data/*.test.ts ./apps/play/src/league/*.test.ts ./apps/play/src/lobby/*.test.ts ./apps/play/src/match/*.test.ts ./apps/play/src/messaging/*.test.ts ./apps/play/src/play/*.test.ts ./packages/deck-box/src/*.test.ts ./packages/booster-pack/src/*.test.ts ./packages/sealed-products/src/*.test.ts ./scripts/automation-sync.test.ts",
+    "play:test": "bun test ./benchmarks/browser-rendering/src/*.test.ts ./packages/card-renderer/src/*.test.ts ./packages/game-scene/src/*.test.ts ./packages/rank-emblem/src/__tests__/*.test.ts ./packages/application-contracts/src/*.test.ts ./apps/play/src/components/builder/*.test.ts ./apps/play/src/cosmetics/*.test.ts ./apps/play/src/custom-cards/*.test.ts ./apps/play/src/routes/custom-cards/*.test.ts ./apps/play/src/routes/packs/*.test.ts ./apps/play/src/collection/data/*.test.ts ./apps/play/src/data/*.test.ts ./apps/play/src/league/*.test.ts ./apps/play/src/lobby/*.test.ts ./apps/play/src/routes/events/*.test.ts ./apps/play/src/match/*.test.ts ./apps/play/src/messaging/*.test.ts ./apps/play/src/play/*.test.ts ./packages/deck-box/src/*.test.ts ./packages/booster-pack/src/*.test.ts ./packages/sealed-products/src/*.test.ts ./scripts/automation-sync.test.ts ./scripts/dev-local.test.ts ./scripts/local-reset.test.ts",
     "play:verify": "bun run play:check && bun run play:test && bun run play:build",
     "play:qualify-frame": "bun apps/play/scripts/qualify-frame.ts",
     "play:qualify-account": "bun apps/play/scripts/qualify-account.ts",
@@ -50,7 +58,8 @@
     "release:assets": "bun apps/play/scripts/fetch-release-assets.ts",
     "web:release:check": "bun apps/play/scripts/public-web-check.ts",
     "controls:build": "bun run --cwd apps/control-gallery build",
-    "controls:check": "bun run --cwd apps/control-gallery check"
+    "controls:check": "bun run --cwd apps/control-gallery check",
+    "check:tokens": "bun scripts/check-design-tokens.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -62,6 +71,7 @@
     "eslint-config-prettier": "10.1.8",
     "prettier": "latest",
     "typescript": "^5.9.3",
-    "typescript-eslint": "8.72.1"
+    "typescript-eslint": "8.72.1",
+    "zod": "4.6.7"
   }
 }

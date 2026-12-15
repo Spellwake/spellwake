@@ -43,10 +43,14 @@ export function useCheckout(cosmeticId: string) {
     refetchInterval: 5000,
   });
   useEffect(() => {
-    if (purchase.data?.revision !== undefined)
+    if (purchase.data?.revision !== undefined) {
+      void queries.invalidateQueries({
+        queryKey: ["cosmetics-rich", owner?.accountId, owner?.sessionId],
+      });
       void queries.invalidateQueries({
         queryKey: ["cosmetics", owner?.accountId, owner?.sessionId],
       });
+    }
   }, [
     purchase.data?.state,
     purchase.data?.revision,

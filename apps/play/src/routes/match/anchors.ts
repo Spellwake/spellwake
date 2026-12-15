@@ -34,11 +34,29 @@ const same = (a: Anchors, b: Anchors): boolean => {
   return true;
 };
 
+const anchorListeners = new Set<() => void>();
+
+/** True when at least one overlay is actively tracking projected DOM anchors. */
+export function hasAnchorListeners(): boolean {
+  return anchorListeners.size > 0;
+}
+
 /**
- * Follows the elements named by `data-anchor` (`card:<handle>` or
- * `seat:<seatId>`), and the pile's own items (`stack:<handle>`), so a line or
- * a control can be attached to the actual card, portrait or spell wherever
- * the camera puts it. Anything not on screen is absent.
+ * Notify all active `useAnchors` hooks immediately after the 3D scene projects
+ * updated card or seat-plate DOM rectangles so lines and damage pills lock onto
+ * every moving 3D card on the exact same frame with zero lag or drift.
+ */
+export function notifyAnchorsChanged(): void {
+  for (const listener of anchorListeners) {
+    listener();
+  }
+}
+
+/**
+ * Follows the elements named by `data-anchor` (`card:<handle>`,
+ * `seat:<seatId>`, or `seat-board:<seatId>`), and the pile's own items
+ * (`stack:<handle>`), so every line or control stays dynamically attached to
+ * the actual 3D card, portrait, or spell wherever the camera moves.
  */
 export function useAnchors(
   root: RefObject<Element | null>,
@@ -50,13 +68,16 @@ export function useAnchors(
   const wanted = names.join("|");
   useLayoutEffect(() => {
     const element = root.current;
-    if (!element) return;
+    if (!element || !wanted) {
+      setAnchors((current) => (current.rects.size === 0 ? current : NONE));
+      return;
+    }
     let frame = 0;
     let settled = 0;
     let frames = 0;
     let until = 0;
     let latest = NONE;
-    const measure = () => {
+    const measureOnce = () => {
       const origin = element.getBoundingClientRect();
       const rects = new Map<string, AnchorRect>();
       for (const name of wanted ? wanted.split("|") : []) {
@@ -84,9 +105,10 @@ export function useAnchors(
       settled = same(latest, next) ? settled + 1 : 0;
       latest = next;
       setAnchors((current) => (same(current, next) ? current : next));
-      // Keep following while the cards travel to a new view. A window left in
-      // the background draws no frames, so the clock alone cannot end this:
-      // the cards must also have stood still for a few frames in a row.
+    };
+    const measure = () => {
+      measureOnce();
+      // Keep following while cards or CSS panels travel to a new view.
       frames += 1;
       if ((performance.now() < until || settled < 8) && frames < 900)
         frame = requestAnimationFrame(measure);
@@ -98,12 +120,21 @@ export function useAnchors(
       until = performance.now() + 900;
       measure();
     };
+    const onSceneProject = () => {
+      if (!wanted) return;
+      measureOnce();
+    };
     restart();
+    anchorListeners.add(onSceneProject);
     window.addEventListener("resize", restart);
+    // A narrow player bar scrolls independently of the camera.
+    document.addEventListener("scroll", measureOnce, { capture: true, passive: true });
     document.addEventListener("visibilitychange", restart);
     return () => {
       cancelAnimationFrame(frame);
+      anchorListeners.delete(onSceneProject);
       window.removeEventListener("resize", restart);
+      document.removeEventListener("scroll", measureOnce, true);
       document.removeEventListener("visibilitychange", restart);
     };
   }, [root, wanted, follow]);

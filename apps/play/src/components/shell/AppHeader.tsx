@@ -1,138 +1,135 @@
+import { COIN_ICON_SRC } from "../../lib/coin-asset";
+import { useState, type ReactElement, type ReactNode } from "react";
+import NumberFlow from "@number-flow/react";
+import { Link } from "react-router-dom";
+import { motion } from "motion/react";
 import {
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-  type RefObject,
-} from "react";
-import { Link, useNavigate } from "react-router-dom";
-import {
-  ChevronDown,
-  CircleUserRound,
-  Handshake,
-  LogOut,
-  MessageSquare,
-  Palette,
-  Settings,
-} from "lucide-react";
-import {
-  ActionMenu,
   CoinAmount,
-  designPixels,
-  type MenuCommand,
+  NotificationDot,
+  useAllowsControlMotion,
 } from "@spellwake/ui";
 import { destinations, type Destination } from "../../routes/navigation";
-import type { OwnIdentity } from "../../account/account-sources";
-import { CroppedArt, SupporterMark } from "../../account/Portrait";
-import { badge as portraitBadge } from "../../account/portrait.css";
+import { usePrefetchRoute } from "../../routes/route-preload";
+import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
+import { SpellwakeLogo } from "./SpellwakeLogo";
+import type { ActiveSystemEventSummary } from "./use-active-system-event";
 import * as s from "./shell.css";
 
-const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
-
-const SIGN_OUT = "sign-out";
-const VIEW_PROFILE = "view-profile";
-const COSMETICS = "cosmetics";
-const DEFAULTS = "default-settings";
-const POLICY = "policy-commitment";
-/**
- * The account menu, as approved: identity, cosmetics, defaults, then Policy &
- * Commitment and Sign out apart from the account's own settings.
- */
-const accountCommands = (
-  username: string | null,
-  canSignOut: boolean,
-): MenuCommand[] => [
-  {
-    id: VIEW_PROFILE,
-    label: username ?? "View profile",
-    ...(username ? { detail: "View profile" } : {}),
-    leading: <CircleUserRound />,
-  },
-  {
-    id: COSMETICS,
-    label: "Cosmetics",
-    leading: <Palette />,
-    dividerBefore: true,
-  },
-  { id: DEFAULTS, label: "Default settings", leading: <Settings /> },
-  {
-    id: POLICY,
-    label: "Policy & Commitment",
-    leading: <Handshake />,
-    dividerBefore: true,
-  },
-  // Offered only where there is an account to leave.
-  ...(canSignOut
-    ? [
-        {
-          id: SIGN_OUT,
-          label: "Sign out",
-          leading: <LogOut />,
-          dividerBefore: true,
-        },
-      ]
-    : []),
-];
-
-/** Desktop destinations with one gold marker that travels to the current one. */
-function DestinationNav({
-  current,
+/** Desktop destinations with one gold marker that glides smoothly on a spring. */
+export function DestinationNav<Id extends string>({
+  items,
+  label,
+  currentId,
+  prefetchRoute,
+  notifications,
+  activeSystemEvent,
 }: {
-  current: Destination | undefined;
+  items: readonly { id: Id; label: string; path: string }[];
+  label: string;
+  currentId: Id | undefined;
+  prefetchRoute?: (path: string) => void;
+  notifications?: Partial<Record<Id, boolean>> | undefined;
+  activeSystemEvent?: ActiveSystemEventSummary | null | undefined;
 }): ReactElement {
-  const nav = useRef<HTMLElement>(null);
-  const [marker, setMarker] = useState<{ x: number; width: number } | null>(
-    null,
-  );
-  const [isSettled, setIsSettled] = useState(false);
-  useLayoutEffect(() => {
-    const host = nav.current;
-    if (!host) return;
-    const measure = (): void => {
-      const active = host.querySelector<HTMLElement>('[aria-current="page"]');
-      // Offsets are layout pixels, so the marker stays exact under display scaling.
-      setMarker(
-        active ? { x: active.offsetLeft, width: active.offsetWidth } : null,
-      );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(host);
-    void document.fonts.ready.then(measure);
-    return () => observer.disconnect();
-  }, [current?.id]);
-  useLayoutEffect(() => {
-    if (!marker || isSettled) return;
-    // The first placement appears in position. Later changes travel.
-    const frame = requestAnimationFrame(() => setIsSettled(true));
-    return () => cancelAnimationFrame(frame);
-  }, [marker, isSettled]);
+  const animate = useAllowsControlMotion();
   return (
-    <nav ref={nav} className={s.destinationNav} aria-label="Application">
-      {destinations.map((destination) => (
+    <nav className={s.destinationNav} aria-label={label}>
+      {items.map((destination) => {
+        const isCurrent = destination.id === currentId;
+        const hasNotification = Boolean(notifications?.[destination.id]);
+        return (
+          <Link
+            key={destination.id}
+            to={destination.path}
+            className={s.destinationLink}
+            aria-current={isCurrent ? "page" : undefined}
+            onPointerEnter={() => prefetchRoute?.(destination.path)}
+            onFocus={() => prefetchRoute?.(destination.path)}
+          >
+            <span className={s.destinationLabel}>
+              {destination.label}
+              {hasNotification && (
+                <NotificationDot
+                  size="md"
+                  placement="corner"
+                  className={s.destinationDot}
+                />
+              )}
+            </span>
+            {isCurrent && (
+              <motion.span
+                aria-hidden="true"
+                className={s.marker}
+                initial={false}
+                {...(animate ? { layoutId: "header-destination-marker" } : {})}
+                transition={
+                  animate
+                    ? {
+                        type: "spring",
+                        stiffness: 420,
+                        damping: 34,
+                        mass: 0.8,
+                      }
+                    : { duration: 0 }
+                }
+              />
+            )}
+          </Link>
+        );
+      })}
+      {activeSystemEvent && (
         <Link
-          key={destination.id}
-          to={destination.path}
-          className={s.destinationLink}
-          aria-current={destination.id === current?.id ? "page" : undefined}
+          to={activeSystemEvent.to ?? `/events/${activeSystemEvent.id}`}
+          className={s.liveEventBadge}
         >
-          {destination.label}
+          <span className={s.liveEventLabel}>{activeSystemEvent.title}</span>
+          <span className={s.liveEventAction}>Join</span>
         </Link>
-      ))}
-      {marker && (
-        <span
-          aria-hidden="true"
-          className={s.marker}
-          data-ready={isSettled}
-          style={{
-            transform: `translateX(${marker.x}px)`,
-            width: marker.width,
-          }}
-        />
       )}
     </nav>
+  );
+}
+
+/** Shared top bar, including the animated home link and its divider. */
+export function HeaderFrame({
+  children,
+  className,
+}: {
+  children: ReactNode;
+  className?: string;
+}): ReactElement {
+  const [logoHovered, setLogoHovered] = useState(false);
+  return (
+    <header
+      className={className ? `${s.header} ${className}` : s.header}
+      data-frame="header"
+    >
+      <div className={s.headerBackdrop} aria-hidden="true" />
+      <svg
+        className={s.logoDip}
+        viewBox="0 0 136 15"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <path
+          className={s.logoDipStroke}
+          d="M 0,0.5 C 32,0.5 40,14 68,14 C 96,14 104,0.5 136,0.5"
+          fill="none"
+        />
+      </svg>
+      <Link
+        to="/"
+        className={s.logo}
+        aria-label="Spellwake home"
+        onMouseEnter={() => setLogoHovered(true)}
+        onMouseLeave={() => setLogoHovered(false)}
+        onFocus={() => setLogoHovered(true)}
+        onBlur={() => setLogoHovered(false)}
+      >
+        <SpellwakeLogo active={logoHovered} className={s.logoMark} />
+      </Link>
+      {children}
+    </header>
   );
 }
 
@@ -140,38 +137,18 @@ function DestinationNav({
 export function AppHeader({
   current,
   coins,
-  username,
-  identity,
-  accountRef,
-  onViewProfile,
-  onOpenCosmetics,
-  onOpenDefaults,
-  onOpenPolicy,
-  onToggleMessages,
-  isMessagesOpen,
-  newUpdates = 0,
-  messagesRef,
+  destinationNotifications,
+  activeSystemEvent,
   onSignOut,
   hasDestinations,
   children,
 }: {
   current: Destination | undefined;
   coins: number | null;
-  username: string | null;
-  identity: OwnIdentity;
-  /** The account control, so a dialog it leads to can hand focus back. */
-  accountRef: Ref<HTMLButtonElement>;
-  /** Opens Account settings at Profile. */
-  onViewProfile: () => void;
-  onOpenCosmetics: () => void;
-  onOpenDefaults: () => void;
-  onOpenPolicy: () => void;
-  /** Opens or closes Messages under its button. */
-  onToggleMessages: () => void;
-  isMessagesOpen: boolean;
-  /** Updates not yet seen; the Messages button carries a dot while there are any. */
-  newUpdates?: number;
-  messagesRef: RefObject<HTMLButtonElement | null>;
+  /** Top-level destinations that currently have pending attention. */
+  destinationNotifications?: Partial<Record<Destination["id"], boolean>>;
+  /** Active joinable system event surfaced as a quick-join badge beside League. */
+  activeSystemEvent?: ActiveSystemEventSummary | null;
   /** Null where there is no account to leave, which keeps Sign out off the menu. */
   onSignOut: (() => void) | null;
   /** False on compact layouts, where the dock carries the destinations. */
@@ -179,68 +156,29 @@ export function AppHeader({
   /** Navigation that shares the header, between the mark and the account actions. */
   children?: ReactNode;
 }): ReactElement {
-  const navigate = useNavigate();
+  const prefetchRoute = usePrefetchRoute();
   return (
-    <header className={s.header} data-frame="header">
-      <Link to="/" className={s.logo} aria-label="Spellwake home">
-        <img className={s.logoMark} src={asset("logo.svg")} alt="" />
-      </Link>
-      {hasDestinations && <DestinationNav current={current} />}
-      {children}
-      <div className={s.headerActions}>
-        <span className={s.balance}>
-          <CoinAmount amount={coins} iconSrc={asset("coin.svg")} />
-        </span>
-        <button
-          ref={messagesRef}
-          type="button"
-          className={s.iconAction}
-          aria-label={
-            newUpdates > 0 ? `Messages, ${newUpdates} new updates` : "Messages"
-          }
-          aria-expanded={isMessagesOpen}
-          onClick={onToggleMessages}
-        >
-          <MessageSquare size={designPixels(31)} strokeWidth={1.5} />
-          {newUpdates > 0 && <span className={s.newDot} aria-hidden="true" />}
-        </button>
-        <ActionMenu
-          label="Account"
-          commands={accountCommands(username, onSignOut !== null)}
-          onCommand={(command) => {
-            if (command === SIGN_OUT) onSignOut?.();
-            else if (command === VIEW_PROFILE) onViewProfile();
-            else if (command === COSMETICS) onOpenCosmetics();
-            else if (command === DEFAULTS) onOpenDefaults();
-            else if (command === POLICY) onOpenPolicy();
-            else void navigate(command);
-          }}
-          trigger={
-            <button
-              ref={accountRef}
-              type="button"
-              className={s.account}
-              aria-label="Account"
-            >
-              <span className={s.portrait}>
-                {identity.portrait ? (
-                  <span className={s.portraitArt}>
-                    <CroppedArt {...identity.portrait} />
-                  </span>
-                ) : (
-                  <CircleUserRound strokeWidth={1.1} />
-                )}
-                {identity.badge === "supporter" && (
-                  <span className={portraitBadge} data-badge="supporter">
-                    <SupporterMark />
-                  </span>
-                )}
-              </span>
-              <ChevronDown className={s.chevron} size={designPixels(24)} />
-            </button>
-          }
+    <HeaderFrame>
+      {hasDestinations && (
+        <DestinationNav
+          items={destinations}
+          label="Application"
+          currentId={current?.id}
+          prefetchRoute={prefetchRoute}
+          notifications={destinationNotifications}
+          activeSystemEvent={activeSystemEvent}
         />
-      </div>
-    </header>
+      )}
+      {children}
+      <GlobalUtilityCluster onSignOut={onSignOut}>
+        <span className={s.balance}>
+          <CoinAmount
+            amount={coins}
+            iconSrc={COIN_ICON_SRC}
+            renderDigits={(n) => <NumberFlow value={n} />}
+          />
+        </span>
+      </GlobalUtilityCluster>
+    </HeaderFrame>
   );
 }

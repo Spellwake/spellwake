@@ -140,9 +140,16 @@ async fn write(
         Ok(Intent::Read(i)) if i.validate().is_ok() => Intent::Read(i),
         _ => return fail(StatusCode::BAD_REQUEST, "request", "invalid"),
     };
+    let chat_limiter = state.chat_limiter.clone();
     state.blocking(move|config|{
         let actor=match config.actor().and_then(|c|c.resolve(&token)){Ok(a)=>a,Err(e)=>return actor_error(e)};
         let Some(owner)=actor.account() else{return fail(StatusCode::CONFLICT,"account","unavailable")};
+        if let Some(mid) = match_id
+            && !lookup
+            && !chat_limiter.allow(mid, owner)
+        {
+            return fail(StatusCode::TOO_MANY_REQUESTS, "rate", "limited");
+        }
         let backend=match BackendConfig::new(&config.base,&config.secret_key).and_then(|c|BackendClient::new(c,"spellwake-chat-notifications",Duration::from_secs(60))){Ok(c)=>c,Err(_)=>return unavailable()};
         let chat=matches!(&input,Intent::Chat(_));
         let (name,params)=match input {

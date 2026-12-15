@@ -1,5 +1,14 @@
-import { style } from "@vanilla-extract/css";
+import { keyframes, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
+import { standardMotion } from "../control-motion";
+
+const shimmer = keyframes({
+  "0%": { transform: "translateX(-100%)" },
+  "100%": { transform: "translateX(100%)" },
+});
+
 export const status = style({ position: "relative" });
+
 export const srOnly = style({
   position: "absolute",
   width: 1,
@@ -9,28 +18,55 @@ export const srOnly = style({
   clipPath: "inset(50%)",
   whiteSpace: "nowrap",
 });
+
 export const shape = style({
+  position: "relative",
+  overflow: "hidden",
+  isolation: "isolate",
   boxSizing: "border-box",
   display: "block",
   flex: "none",
   borderRadius: 8,
-  background: "linear-gradient(108deg,#393a37,#323432 47%,#3e3c3a)",
-  boxShadow: "inset 0 1px 2px #bdb1960a",
+  border: "1px solid rgba(255, 244, 214, 0.08)",
+  background: t.glass.panel,
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.08)",
   selectors: {
+    "&::after": {
+      content: '""',
+      position: "absolute",
+      inset: 0,
+      background:
+        "linear-gradient(110deg, transparent 22%, rgba(232, 206, 152, 0.14) 46%, rgba(248, 234, 204, 0.20) 50%, rgba(232, 206, 152, 0.14) 54%, transparent 78%)",
+      transform: "translateX(-100%)",
+      pointerEvents: "none",
+    },
     '&[data-tone="bright"]': {
-      background: "linear-gradient(110deg,#757164,#67665e 68%,#706e63)",
+      background:
+        "linear-gradient(110deg, rgba(215, 183, 124, 0.22), rgba(244, 223, 166, 0.14) 55%, rgba(215, 183, 124, 0.22))",
+      borderColor: "rgba(215, 183, 124, 0.28)",
     },
     '&[data-shape="portrait"]': {
       borderRadius: "50%",
-      border: "2px solid #dbc59c",
-      background: "linear-gradient(130deg,#282824,#191d1d)",
-      boxShadow: "0 0 5px #080e12",
+      border: "1.5px solid rgba(215, 183, 124, 0.55)",
+      background:
+        "linear-gradient(135deg, rgba(22, 28, 40, 0.65), rgba(12, 16, 24, 0.72))",
+      boxShadow: "0 4px 12px rgba(0, 0, 0, 0.4)",
     },
     '&[data-shape="emblem"]': {
       borderRadius: 0,
-      clipPath: "polygon(50% 0,100% 50%,50% 100%,0 50%)",
+      border: 0,
+      clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)",
       background:
-        "linear-gradient(90deg,transparent 45%,#c5b89c13 49%,#13151616 53%,transparent 57%), conic-gradient(from 0deg,#393733 0deg,#45413b 90deg,#37332e 90deg,#292926 180deg,#39352e 180deg,#49443b 270deg,#3f3d36 270deg,#514a41 360deg)",
+        "linear-gradient(135deg, rgba(215, 183, 124, 0.32), rgba(22, 28, 40, 0.65) 55%, rgba(215, 183, 124, 0.22))",
+    },
+  },
+  "@media": {
+    [standardMotion]: {
+      selectors: {
+        "&::after": {
+          animation: `${shimmer} 1.45s ease-in-out infinite`,
+        },
+      },
     },
   },
 });

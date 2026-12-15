@@ -122,12 +122,12 @@ async fn daily_generation_is_once_per_utc_day_with_stable_accepted_and_rejected_
 }
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
-async fn full_bank_can_reroll_once_without_a_fourth_assignment_or_consuming_daily_generation()
+async fn full_bank_can_reroll_once_without_a_sixth_assignment_or_consuming_daily_generation()
 -> TestResult {
     let c = connection().await?;
     let (a, d, today) = fixture(&c).await?;
     let mut originals = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..5 {
         originals.push(c.query_one("INSERT INTO app.quest_assignment(account_id,definition_id,source_day,assignment_ref,progress) VALUES($1,$2,'2026-01-01',$3,1) RETURNING id", &[&a,&d,&Uuid::new_v4().to_string()]).await?.get::<_,Uuid>(0));
     }
     let denied = generate(&c, a, d, &today, Uuid::new_v4()).await?;
@@ -144,7 +144,7 @@ async fn full_bank_can_reroll_once_without_a_fourth_assignment_or_consuming_dail
         reroll(&c, a, originals[1], next, &today, Uuid::new_v4()).await?["data"]["reroll"],
         "already used"
     );
-    assert_eq!(c.query_one("SELECT count(*)::bigint FROM app.quest_assignment WHERE account_id=$1 AND completed_at IS NULL AND replaced_by_id IS NULL", &[&a]).await?.get::<_,i64>(0),3);
+    assert_eq!(c.query_one("SELECT count(*)::bigint FROM app.quest_assignment WHERE account_id=$1 AND completed_at IS NULL AND replaced_by_id IS NULL", &[&a]).await?.get::<_,i64>(0),5);
     assert_eq!(
         c.query_one(
             "SELECT progress::text FROM app.quest_assignment WHERE id=$1",

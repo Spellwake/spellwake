@@ -1,0 +1,29 @@
+{
+  "sourceDeckRef": "crucible:s1:boros-heroic-burn",
+  "name": "Boros Heroic Burn",
+  "tier": "competitive",
+  "archetypeTags": ["aggro", "heroic", "burn", "boros"],
+  "cards": [
+    { "name": "Figure of Destiny", "quantity": 4, "section": "main" },
+    { "name": "Favored Hoplite", "quantity": 4, "section": "main" },
+    { "name": "Akroan Crusader", "quantity": 4, "section": "main" },
+    { "name": "Firedrinker Satyr", "quantity": 2, "section": "main" },
+    { "name": "Eidolon of the Great Revel", "quantity": 3, "section": "main" },
+    { "name": "Fabled Hero", "quantity": 3, "section": "main" },
+    { "name": "Gods Willing", "quantity": 4, "section": "main" },
+    { "name": "Titan's Strength", "quantity": 4, "section": "main" },
+    { "name": "Ajani's Presence", "quantity": 2, "section": "main" },
+    { "name": "Lightning Strike", "quantity": 4, "section": "main" },
+    { "name": "Lightning Bolt", "quantity": 3, "section": "main" },
+    { "name": "Chained to the Rocks", "quantity": 2, "section": "main" },
+    { "name": "Temple of Triumph", "quantity": 4, "section": "main" },
+    { "name": "Rugged Prairie", "quantity": 4, "section": "main" },
+    { "name": "Mountain", "quantity": 7, "section": "main" },
+    { "name": "Plains", "quantity": 6, "section": "main" },
+    { "name": "Searing Blood", "quantity": 4, "section": "sideboard" },
+    { "name": "Wispmare", "quantity": 3, "section": "sideboard" },
+    { "name": "Revoke Existence", "quantity": 3, "section": "sideboard" },
+    { "name": "Banishing Light", "quantity": 3, "section": "sideboard" },
+    { "name": "Chained to the Rocks", "quantity": 2, "section": "sideboard" }
+  ]
+}

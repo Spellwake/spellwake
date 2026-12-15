@@ -6,7 +6,7 @@ import {
   type Ref,
 } from "react";
 import { EmptyState } from "../feedback/EmptyState";
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus } from "../icons";
 import { ActionButton } from "../button/ActionButton";
 import { AnimatePresence, motion } from "motion/react";
 import { PlayerAvatar } from "../identity/PlayerAvatar";

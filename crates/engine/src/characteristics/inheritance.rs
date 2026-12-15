@@ -26,6 +26,20 @@ impl ActivationOriginPath {
             origin,
         }
     }
+
+    /// Return the original `ActivatedAbilityId` for this activation path.
+    pub(crate) fn original_id(&self) -> ActivatedAbilityId {
+        self.original_id
+    }
+
+    /// Return the static granting permanent (e.g. an Equipment or Aura) that granted this
+    /// activated ability, if any.
+    pub(crate) fn granting_object(&self) -> Option<ObjectId> {
+        match self.origin {
+            Some(EffectInstanceKey::Static { source, .. }) => Some(source),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +47,9 @@ pub struct ActivationTerms {
     pub restriction: Option<ActivationRestriction>,
     pub loyalty: Option<i32>,
     pub variable_loyalty: bool,
+    pub extra_costs: Vec<crate::activated::ExtraActivationCost>,
+    pub hybrid_symbols: Vec<crate::mana::HybridSymbol>,
+    pub cost_reduction: Option<crate::program::ValueExpr>,
     pub(crate) origin: ActivationOriginPath,
 }
 
@@ -41,6 +58,8 @@ pub struct ActivationTerms {
 pub struct InheritedAbilities {
     pub activated: BTreeMap<EffectInstanceKey, (ActivatedAbility, ActivationTerms)>,
     pub mana: BTreeMap<EffectInstanceKey, ManaOutput>,
+    pub triggered: Vec<crate::program::TriggeredAbility>,
+    pub keywords: BTreeSet<KeywordAbility>,
 }
 
 pub(super) fn countered_creature_abilities(
@@ -89,6 +108,10 @@ pub(crate) fn inherit_activated_abilities<'a>(
             terms.origin.via.push((donor, ability));
             let mut granted = definition.clone();
             granted.id = ActivatedAbilityId(0);
+            // CR 607.1 / 607.2a / 607.5: An individually borrowed Layer 6 activated ability is
+            // not linked to the recipient permanent's printed linked abilities, so cards it exiles
+            // must not be recorded into the recipient's `linked_exiles`.
+            strip_linked_exile_on_borrowed_body(&mut granted.body);
             result.activated.insert(key(ordinal), (granted, terms));
         }
         for (ordinal, reference) in other.mana_abilities().into_iter().enumerate() {
@@ -125,19 +148,56 @@ impl ObjectCharacteristics {
                 restriction,
                 loyalty: None,
                 variable_loyalty: false,
+                extra_costs: Vec::new(),
+                hybrid_symbols: Vec::new(),
+                cost_reduction: None,
                 origin: ActivationOriginPath::direct(id, grant),
             };
         }
         ActivationTerms {
-            restriction: self.printed_text.activation_restrictions.get(&id).cloned(),
-            loyalty: self.printed_text.loyalty_costs.get(&id).copied(),
-            variable_loyalty: self.printed_text.variable_loyalty_costs.contains(&id),
+            restriction: self
+                .printed_text
+                .activation_tables
+                .restrictions
+                .get(&id)
+                .cloned(),
+            loyalty: self
+                .printed_text
+                .activation_tables
+                .loyalty_costs
+                .get(&id)
+                .copied(),
+            variable_loyalty: self
+                .printed_text
+                .activation_tables
+                .variable_loyalty_costs
+                .contains(&id),
+            extra_costs: self
+                .printed_text
+                .activation_tables
+                .extra_costs
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
+            hybrid_symbols: self
+                .printed_text
+                .activation_tables
+                .hybrid_symbols
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
+            cost_reduction: self
+                .printed_text
+                .activation_tables
+                .cost_reductions
+                .get(&id)
+                .cloned(),
             origin: ActivationOriginPath::direct(id, None),
         }
     }
 
     /// Output associated with a currently available activated or triggered mana ability.
-    pub(crate) fn mana_output(
+    pub fn mana_output(
         &self,
         reference: ManaAbilityRef,
     ) -> Option<std::borrow::Cow<'_, ManaOutput>> {
@@ -167,7 +227,34 @@ impl ObjectCharacteristics {
                 }))
             }
             ManaAbilityRef::Inherited(key) => self.inherited_mana.get(&key).map(Cow::Borrowed),
+            ManaAbilityRef::PayLifeRule(_) | ManaAbilityRef::Emblem(_, _) => None,
             _ => None,
+        }
+    }
+}
+
+/// CR 607.1 / 607.2a / 607.5: Clear `link_to_source` on exile instructions inside an
+/// individually borrowed Layer 6 activated ability so cards exiled by it are not linked to
+/// the recipient permanent's own printed linked abilities.
+fn strip_linked_exile_on_borrowed_body(body: &mut crate::program::ExecutableBody) {
+    for ins in &mut body.instructions {
+        match ins {
+            crate::program::Instruction::ZoneOp(spec) => {
+                if let crate::toolbox::ZoneDest::Exile { link_to_source, .. } =
+                    &mut spec.destination
+                {
+                    *link_to_source = false;
+                }
+            }
+            crate::program::Instruction::ForEach { body, .. }
+            | crate::program::Instruction::ForEachPlayerQuery { body, .. }
+            | crate::program::Instruction::EmitReflexiveTrigger { body } => {
+                strip_linked_exile_on_borrowed_body(body);
+            }
+            crate::program::Instruction::RepeatLoop(spec) => {
+                strip_linked_exile_on_borrowed_body(&mut spec.body);
+            }
+            _ => {}
         }
     }
 }

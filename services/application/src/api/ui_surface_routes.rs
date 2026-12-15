@@ -5,7 +5,7 @@
 use super::*;
 use crate::commands::CommandAck;
 
-fn relay_rpc(
+pub(super) fn relay_rpc(
     result: Result<ApiResponse<Value>, ActorError>,
     not_found_keys: &[&str],
     success_status: StatusCode,
@@ -56,7 +56,7 @@ fn relay_rpc(
     clippy::result_large_err,
     reason = "Return the existing Axum rejection directly so route handlers preserve its response."
 )]
-async fn parse_json_body<T: serde::de::DeserializeOwned>(
+pub(super) async fn parse_json_body<T: serde::de::DeserializeOwned>(
     request: Request,
     max_bytes: usize,
 ) -> Result<(String, T), Response> {
@@ -133,6 +133,8 @@ struct RichCardSearchQuery {
     #[serde(default, deserialize_with = "crate::identifiers::nullable_uuid")]
     after: Option<Uuid>,
     limit: Option<usize>,
+    #[serde(default)]
+    unique_cards: bool,
 }
 
 pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Request) -> Response {
@@ -169,6 +171,7 @@ pub(super) async fn search_cards_rich(State(state): State<ApiState>, request: Re
                             "p_set_id": query.set_id,
                             "p_after": query.after,
                             "p_limit": limit,
+                            "p_unique_cards": query.unique_cards,
                         }),
                     )
                 }),
@@ -372,21 +375,33 @@ pub(super) async fn cosmetics_rich(State(state): State<ApiState>, request: Reque
     }
     state
         .blocking(move |config| {
-            relay_rpc(
-                config.actor().and_then(|c| {
-                    c.authenticated_rpc(
-                        &token,
-                        "read_cosmetic_catalogue_rich",
-                        &json!({
-                            "p_kind": query.kind,
-                            "p_after": query.after,
-                            "p_limit": limit,
-                        }),
-                    )
-                }),
-                &[],
-                StatusCode::OK,
-            )
+            let mut result: Result<ApiResponse<Value>, ActorError> = config.actor().and_then(|c| {
+                c.authenticated_rpc(
+                    &token,
+                    "read_cosmetic_catalogue_rich",
+                    &json!({
+                        "p_kind": query.kind,
+                        "p_after": query.after,
+                        "p_limit": limit,
+                    }),
+                )
+            });
+            if let Ok(ApiResponse::Success { data }) = &mut result
+                && let Some(items) = data.get_mut("items").and_then(Value::as_array_mut)
+            {
+                for item in items {
+                    let missing = match item.pointer("/offer/kind").and_then(Value::as_str) {
+                        Some("kofi") => config.kofi.is_none(),
+                        Some("stripe") => config.stripe.is_none(),
+                        _ => false,
+                    };
+                    if missing {
+                        item["offer"] = Value::Null;
+                        item["priceCents"] = Value::Null;
+                    }
+                }
+            }
+            relay_rpc(result, &[], StatusCode::OK)
         })
         .await
 }
@@ -465,9 +480,25 @@ pub(super) async fn billing_portal(State(state): State<ApiState>, request: Reque
         Err(resp) => return resp,
     };
     let parsed_url = match reqwest::Url::parse(&input.return_url) {
-        Ok(u) if matches!(u.scheme(), "https" | "http") && u.host_str().is_some() => u,
+        Ok(u)
+            if matches!(u.scheme(), "https" | "http")
+                && u.host_str().is_some()
+                && u.username().is_empty()
+                && u.password().is_none() =>
+        {
+            u
+        }
         _ => return fail(StatusCode::BAD_REQUEST, "returnUrl", "invalid"),
     };
+    let origin = parsed_url.origin().ascii_serialization();
+    let origin_allowed = state
+        .config
+        .origins
+        .iter()
+        .any(|allowed| allowed.to_str().ok() == Some(origin.as_str()));
+    if !origin_allowed {
+        return fail(StatusCode::BAD_REQUEST, "returnUrl", "invalid");
+    }
     let return_url = parsed_url.to_string();
     state
         .blocking(move |config| {
@@ -1089,7 +1120,7 @@ pub(super) async fn prediction_bet(
                 Err(_) => return unavailable(),
             };
             let result: Result<ApiResponse<Value>, _> = backend.rpc(
-                "execute_prediction_order",
+                "execute_prediction_command",
                 &json!({
                     "p_subject": actor.subject(),
                     "p_session": actor.session(),

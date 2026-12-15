@@ -3,8 +3,12 @@
   "id": "zones-and-special-actions/commander-zone-changes-commanderness-meld-and-mutate-traps",
   "title": "Commander zone-change SBAs vs replacement effects, commanderness persistence, meld and mutate command-zone traps, and Wish companion bans",
   "category": "zones-and-special-actions",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -1655,6 +1659,22 @@
             "controller": "A",
             "zone": "LIBRARY",
             "library_index": 5
+          },
+          {
+            "alias": "a_lib_7",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_lib_8",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
           },
           {
             "alias": "b_lib_1",

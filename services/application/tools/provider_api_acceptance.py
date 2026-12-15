@@ -32,6 +32,7 @@ def qualify_provider_api(realm: DisposableSupabase, request: Request, expect: Ex
     thread.start()
     try:
         cosmetic = str(uuid.uuid4())
+        realm.sql("UPDATE app.cosmetic_checkout SET provider='stripe'")
         realm.sql("INSERT INTO app.cosmetic(id,kind,asset_ref,state,is_free,display_name) VALUES('" + cosmetic + "','back','test-only:http-provider','active',false,'Synthetic HTTP provider cosmetic')")
         opener = make_opener()
         for bucket in ['payment-evidence', 'patreon-evidence']:

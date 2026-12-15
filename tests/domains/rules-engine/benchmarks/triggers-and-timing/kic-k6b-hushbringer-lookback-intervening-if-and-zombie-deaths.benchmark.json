@@ -1,0 +1,1852 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k6b-hushbringer-lookback-intervening-if-and-zombie-deaths",
+  "title": "Hushbringer CR 603.10a look-back vs Bloodchief Ascension + Teysa Karlov, Happily Ever After CR 603.4 intervening-if with Scuttlemutt, Mimic Vat + Creakwood Liege + Sundial, Sister Hospitaller + Junji + Starfield Vocalist, and Zombie token death trigger filters",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:27Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.7",
+        "summary": "A token that is put into a graveyard from the battlefield does move to the graveyard (causing dies triggers) before ceasing to exist as a state-based action."
+      },
+      {
+        "rule": "603.2d",
+        "summary": "Replacement-style trigger doublers such as Teysa Karlov and Starfield Vocalist add an additional trigger only when the matching event (creature dying or permanent entering) causes a triggered ability of a permanent you control to trigger."
+      },
+      {
+        "rule": "603.2i",
+        "summary": "A triggered ability with a 'triggers only once each turn' restriction cannot trigger again during the same turn after it has triggered once."
+      },
+      {
+        "rule": "603.3d",
+        "summary": "Targets for a triggered ability are chosen when it is put onto the stack, after the simultaneous triggering event has already moved objects to their new zones."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening 'if' clause is checked both when the trigger event occurs (if false, the ability does not trigger at all) and again as the ability resolves (if false, the ability does nothing)."
+      },
+      {
+        "rule": "603.6c",
+        "summary": "An ability that triggers when a card is put into a graveyard 'from anywhere' is never treated as a leaves-the-battlefield ability, even if the card came from the battlefield."
+      },
+      {
+        "rule": "603.7b",
+        "summary": "A delayed triggered ability without a stated duration triggers only once, the next time its specified event occurs."
+      },
+      {
+        "rule": "603.10",
+        "summary": "Normally, objects and continuous effects existing immediately after an event are checked to determine whether abilities trigger."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggers ('dies') look back in time to the game state immediately prior to the event, including static abilities like Hushbringer that existed before the death."
+      },
+      {
+        "rule": "608.2f",
+        "summary": "Instructions such as Barter in Blood cause all chosen sacrifices to occur simultaneously."
+      },
+      {
+        "rule": "700.4",
+        "summary": "The term 'dies' means 'is put into a graveyard from the battlefield.'"
+      },
+      {
+        "rule": "704.5d",
+        "summary": "A token in any zone other than the battlefield ceases to exist as a state-based action."
+      },
+      {
+        "rule": "724.1b",
+        "summary": "Ending the turn exiles every spell and ability currently on the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (aypBhpIwPV4-01, aypBhpIwPV4-02, 0fLh1zPjAQM-01, 5EHj7rLiaTg-01, 9JQlc7tJVjg-02, cvFdlJwd77k-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Hushbringer self-death suppressing Blood Artist under CR 603.10a, Bloodchief Ascension checking post-death state (CR 603.6c/603.10) with Teysa Karlov doubling when Hushbringer dies vs Hushbringer suppressing when another creature dies, Happily Ever After's CR 603.4 intervening-if timing with Scuttlemutt and removal, Mimic Vat activated after opponent's end step begins plus Creakwood Liege upkeep and Sundial of the Infinite (CR 603.7b/724.1b), simultaneous death of Sister Hospitaller and Junji with Starfield Vocalist ETB doubling, and Zombie token deaths across Archghoul of Thraben, Morbid Opportunist, and High-Society Hunter."
+  },
+  "required_capabilities": [
+    "triggers.delayed-exile-end-step-timing-and-sundial-603-7b",
+    "triggers.from-anywhere-post-death-teysa-vs-hushbringer-603-6c",
+    "triggers.intervening-if-upkeep-and-resolution-check-603-4",
+    "triggers.look-back-hushbringer-self-death-603-10a",
+    "triggers.simultaneous-death-targeting-and-etb-doubler-603-3d",
+    "triggers.token-death-once-per-turn-and-nontoken-filter-111-7"
+  ],
+  "cards": {
+    "hushbringer": {
+      "name": "Hushbringer",
+      "oracle_id": "3d21f710-6bbc-41ae-a8e5-02debe3e02bd",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Faerie",
+      "oracle_text": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "blood_artist": {
+      "name": "Blood Artist",
+      "oracle_id": "310f141c-7f37-4729-aed6-dd9c09db448d",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Vampire",
+      "oracle_text": "Whenever this creature or another creature dies, target player loses 1 life and you gain 1 life.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "bloodchief_ascension": {
+      "name": "Bloodchief Ascension",
+      "oracle_id": "d5ea905b-4bb6-48d0-9082-c472703db550",
+      "mana_cost": "{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of each end step, if an opponent lost 2 or more life this turn, you may put a quest counter on this enchantment. (Damage causes loss of life.)\nWhenever a card is put into an opponent's graveyard from anywhere, if this enchantment has three or more quest counters on it, you may have that player lose 2 life. If you do, you gain 2 life."
+    },
+    "teysa_karlov": {
+      "name": "Teysa Karlov",
+      "oracle_id": "644eeefd-e684-4ca8-8aef-a892ca130c07",
+      "mana_cost": "{2}{W}{B}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nCreature tokens you control have vigilance and lifelink.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "happily_ever_after": {
+      "name": "Happily Ever After",
+      "oracle_id": "7a4cc57b-9f85-446c-9ca0-98c72b9bb732",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, each player gains 5 life and draws a card.\nAt the beginning of your upkeep, if there are five colors among permanents you control, there are six or more card types among permanents you control and/or cards in your graveyard, and your life total is greater than or equal to your starting life total, you win the game."
+    },
+    "scuttlemutt": {
+      "name": "Scuttlemutt",
+      "oracle_id": "564c785b-c2fb-4857-a5bf-a14ae2cf6c93",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Scarecrow",
+      "oracle_text": "{T}: Add one mana of any color.\n{T}: Target creature becomes the color or colors of your choice until end of turn.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "god_eternal_oketra": {
+      "name": "God-Eternal Oketra",
+      "oracle_id": "3b03358d-f87e-4939-afc9-5ee3f044146a",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Legendary Creature — Zombie God",
+      "oracle_text": "Double strike\nWhenever you cast a creature spell, create a 4/4 black Zombie Warrior creature token with vigilance.\nWhen God-Eternal Oketra dies or is put into exile from the battlefield, you may put it into its owner's library third from the top.",
+      "power": "3",
+      "toughness": "6"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "raging_goblin": {
+      "name": "Raging Goblin",
+      "oracle_id": "30997b43-fc13-41d3-8064-1ccc2cb6fd2b",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goblin Berserker",
+      "oracle_text": "Haste (This creature can attack and {T} as soon as it comes under your control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "gravecrawler": {
+      "name": "Gravecrawler",
+      "oracle_id": "09ff28b1-b6c9-48e6-b12e-2f0e644f709f",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "This creature can't block.\nYou may cast this card from your graveyard as long as you control a Zombie.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "ponder": {
+      "name": "Ponder",
+      "oracle_id": "02090581-61aa-4348-ad57-451be8ee91c2",
+      "mana_cost": "{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Look at the top three cards of your library, then put them back in any order. You may shuffle.\nDraw a card."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mimic_vat": {
+      "name": "Mimic Vat",
+      "oracle_id": "6ebdc9f3-6b23-4716-8011-48f00d7e30c8",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Imprint — Whenever a nontoken creature dies, you may exile that card. If you do, return each other card exiled with this artifact to its owner's graveyard.\n{3}, {T}: Create a token that's a copy of a card exiled with this artifact. It gains haste. Exile it at the beginning of the next end step."
+    },
+    "creakwood_liege": {
+      "name": "Creakwood Liege",
+      "oracle_id": "1e67b4eb-e5d2-4368-8284-4ba5c4c42455",
+      "mana_cost": "{1}{B/G}{B/G}{B/G}",
+      "type_line": "Creature — Horror",
+      "oracle_text": "Other black creatures you control get +1/+1.\nOther green creatures you control get +1/+1.\nAt the beginning of your upkeep, you may create a 1/1 black and green Worm creature token.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sundial_of_the_infinite": {
+      "name": "Sundial of the Infinite",
+      "oracle_id": "79d46e09-2548-440f-9c02-3c3dc39a0cd1",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, {T}: End the turn. Activate only during your turn. (Exile all spells and abilities from the stack. Discard down to your maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)"
+    },
+    "carrion_feeder": {
+      "name": "Carrion Feeder",
+      "oracle_id": "a1cc5e37-b09a-4b7f-afd5-77c1c35aa425",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "This creature can't block.\nSacrifice a creature: Put a +1/+1 counter on this creature.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sister_hospitaller": {
+      "name": "Sister Hospitaller",
+      "oracle_id": "06c39c1c-0e34-4ef0-bd06-23245cb9cc59",
+      "mana_cost": "{4}{W}{B}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Medicus Ministorum — When this creature enters, return target creature card from your graveyard to the battlefield. You gain life equal to its mana value.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "junji_the_midnight_sky": {
+      "name": "Junji, the Midnight Sky",
+      "oracle_id": "78a48f4e-ba4c-4d8d-938a-9ddb342a885b",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Creature — Dragon Spirit",
+      "oracle_text": "Flying, menace\nWhen Junji dies, choose one —\n• Each opponent discards two cards and loses 2 life.\n• Put target non-Dragon creature card from a graveyard onto the battlefield under your control. You lose 2 life.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "starfield_vocalist": {
+      "name": "Starfield Vocalist",
+      "oracle_id": "4add809e-9caa-45ae-bb0d-4760a360b8e2",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Bard",
+      "oracle_text": "If a permanent entering the battlefield causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time.\nWarp {1}{U} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
+      "power": "3",
+      "toughness": "4"
+    },
+    "ravenous_chupacabra": {
+      "name": "Ravenous Chupacabra",
+      "oracle_id": "7b459306-149b-4f43-abc1-2dd70c748c0e",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Creature — Beast Horror",
+      "oracle_text": "When this creature enters, destroy target creature an opponent controls.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "barter_in_blood": {
+      "name": "Barter in Blood",
+      "oracle_id": "9167998d-5cac-47d7-99f2-f38122f7b8e7",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player sacrifices two creatures of their choice."
+    },
+    "archghoul_of_thraben": {
+      "name": "Archghoul of Thraben",
+      "oracle_id": "575ffeb4-6d12-4f69-bcc9-15db325daac1",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Zombie Cleric",
+      "oracle_text": "Whenever this creature or another Zombie you control dies, look at the top card of your library. If it's a Zombie card, you may reveal it and put it into your hand. If you don't put the card into your hand, you may put it into your graveyard.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "morbid_opportunist": {
+      "name": "Morbid Opportunist",
+      "oracle_id": "322f44f0-e6da-4ee0-b474-e7d5e9a461c5",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Whenever one or more other creatures die, draw a card. This ability triggers only once each turn.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "high_society_hunter": {
+      "name": "High-Society Hunter",
+      "oracle_id": "0dc158ba-7ec8-4558-91f5-0a87ef8380d4",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Creature — Vampire Noble",
+      "oracle_text": "Flying\nWhenever this creature attacks, you may sacrifice another creature. If you do, put a +1/+1 counter on this creature.\nWhenever another nontoken creature dies, draw a card.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "moan_of_the_unhallowed": {
+      "name": "Moan of the Unhallowed",
+      "oracle_id": "ce87e5ed-2562-4563-9a5b-bd53c04ec4a5",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create two 2/2 black Zombie creature tokens.\nFlashback {5}{B}{B} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "hushbringer-self-death-suppresses-blood-artist-603-10a",
+      "name": "Destroying Hushbringer itself still suppresses Blood Artist via CR 603.10a look-back",
+      "summary": "Blood Artist's 'Whenever this creature or another creature dies' trigger is a leaves-the-battlefield ability that looks back in time to the game state immediately before the death (CR 603.10a). Because Hushbringer was on the battlefield immediately prior to its own death, its static ability prevents Blood Artist from triggering when Hushbringer is destroyed by Murder.",
+      "rules": [
+        "603.10a",
+        "700.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "blood_artist",
+            "card": "blood_artist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hushbringer",
+            "card": "hushbringer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "hushbringer",
+            "description": "Player A casts Murder targeting Player B's Hushbringer."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Hushbringer; CR 603.10a looks back to before Hushbringer died where its static ability was still active, suppressing Blood Artist's dies trigger."
+          },
+          "checkpoint": {
+            "id": "hushbringer-dies-without-triggering-blood-artist",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hushbringer",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "blood_artist"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hushbringer-suppresses-dies-triggers-for-its-own-death",
+          "rules": [
+            "603.10a",
+            "700.4"
+          ],
+          "description": "Leaves-the-battlefield 'dies' triggers look back in time under CR 603.10a, so Hushbringer's static ability still applies to the event of Hushbringer itself dying."
+        }
+      ]
+    },
+    {
+      "id": "bloodchief-ascension-teysa-and-hushbringer-from-anywhere-vs-dies",
+      "name": "Bloodchief Ascension checks post-death state (CR 603.6c/603.10): suppressed when another creature dies under Hushbringer, but triggers twice with Teysa Karlov when Hushbringer itself dies",
+      "summary": "Player A controls active Bloodchief Ascension (3 quest counters) and Teysa Karlov while Player B controls Hushbringer and Grizzly Bears. Bloodchief Ascension's 'put into an opponent's graveyard from anywhere' ability is NOT an LTB look-back trigger (CR 603.6c, 603.10) and checks the game state immediately after the event. When Grizzly Bears dies while Hushbringer stays on the battlefield, Hushbringer stops the trigger because a creature dying caused it (CR 700.4). When Hushbringer itself is then destroyed, Hushbringer is already off the battlefield when Bloodchief Ascension checks, and Teysa Karlov doubles the trigger (CR 603.2d) because a creature dying caused a triggered ability of a permanent Player A controls to trigger, draining Player B for 4 and gaining Player A 4 life.",
+      "rules": [
+        "603.2d",
+        "603.6c",
+        "603.10",
+        "700.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ascension",
+            "card": "bloodchief_ascension",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "quest": 3
+            }
+          },
+          {
+            "alias": "teysa",
+            "card": "teysa_karlov",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hushbringer",
+            "card": "hushbringer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder_1",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder_2",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder_1",
+            "target": "bears",
+            "description": "Player A casts Murder #1 targeting Player B's Grizzly Bears while Hushbringer remains on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears dies; immediately afterward Hushbringer is still on the battlefield and suppresses Bloodchief Ascension because a creature dying caused the card to enter the graveyard (CR 603.10, 700.4)."
+          },
+          "checkpoint": {
+            "id": "hushbringer-suppresses-ascension-when-bears-dies",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "ascension"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder_2",
+            "target": "hushbringer",
+            "description": "Player A casts Murder #2 targeting Player B's Hushbringer."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder #2 destroys Hushbringer; checking post-death state (CR 603.6c, 603.10), Hushbringer is gone so Bloodchief Ascension triggers, and Teysa Karlov doubles it to 2 triggers (CR 603.2d, 700.4)."
+          },
+          "checkpoint": {
+            "id": "hushbringer-death-triggers-ascension-twice-via-teysa",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hushbringer",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ascension",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Bloodchief Ascension triggers resolve, draining Player B for 4 life (20 -> 16) and gaining Player A 4 life (20 -> 24)."
+          },
+          "checkpoint": {
+            "id": "doubled-ascension-drains-four-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "from-anywhere-checks-after-death-and-doubles-with-teysa",
+          "rules": [
+            "603.2d",
+            "603.6c",
+            "603.10",
+            "700.4"
+          ],
+          "description": "Bloodchief Ascension checks after the zone change (CR 603.6c/603.10), so Hushbringer cannot stop triggers from its own death while Teysa Karlov doubles the trigger (CR 603.2d), whereas Hushbringer remaining on the battlefield suppresses triggers from another creature dying."
+        }
+      ]
+    },
+    {
+      "id": "happily-ever-after-intervening-if-scuttlemutt-and-removal-603-4",
+      "name": "Happily Ever After intervening-if fails if Scuttlemutt activates on upkeep and fizzles if opponent removes the fifth color in response (CR 603.4)",
+      "summary": "Under CR 603.4, Happily Ever After's upkeep trigger has an intervening 'if' clause requiring five colors among controlled permanents, six card types across battlefield/graveyard, and life >= starting life. Entering Player A's Turn 5 upkeep with only four colors (W, B, R, G), it never triggers at all; activating Scuttlemutt during upkeep to add Blue is too late. After casting Storm Crow in main phase to hold all five colors into Turn 7 upkeep, Happily Ever After does trigger, but Player B responds with Murder destroying Storm Crow so the condition is false on resolution and the trigger does nothing.",
+      "rules": [
+        "603.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "happily",
+            "card": "happily_ever_after",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "oketra",
+            "card": "god_eternal_oketra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "goblin",
+            "card": "raging_goblin",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gravecrawler",
+            "card": "gravecrawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "scuttlemutt",
+            "card": "scuttlemutt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains_a",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "island_a",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt_gy",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "ponder_gy",
+            "card": "ponder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "crow",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swamp_b1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_b2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_b3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 5 Upkeep; Player A has only four colors (W, B, R, G), so Happily Ever After's CR 603.4 intervening-if fails to trigger."
+          },
+          "checkpoint": {
+            "id": "no-upkeep-trigger-when-missing-blue",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "happily"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "scuttlemutt",
+            "target": "elves",
+            "ability": "set-color-blue",
+            "description": "During upkeep, Player A activates Scuttlemutt to make Llanowar Elves blue and green until end of turn, after the beginning-of-upkeep event has already passed."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Scuttlemutt resolves; Happily Ever After still does not trigger retroactively (CR 603.4)."
+          },
+          "checkpoint": {
+            "id": "scuttlemutt-during-upkeep-is-too-late",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "happily"
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 5 Precombat Main (drawing a_lib1)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "plains_a",
+            "description": "Player A taps Plains for {W}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "island_a",
+            "description": "Player A taps Island for {U}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "crow",
+            "description": "Player A casts Storm Crow ({1}{U}) to permanently supply Blue."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Storm Crow enters the battlefield, giving Player A all five colors."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "description": "Advance through Player B's Turn 6 (B draws b_lib1 and passes)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 7 Upkeep; all three conditions now hold, so Happily Ever After triggers and goes onto the stack."
+          },
+          "checkpoint": {
+            "id": "happily-ever-after-triggers-with-all-five-colors",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "happily",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "happily"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_b1",
+            "description": "Player B taps Swamp #1 for {B}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_b2",
+            "description": "Player B taps Swamp #2 for {B}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "swamp_b3",
+            "description": "Player B taps Swamp #3 for {B}."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "crow",
+            "description": "In response to Happily Ever After's trigger, Player B casts Murder destroying Storm Crow."
+          }
+        },
+        {
+          "step": 15,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Storm Crow first; on resolution, Happily Ever After rechecks its CR 603.4 intervening-if clause, sees only four colors, and does nothing."
+          },
+          "checkpoint": {
+            "id": "intervening-if-fails-on-resolution-after-removal",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "crow",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "intervening-if-checked-at-trigger-and-resolution",
+          "rules": [
+            "603.4"
+          ],
+          "description": "Happily Ever After's intervening 'if' condition must already be true at the beginning of upkeep to trigger at all and must still be true on resolution to win the game."
+        }
+      ]
+    },
+    {
+      "id": "mimic-vat-opponents-end-step-creakwood-liege-upkeep-and-sundial",
+      "name": "Mimic Vat activated after opponent's end step begins lets Creakwood Liege token trigger on your upkeep and survive permanently via Sundial of the Infinite (CR 603.7b, 724.1b)",
+      "summary": "During Player B's Turn 4 end step (after beginning-of-end-step triggers), Player A sacrifices Creakwood Liege to Carrion Feeder, imprinting it on Mimic Vat, and activates Mimic Vat to create a Creakwood Liege token. Because Turn 4's end step already began, the delayed exile trigger waits until Turn 5's end step. On Player A's Turn 5 upkeep, the Creakwood Liege token triggers to create a 3/3 Worm token (1/1 boosted by both +1/+1 black and green lord abilities). On Turn 5's end step, Mimic Vat's one-shot delayed exile trigger goes on the stack (CR 603.7b) and Player A activates Sundial of the Infinite, exiling the trigger (CR 724.1b) so it never fires again on Turn 6.",
+      "rules": [
+        "603.7b",
+        "724.1b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "mimic_vat",
+            "card": "mimic_vat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sundial",
+            "card": "sundial_of_the_infinite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "liege",
+            "card": "creakwood_liege",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "feeder",
+            "card": "carrion_feeder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swamp_a3",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "feeder",
+            "sacrifice": "liege",
+            "description": "During Player B's end step, Player A sacrifices Creakwood Liege to Carrion Feeder, triggering Mimic Vat's Imprint ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimic Vat imprints (exiles) Creakwood Liege and Carrion Feeder gets a +1/+1 counter."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_a1",
+            "description": "Player A taps Swamp #1 for {B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_a2",
+            "description": "Player A taps Swamp #2 for {B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_a3",
+            "description": "Player A taps Swamp #3 for {B}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimic_vat",
+            "ability": "create-imprinted-token",
+            "description": "Still after the beginning of Player B's Turn 4 end step, Player A activates Mimic Vat for {3}, {T}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mimic Vat creates a Creakwood Liege token with haste; its delayed exile trigger will wait for the next end step (Turn 5)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 5 Upkeep; lands and artifacts untap, and the surviving Creakwood Liege token triggers its upkeep Worm ability."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Creakwood Liege token's upkeep trigger creates a 1/1 black and green Worm token, boosted to 3/3 by both of Creakwood Liege's lord abilities."
+          },
+          "checkpoint": {
+            "id": "liege-token-survives-to-upkeep-and-creates-3-3-worm",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Creakwood Liege",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Worm",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Worm",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player A's Turn 5 End Step (drawing a_lib1 in draw step); Mimic Vat's one-shot delayed exile trigger now goes onto the stack (CR 603.7b)."
+          },
+          "checkpoint": {
+            "id": "mimic-vat-delayed-exile-stacks-on-turn-5-end-step",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "mimic_vat"
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "swamp_a1",
+            "description": "Player A taps Swamp #1 for {B}."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sundial",
+            "ability": "end-the-turn",
+            "description": "With Mimic Vat's delayed exile trigger on the stack during Player A's turn, Player A activates Sundial of the Infinite."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sundial of the Infinite ends the turn and exiles Mimic Vat's delayed trigger from the stack (CR 724.1b)."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Player B's Turn 6 End Step (B draws b_lib1); because Mimic Vat's one-shot delayed trigger already triggered once on Turn 5 (CR 603.7b), it never triggers again."
+          },
+          "checkpoint": {
+            "id": "liege-token-survives-permanently-after-sundial",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Creakwood Liege",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Worm",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mimic-vat-end-step-timing-and-one-shot-delayed-exile",
+          "rules": [
+            "603.7b",
+            "724.1b"
+          ],
+          "description": "Creating a Mimic Vat token after an opponent's end step begins delays the one-shot exile trigger until your own end step, letting the token trigger on your upkeep and survive permanently once Sundial exiles the stacked trigger."
+        }
+      ]
+    },
+    {
+      "id": "sister-hospitaller-junji-simultaneous-death-and-starfield-vocalist",
+      "name": "Simultaneous sacrifice of Sister Hospitaller and Junji lets Junji return Sister, restarting Starfield Vocalist-doubled ETB recursion, removal, and life gain",
+      "summary": "Player A controls Starfield Vocalist, Sister Hospitaller, and Junji, the Midnight Sky, with Ravenous Chupacabra in Player A's graveyard, while Player B controls four Grizzly Bears. Casting Barter in Blood sacrifices Sister Hospitaller and Junji simultaneously (CR 608.2f). Junji's dies trigger looks back in time (CR 603.10a) and triggers once (Starfield Vocalist doubles ETB triggers, not dies triggers); because Sister Hospitaller is already in the graveyard when targets are chosen (CR 603.3d), Junji returns non-Dragon Sister Hospitaller (-2 life). Starfield Vocalist doubles Sister Hospitaller's ETB trigger (CR 603.2d), returning both Junji (+5 life) and Ravenous Chupacabra (+4 life, net 27 life), and also doubles Chupacabra's ETB trigger to destroy both of Player B's remaining Grizzly Bears.",
+      "rules": [
+        "603.2d",
+        "603.3d",
+        "603.10a",
+        "608.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "vocalist",
+            "card": "starfield_vocalist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sister",
+            "card": "sister_hospitaller",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "junji",
+            "card": "junji_the_midnight_sky",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chupacabra",
+            "card": "ravenous_chupacabra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "barter",
+            "card": "barter_in_blood",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bear_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bear_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bear_3",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bear_4",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "barter",
+            "description": "Player A casts Barter in Blood."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "sister",
+              "junji"
+            ],
+            "description": "Barter in Blood resolves: Player A simultaneously sacrifices Sister Hospitaller and Junji (keeping Starfield Vocalist), while Player B sacrifices b_bear_1 and b_bear_2. Junji's dies trigger stacks once (not doubled by ETB-only Starfield Vocalist) targeting Sister Hospitaller already in the graveyard (CR 603.3d)."
+          },
+          "checkpoint": {
+            "id": "junji-dies-trigger-targets-simultaneously-dead-sister",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sister",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "junji",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "junji",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "sister",
+            "description": "Junji's dies trigger resolves: Player A loses 2 life (20 -> 18) and returns Sister Hospitaller to the battlefield; Starfield Vocalist doubles Sister Hospitaller's ETB trigger to 2 triggers targeting Junji and Ravenous Chupacabra (CR 603.2d)."
+          },
+          "checkpoint": {
+            "id": "sister-returns-and-vocalist-doubles-etb-recursion",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sister",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "trigger-count",
+                "source": "sister",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "b_bear_3",
+              "b_bear_4"
+            ],
+            "description": "Both Sister Hospitaller triggers resolve returning Junji (+5 life -> 23) and Ravenous Chupacabra (+4 life -> 27); Starfield Vocalist doubles Chupacabra's ETB trigger destroying b_bear_3 and b_bear_4."
+          },
+          "checkpoint": {
+            "id": "recursion-lifegain-and-doubled-removal-complete",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sister",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "junji",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "chupacabra",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bear_3",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bear_4",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 27
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "simultaneous-death-enables-junji-sister-vocalist-chain",
+          "rules": [
+            "603.2d",
+            "603.3d",
+            "603.10a",
+            "608.2f"
+          ],
+          "description": "Simultaneously sacrificed Sister Hospitaller is already in the graveyard when Junji's single dies trigger chooses targets (CR 603.3d), restarting Starfield Vocalist-doubled ETB recursion, life gain, and removal."
+        }
+      ]
+    },
+    {
+      "id": "zombie-token-deaths-archghoul-morbid-opportunist-and-high-society-hunter",
+      "name": "Sacrificing Zombie tokens triggers Archghoul of Thraben each time and Morbid Opportunist once per turn (CR 111.7, 603.2i), while High-Society Hunter requires nontokens",
+      "summary": "Player A controls Archghoul of Thraben, Morbid Opportunist, High-Society Hunter, and Carrion Feeder, and creates two 2/2 black Zombie creature tokens with Moan of the Unhallowed. Under CR 111.7 and CR 700.4, tokens move to the graveyard before ceasing to exist (CR 704.5d): sacrificing Zombie token #1 triggers Archghoul of Thraben and Morbid Opportunist (1 draw) but NOT High-Society Hunter (nontoken only). Sacrificing Zombie token #2 triggers Archghoul again, while Morbid Opportunist is capped at once each turn (CR 603.2i) and Hunter still does not trigger. Sacrificing nontoken Archghoul of Thraben then triggers both Archghoul (CR 603.10a) and High-Society Hunter (1 draw), while Morbid Opportunist remains capped.",
+      "rules": [
+        "111.7",
+        "603.2i",
+        "603.10a",
+        "700.4",
+        "704.5d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "archghoul",
+            "card": "archghoul_of_thraben",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opportunist",
+            "card": "morbid_opportunist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "hunter",
+            "card": "high_society_hunter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "feeder",
+            "card": "carrion_feeder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moan",
+            "card": "moan_of_the_unhallowed",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_zombie_1",
+            "card": "gravecrawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_draw_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_zombie_2",
+            "card": "gravecrawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_zombie_3",
+            "card": "gravecrawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_draw_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_extra",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "moan",
+            "description": "Player A casts Moan of the Unhallowed."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Moan of the Unhallowed creates two 2/2 black Zombie creature tokens."
+          },
+          "checkpoint": {
+            "id": "two-zombie-tokens-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "feeder",
+            "sacrifice": "token:Zombie#1",
+            "description": "Player A sacrifices Zombie token #1 to Carrion Feeder; Archghoul and Morbid Opportunist trigger, while High-Society Hunter ignores the token death."
+          },
+          "checkpoint": {
+            "id": "first-zombie-token-triggers-archghoul-and-opportunist-not-hunter",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "archghoul",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "opportunist",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "hunter"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Archghoul puts lib_zombie_1 into hand, Morbid Opportunist draws lib_draw_1, and Carrion Feeder gains a +1/+1 counter."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "feeder",
+            "sacrifice": "token:Zombie#2",
+            "description": "Player A sacrifices Zombie token #2 to Carrion Feeder; Archghoul triggers again, Morbid Opportunist is capped for the turn (CR 603.2i), and Hunter still ignores tokens."
+          },
+          "checkpoint": {
+            "id": "second-zombie-token-triggers-only-archghoul",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "archghoul",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "opportunist"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "hunter"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Archghoul puts lib_zombie_2 into hand and Carrion Feeder gains its second +1/+1 counter."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "feeder",
+            "sacrifice": "archghoul",
+            "description": "Player A sacrifices nontoken Archghoul of Thraben to Carrion Feeder; Archghoul (CR 603.10a) and High-Society Hunter trigger, while Morbid Opportunist remains capped."
+          },
+          "checkpoint": {
+            "id": "nontoken-death-triggers-hunter-and-archghoul-not-opportunist",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "archghoul",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "hunter",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "opportunist"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Archghoul puts lib_zombie_3 into hand, High-Society Hunter draws lib_draw_2, and Carrion Feeder becomes 4/4."
+          },
+          "checkpoint": {
+            "id": "final-draws-and-counters-reflect-exact-trigger-limits",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "archghoul",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie",
+                "count": 0
+              },
+              {
+                "kind": "object-counters",
+                "object": "feeder",
+                "counters": {
+                  "+1/+1": 3
+                }
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "token-deaths-trigger-unrestricted-and-capped-triggers-not-nontoken-only",
+          "rules": [
+            "111.7",
+            "603.2i",
+            "603.10a",
+            "700.4",
+            "704.5d"
+          ],
+          "description": "Zombie tokens dying trigger Archghoul of Thraben repeatedly and Morbid Opportunist once per turn (CR 111.7, 603.2i), while High-Society Hunter triggers only when a nontoken creature dies."
+        }
+      ]
+    }
+  ]
+}

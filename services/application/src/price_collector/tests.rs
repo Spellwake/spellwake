@@ -1205,3 +1205,50 @@ fn retained_download_keeps_url_free_request_error_after_lost_response() {
     assert!(!destination.exists());
     assert_eq!(mock.finish().len(), 1);
 }
+
+#[test]
+fn collector_error_safe_tag_surfaces_storage_status_and_source_variants() {
+    assert_eq!(
+        CollectorError::storage(crate::private_storage::StorageError::Status(
+            reqwest::StatusCode::NOT_FOUND
+        ))
+        .safe_tag(),
+        "storage_http_404"
+    );
+    assert_eq!(
+        CollectorError::storage(crate::private_storage::StorageError::Status(
+            reqwest::StatusCode::PAYLOAD_TOO_LARGE
+        ))
+        .safe_tag(),
+        "storage_http_413"
+    );
+    assert_eq!(CollectorError::WindowExpired.safe_tag(), "window_expired");
+    assert_eq!(
+        CollectorError::Source(SourceError::StaleArtifact).safe_tag(),
+        "source_stale_artifact"
+    );
+}
+
+#[test]
+fn prune_source_stages_removes_only_source_prefixed_directories() {
+    let stage = Stage::new();
+    let orphan_a = stage.0.join("source-11111111-1111-4111-8111-111111111111");
+    let orphan_b = stage.0.join("source-22222222-2222-4222-8222-222222222222");
+    let unrelated_dir = stage.0.join("keep-dir");
+    let unrelated_file = stage.0.join("source-not-a-dir.txt");
+    fs::create_dir(&orphan_a).unwrap();
+    fs::write(orphan_a.join("all-cards.jsonl.gz"), b"partial").unwrap();
+    fs::create_dir(&orphan_b).unwrap();
+    fs::create_dir(&unrelated_dir).unwrap();
+    fs::write(&unrelated_file, b"keep").unwrap();
+
+    let mock = Mock::new(vec![]);
+    let collector = mock.client(&stage);
+    collector.prune_source_stages();
+
+    assert!(!orphan_a.exists());
+    assert!(!orphan_b.exists());
+    assert!(unrelated_dir.exists());
+    assert!(unrelated_file.exists());
+    assert!(mock.finish().is_empty());
+}

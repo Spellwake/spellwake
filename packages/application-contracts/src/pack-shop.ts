@@ -64,6 +64,7 @@ export const packQuoteSchema = z
     policyId: identifierSchema,
     revision: amountSchema,
     remaining: amountSchema,
+    availableNow: amountSchema.optional(),
     unitPrice: positiveAmountSchema,
     quantity: packQuantitySchema,
     total: positiveAmountSchema.nullable(),
@@ -75,7 +76,14 @@ export const packQuoteSchema = z
       !packQuantitySchema.safeParse(value.quantity).success
     )
       return false;
-    const available = BigInt(value.remaining) >= BigInt(value.quantity);
+    if (
+      value.availableNow !== undefined &&
+      (!amountSchema.safeParse(value.availableNow).success ||
+        BigInt(value.availableNow) > BigInt(value.remaining))
+    )
+      return false;
+    const available =
+      BigInt(value.availableNow ?? value.remaining) >= BigInt(value.quantity);
     return value.purpose === "purchase"
       ? available && value.total !== null
       : !available && value.total === null;

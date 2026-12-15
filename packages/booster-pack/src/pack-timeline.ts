@@ -78,13 +78,16 @@ export function openingScript(beats: MotionBeats, cardCount: number) {
   const anticipation = scene / 3;
   const tear = { start: anticipation * 0.7, length: hero };
   const tearEnd = tear.start + tear.length;
-  const release = { start: tearEnd - scene * 0.2, length: hero * 0.9 };
-  const mouth = { start: tear.start + hero * 0.55, length: scene * 1.4 };
-  const rise = { start: tearEnd + scene * 0.35, length: hero };
-  const exit = { start: rise.start + scene * 0.5, length: hero * 0.85 };
+  // The last vertex must come free before the strip flies off. Fan the
+  // stack only after it clears the envelope, then deal to the app's slots.
+  const release = { start: tearEnd, length: hero * 0.65 };
+  const rise = { start: tearEnd + scene * 0.45, length: hero * 1.06 };
+  const exit = { start: rise.start + scene * 0.7, length: hero * 0.8 };
   const deal = {
-    start: rise.start + rise.length * 0.95,
-    each: hero * 0.78,
+    start:
+      Math.max(rise.start + rise.length, exit.start + exit.length) +
+      scene * 0.22,
+    each: hero * 0.82,
     stagger,
   };
   const dealEnd =
@@ -93,7 +96,6 @@ export function openingScript(beats: MotionBeats, cardCount: number) {
     anticipation: { start: 0, length: anticipation },
     tear,
     release,
-    mouth,
     burst: { start: tearEnd - scene * 0.1, length: scene * 1.6 },
     rise,
     exit,

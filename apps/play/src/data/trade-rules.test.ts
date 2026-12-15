@@ -91,12 +91,21 @@ describe("readiness", () => {
     ).toBe("Shock is no longer available.");
   });
 
+  test("uneven trade blocks Ready for trade-restricted accounts", () => {
+    const holdings = [holding("bolt", 2)];
+    expect(canMarkReady([line("bolt", 1)], [], holdings, true)).toBe(false);
+    expect(canMarkReady([line("bolt", 1)], [], holdings, false)).toBe(true);
+  });
+
   test("the status line names the other person", () => {
-    expect(statusWords("editing", "ready", "Mira")).toBeNull();
-    expect(statusWords("ready", "editing", "Mira")).toBe("Waiting for Mira");
+    expect(statusWords("editing", "editing", "Mira")).toBeNull();
+    expect(statusWords("editing", "ready", "Mira")).toBe(
+      "Mira is ready ⸺ click Ready when your offer is set",
+    );
+    expect(statusWords("ready", "editing", "Mira")).toBe("Waiting for Mira…");
     expect(statusWords("ready", "ready", "Mira")).toBe("Both ready");
     expect(statusWords("confirmed", "ready", "Mira")).toBe(
-      "Waiting for Mira to confirm",
+      "Completing trade with Mira…",
     );
   });
 });

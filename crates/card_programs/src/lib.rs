@@ -20,9 +20,10 @@ pub mod custom_card;
 mod keyword_creatures;
 pub mod v2_lowering;
 pub use keyword_creatures::{
-    CURRENT_KEYWORD_PROFILE, KEYWORD_CREATURE_PROFILE, KEYWORD_CREATURE_REGISTRY_VERSION,
-    KEYWORD_GAMEPLAY_PROFILE, KEYWORD_GAMEPLAY_REGISTRY_VERSION, KEYWORD_GAMEPLAY_V3_PROFILE,
-    KEYWORD_GAMEPLAY_V4_PROFILE, KEYWORD_GAMEPLAY_V5_PROFILE, KEYWORD_GAMEPLAY_V6_PROFILE,
+    CURRENT_KEYWORD_PROFILE, DYNAMIC_CATALOG_PROFILE, KEYWORD_CREATURE_PROFILE,
+    KEYWORD_CREATURE_REGISTRY_VERSION, KEYWORD_GAMEPLAY_PROFILE, KEYWORD_GAMEPLAY_REGISTRY_VERSION,
+    KEYWORD_GAMEPLAY_V3_PROFILE, KEYWORD_GAMEPLAY_V4_PROFILE, KEYWORD_GAMEPLAY_V5_PROFILE,
+    KEYWORD_GAMEPLAY_V6_PROFILE,
 };
 mod library_top;
 pub use library_top::{LIBRARY_TOP_PROFILE, LIBRARY_TOP_REGISTRY_VERSION, LibraryTopRegistryError};
@@ -617,7 +618,7 @@ fn definition(id: &OracleId) -> Option<Definition> {
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(3),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),

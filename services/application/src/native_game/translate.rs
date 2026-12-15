@@ -28,6 +28,14 @@ fn native_card_type(
         Wire::Artifact => CardType::Artifact,
         Wire::Enchantment => CardType::Enchantment,
         Wire::Kindred => CardType::Kindred,
+        Wire::Stickers => CardType::Stickers,
+        Wire::Emblem => CardType::Emblem,
+        Wire::Plane => CardType::Plane,
+        Wire::Phenomenon => CardType::Phenomenon,
+        Wire::Scheme => CardType::Scheme,
+        Wire::Conspiracy => CardType::Conspiracy,
+        Wire::Dungeon => CardType::Dungeon,
+        Wire::HelperCard => CardType::HelperCard,
     }
 }
 fn native_mana_color(color: ManaColor) -> ManaType {
@@ -49,6 +57,7 @@ fn apply_cast_face(
     payment.split_half = match face {
         Some(PlayerCastFace::SplitLeft) => Some(SplitHalf::Left),
         Some(PlayerCastFace::SplitRight) => Some(SplitHalf::Right),
+        Some(PlayerCastFace::SplitExtra { index }) => Some(SplitHalf::Extra(index)),
         _ => None,
     };
     payment.fused = face == Some(PlayerCastFace::SplitBoth);
@@ -61,6 +70,7 @@ fn hybrid_side(value: &crate::player_wire::PlayerHybridSide) -> spellwake_engine
     match value {
         crate::player_wire::PlayerHybridSide::First => spellwake_engine::mana::HybridSide::First,
         crate::player_wire::PlayerHybridSide::Second => spellwake_engine::mana::HybridSide::Second,
+        crate::player_wire::PlayerHybridSide::Third => spellwake_engine::mana::HybridSide::Third,
     }
 }
 
@@ -310,6 +320,22 @@ fn translate_card_type_from_wire(
         crate::player_wire::PlayerCardType::Kindred => spellwake_engine::program::CardType::Kindred,
         crate::player_wire::PlayerCardType::Instant => spellwake_engine::program::CardType::Instant,
         crate::player_wire::PlayerCardType::Sorcery => spellwake_engine::program::CardType::Sorcery,
+        crate::player_wire::PlayerCardType::Stickers => {
+            spellwake_engine::program::CardType::Stickers
+        }
+        crate::player_wire::PlayerCardType::Emblem => spellwake_engine::program::CardType::Emblem,
+        crate::player_wire::PlayerCardType::Plane => spellwake_engine::program::CardType::Plane,
+        crate::player_wire::PlayerCardType::Phenomenon => {
+            spellwake_engine::program::CardType::Phenomenon
+        }
+        crate::player_wire::PlayerCardType::Scheme => spellwake_engine::program::CardType::Scheme,
+        crate::player_wire::PlayerCardType::Conspiracy => {
+            spellwake_engine::program::CardType::Conspiracy
+        }
+        crate::player_wire::PlayerCardType::Dungeon => spellwake_engine::program::CardType::Dungeon,
+        crate::player_wire::PlayerCardType::HelperCard => {
+            spellwake_engine::program::CardType::HelperCard
+        }
     }
 }
 
@@ -341,6 +367,7 @@ fn translate_spell_mana_clause(
                     .ok_or(NativeBridgeError::InvalidIntent)
             })
             .transpose()?,
+        exclude_creature_type: None,
         artifact_subtype: c
             .artifact_subtype
             .as_deref()
@@ -531,6 +558,7 @@ fn translate_mana_keyword(
             | PlayerKeyword::Afflict
             | PlayerKeyword::Dethrone
             | PlayerKeyword::Melee
+            | PlayerKeyword::DoubleTeam
             | PlayerKeyword::Renown
             | PlayerKeyword::Training
             | PlayerKeyword::Prowess
@@ -538,7 +566,12 @@ fn translate_mana_keyword(
             | PlayerKeyword::Bushido
             | PlayerKeyword::Flanking
             | PlayerKeyword::Frenzy
-            | PlayerKeyword::Rampage => Err(NativeBridgeError::InvalidIntent),
+            | PlayerKeyword::Rampage
+            | PlayerKeyword::Undaunted
+            | PlayerKeyword::Sunburst
+            | PlayerKeyword::Bloodthirst
+            | PlayerKeyword::AnyProtection
+            | PlayerKeyword::AnyLandwalk => Err(NativeBridgeError::InvalidIntent),
         },
         PlayerManaKeyword::ProtectionFromSubtype {
             subtype,
@@ -576,6 +609,9 @@ fn translate_mana_keyword(
                 PlayerProtectionQuality::OpponentCreatures => {
                     ProtectionFromQuality::OpponentCreatures
                 }
+                PlayerProtectionQuality::Clause { clause } => {
+                    ProtectionFromQuality::Clause(translate_protection_clause(clause, vocabulary)?)
+                }
             }))
         }
         PlayerManaKeyword::HexproofFrom { quality } => {
@@ -596,6 +632,8 @@ fn translate_mana_keyword(
                 PlayerHexproofQuality::ActivatedOrTriggeredAbility => {
                     HexproofQuality::ActivatedOrTriggeredAbility
                 }
+                PlayerHexproofQuality::EachOfItsColors => HexproofQuality::EachOfItsColors,
+                PlayerHexproofQuality::ChosenColor => HexproofQuality::ChosenColor,
             }))
         }
         PlayerManaKeyword::EscapeEqualToManaCost { exile } => {
@@ -634,6 +672,12 @@ fn translate_mana_spend_rider(
             }
             ManaSpendRiderKind::SharedCommanderTypeScry
         }
+        PlayerManaSpendRiderKind::CommanderCastCountScry => {
+            if !spell_clauses.is_empty() {
+                return Err(NativeBridgeError::InvalidIntent);
+            }
+            ManaSpendRiderKind::CommanderCastCountScry
+        }
         PlayerManaSpendRiderKind::CantBeCountered => ManaSpendRiderKind::CantBeCountered,
         PlayerManaSpendRiderKind::GrantKeyword {
             keyword,
@@ -671,7 +715,9 @@ fn translate_mana_spend_rider(
             ManaSpendRiderKind::CastScry { amount: *amount }
         }
         PlayerManaSpendRiderKind::CastCopySpell => ManaSpendRiderKind::CastCopySpell,
-        PlayerManaSpendRiderKind::ExileOnResolveLinked => ManaSpendRiderKind::ExileOnResolveLinked,
+        PlayerManaSpendRiderKind::ExileOnResolveLinked => {
+            ManaSpendRiderKind::ExileOnResolveLinked { optional: false }
+        }
     };
     let mut out = ManaSpendRider {
         spell_clauses,
@@ -745,6 +791,8 @@ pub(super) fn translate_mana_predicate(
         disallow_generic: pred.disallow_generic,
         allow_cost_containing_colorless: pred.allow_cost_containing_colorless,
         allow_cost_containing_x: pred.allow_cost_containing_x,
+        only_last_exiled_with_source: false,
+        only_specific_card: None,
         spend_rider,
     };
     out.canonicalize();
@@ -876,9 +924,11 @@ impl NativeScope<'_> {
         source: &PlayerHandle,
         ability: &PlayerHandle,
         origin: spellwake_engine::activated::ActivationOrigin,
+        chosen_x: Option<spellwake_contracts::RulesInteger>,
         allocation: &PlayerPayment,
     ) -> Result<GameCommand, NativeBridgeError> {
-        let mut command = self.restricted_ability(source, ability, None, None, None, allocation)?;
+        let mut command =
+            self.restricted_ability(source, ability, None, None, chosen_x, allocation)?;
         let GameCommand::ActivateWithRestrictedMana { origin: actual, .. } = &mut command else {
             return Err(NativeBridgeError::InvalidIntent);
         };
@@ -933,10 +983,15 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 payment: price,
+                selected_objects,
             } => GameCommand::TurnFaceUp {
                 permanent: self.object(source)?,
                 ability: usize::from(*ability),
                 payment: price.as_ref().map(plain_payment).transpose()?,
+                selected_objects: selected_objects
+                    .iter()
+                    .map(|handle| self.object(handle))
+                    .collect::<Result<Vec<_>, _>>()?,
             },
             PlayerAction::CastWithResources {
                 face,
@@ -944,9 +999,12 @@ impl NativeScope<'_> {
                 hybrid_choices,
                 fixed_targets,
                 permanent_targets,
+                slot_targets,
                 target_division,
                 chosen_x,
                 modes,
+                gift_recipient_seat_id,
+                sticker_kicker,
                 source,
                 target,
                 payment: allocation,
@@ -974,8 +1032,19 @@ impl NativeScope<'_> {
                         .iter()
                         .map(|t| self.target(t))
                         .collect::<Result<_, _>>()?;
+                    payment.slot_targets = slot_targets
+                        .iter()
+                        .map(|slot| {
+                            slot.iter()
+                                .map(|t| self.target(t))
+                                .collect::<Result<Vec<_>, _>>()
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
                     payment.target_division = target_division.clone();
                     payment.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
+                    payment.gift_recipient =
+                        gift_recipient_seat_id.map(|id| self.seat(id)).transpose()?;
+                    payment.sticker_kicker = *sticker_kicker;
                     payment.modes = modes
                         .iter()
                         .map(|m| {
@@ -1012,6 +1081,34 @@ impl NativeScope<'_> {
                 payment: allocation,
             } => GameCommand::Plot {
                 source: self.object(source)?,
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::PayToIgnoreStatic {
+                source,
+                ability,
+                payment: allocation,
+            } => GameCommand::PayToIgnoreStatic {
+                source: self.object(source)?,
+                ability: spellwake_engine::characteristics::StaticAbilityId(*ability),
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::RevealCompanion { card } => GameCommand::RevealCompanion {
+                card: self.object(card)?,
+            },
+            PlayerAction::CompanionPutIntoHand {
+                card,
+                payment: allocation,
+            } => GameCommand::CompanionPutIntoHand {
+                card: self.object(card)?,
+                payment: allocation.as_ref().map(plain_payment).transpose()?,
+            },
+            PlayerAction::Augment {
+                source,
+                host,
+                payment: allocation,
+            } => GameCommand::Augment {
+                source: self.object(source)?,
+                host: self.object(host)?,
                 payment: allocation.as_ref().map(plain_payment).transpose()?,
             },
             PlayerAction::CastUntargeted {
@@ -1173,6 +1270,7 @@ impl NativeScope<'_> {
             PlayerAction::Cycle {
                 source,
                 ability,
+                chosen_x,
                 payment: allocation,
             } => {
                 if let Some(allocation) = allocation
@@ -1183,14 +1281,25 @@ impl NativeScope<'_> {
                         source,
                         ability,
                         spellwake_engine::activated::ActivationOrigin::Cycling,
+                        chosen_x.as_ref().map(|x| x.as_rules_integer().clone()),
                         allocation,
                     );
                 }
                 let (source, ability) = self.activated_source(source, ability)?;
-                GameCommand::Cycle {
-                    source,
-                    ability,
-                    payment: allocation.as_ref().map(plain_payment).transpose()?,
+                let payment = allocation.as_ref().map(plain_payment).transpose()?;
+                if let Some(chosen_x) = chosen_x {
+                    GameCommand::CycleWithX {
+                        source,
+                        ability,
+                        chosen_x: chosen_x.as_rules_integer().clone(),
+                        payment,
+                    }
+                } else {
+                    GameCommand::Cycle {
+                        source,
+                        ability,
+                        payment,
+                    }
                 }
             }
             PlayerAction::ActivateEmblem {
@@ -1216,40 +1325,87 @@ impl NativeScope<'_> {
                 source,
                 ability,
                 targets,
+                slot_targets,
                 payment: allocation,
             } => {
-                let announced = targets
-                    .iter()
-                    .map(|target| self.target(target))
-                    .collect::<Result<Vec<_>, _>>()?;
-                if let Some(command) = self.granted_activation(
-                    source,
-                    ability,
-                    spellwake_engine::activated::ActivationOrigin::PermanentTargets(
-                        announced.clone(),
-                    ),
-                    None,
-                    allocation.as_ref(),
-                )? {
-                    return Ok(command);
-                }
-                if let Some(allocation) = allocation
-                    .as_ref()
-                    .filter(|value| !value.restricted_mana.is_empty())
-                {
-                    return self.restricted_special_ability(
+                if !slot_targets.is_empty() {
+                    let announced_slots = slot_targets
+                        .iter()
+                        .map(|slot| {
+                            slot.iter()
+                                .map(|target| self.target(target))
+                                .collect::<Result<Vec<_>, _>>()
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if let Some(command) = self.granted_activation(
                         source,
                         ability,
-                        spellwake_engine::activated::ActivationOrigin::PermanentTargets(announced),
-                        allocation,
-                    );
-                }
-                let (source, ability) = self.activated_source(source, ability)?;
-                GameCommand::ActivatePermanentTargets {
-                    source,
-                    ability,
-                    targets: announced,
-                    payment: allocation.as_ref().map(plain_payment).transpose()?,
+                        spellwake_engine::activated::ActivationOrigin::slot_targets(
+                            announced_slots.clone(),
+                        ),
+                        None,
+                        allocation.as_ref(),
+                    )? {
+                        return Ok(command);
+                    }
+                    if let Some(allocation) = allocation
+                        .as_ref()
+                        .filter(|value| !value.restricted_mana.is_empty())
+                    {
+                        return self.restricted_special_ability(
+                            source,
+                            ability,
+                            spellwake_engine::activated::ActivationOrigin::slot_targets(
+                                announced_slots,
+                            ),
+                            None,
+                            allocation,
+                        );
+                    }
+                    let (source, ability) = self.activated_source(source, ability)?;
+                    GameCommand::ActivateSlotTargets {
+                        source,
+                        ability,
+                        slot_targets: announced_slots,
+                        payment: allocation.as_ref().map(plain_payment).transpose()?,
+                    }
+                } else {
+                    let announced = targets
+                        .iter()
+                        .map(|target| self.target(target))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    if let Some(command) = self.granted_activation(
+                        source,
+                        ability,
+                        spellwake_engine::activated::ActivationOrigin::PermanentTargets(
+                            announced.clone(),
+                        ),
+                        None,
+                        allocation.as_ref(),
+                    )? {
+                        return Ok(command);
+                    }
+                    if let Some(allocation) = allocation
+                        .as_ref()
+                        .filter(|value| !value.restricted_mana.is_empty())
+                    {
+                        return self.restricted_special_ability(
+                            source,
+                            ability,
+                            spellwake_engine::activated::ActivationOrigin::PermanentTargets(
+                                announced,
+                            ),
+                            None,
+                            allocation,
+                        );
+                    }
+                    let (source, ability) = self.activated_source(source, ability)?;
+                    GameCommand::ActivatePermanentTargets {
+                        source,
+                        ability,
+                        targets: announced,
+                        payment: allocation.as_ref().map(plain_payment).transpose()?,
+                    }
                 }
             }
             PlayerAction::Ninjutsu {
@@ -1268,6 +1424,7 @@ impl NativeScope<'_> {
                         spellwake_engine::activated::ActivationOrigin::Ninjutsu(
                             self.object(attacker)?,
                         ),
+                        None,
                         allocation,
                     );
                 }
@@ -1292,6 +1449,7 @@ impl NativeScope<'_> {
                         source,
                         ability,
                         spellwake_engine::activated::ActivationOrigin::Transmute,
+                        None,
                         allocation,
                     );
                 }
@@ -1556,6 +1714,9 @@ impl NativeScope<'_> {
             PlayerAction::PlayLand { source } => GameCommand::PlayLand {
                 land: self.object(source)?,
             },
+            PlayerAction::DiscardSpecialAction { source } => GameCommand::DiscardSpecialAction {
+                source: self.object(source)?,
+            },
             PlayerAction::PlayLandWithEntryColor { source, color } => {
                 GameCommand::PlayLandWithEntryColor {
                     land: self.object(source)?,
@@ -1589,6 +1750,8 @@ impl NativeScope<'_> {
                     choice,
                 }
             }
+            #[cfg(debug_assertions)]
+            PlayerAction::Developer { change } => GameCommand::Developer(change.into()),
             PlayerAction::Concede {} => GameCommand::Concede,
         })
     }
@@ -1613,6 +1776,7 @@ impl NativeScope<'_> {
                     splice.push(spellwake_engine::mana::SpliceChoice {
                         card: id,
                         target: target.as_ref().map(|t| self.target(t)).transpose()?,
+                        extra_targets: Vec::new(),
                     });
                     continue;
                 }
@@ -1683,6 +1847,7 @@ impl NativeScope<'_> {
             hybrid_choices: Vec::new(),
             fixed_targets: Vec::new(),
             permanent_targets: Vec::new(),
+            slot_targets: Vec::new(),
             target_division: Vec::new(),
             chosen_x: None,
             modes: Vec::new(),
@@ -1691,8 +1856,14 @@ impl NativeScope<'_> {
             fused: false,
             disturb: false,
             modal_back: false,
+            static_optional_mana: std::collections::BTreeMap::new(),
+            static_optional_life: std::collections::BTreeSet::new(),
+            open_mana_window: false,
             prototype: false,
             prepare: false,
+            sticker_kicker: false,
+            assist_player: None,
+            assist_mana: None,
             use_alternative,
             use_granted_flashback: allocation.is_some_and(|value| value.use_granted_flashback),
             mana: allocation.map(payment),
@@ -1705,6 +1876,8 @@ impl NativeScope<'_> {
                 .iter()
                 .map(|s| (usize::from(s.index), s.times.as_rules_integer().clone()))
                 .collect(),
+            chosen_creature_type: None,
+            gift_recipient: None,
         })
     }
     fn objects(&self, handles: &[PlayerHandle]) -> Result<Vec<ObjectId>, NativeBridgeError> {
@@ -1965,6 +2138,7 @@ impl NativeScope<'_> {
                     modes,
                     use_alternative,
                     permanent_targets,
+                    slot_targets,
                     target_division,
                     fixed_targets,
                 },
@@ -1979,6 +2153,8 @@ impl NativeScope<'_> {
                         | spellwake_engine::effects::ExileCastAbility::FoundSpell
                         | spellwake_engine::effects::ExileCastAbility::MatchingHand
                         | spellwake_engine::effects::ExileCastAbility::Impulse
+                        | spellwake_engine::effects::ExileCastAbility::ImmediateCast
+                        | spellwake_engine::effects::ExileCastAbility::WhileSearchingLibrary
                 )
             }) =>
             {
@@ -2049,6 +2225,14 @@ impl NativeScope<'_> {
                             .iter()
                             .map(|target| self.target(target))
                             .collect::<Result<_, _>>()?;
+                        result.slot_targets = slot_targets
+                            .iter()
+                            .map(|slot| {
+                                slot.iter()
+                                    .map(|target| self.target(target))
+                                    .collect::<Result<Vec<_>, _>>()
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
                         result.target_division = target_division.clone();
                         result.chosen_x = chosen_x.as_ref().map(|x| x.as_rules_integer().clone());
                         result.modes = modes
@@ -2336,25 +2520,45 @@ impl NativeScope<'_> {
             {
                 DecisionReply::OrderResolutionGraveyard(self.objects(ordered)?)
             }
-            (RuleFrame::DrawReplacement(_), PlayerChoice::Option { option }) => {
-                use spellwake_engine::effects::DrawReplacementChoice;
+            (RuleFrame::DrawReplacement(frame), PlayerChoice::Option { option }) => {
+                use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
                 DecisionReply::DrawReplacement(match self.reference(option)? {
-                    NativeReference::MiracleReveal(reveal) => {
-                        DrawReplacementChoice::Miracle(reveal)
-                    }
-                    NativeReference::DrawLandKind(None) => DrawReplacementChoice::Draw,
+                    NativeReference::MiracleReveal(flag) => match frame.domain {
+                        DrawReplacementDomain::RevealOpponentPayLife { .. } => {
+                            DrawReplacementChoice::PayLifeToMill(flag)
+                        }
+                        _ => DrawReplacementChoice::Miracle(flag),
+                    },
+                    NativeReference::DrawLandKind(None) => match frame.domain {
+                        DrawReplacementDomain::Dredge(_) => DrawReplacementChoice::Dredge(None),
+                        _ => DrawReplacementChoice::Draw,
+                    },
                     NativeReference::DrawLandKind(Some(true)) => DrawReplacementChoice::Land,
                     NativeReference::DrawLandKind(Some(false)) => DrawReplacementChoice::Nonland,
+                    NativeReference::Object(id)
+                        if matches!(frame.domain, DrawReplacementDomain::Dredge(_)) =>
+                    {
+                        DrawReplacementChoice::Dredge(Some(id))
+                    }
                     _ => return Err(NativeBridgeError::WrongReferenceKind),
                 })
             }
-            (RuleFrame::DrawReplacement(_), PlayerChoice::Target { target }) => {
-                let TargetRef::Player(seat) = self.target(target)? else {
-                    return Err(NativeBridgeError::WrongReferenceKind);
-                };
-                DecisionReply::DrawReplacement(
-                    spellwake_engine::effects::DrawReplacementChoice::Collector(seat),
-                )
+            (RuleFrame::DrawReplacement(frame), PlayerChoice::Target { target }) => {
+                use spellwake_engine::effects::{DrawReplacementChoice, DrawReplacementDomain};
+                DecisionReply::DrawReplacement(match (&frame.domain, self.target(target)?) {
+                    (DrawReplacementDomain::OrderSources(sources), TargetRef::Object(id))
+                        if sources.contains(&id) =>
+                    {
+                        DrawReplacementChoice::Source(id)
+                    }
+                    (DrawReplacementDomain::OpponentLibrary(_), TargetRef::Player(seat)) => {
+                        DrawReplacementChoice::OpponentLibrary(seat)
+                    }
+                    (DrawReplacementDomain::Collector(_), TargetRef::Player(seat)) => {
+                        DrawReplacementChoice::Collector(seat)
+                    }
+                    _ => return Err(NativeBridgeError::WrongReferenceKind),
+                })
             }
             (RuleFrame::DrawReplacement(_), PlayerChoice::Ordering { ordered }) => {
                 DecisionReply::DrawReplacement(
@@ -2381,7 +2585,7 @@ impl NativeScope<'_> {
                 };
                 DecisionReply::ReplacementChooser(seat)
             }
-            (RuleFrame::MyriadDefender(_), PlayerChoice::TargetList { targets })
+            (RuleFrame::MyriadDefender(_), PlayerChoice::TargetList { targets, .. })
                 if targets.len() <= 1 =>
             {
                 DecisionReply::MyriadDefender(
@@ -2391,7 +2595,7 @@ impl NativeScope<'_> {
                         .transpose()?,
                 )
             }
-            (RuleFrame::ReselectAttackDefender(_), PlayerChoice::TargetList { targets })
+            (RuleFrame::ReselectAttackDefender(_), PlayerChoice::TargetList { targets, .. })
                 if targets.len() <= 1 =>
             {
                 DecisionReply::ReselectAttackDefender(
@@ -2428,7 +2632,25 @@ impl NativeScope<'_> {
                         .collect::<Result<_, NativeBridgeError>>()?,
                 )
             }
-            (RuleFrame::TriggerTarget(frame), PlayerChoice::TargetList { targets })
+            (
+                RuleFrame::TriggerTarget(frame),
+                PlayerChoice::TargetList {
+                    slot_targets,
+                    target_division,
+                    ..
+                },
+            ) if frame.target_slots().is_some() => DecisionReply::TriggerSlotTargets {
+                slot_targets: slot_targets
+                    .iter()
+                    .map(|slot| {
+                        slot.iter()
+                            .map(|target| self.target(target))
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
+                target_division: target_division.clone(),
+            },
+            (RuleFrame::TriggerTarget(frame), PlayerChoice::TargetList { targets, .. })
                 if frame.ordered_any_target_bounds().is_some() =>
             {
                 DecisionReply::TriggerPermanentTargets(
@@ -2460,15 +2682,24 @@ impl NativeScope<'_> {
                 DecisionReply::LinkedAuraChoice(self.target(target)?)
             }
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::PayAttackCost {
                     life_symbols,
                     payment,
                 },
-            ) if frame.payment().is_some() => DecisionReply::PayAttackCost {
-                life_symbols: life_symbols.as_rules_integer().clone(),
-                mana: plain_payment(payment)?,
-            },
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
+            {
+                DecisionReply::PayAttackCost {
+                    life_symbols: life_symbols.as_rules_integer().clone(),
+                    mana: plain_payment(payment)?,
+                }
+            }
             (
                 RuleFrame::Combat(CombatDecision::Attackers(frame)),
                 PlayerChoice::RedeclareReversingMana { activations },
@@ -2479,11 +2710,28 @@ impl NativeScope<'_> {
                     .collect(),
             ),
             (
-                RuleFrame::Combat(CombatDecision::Attackers(frame)),
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
                 PlayerChoice::RedeclareKeepingMana {},
-            ) if frame.payment().is_some() => DecisionReply::RedeclareKeepingMana,
-            (RuleFrame::Combat(CombatDecision::Attackers(frame)), PlayerChoice::Decline {})
-                if frame.payment().is_some() =>
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
+            {
+                DecisionReply::RedeclareKeepingMana
+            }
+            (
+                RuleFrame::Combat(CombatDecision::Attackers(_) | CombatDecision::Blockers(_)),
+                PlayerChoice::Decline {},
+            ) if matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Attackers(f)) if f.payment().is_some()
+            ) || matches!(
+                frame,
+                RuleFrame::Combat(CombatDecision::Blockers(f)) if f.payment().is_some()
+            ) =>
             {
                 DecisionReply::RedeclareAttackers
             }
@@ -2595,7 +2843,10 @@ impl NativeScope<'_> {
                 PlayerChoice::Objects { objects },
             ) => DecisionReply::Bottom(self.objects(objects)?),
             (
-                RuleFrame::Opening(OpeningDecision::PregameBattlefield { .. }),
+                RuleFrame::Opening(
+                    OpeningDecision::PregameBattlefield { .. }
+                    | OpeningDecision::PregameExile { .. },
+                ),
                 PlayerChoice::Objects { objects },
             ) => DecisionReply::OpeningBattlefield(self.objects(objects)?),
             (RuleFrame::CopyTargets(_), PlayerChoice::Option { option }) => {
@@ -2650,7 +2901,11 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Color(value))
             }
             (RuleFrame::EntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule().option_labels().is_some() =>
+                if frame.rule().option_labels().is_some()
+                    || matches!(
+                        frame.rule(),
+                        spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }
+                    ) =>
             {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2700,6 +2955,8 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
+                        | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
+                        | spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2709,6 +2966,18 @@ impl NativeScope<'_> {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Reveal(
                     values.first().copied(),
                 ))
+            }
+            (
+                RuleFrame::EntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseText(_)
+            ) =>
+            {
+                DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Text(value.clone()))
             }
             (
                 RuleFrame::Checks(CheckDecision::BattleProtector(_)),
@@ -2762,7 +3031,11 @@ impl NativeScope<'_> {
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Color(value))
             }
             (RuleFrame::TokenEntryChoice(frame), PlayerChoice::Option { option })
-                if frame.rule().option_labels().is_some() =>
+                if frame.rule().option_labels().is_some()
+                    || matches!(
+                        frame.rule(),
+                        spellwake_engine::land::EntryTap::ChooseProgramOptions { .. }
+                    ) =>
             {
                 let NativeReference::OptionIndex(index) = self.reference(option)? else {
                     return Err(NativeBridgeError::WrongReferenceKind);
@@ -2776,6 +3049,8 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::UnlessRevealHandLandType(_, _)
                         | spellwake_engine::land::EntryTap::UnlessRevealHandSubtype { .. }
+                        | spellwake_engine::land::EntryTap::ChoosePermanent { .. }
+                        | spellwake_engine::land::EntryTap::ChooseLinkedExileCard { .. }
                 ) =>
             {
                 let values = self.objects(objects)?;
@@ -2786,14 +3061,28 @@ impl NativeScope<'_> {
                     values.first().copied(),
                 ))
             }
-            (RuleFrame::EntryChoice(frame), PlayerChoice::TargetList { targets })
+            (
+                RuleFrame::TokenEntryChoice(frame),
+                PlayerChoice::PromptChoice {
+                    reply: crate::player_wire::PlayerPromptReply::Text { value },
+                },
+            ) if matches!(
+                frame.rule(),
+                spellwake_engine::land::EntryTap::ChooseText(_)
+            ) =>
+            {
+                DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Text(
+                    value.clone(),
+                ))
+            }
+            (RuleFrame::EntryChoice(frame), PlayerChoice::TargetList { targets, .. })
                 if frame.rule() == spellwake_engine::land::EntryTap::ChooseTwoPlayers =>
             {
                 DecisionReply::EntryChoice(spellwake_engine::land::EntryChoice::Players(
                     self.entry_player_pair(targets)?,
                 ))
             }
-            (RuleFrame::TokenEntryChoice(frame), PlayerChoice::TargetList { targets })
+            (RuleFrame::TokenEntryChoice(frame), PlayerChoice::TargetList { targets, .. })
                 if frame.rule() == spellwake_engine::land::EntryTap::ChooseTwoPlayers =>
             {
                 DecisionReply::TokenEntryChoice(spellwake_engine::land::EntryChoice::Players(
@@ -2805,6 +3094,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::ChooseCardName
                         | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                        | spellwake_engine::land::EntryTap::ChooseCreatureCardName
                 ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {
@@ -2817,6 +3107,7 @@ impl NativeScope<'_> {
                     frame.rule(),
                     spellwake_engine::land::EntryTap::ChooseCardName
                         | spellwake_engine::land::EntryTap::ChooseNonlandCardName
+                        | spellwake_engine::land::EntryTap::ChooseCreatureCardName
                 ) =>
             {
                 let NativeReference::CardName(index) = self.reference(option)? else {
@@ -2876,7 +3167,7 @@ impl NativeScope<'_> {
                         .ok_or(NativeBridgeError::WrongReferenceKind)?,
                 ))
             }
-            (RuleFrame::Proliferate(_), PlayerChoice::TargetList { targets }) => {
+            (RuleFrame::Proliferate(_), PlayerChoice::TargetList { targets, .. }) => {
                 DecisionReply::Proliferate(
                     targets
                         .iter()
@@ -3019,6 +3310,34 @@ impl NativeScope<'_> {
                         }
                         PromptChoiceReply::Partition(native_piles)
                     }
+                    (
+                        ResolvedPromptDomain::Distribute { .. },
+                        PlayerPromptReply::Distribution { allocations },
+                    ) => {
+                        let mut dist = std::collections::BTreeMap::new();
+                        for (handle, share) in allocations {
+                            let id = self.object(handle)?;
+                            dist.insert(id, *share);
+                        }
+                        PromptChoiceReply::Distribution(dist)
+                    }
+                    (ResolvedPromptDomain::Text { .. }, PlayerPromptReply::Text { value }) => {
+                        PromptChoiceReply::Text(value.clone())
+                    }
+                    (
+                        ResolvedPromptDomain::Artist | ResolvedPromptDomain::ArtistExcluding(_),
+                        PlayerPromptReply::Text { value },
+                    ) => PromptChoiceReply::Artist(value.clone()),
+                    (
+                        ResolvedPromptDomain::Targets { .. },
+                        PlayerPromptReply::Targets { targets },
+                    ) => {
+                        let mut out = Vec::with_capacity(targets.len());
+                        for target in targets {
+                            out.push(self.target(target)?);
+                        }
+                        PromptChoiceReply::Targets(out)
+                    }
                     _ => return Err(NativeBridgeError::Unsupported),
                 };
                 DecisionReply::PromptChoice(translated)
@@ -3040,6 +3359,160 @@ impl NativeScope<'_> {
     }
 }
 
+fn translate_protection_clause(
+    clause: &crate::player_wire::PlayerProtectionClause,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<spellwake_engine::characteristics::ProtectionClause, NativeBridgeError> {
+    use crate::player_wire::{
+        PlayerProtectionColorFilter, PlayerProtectionFlag, PlayerProtectionSubtype,
+    };
+    use spellwake_engine::{
+        characteristics::ProtectionClause,
+        land::LandType,
+        program::{
+            ArtifactSubtype, EnchantmentSubtype, ObjectColorFilter, PlaneswalkerSubtype,
+            SingleSubtype, SpellSubtype,
+        },
+    };
+    if clause.mana_value_min == Some(0) {
+        return Err(NativeBridgeError::InvalidIntent);
+    }
+    let mut flags = 0u64;
+    if clause.mana_value_max.is_some() {
+        flags |= ProtectionClause::FLAG_HAS_MV_MAX;
+    }
+    for flag in &clause.flags {
+        let bit = match flag {
+            PlayerProtectionFlag::OddManaValue => ProtectionClause::FLAG_ODD_MV,
+            PlayerProtectionFlag::EvenManaValue => ProtectionClause::FLAG_EVEN_MV,
+            PlayerProtectionFlag::Tapped => ProtectionClause::FLAG_TAPPED,
+            PlayerProtectionFlag::Untapped => ProtectionClause::FLAG_UNTAPPED,
+            PlayerProtectionFlag::Token => ProtectionClause::FLAG_TOKEN,
+            PlayerProtectionFlag::Nontoken => ProtectionClause::FLAG_NONTOKEN,
+            PlayerProtectionFlag::Commander => ProtectionClause::FLAG_COMMANDER,
+            PlayerProtectionFlag::Noncommander => ProtectionClause::FLAG_NONCOMMANDER,
+            PlayerProtectionFlag::Historic => ProtectionClause::FLAG_HISTORIC,
+            PlayerProtectionFlag::Modified => ProtectionClause::FLAG_MODIFIED,
+            PlayerProtectionFlag::Enchanted => ProtectionClause::FLAG_ENCHANTED,
+            PlayerProtectionFlag::Equipped => ProtectionClause::FLAG_EQUIPPED,
+            PlayerProtectionFlag::ControllerOpponent => ProtectionClause::FLAG_CONTROLLER_OPPONENT,
+            PlayerProtectionFlag::ControllerYou => ProtectionClause::FLAG_CONTROLLER_YOU,
+            PlayerProtectionFlag::ControllerNotYou => ProtectionClause::FLAG_CONTROLLER_NOT_YOU,
+            PlayerProtectionFlag::IsAbility => ProtectionClause::FLAG_IS_ABILITY,
+            PlayerProtectionFlag::IsSpell => ProtectionClause::FLAG_IS_SPELL,
+            PlayerProtectionFlag::IsPermanent => ProtectionClause::FLAG_IS_PERMANENT,
+            PlayerProtectionFlag::CommanderColor => ProtectionClause::FLAG_COMMANDER_COLOR,
+            PlayerProtectionFlag::ChosenColor => ProtectionClause::FLAG_CHOSEN_COLOR,
+            PlayerProtectionFlag::ChosenCardType => ProtectionClause::FLAG_CHOSEN_CARD_TYPE,
+            PlayerProtectionFlag::ChosenCreatureType => ProtectionClause::FLAG_CHOSEN_CREATURE_TYPE,
+            PlayerProtectionFlag::ChosenName => ProtectionClause::FLAG_CHOSEN_NAME,
+            PlayerProtectionFlag::ChosenPlayer => ProtectionClause::FLAG_CHOSEN_PLAYER,
+            PlayerProtectionFlag::ForbidSubtype => ProtectionClause::FLAG_FORBID_SUBTYPE,
+        };
+        if (flags & bit) != 0 {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        flags |= bit;
+    }
+    let color = match &clause.color {
+        PlayerProtectionColorFilter::Any => ObjectColorFilter::Any,
+        PlayerProtectionColorFilter::Colorless => ObjectColorFilter::Colorless,
+        PlayerProtectionColorFilter::Colored => ObjectColorFilter::Colored,
+        PlayerProtectionColorFilter::Multicolored => ObjectColorFilter::Multicolored,
+        PlayerProtectionColorFilter::Monocolored => ObjectColorFilter::Monocolored,
+        PlayerProtectionColorFilter::Mask { any_of, none_of } => ObjectColorFilter::Mask {
+            any_of: translate_color_mask(any_of)?,
+            none_of: translate_color_mask(none_of)?,
+        },
+    };
+    let subtype = clause
+        .subtype
+        .as_ref()
+        .map(|sub| match sub {
+            PlayerProtectionSubtype::Creature { subtype } => Ok(SingleSubtype::Creature(
+                vocabulary
+                    .resolve_label(subtype.as_str())
+                    .ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Land { subtype } => Ok(SingleSubtype::Land(
+                LandType::from_wire_label(subtype).ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Artifact { subtype } => Ok(SingleSubtype::Artifact(
+                ArtifactSubtype::from_wire_label(subtype)
+                    .ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Enchantment { subtype } => Ok(SingleSubtype::Enchantment(
+                EnchantmentSubtype::from_wire_label(subtype)
+                    .ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Planeswalker { subtype } => Ok(SingleSubtype::Planeswalker(
+                PlaneswalkerSubtype::from_label(subtype).ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Spell { subtype } => Ok(SingleSubtype::Spell(
+                SpellSubtype::from_wire_label(subtype).ok_or(NativeBridgeError::InvalidIntent)?,
+            )),
+            PlayerProtectionSubtype::Aura => Ok(SingleSubtype::Aura),
+        })
+        .transpose()?;
+    Ok(ProtectionClause {
+        any_types: translate_card_type_mask(&clause.any_types)?,
+        required_types: translate_card_type_mask(&clause.required_types)?,
+        forbidden_types: translate_card_type_mask(&clause.forbidden_types)?,
+        required_supertypes: translate_supertype_mask(&clause.required_supertypes)?,
+        forbidden_supertypes: translate_supertype_mask(&clause.forbidden_supertypes)?,
+        color,
+        subtype,
+        mana_value_min: clause.mana_value_min.unwrap_or(0),
+        mana_value_max: clause.mana_value_max.unwrap_or(0),
+        word_count_in_name: 0,
+        flags,
+    })
+}
+
+fn translate_color_mask(
+    colors: &[crate::player_wire::ManaColor],
+) -> Result<spellwake_engine::program::ColorMask, NativeBridgeError> {
+    let mut mask = spellwake_engine::program::ColorMask::EMPTY;
+    for color in colors {
+        let native = translate_mana_color_from_wire(*color)?;
+        if mask.contains(native) {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        mask = mask.with(native);
+    }
+    Ok(mask)
+}
+
+fn translate_card_type_mask(
+    types: &[crate::player_wire::PlayerCardType],
+) -> Result<spellwake_engine::program::CardTypeMask, NativeBridgeError> {
+    let mut mask = spellwake_engine::program::CardTypeMask::EMPTY;
+    for kind in types {
+        let native = translate_card_type_from_wire(*kind);
+        if mask.contains(native) {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        mask = mask.with(native);
+    }
+    Ok(mask)
+}
+
+fn translate_supertype_mask(
+    supertypes: &[String],
+) -> Result<spellwake_engine::program::SupertypeMask, NativeBridgeError> {
+    use spellwake_engine::program::{Supertype, SupertypeMask};
+    let mut mask = SupertypeMask::EMPTY;
+    for label in supertypes {
+        let native = Supertype::from_wire_label(label).ok_or(NativeBridgeError::InvalidIntent)?;
+        let bit = SupertypeMask::from_supertype(native);
+        if mask.union(bit) == mask {
+            return Err(NativeBridgeError::InvalidIntent);
+        }
+        mask = mask.union(bit);
+    }
+    Ok(mask)
+}
+
 #[cfg(test)]
 mod face_announcement_tests {
     use super::*;
@@ -3050,14 +3523,36 @@ mod face_announcement_tests {
     fn player_face_choice_reaches_the_native_cast_announcement() {
         for (label, split, fused, disturb) in [
             (None, None, false, false),
-            (Some("split-left"), Some(SplitHalf::Left), false, false),
-            (Some("split-right"), Some(SplitHalf::Right), false, false),
-            (Some("split-both"), None, true, false),
-            (Some("disturb"), None, false, true),
+            (
+                Some(serde_json::json!("split-left")),
+                Some(SplitHalf::Left),
+                false,
+                false,
+            ),
+            (
+                Some(serde_json::json!("split-right")),
+                Some(SplitHalf::Right),
+                false,
+                false,
+            ),
+            (
+                Some(serde_json::json!({"split-extra": {"index": 0}})),
+                Some(SplitHalf::Extra(0)),
+                false,
+                false,
+            ),
+            (
+                Some(serde_json::json!({"split-extra": {"index": 2}})),
+                Some(SplitHalf::Extra(2)),
+                false,
+                false,
+            ),
+            (Some(serde_json::json!("split-both")), None, true, false),
+            (Some(serde_json::json!("disturb")), None, false, true),
         ] {
             let mut json = serde_json::json!({"kind":"cast-with-resources","source":"physical","target":null,"payment":null,"resources":[]});
             if let Some(label) = label {
-                json["face"] = label.into();
+                json["face"] = label;
             }
             let action: PlayerAction = serde_json::from_value(json).unwrap();
             let PlayerAction::CastWithResources { face, .. } = action else {
@@ -3070,5 +3565,14 @@ mod face_announcement_tests {
                 (split, fused, disturb)
             );
         }
+        let invalid = serde_json::json!({
+            "kind": "cast-with-resources",
+            "source": "physical",
+            "target": null,
+            "payment": null,
+            "resources": [],
+            "face": {"split-extra": {"index": 0, "extra": 1}}
+        });
+        assert!(serde_json::from_value::<PlayerAction>(invalid).is_err());
     }
 }

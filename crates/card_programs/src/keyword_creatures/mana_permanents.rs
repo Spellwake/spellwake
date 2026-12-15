@@ -190,7 +190,11 @@ pub(super) fn miraris_wake(card: &InventoryCard, profile: Profile) -> Option<Pro
     program.mana.push(ManaAbility {
         id: ManaAbilityId(0),
         output: spellwake_engine::mana::ManaOutput::Triggered(
-            spellwake_engine::mana::TriggeredManaRule::LandTappedSameType,
+            spellwake_engine::mana::TriggeredManaRule::LandTappedBonus {
+                controller_only: true,
+                land_subtype: None,
+                bonus: None,
+            },
         ),
     });
     Some(program)
@@ -348,7 +352,7 @@ pub(super) fn ashnods_altar(card: &InventoryCard, profile: Profile) -> Option<Pr
             spellwake_engine::mana::ManaType::Colourless,
             2.into(),
         )]))
-        .sacrifice(spellwake_engine::mana::ManaSacrificeCost::ControlledCreature),
+        .sacrifice(spellwake_engine::mana::ManaSacrificeCost::ControlledCreature { tap: false }),
     });
     Some(program)
 }
@@ -396,7 +400,7 @@ pub(super) fn compile(
             let output = basic_lands::mana_output(quantity)?;
             if !matches!(output, spellwake_engine::mana::ManaOutput::Fixed(_) | spellwake_engine::mana::ManaOutput::ChooseColor {..}) {return None;}
             mana.push(ManaAbility { id: ManaAbilityId(mana.len().try_into().ok()?),
-                output: output.sacrifice(spellwake_engine::mana::ManaSacrificeCost::ControlledSubtype(subtype)) });
+                output: output.sacrifice(spellwake_engine::mana::ManaSacrificeCost::ControlledSubtype { subtype, tap: false }) });
         } else {
             remaining.push(line);
         }

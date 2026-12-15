@@ -49,6 +49,7 @@ fn prepared() -> (
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 ))],
             ),
@@ -469,7 +470,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
                         amount: crate::program::DamageAmountSpec::Expr(
                             crate::program::ValueExpr::Literal(1.into()),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -532,6 +533,7 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         )
         .unwrap();
     state.pending_work = Some(PendingWork::Resolution(ResolutionCursor {
+        pending_zone_op_entry_frame: None,
         revealed_piles: None,
         chosen_opponent: None,
         chosen_damage_recipient: None,
@@ -544,6 +546,8 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         results: ResolutionResults::default(),
         chosen_effect_color: None,
         chosen_option_index: None,
+        pending_sticker_kind: None,
+        pending_sticker_targets: Default::default(),
         chosen_distinct_colors: Vec::new(),
         chosen_mana_split: None,
         tempting_token_offer: None,
@@ -554,9 +558,14 @@ pub(crate) fn n04_player_batch_fixture() -> (EffectWindow, RuleProgress) {
         chosen_token_equipment: None,
         found_spells: Vec::new(),
         largest_discard: None,
+        chosen_creature_types: BTreeSet::new(),
+        current_loop_creature_type: None,
+        prompt_chosen_objects: BTreeSet::new(),
         env: crate::toolbox::ExecEnv::new(),
         pending_prompt_frame: None,
+        pending_zone_op_batch: None,
         pending_prompt_reply: None,
+        pending_zone_op_selected: None,
         impulse: ImpulseState::default(),
         entry: entry.id(),
         instruction: 0,

@@ -7,8 +7,7 @@
  * 2. Editing card name/rules and clicking Save posts to /v1/custom-cards/:id/revisions
  *    with expectedRevisionId and displays the saved toast.
  * 3. Standardize phrasing hits /v1/custom-cards/standardize and updates rules text cleanly.
- * 4. Play with card enforces the Patron play-gate for non-Patrons (opens PatreonSupportModal)
- *    while allowing Patrons to open the Quick Test popover.
+ * 4. The gallery leaves Quick Test out for both membership states.
  * 5. Mobile viewport (390x844) renders Custom Card Studio without horizontal overflow.
  *
  * Usage: node apps/play/scripts/qualify-custom-cards.ts
@@ -194,7 +193,19 @@ await withPlayE2eRuntime(
         });
       }
       if (method === "POST" && path === "/v1/custom-cards/compile") {
-        return apiSuccess(makeCompileResult(RULES_SHA));
+        const report = makeCompileResult(RULES_SHA);
+        const faces = command["faces"] as { oracleText: string }[];
+        if (faces.some((face) => face.oracleText.includes("enters the battlefield"))) {
+          return apiSuccess({
+            ...report,
+            stage2Playable: false,
+            diagnostics: [{
+              severity: "error", stage: "stage2", faceIndex: 0,
+              code: "unsupported_clause", message: "Standardize the triggered ability.",
+            }],
+          });
+        }
+        return apiSuccess(report);
       }
       if (method === "POST" && path === "/v1/custom-cards/standardize") {
         const faces = (command["faces"] as Array<Record<string, unknown>>) ?? [];
@@ -251,14 +262,12 @@ await withPlayE2eRuntime(
         await page.goto(`${runtime.origin}/open-play/custom-cards`);
 
         await runtime.runCheck(
-          "studio vault & compiler: loads vault card and compiles live AST diagnostics",
+          "studio vault & compiler: loads vault card and shows the live rules-engine result",
           async () => {
-            await page
-              .locator('section[aria-label="Custom Card Studio"]')
-              .waitFor();
-            await page.getByText("Aetherblade Vanguard").first().waitFor();
-            await page.getByRole("button", { name: "Inspect AST" }).click();
-            await page.getByText("ETB Trigger").first().waitFor();
+            await page.getByRole("button", { name: "Aetherblade Vanguard", exact: true }).click();
+            await page.getByRole("button", { name: "Edit card", exact: true }).click();
+            await page.getByRole("region", { name: "Custom card builder" }).waitFor();
+            await page.getByText("Playable", { exact: true }).first().waitFor();
             assertCondition(
               sent("/v1/custom-cards/compile").length >= 1,
               "Expected at least one /v1/custom-cards/compile request",
@@ -269,17 +278,16 @@ await withPlayE2eRuntime(
         await runtime.runCheck(
           "standardize phrasing: normalizes legacy ETB wording via /v1/custom-cards/standardize",
           async () => {
-            const oracleBox = page.getByPlaceholder(
-              /Flying, haste/,
-            );
+            const oracleBox = page.getByRole("textbox", { name: "Rules text", exact: true });
             await oracleBox.fill(
               "Flying, haste\nWhen Aetherblade Vanguard enters the battlefield, draw a card.",
             );
+            await page.getByRole("alert", { name: "Card rules issues" }).waitFor();
             await page
-              .getByRole("button", { name: "Standardize phrasing" })
+              .getByRole("button", { name: "Standardize", exact: true })
               .click();
-            await page.getByText(/Standardized 1 phrasing item/).waitFor();
-            const value = await oracleBox.inputValue();
+            await page.getByText("Standardized rules phrasing.").waitFor();
+            const value = await oracleBox.innerText();
             assertCondition(
               value.includes("enters, draw a card.") &&
                 !value.includes("enters the battlefield"),
@@ -291,11 +299,11 @@ await withPlayE2eRuntime(
         await runtime.runCheck(
           "save revision: posts updated card to /v1/custom-cards/:id/revisions with expectedRevisionId",
           async () => {
-            const nameInput = page.getByPlaceholder("Aetherblade Vanguard");
+            const nameInput = page.getByRole("textbox", { name: /^Card name(?: Card name)?$/ });
             await nameInput.fill("Aetherblade Paragon");
             await page.getByRole("button", { name: "Save", exact: true }).click();
             await page
-              .getByText("Saved custom card to your Open Play vault.")
+              .getByText("Custom card saved.")
               .waitFor();
             const saves = sent(`/v1/custom-cards/${CARD_ID}/revisions`);
             assertCondition(
@@ -306,45 +314,31 @@ await withPlayE2eRuntime(
         );
 
         await runtime.runCheck(
-          "patron play gate: non-Patron clicking Play with card sees PatreonSupportModal",
+          "non-Patron gallery has no Quick Test action",
           async () => {
-            await page
-              .getByRole("button", { name: "Play with card" })
-              .click();
-            await page.getByText(/Patreon/i).first().waitFor();
-            const popoverCount = await page
-              .getByRole("dialog", { name: "Play with card options" })
-              .count();
+            await page.goto(`${runtime.origin}/open-play/custom-cards`);
+            await page.getByText("Aetherblade Paragon").first().waitFor();
             assertCondition(
-              popoverCount === 0,
-              "Non-Patron must not see the Patron Quick Test popover",
+              (await page.getByRole("button", { name: /Play with card|Quick Test/i }).count()) === 0,
+              "The gallery exposed Quick Test",
             );
           },
         );
       },
     );
 
-    // 5. Patron Quick Test popover
     isPatron = true;
     await runtime.withAuthedPage(
       { token: OWNER_TOKEN, subject: SUBJECT, answer },
       async ({ page }) => {
-        await runtime.runCheck(
-          "patron quick test: active Patron clicking Play with card opens Quick Test vs. Bot options",
-          async () => {
-            await page.goto(`${runtime.origin}/open-play/custom-cards`);
-            await page.getByText("Aetherblade Paragon").first().waitFor();
-            await page
-              .getByRole("button", { name: "Play with card" })
-              .click();
-            const popover = page.getByRole("dialog", {
-              name: "Play with card options",
-            });
-            await popover
-              .getByRole("button", { name: "Quick Test vs. Bot" })
-              .waitFor();
-          },
-        );
+        await runtime.runCheck("Patron gallery has no Quick Test action", async () => {
+          await page.goto(`${runtime.origin}/open-play/custom-cards`);
+          await page.getByText("Aetherblade Paragon").first().waitFor();
+          assertCondition(
+            (await page.getByRole("button", { name: /Play with card|Quick Test/i }).count()) === 0,
+            "The gallery exposed Quick Test",
+          );
+        });
       },
     );
 
@@ -362,7 +356,7 @@ await withPlayE2eRuntime(
           async () => {
             await page.goto(`${runtime.origin}/open-play/custom-cards`);
             await page
-              .locator('section[aria-label="Custom Card Studio"]')
+              .locator('section[aria-label="Custom cards"]')
               .waitFor();
             const overflow = await page.evaluate(
               () =>

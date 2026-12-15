@@ -66,12 +66,27 @@ impl EffectWindow {
                 controller: *controller,
             },
         };
+        let modal_source = match &owner {
+            SelectedActivationOwner::Permanent(activation) => Some(activation.source.id()),
+            SelectedActivationOwner::Emblem { .. } => None,
+        };
+        let modal_choice = self
+            .window
+            .stack_entry_by_id(entry)
+            .map(|e| e.controller())
+            .and_then(|actor| self.record_modal_choice_if_any(entry, actor, modal_source));
         self.emit_from(
             EventCause::ActivatedAbilityCompleted { entry, ability },
             &complete,
             None,
             append,
-            |_, _, _| Ok(vec![occurrence]),
+            |_, _, _| {
+                let mut events = vec![occurrence];
+                if let Some(choice) = modal_choice {
+                    events.push(choice);
+                }
+                Ok(events)
+            },
         )?;
         self.completed_deferred_receipts = Some((
             receipt,
@@ -262,14 +277,36 @@ impl EffectWindow {
                 .pay_selected_activation_costs(entry, actor, work.action, &moves)?
         };
         self.window = window;
-        if work.action == ZoneActionKind::ExileCost
-            && work.objects.len() == 1
+        if work.action == ZoneActionKind::SacrificeCost
             && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
         {
-            let exiled_id = movements
-                .first()
-                .map_or(work.objects[0], |movement| movement.after.id());
-            payload.exiled_cost_creature = Some((exiled_id, exiled_cost_power));
+            for movement in &movements {
+                payload.sacrificed_cost_objects.push(movement.after.id());
+            }
+        }
+        if work.action == ZoneActionKind::DiscardCost
+            && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+        {
+            for movement in &movements {
+                if let Some(obj) = before.view().evaluated.get(movement.before.id()) {
+                    payload.discarded_cost_names.push(obj.current_names.clone());
+                }
+            }
+        }
+        if work.action == ZoneActionKind::ExileCost
+            && let Some(StackPayload::Instructions(payload)) = self.payloads.get_mut(&entry)
+        {
+            for movement in &movements {
+                if movement.after.zone() == ObjectZone::Exile {
+                    payload.exiled_cost_objects.push(movement.after.id());
+                }
+            }
+            if work.objects.len() == 1 {
+                let exiled_id = movements
+                    .first()
+                    .map_or(work.objects[0], |movement| movement.after.id());
+                payload.exiled_cost_creature = Some((exiled_id, exiled_cost_power));
+            }
         }
         if let SelectedActivationOwner::Permanent(activation) = &mut work.owner
             && let Some(movement) = movements
@@ -283,6 +320,12 @@ impl EffectWindow {
             && activation.source_cost.sacrifices_source()
             && work.action != ZoneActionKind::SacrificeCost
         {
+            let before_source = self
+                .window
+                .cards()
+                .get(activation.source.id())
+                .cloned()
+                .unwrap_or_else(|| activation.source.clone());
             let (win, src_after) = self.window.pay_announced_source_cost(
                 entry,
                 actor,
@@ -293,7 +336,7 @@ impl EffectWindow {
             self.window = win;
             activation.resulting_source = src_after.id();
             extra_source_sacrifice = Some(crate::object_identity::ObjectMovement {
-                before: activation.source.clone(),
+                before: before_source,
                 after: src_after,
             });
         }

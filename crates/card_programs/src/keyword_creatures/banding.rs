@@ -103,7 +103,7 @@ pub(super) fn compile(
                 }],
             );
             land.supertypes.insert(Supertype::Legendary);
-            land.activation_restrictions.insert(
+            land.activation_tables.restrictions.insert(
                 ActivatedAbilityId(0),
                 spellwake_engine::activated::ActivationRestriction::condition(
                     spellwake_engine::toolbox::ConditionExpr::during_step(

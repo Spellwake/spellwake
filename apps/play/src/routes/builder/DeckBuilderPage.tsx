@@ -1,65 +1,98 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { useBlocker, useLocation, useNavigate } from "react-router-dom";
-import {
-  ChevronDown,
-  Copy,
-  LayoutList,
-  MoreVertical,
-  Palette,
-  Plus,
-  RectangleVertical,
-  Trash2,
-  Upload,
-  Check,
-} from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Circle, Sparkle } from "@spellwake/ui/icons";
 import {
   ActionButton,
-  ActionMenu,
-  ConfirmationDialog,
-  Dialog,
   EmptyState,
-  FeedbackMessages,
-  PanelTabs,
   QuantityControl,
-  SelectMenu,
-  TextField,
   Tooltip,
+  toast,
 } from "@spellwake/ui";
+import { useSetAtom } from "jotai";
+import {
+  isUnlimitedBasicLandPrinting,
+  unlimitedBasicLandForName,
+} from "@spellwake/application-contracts";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
+import { CardSearchPane } from "../../components/CardSearchPane";
+import { FormatSelector } from "../../components/FormatSelector";
+import {
+  PrintingPicker,
+  type PrintingChoice,
+} from "../../components/PrintingPicker";
+import {
+  BuilderInspectorPane,
+  BuilderListPane,
+  BuilderShell,
+  findNextVisualSelection,
+  focusBuilderEntry,
+  useBuilderArrowNavigation,
+  useBuilderSlashShortcut,
+  type BuilderListGroup,
+  type BuilderListItem,
+  type BuilderPane,
+  type BuilderStepperModifiers,
+} from "../../components/builder";
+import { EmblemLoader } from "../../components/shell/EmblemLoader";
 import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
-import { AppearanceDialog } from "../cosmetics/DefaultSettingsDialog";
-import { saveTextFile, textFileName } from "../../lib/save-text-file";
-import { manaSymbolUrl, type BuilderCard } from "../../data/builder-catalogue";
+import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { toArtCropUrl } from "../../data/scryfall-images";
+import { deckPrintingChoices, printingChoice } from "../../data/printing-choice";
+import { cardKey, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
   isCanadianHighlanderFormat,
 } from "../../data/canlander-points";
-import { useSyncedCanlanderManifest } from "../../data/automation-manifests";
-import { faceCardOf } from "../../data/deck-face";
 import {
-  succeeded,
-  type DeckBuilderSource,
-  type DeckDraft,
-  type SourceGap,
+  evaluateClientBracketPreview,
+  getCommanderBracketMeta,
+  isCommanderFormatLabel,
+  isPermanentFastManaCard,
+} from "../../data/commander-brackets";
+import {
+  useSyncedCanlanderManifest,
+  useSyncedCommanderBracketManifest,
+} from "../../data/automation-manifests";
+import { faceCardOf } from "../../data/deck-face";
+import type {
+  DeckBuilderSource,
+  DeckDraft,
+  SourceGap,
 } from "../../decks/deck-sources";
+import { useConnectedCards } from "../../collection/connected-cards";
+import { useWholeInventory } from "../../collection/connected-inventory";
 import {
   addCopy,
+  addCopyWithSpillover,
+  assignLinePrinting,
   assignRole,
   BUILDER_SECTIONS,
   clearRole,
   copiesOf,
   exportDeckText,
   groupSection,
+  incrementLineWithSpillover,
   moveAll,
-  roleFor,
+  reconcileCollectionDeckLines,
   sectionCount,
   setCopies,
+  setLineCopiesWithSpillover,
   type BuilderSection,
   type CardRef,
-  type DeckLine,
   type DeckGroup,
+  type DeckLine,
   type DeckRole,
+  type PrintingCapacity,
 } from "../../data/deck-draft";
+import { deckIssuesCacheAtom } from "../../atoms/deck-shelf";
+import { appearanceMetadataFromSelection } from "../../data/spellwake-list-format";
+import {
+  copyLimitBlockReason,
+  evaluateDeckLegality,
+  evaluateRoleAssignment,
+} from "../../data/deck-rules";
 import * as s from "./builder.css";
 
 const SECTION_LABEL: Record<BuilderSection, string> = {
@@ -67,89 +100,47 @@ const SECTION_LABEL: Record<BuilderSection, string> = {
   sideboard: "Sideboard",
   considering: "Considering",
 };
-const isBuilderSection = (value: string): value is BuilderSection =>
-  BUILDER_SECTIONS.some((section) => section === value);
+
 const ROLE_LABEL: Record<DeckRole, string> = {
   commander: "Commander",
   companion: "Companion",
 };
+
+const GROUP_OPTIONS = [
+  { value: "type", label: "Type" },
+  { value: "mana", label: "Mana value" },
+] as const;
+
+const SORT_OPTIONS = [
+  { value: "name", label: "Name" },
+  { value: "mana", label: "Mana value" },
+] as const;
+
 const isRole = (section: string): section is DeckRole =>
   section === "commander" || section === "companion";
 const newId = (): string => crypto.randomUUID();
-const options = (values: readonly string[]) =>
-  values.map((value) => ({ value, label: value }));
-const COLORS = ["All", "White", "Blue", "Black", "Red", "Green", "Colorless"];
-const TYPES = [
-  "All",
-  "Creature",
-  "Artifact",
-  "Enchantment",
-  "Instant",
-  "Sorcery",
-  "Planeswalker",
-  "Battle",
-  "Kindred",
-  "Land",
-];
 
-type Pane = "deck" | "search" | "inspector";
-const PANES: readonly { id: Pane; label: string }[] = [
-  { id: "deck", label: "Deck" },
-  { id: "search", label: "Search" },
-  { id: "inspector", label: "Card" },
-];
 type ReadySource = Extract<DeckBuilderSource, { status: "ready" }>;
-/** What the builder says when its source has no deck to give. Loading shows nothing. */
+
 const GAP_COPY: Record<
   Exclude<SourceGap, "loading"> | "missing",
-  { title: string; description: string }
+  { title: string }
 > = {
-  missing: {
-    title: "Deck not found",
-    description: "It may have been deleted.",
-  },
-  "signed-out": {
-    title: "Sign in to open this deck",
-    description: "Your decks are saved to your account.",
-  },
-  unregistered: {
-    title: "Finish creating your account",
-    description: "Choose a username to start building decks.",
-  },
-  unavailable: {
-    title: "Couldn’t load this deck",
-    description: "Check your connection, then reload.",
-  },
+  missing: { title: "Deck not found" },
+  "signed-out": { title: "Sign in to open this deck" },
+  unregistered: { title: "Finish creating your account" },
+  unavailable: { title: "Couldn’t load this deck" },
 };
-/** A deck row and a search result are inspected separately, so the origin travels with the selection. */
+
 type Selection =
   | { origin: "deck"; entryId: string }
-  | { origin: "search"; name: string; card?: CardRef }
+  | { origin: "search"; id: string; name: string; card?: CardRef }
   | null;
 
-function CardCost({
-  card,
-}: {
-  card: BuilderCard | undefined;
-}): ReactElement | null {
-  if (!card || card.cost.length === 0) return <span className={s.cost} />;
-  return (
-    <span
-      className={s.cost}
-      role="img"
-      aria-label={`Mana cost ${card.cost.map((symbol) => `{${symbol}}`).join("")}`}
-    >
-      {card.cost.map((symbol, index) => (
-        <img key={index} src={manaSymbolUrl(symbol)} alt="" />
-      ))}
-    </span>
-  );
-}
-
 /**
- * The deck builder: a focused task with a selected-card inspector, the deck
- * and a card search. The deck and its cards come from `source`, which is the
- * account or the local preview. The screen offers only what its source can do.
+ * The deck builder built on the shared BuilderShell, BuilderInspectorPane,
+ * BuilderListPane, and CardSearchPane, adding constructed Format legality,
+ * Canadian Highlander points, Commander brackets, and Commander/Companion roles.
  */
 export function DeckBuilderPage({
   source,
@@ -157,7 +148,16 @@ export function DeckBuilderPage({
   source: DeckBuilderSource;
 }): ReactElement {
   const navigate = useNavigate();
-  if (source.status !== "ready")
+  if (source.status === "loading") {
+    return (
+      <section className={s.page} aria-label="Deck builder">
+        <div className={s.quiet}>
+          <EmblemLoader label="Loading deck" />
+        </div>
+      </section>
+    );
+  }
+  if (source.status !== "ready") {
     return (
       <section className={s.page} aria-label="Deck builder">
         <TaskHeader
@@ -165,30 +165,26 @@ export function DeckBuilderPage({
             label: "Decks",
             onActivate: () => void navigate("/collection/decks"),
           }}
-          title="Deck builder"
+          title="Decks"
         />
         <div className={s.quiet}>
-          {source.status !== "loading" && (
-            <EmptyState {...GAP_COPY[source.status]} />
-          )}
+          <EmptyState {...GAP_COPY[source.status]} />
         </div>
       </section>
     );
-  // A different deck is a different editing session.
+  }
   return <Workbench key={source.deck.id} source={source} />;
 }
 
 function Workbench({ source }: { source: ReadySource }): ReactElement {
-  const navigate = useNavigate();
-  const location = useLocation();
   const { deck, search } = source;
-  /** The deck as this session last saved or opened it. Unsaved changes are measured against it. */
   const [saved, setSaved] = useState<DeckDraft>(() => ({
     name: deck.name,
     formatId: deck.formatId,
     lines: [...deck.lines],
     appearance: deck.appearance,
     faceCard: deck.faceCard,
+    facePrintingId: deck.facePrintingId ?? null,
   }));
   const [draft, setDraft] = useState<DeckDraft>(saved);
   const [isSaving, setIsSaving] = useState(false);
@@ -197,32 +193,292 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [groupBy, setGroupBy] = useState<"type" | "mana">("type");
   const [sortBy, setSortBy] = useState<"name" | "mana">("name");
   const [collapsed, setCollapsed] = useState<readonly string[]>([]);
-  const [selection, setSelection] = useState<Selection>(null);
-  const [pane, setPane] = useState<Pane>("deck");
-  const [notice, setNotice] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<
-    "export" | "delete" | "appearance" | null
-  >(null);
+  const hasExplicitSelectionRef = useRef(false);
+  const [selection, setSelectionState] = useState<Selection>(() => {
+    const commander = deck.lines.find((line) => line.section === "commander");
+    if (commander) return { origin: "deck", entryId: commander.id };
+    const companion = deck.lines.find((line) => line.section === "companion");
+    if (companion) return { origin: "deck", entryId: companion.id };
+    const initialGroups = groupSection(
+      deck.lines,
+      "main",
+      { groupBy: "type", sortBy: "name" },
+      (name) => {
+        const card = source.facts(name);
+        return card && { type: card.type, manaValue: card.manaValue };
+      },
+    );
+    const initial =
+      initialGroups.find((g) => g.entries.length > 0)?.entries[0] ??
+      deck.lines.find((line) => line.section === "main") ??
+      deck.lines[0];
+    return initial ? { origin: "deck", entryId: initial.id } : null;
+  });
+  const [previewSelection, setPreviewSelection] =
+    useState<Selection>(selection);
+  const previewTimerRef = useRef<number | null>(null);
+  const lastArrowAtRef = useRef(0);
+  useEffect(() => {
+    return () => {
+      if (previewTimerRef.current !== null) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, []);
+  const setSelection = (next: Selection): void => {
+    hasExplicitSelectionRef.current = true;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    setSelectionState(next);
+    setPreviewSelection(next);
+  };
+  const setSelectionFromArrow = (next: Selection): void => {
+    hasExplicitSelectionRef.current = true;
+    setSelectionState(next);
+    const now = performance.now();
+    const rapid = now - lastArrowAtRef.current < 220;
+    lastArrowAtRef.current = now;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    if (!rapid) {
+      setPreviewSelection(next);
+      return;
+    }
+    previewTimerRef.current = window.setTimeout(() => {
+      previewTimerRef.current = null;
+      setPreviewSelection(next);
+    }, 140);
+  };
+  const [pane, setPane] = useState<BuilderPane>("deck");
+  const [notice, setNotice] = useState<{
+    text: string;
+    tone: "default" | "success" | "error";
+  } | null>(null);
+  const [isShellModalOpen, setIsShellModalOpen] = useState(false);
+  useToastFeedback([
+    ...(source.hasCardsFailed
+      ? [{ id: "catalogue", text: "Couldn’t load cards.", tone: "error" as const }]
+      : []),
+    ...(notice === null
+      ? []
+      : [
+          {
+            id: notice.text,
+            text: notice.text,
+            tone: notice.tone,
+            onDismiss: () => setNotice(null),
+          },
+        ]),
+  ]);
+
   const isCompact = useShellLayout() === "compact";
-  /**
-   * What the last export action did. It is shown inside the Export dialog,
-   * because a toast behind an open dialog cannot be relied on in every webview.
-   */
-  const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);
   const [quantityError, setQuantityError] = useState<string | null>(null);
-  /** Set once the deck is being left on purpose, so the unsaved-changes dialog stays out of the way. */
-  const isLeaving = useRef(false);
+  const [activePrinting, setActivePrinting] = useState<{
+    key: string;
+    choice: PrintingChoice;
+    choices: readonly PrintingChoice[];
+  } | null>(null);
+  const [choicesByDefId, setChoicesByDefId] = useState<
+    Record<string, readonly PrintingChoice[]>
+  >({});
 
-  const isDirty =
-    draft.name !== saved.name ||
-    draft.formatId !== saved.formatId ||
-    JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
-    JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
-    draft.faceCard !== saved.faceCard;
+  const collectionInventory = useWholeInventory(deck.mode !== "open");
+  const collectionCards = useConnectedCards(deck.mode !== "open");
+  const { ownedByPrinting, heldByPrinting } = useMemo(() => {
+    const owned = new Map<string, number>();
+    const held = new Map<string, number>();
+    if (deck.mode === "open") {
+      return { ownedByPrinting: owned, heldByPrinting: held };
+    }
+    for (const page of collectionInventory.pages) {
+      for (const item of page) {
+        if (item.asset.kind !== "card") continue;
+        const avail = Number(item.available);
+        if (Number.isSafeInteger(avail) && avail > 0) {
+          owned.set(
+            item.asset.printingId,
+            (owned.get(item.asset.printingId) ?? 0) + avail,
+          );
+        }
+        const heldCount = Number(item.held);
+        if (Number.isSafeInteger(heldCount) && heldCount > 0) {
+          held.set(
+            item.asset.printingId,
+            (held.get(item.asset.printingId) ?? 0) + heldCount,
+          );
+        }
+      }
+    }
+    return { ownedByPrinting: owned, heldByPrinting: held };
+  }, [deck.mode, collectionInventory.pages]);
+
+  const { ownedByDefId, ownedByNameKey, ownedPrintingsByDefId } = useMemo(() => {
+    const byDef = new Map<string, number>();
+    const byName = new Map<string, number>();
+    const printingsByDef = new Map<string, PrintingCapacity[]>();
+    if (deck.mode !== "collection" || collectionCards.status !== "ready") {
+      return {
+        ownedByDefId: byDef,
+        ownedByNameKey: byName,
+        ownedPrintingsByDefId: printingsByDef,
+      };
+    }
+    for (const card of collectionCards.cards) {
+      let totalAvailable = 0;
+      const capacities: PrintingCapacity[] = [];
+      for (const printing of card.printings) {
+        const available = ownedByPrinting.get(printing.id) ?? 0;
+        if (available > 0) {
+          totalAvailable += available;
+          capacities.push({ printingId: printing.id, ownedCopies: available });
+        }
+      }
+      byDef.set(card.id, totalAvailable);
+      byName.set(cardKey(card.name), totalAvailable);
+      if (capacities.length > 0) {
+        printingsByDef.set(card.id, capacities);
+      }
+    }
+    return {
+      ownedByDefId: byDef,
+      ownedByNameKey: byName,
+      ownedPrintingsByDefId: printingsByDef,
+    };
+  }, [deck.mode, collectionCards, ownedByPrinting]);
+
+  useEffect(() => {
+    if (
+      deck.mode !== "collection" ||
+      collectionInventory.isPending ||
+      collectionInventory.isAppending ||
+      collectionInventory.isExhausted
+    ) {
+      return;
+    }
+    const {
+      lines: nextLines,
+      removedCopies,
+      removedHeldCopies,
+      removedUnownedCopies,
+    } = reconcileCollectionDeckLines(
+      draft.lines,
+      ownedByPrinting,
+      (line) => {
+        if (unlimitedBasicLandForName(line.name) === null) return false;
+        const printing = source.printingOf(line);
+        if (!printing) return true;
+        return isUnlimitedBasicLandPrinting({
+          setCode: printing.set,
+          collectorNumber: printing.number,
+          finish: "nonfoil",
+        });
+      },
+      heldByPrinting,
+    );
+    if (removedCopies > 0) {
+      setDraft((current) => ({ ...current, lines: nextLines }));
+      const noun = (n: number) => (n === 1 ? "card" : "cards");
+      if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
+        toast(
+          `Removed ${removedHeldCopies} marketplace listing ${noun(removedHeldCopies)} from this deck.`,
+        );
+      } else if (removedHeldCopies > 0 && removedUnownedCopies > 0) {
+        toast(
+          `Removed ${removedCopies} ${noun(removedCopies)} from this deck (${removedHeldCopies} listed on the marketplace, ${removedUnownedCopies} unowned).`,
+        );
+      } else {
+        toast(
+          `Removed ${removedUnownedCopies} unowned ${noun(removedUnownedCopies)} from this deck.`,
+        );
+      }
+    }
+  }, [
+    deck.mode,
+    collectionInventory.isPending,
+    collectionInventory.isAppending,
+    collectionInventory.isExhausted,
+    ownedByPrinting,
+    heldByPrinting,
+    draft.lines,
+    source,
+  ]);
+
+  const getAvailablePrintings = (
+    definitionId: string | null | undefined,
+    selectionKey?: string,
+    fallbackPrintingId?: string | null,
+  ): readonly PrintingCapacity[] => {
+    if (
+      selectionKey &&
+      activePrinting?.key === selectionKey &&
+      activePrinting.choices.length > 0
+    ) {
+      return activePrinting.choices;
+    }
+    if (definitionId) {
+      const cached = choicesByDefId[definitionId];
+      if (cached && cached.length > 0) return cached;
+      const ownedForDef = ownedPrintingsByDefId.get(definitionId);
+      if (ownedForDef && ownedForDef.length > 0) return ownedForDef;
+    }
+    if (fallbackPrintingId && ownedByPrinting.has(fallbackPrintingId)) {
+      return [
+        {
+          printingId: fallbackPrintingId,
+          ownedCopies: ownedByPrinting.get(fallbackPrintingId) ?? 0,
+        },
+      ];
+    }
+    return [];
+  };
+
+  // A definition's default printing can be different from the one in the deck.
+  // Resolve by printing ID from the first render, including the finish and set.
+  const savedPrintings = useMemo(
+    () => new Map(deck.printings.map((p) => [p.id, printingChoice(p, null)])),
+    [deck.printings],
+  );
+  const deckPrintings = useMemo(
+    () => deckPrintingChoices(draft.lines, savedPrintings, choicesByDefId),
+    [savedPrintings, draft.lines, choicesByDefId],
+  );
+
+  const cachePrintingChoices = (
+    definitionId: string,
+    choices: readonly PrintingChoice[],
+  ): void => {
+    setChoicesByDefId((prev) =>
+      prev[definitionId] === choices
+        ? prev
+        : { ...prev, [definitionId]: choices },
+    );
+  };
+
+  const isDirty = useMemo(
+    () =>
+      draft.name !== saved.name ||
+      draft.formatId !== saved.formatId ||
+      JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
+      JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
+      draft.faceCard !== saved.faceCard ||
+      (draft.facePrintingId ?? null) !== (saved.facePrintingId ?? null),
+    [draft, saved],
+  );
+
   const format = source.formats.find(
     (choice) => choice.id === draft.formatId,
-  ) ?? { id: draft.formatId, name: "Unknown format" };
+  ) ?? { id: draft.formatId, name: "" };
+
+  const setSearchFormat = source.search.setFormat;
+  useEffect(() => {
+    setSearchFormat?.(format.name);
+  }, [setSearchFormat, format.name]);
+
   const canlanderManifest = useSyncedCanlanderManifest();
   const canlander = useMemo(
     () =>
@@ -231,23 +487,98 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : null,
     [format, draft.lines, canlanderManifest],
   );
-  const blocker = useBlocker(
-    ({ currentLocation, nextLocation }) =>
-      isDirty &&
-      !isLeaving.current &&
-      currentLocation.pathname !== nextLocation.pathname,
+  const sourceFacts = source.facts;
+  const sourceLegality = source.legality;
+  const isCommanderDeck = isCommanderFormatLabel(format.name);
+  const commanderManifest = useSyncedCommanderBracketManifest();
+  const commanderBracket = useMemo(() => {
+    if (!isCommanderDeck) return null;
+    const officialActive = draft.lines.filter(
+      (line) => line.section !== "considering" && !line.customCardRevisionId,
+    );
+    if (officialActive.length === 0) return null;
+    const assessment = evaluateClientBracketPreview(
+      officialActive.map((line) => {
+        const facts = sourceFacts(line.name);
+        return {
+          name: line.name,
+          quantity: Number(line.quantity) || 0,
+          ...(facts?.isGameChanger != null
+            ? { isGameChanger: facts.isGameChanger }
+            : {}),
+          ...(facts?.isUniversesBeyond != null
+            ? { isUniversesBeyond: facts.isUniversesBeyond }
+            : {}),
+        };
+      }),
+      commanderManifest,
+    );
+    return {
+      assessment,
+      meta: getCommanderBracketMeta(assessment.assessedBracket),
+    };
+  }, [isCommanderDeck, draft.lines, sourceFacts, commanderManifest]);
+
+  const legalityReport = useMemo(
+    () =>
+      evaluateDeckLegality({
+        entries: draft.lines,
+        formatName: format.name,
+        lookup: (name) => sourceFacts(name),
+        legalityOf: sourceLegality
+          ? (name) => sourceLegality(name, format)
+          : undefined,
+        canlanderPoints: canlander
+          ? { total: canlander.totalPoints, budget: canlander.maxPoints }
+          : null,
+      }),
+    [draft.lines, format, sourceFacts, sourceLegality, canlander],
   );
+
+  const setIssuesCache = useSetAtom(deckIssuesCacheAtom);
   useEffect(() => {
-    if (!isDirty) return;
-    const warn = (event: BeforeUnloadEvent): void => event.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [isDirty]);
+    if (deck.id === "new" || isDirty) return;
+    setIssuesCache((prev) => {
+      const nextIssues = [...legalityReport.issues];
+      const existing = prev[deck.id];
+      if (
+        existing &&
+        existing.formatId === format.id &&
+        existing.issues.length === nextIssues.length &&
+        existing.issues.every((item, idx) => item === nextIssues[idx])
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        [deck.id]: { formatId: format.id, issues: nextIssues },
+      };
+    });
+  }, [deck.id, isDirty, format.id, legalityReport.issues, setIssuesCache]);
+
   useEffect(() => {
     if (notice === null) return;
     const timer = window.setTimeout(() => setNotice(null), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  const deckScrollRef = useRef<HTMLDivElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
+  const searchListRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (isCompact) return;
+    searchWrapRef.current
+      ?.querySelector<HTMLInputElement>("input")
+      ?.focus({ preventScroll: true });
+  }, [isCompact]);
+
+  useScrollTopOnChange(deckScrollRef, `${section}|${groupBy}|${sortBy}`);
+
+  useBuilderSlashShortcut({
+    searchWrapRef,
+    onFocusSearch: () => setPane("search"),
+  });
 
   const find = source.facts;
   const editEntries = (
@@ -262,48 +593,175 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     selectedEntry?.name ??
       (selection?.origin === "search" ? selection.name : ""),
   );
-  /** Why a card cannot be added in this format, or null when it can. */
-  const addBlock = (name: string): string | null => {
-    // A source that cannot check legality leaves the decision to the server at play time.
-    const legality = source.legality?.(name, format) ?? "legal";
-    if (legality === "legal") return null;
-    return legality === "unknown"
-      ? "Can’t verify format eligibility."
-      : `Not legal in ${format.name}.`;
+  const previewEntry =
+    previewSelection?.origin === "deck"
+      ? draft.lines.find((entry) => entry.id === previewSelection.entryId)
+      : undefined;
+  const previewCard = find(
+    previewEntry?.name ??
+      (previewSelection?.origin === "search" ? previewSelection.name : ""),
+  );
+
+  const {
+    activeUsedByDefId,
+    activeUsedByNameKey,
+    activeUsedByNameWithoutDef,
+  } = useMemo(() => {
+    const byDef = new Map<string, bigint>();
+    const byName = new Map<string, bigint>();
+    const byNameNoDef = new Map<string, bigint>();
+    for (const line of draft.lines) {
+      if (line.section === "considering") continue;
+      const qty = copiesOf(line);
+      const nk = cardKey(line.name);
+      byName.set(nk, (byName.get(nk) ?? 0n) + qty);
+      if (line.card?.definitionId) {
+        byDef.set(
+          line.card.definitionId,
+          (byDef.get(line.card.definitionId) ?? 0n) + qty,
+        );
+      } else {
+        byNameNoDef.set(nk, (byNameNoDef.get(nk) ?? 0n) + qty);
+      }
+    }
+    return {
+      activeUsedByDefId: byDef,
+      activeUsedByNameKey: byName,
+      activeUsedByNameWithoutDef: byNameNoDef,
+    };
+  }, [draft.lines]);
+
+  const addBlock = (
+    name: string,
+    targetSection: BuilderSection = section,
+    additionalCopies = 1n,
+    definitionId?: string | null,
+  ): string | null => {
+    const legality = sourceLegality?.(name, format) ?? "legal";
+    if (legality !== "legal") {
+      return legality === "unknown"
+        ? "Can’t verify format eligibility."
+        : format.name
+          ? `Not legal in ${format.name}.`
+          : "Not legal in this format.";
+    }
+    if (targetSection === "considering") return null;
+    const copyBlock = copyLimitBlockReason(
+      draft.lines,
+      name,
+      find(name),
+      format.name,
+      additionalCopies,
+    );
+    if (copyBlock) return copyBlock;
+    if (
+      deck.mode === "collection" &&
+      unlimitedBasicLandForName(name) === null &&
+      collectionCards.status === "ready" &&
+      !collectionInventory.isPending
+    ) {
+      const nameKey = cardKey(name);
+      const totalOwned =
+        (definitionId ? ownedByDefId.get(definitionId) : undefined) ??
+        ownedByNameKey.get(nameKey) ??
+        0;
+      const byName = activeUsedByNameKey.get(nameKey) ?? 0n;
+      const used = definitionId
+        ? (() => {
+            const combined =
+              (activeUsedByDefId.get(definitionId) ?? 0n) +
+              (activeUsedByNameWithoutDef.get(nameKey) ?? 0n);
+            return combined > byName ? combined : byName;
+          })()
+        : byName;
+      if (used + additionalCopies > BigInt(totalOwned)) {
+        return "All owned copies of this card are already in this deck.";
+      }
+    }
+    return null;
   };
+
   const add = (
     name: string,
     to: BuilderSection,
     card?: CardRef,
     customCardRevisionId?: string,
-  ): void =>
-    editEntries((entries) =>
-      addCopy(entries, name, to, newId, card, customCardRevisionId),
-    );
+  ): void => {
+    const res = addCopyWithSpillover({
+      entries: draft.lines,
+      name,
+      section: to,
+      card,
+      customCardRevisionId,
+      mode: deck.mode === "open" ? "open" : "collection",
+      availablePrintings: getAvailablePrintings(
+        card?.definitionId,
+        `search:${name}`,
+        card?.printingId ?? null,
+      ),
+      newId,
+    });
+    if (res.added === 0n && deck.mode !== "open" && to !== "considering") {
+      toast("All owned copies of this card are already in this deck.");
+      return;
+    }
+    setDraft((current) => ({ ...current, lines: res.entries }));
+  };
+
+  const increaseEntry = (entry: DeckLine): void => {
+    setQuantityDraft(null);
+    const res = incrementLineWithSpillover({
+      entries: draft.lines,
+      entryId: entry.id,
+      definitionId: entry.card?.definitionId ?? null,
+      mode: deck.mode === "open" ? "open" : "collection",
+      availablePrintings: getAvailablePrintings(
+        entry.card?.definitionId,
+        `deck:${entry.id}`,
+        entry.card?.printingId ?? null,
+      ),
+      newId,
+    });
+    if (
+      res.added === 0n &&
+      deck.mode !== "open" &&
+      entry.section !== "considering"
+    ) {
+      toast("All owned copies of this card are already in this deck.");
+      return;
+    }
+    setDraft((current) => ({ ...current, lines: res.entries }));
+    if (
+      selection?.origin === "deck" &&
+      selection.entryId === entry.id &&
+      res.selectedEntryId !== entry.id
+    ) {
+      setSelection({ origin: "deck", entryId: res.selectedEntryId });
+    }
+  };
+
   const select = (next: Selection): void => {
     setSelection(next);
     setQuantityDraft(null);
     setQuantityError(null);
-    // On a one-pane layout, choosing a card is asking to see it.
     if (next) setPane("inspector");
   };
+
   async function save(): Promise<boolean> {
-    // One save at a time: a second press waits for the first answer.
     if (isSaving) return false;
+    setNotice(null);
     setIsSaving(true);
     const attempt = draft;
     const result = await source.save(attempt);
     setIsSaving(false);
     if (result.status === "success") setSaved(attempt);
-    else setNotice(result.message);
+    else setNotice({ text: result.message, tone: "error" });
     return result.status === "success";
   }
-  const shelfPath = deck.mode === "open" ? "/open-play/decks" : "/collection/decks";
-  const leave = (): void => {
-    if (location.key === "default") void navigate(shelfPath);
-    else void navigate(-1);
-  };
-  /** Commits a typed quantity for a deck row. Zero removes the row. */
+
+  const shelfPath =
+    deck.mode === "open" ? "/open-play/decks" : "/collection/decks";
+
   function commitQuantity(entry: DeckLine): void {
     if (quantityDraft === null) return;
     const text = quantityDraft.trim();
@@ -312,79 +770,89 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       return;
     }
     const next = BigInt(text);
-    const block = next > copiesOf(entry) ? addBlock(entry.name) : null;
+    const delta = next - copiesOf(entry);
+    const targetSection: BuilderSection =
+      entry.section === "considering" ? "considering" : "main";
+    const block =
+      delta > 0n
+        ? addBlock(entry.name, targetSection, delta, entry.card?.definitionId)
+        : null;
     if (block) {
       setQuantityError(block);
       return;
     }
-    editEntries((entries) => setCopies(entries, entry.id, next));
+    const res = setLineCopiesWithSpillover({
+      entries: draft.lines,
+      entryId: entry.id,
+      targetCopies: next,
+      definitionId: entry.card?.definitionId ?? null,
+      mode: deck.mode === "open" ? "open" : "collection",
+      availablePrintings: getAvailablePrintings(
+        entry.card?.definitionId,
+        `deck:${entry.id}`,
+        entry.card?.printingId ?? null,
+      ),
+      newId,
+    });
+    if (
+      delta > 0n &&
+      res.added < delta &&
+      deck.mode !== "open" &&
+      entry.section !== "considering"
+    ) {
+      toast("All owned copies of this card are already in this deck.");
+    }
+    setDraft((current) => ({ ...current, lines: res.entries }));
     setQuantityDraft(null);
     setQuantityError(null);
-    if (next === 0n) setSelection(null);
+    if (next === 0n) {
+      selectAfterRemoving(entry.id);
+    } else if (res.selectedEntryId !== entry.id) {
+      setSelection({ origin: "deck", entryId: res.selectedEntryId });
+    }
   }
-  /** The role button for a card, or nothing when the card has no role to offer here. */
+
   const roleAction = (
     card: BuilderCard | undefined,
-    source: { entryId: string } | { name: string; card?: CardRef },
+    roleSource: { entryId: string } | { name: string; card?: CardRef },
   ): ReactElement | null => {
-    const role = roleFor(card, format.name);
-    if (!role) return null;
-    const label = `Set as ${ROLE_LABEL[role]}`;
-    const block = draft.lines.some((entry) => entry.section === role)
-      ? `Remove the current ${role} first.`
-      : "name" in source
-        ? addBlock(source.name)
-        : null;
+    const decision = evaluateRoleAssignment(
+      card,
+      format.name,
+      draft.lines,
+      find,
+    );
+    if (!decision) return null;
+    const block =
+      decision.block ??
+      ("name" in roleSource ? addBlock(roleSource.name, "main") : null);
     return block ? (
       <Tooltip text={block} aria-disabled="true" className={s.pendingAction}>
-        {label}
+        {decision.label}
       </Tooltip>
     ) : (
       <ActionButton
         treatment="compact-form"
         emphasis="primary"
         onClick={() => {
-          editEntries((entries) => assignRole(entries, source, role, newId));
-          setSelection(null);
+          const roleEntryId = newId();
+          editEntries((entries) =>
+            assignRole(entries, roleSource, decision.role, () => roleEntryId),
+          );
+          setSelection({ origin: "deck", entryId: roleEntryId });
         }}
       >
-        {label}
+        {decision.label}
       </ActionButton>
     );
   };
-  /**
-   * The deck box shows one card from the deck, printed from its official
-   * art: the one chosen here, or else the first card added. Offered for
-   * cards with art, where the source can keep the choice.
-   */
+
   const faceCard = faceCardOf(
     draft.faceCard,
     draft.lines
       .map((line) => line.name)
       .filter((name) => source.showsOnBox(name)),
   );
-  const faceCardAction = (name: string): ReactElement | null => {
-    if (!source.canChooseFaceCard || !source.showsOnBox(name)) return null;
-    return (
-      <div className={s.moves}>
-        {faceCard === name ? (
-          <p className={s.faceCard}>
-            <Check aria-hidden="true" /> Face card
-          </p>
-        ) : (
-          <ActionButton
-            treatment="compact-form"
-            onClick={() =>
-              setDraft((current) => ({ ...current, faceCard: name }))
-            }
-          >
-            Set as face card
-          </ActionButton>
-        )}
-      </div>
-    );
-  };
-  const exportText = exportDeckText(draft.lines, source.printingOf);
 
   const groups = useMemo(
     () =>
@@ -394,828 +862,1009 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       }),
     [draft.lines, section, groupBy, sortBy, find],
   );
-  const shownGroups: DeckGroup[] =
-    section === "main"
-      ? [
-          ...(["commander", "companion"] as const).flatMap((role) => {
-            const entries = draft.lines.filter(
-              (entry) => entry.section === role,
-            );
-            return entries.length > 0
-              ? [
-                  {
-                    label: ROLE_LABEL[role],
-                    count: entries.reduce(
-                      (sum, entry) => sum + copiesOf(entry),
-                      0n,
-                    ),
-                    entries,
-                  },
-                ]
-              : [];
-          }),
-          ...groups,
-        ]
-      : groups;
+
+  const shownGroups: DeckGroup[] = useMemo(
+    () =>
+      section === "main"
+        ? [
+            ...(["commander", "companion"] as const).flatMap((role) => {
+              const entries = draft.lines.filter(
+                (entry) => entry.section === role,
+              );
+              return entries.length > 0
+                ? [
+                    {
+                      label: ROLE_LABEL[role],
+                      count: entries.reduce(
+                        (sum, entry) => sum + copiesOf(entry),
+                        0n,
+                      ),
+                      entries,
+                    },
+                  ]
+                : [];
+            }),
+            ...groups,
+          ]
+        : groups,
+    [section, draft.lines, groups],
+  );
+
+  useEffect(() => {
+    if (hasExplicitSelectionRef.current) return;
+    const first = shownGroups.find((g) => g.entries.length > 0)?.entries[0];
+    if (!first) return;
+    if (previewTimerRef.current !== null) {
+      window.clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = null;
+    }
+    const next: Selection = { origin: "deck", entryId: first.id };
+    setSelectionState((current) =>
+      current?.origin === "deck" && current.entryId === first.id
+        ? current
+        : next,
+    );
+    setPreviewSelection((current) =>
+      current?.origin === "deck" && current.entryId === first.id
+        ? current
+        : next,
+    );
+  }, [shownGroups]);
+
+  const selectAfterRemoving = (removedId: string, focusRow = false): void => {
+    const nextTarget = findNextVisualSelection(shownGroups, removedId);
+    if (!nextTarget) {
+      setSelection(null);
+      return;
+    }
+    setCollapsed((current) =>
+      current.includes(nextTarget.groupLabel)
+        ? current.filter((l) => l !== nextTarget.groupLabel)
+        : current,
+    );
+    setSelection({ origin: "deck", entryId: nextTarget.entryId });
+    if (focusRow) {
+      focusBuilderEntry(deckScrollRef, nextTarget.entryId);
+    }
+  };
+
+  const handleEntryStep = (
+    current: DeckLine,
+    direction: "left" | "right",
+    modifiers: BuilderStepperModifiers,
+    focusRow: boolean,
+  ): void => {
+    if (isRole(current.section)) return;
+    if (direction === "right") {
+      if (modifiers.shift || modifiers.ctrlOrMeta) {
+        const sourceSection: BuilderSection = modifiers.ctrlOrMeta
+          ? current.section === "considering"
+            ? "main"
+            : "considering"
+          : current.section === "sideboard"
+            ? "main"
+            : "sideboard";
+        const donor = draft.lines.find(
+          (line) =>
+            line.section === sourceSection &&
+            line.name.toLowerCase() === current.name.toLowerCase() &&
+            (line.card?.printingId ?? null) ===
+              (current.card?.printingId ?? null),
+        );
+        if (!donor || copiesOf(donor) <= 0n) return;
+        setQuantityDraft(null);
+        editEntries((entries) => {
+          const pulled = setCopies(entries, donor.id, copiesOf(donor) - 1n);
+          return setCopies(pulled, current.id, copiesOf(current) + 1n);
+        });
+        return;
+      }
+      if (addBlock(current.name) !== null) return;
+      increaseEntry(current);
+    } else if (modifiers.shift || modifiers.ctrlOrMeta) {
+      const targetSection: BuilderSection = modifiers.ctrlOrMeta
+        ? current.section === "considering"
+          ? "main"
+          : "considering"
+        : current.section === "sideboard"
+          ? "main"
+          : "sideboard";
+      const removingLast = copiesOf(current) === 1n;
+      const isSelected =
+        selection?.origin === "deck" && selection.entryId === current.id;
+      setQuantityDraft(null);
+      editEntries((entries) => {
+        const decreased = setCopies(
+          entries,
+          current.id,
+          copiesOf(current) - 1n,
+        );
+        return addCopy(
+          decreased,
+          current.name,
+          targetSection,
+          newId,
+          current.card,
+          current.customCardRevisionId,
+        );
+      });
+      if (removingLast && (focusRow || isSelected)) {
+        selectAfterRemoving(current.id, focusRow);
+      }
+    } else {
+      const removingLast = copiesOf(current) === 1n;
+      const isSelected =
+        selection?.origin === "deck" && selection.entryId === current.id;
+      setQuantityDraft(null);
+      editEntries((entries) =>
+        setCopies(entries, current.id, copiesOf(current) - 1n),
+      );
+      if (removingLast && (focusRow || isSelected)) {
+        selectAfterRemoving(current.id, focusRow);
+      }
+    }
+  };
+
+  useBuilderArrowNavigation({
+    disabled: isShellModalOpen,
+    view,
+    groups: shownGroups,
+    selectedEntryId: selection?.origin === "deck" ? selection.entryId : null,
+    deckScrollRef,
+    searchWrapRef,
+    searchListRef,
+    onExpandGroup: (label) =>
+      setCollapsed((current) =>
+        current.includes(label) ? current.filter((l) => l !== label) : current,
+      ),
+    onSelectEntry: (entryId) =>
+      setSelectionFromArrow({ origin: "deck", entryId }),
+    onHorizontalAction: (current, direction, modifiers) =>
+      handleEntryStep(current, direction, modifiers, true),
+  });
+
+  const gameChangerKind = (
+    name: string,
+    facts: BuilderCard | undefined,
+    isCustom?: boolean,
+  ): "fast-mana" | "game-changer" | null => {
+    if (!isCommanderDeck || isCustom) return null;
+    if (isPermanentFastManaCard(name, commanderManifest)) return "fast-mana";
+    if (facts?.isGameChanger) return "game-changer";
+    return null;
+  };
+
+  const gameChangerTooltipText = (
+    kind: "fast-mana" | "game-changer",
+  ): string =>
+    kind === "fast-mana"
+      ? "Game Changer · Permanent Fast Mana (Bracket 4+)"
+      : "Game Changer (Bracket 3+)";
+
   const invalidMark = (entry: DeckLine): ReactElement | null =>
     source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
         className={s.invalid}
-        text={`Not legal in ${format.name}.`}
-        aria-label={`${entry.name} is not legal in ${format.name}`}
+        text={
+          format.name
+            ? `Not legal in ${format.name}.`
+            : "Not legal in this format."
+        }
+        aria-label={
+          format.name
+            ? `${entry.name} is not legal in ${format.name}`
+            : `${entry.name} is not legal in this format`
+        }
       >
         !
       </Tooltip>
     ) : null;
 
-  return (
-    <section className={s.page} aria-label="Deck builder">
-      <TaskHeader
-        back={{ label: "Decks", onActivate: leave }}
-        title={draft.name}
-        onRename={(name) => setDraft((current) => ({ ...current, name }))}
+  const statusMark = (
+    entry: DeckLine,
+    facts: BuilderCard | undefined,
+  ): ReactElement | null => {
+    const kind = gameChangerKind(
+      entry.name,
+      facts,
+      Boolean(entry.customCardRevisionId),
+    );
+    if (!kind) return null;
+    const text = gameChangerTooltipText(kind);
+    return (
+      <Tooltip
+        className={s.gameChanger}
+        text={text}
+        aria-label={`${entry.name}: ${text}`}
       >
-        <span className={s.wideOnly}>
-          <span className={s.formatBox}>
-            <SelectMenu
-              label="Format"
-              value={format.id}
-              options={source.formats.map(({ id, name }) => ({
-                value: id,
-                label: name,
-              }))}
-              onValueChange={(formatId) =>
-                // Cards stay. Entries that are no longer legal are marked, not removed.
-                setDraft((current) => ({ ...current, formatId }))
-              }
-            />
-          </span>
-          {source.appearanceOptions ? (
-            <ActionButton
-              treatment="compact-form"
-              icon={<Palette />}
-              onClick={() => setDialog("appearance")}
-            >
-              Appearance
-            </ActionButton>
-          ) : (
-            <Tooltip
-              text="This deck’s appearance can’t be changed here"
-              placement="bottom"
-              aria-disabled="true"
-              className={s.pendingAction}
-            >
-              <Palette aria-hidden="true" /> Appearance
-            </Tooltip>
-          )}
-        </span>
-        {canlander && (
-          <Tooltip
-            text={[
-              canlander.pointedCards.length > 0
-                ? `Pointed: ${canlander.pointedCards
-                    .map((item) => `${item.name} (${item.points})`)
-                    .join(", ")}.`
-                : "No pointed cards in this deck.",
-              ...canlander.warnings,
-            ].join(" ")}
-            placement="bottom"
-            aria-label={`Canadian Highlander points: ${canlander.totalPoints} of ${canlander.maxPoints}${
-              canlander.totalPoints > canlander.maxPoints ? ", over budget" : ""
-            }`}
-            className={s.pointsPill}
-            data-over={
-              canlander.totalPoints > canlander.maxPoints ||
-              canlander.hasDisallowedSections
-                ? "true"
-                : "false"
+        <Sparkle aria-hidden="true" />
+      </Tooltip>
+    );
+  };
+
+  const listGroups: BuilderListGroup<BuilderListItem & { raw: DeckLine }>[] =
+    useMemo(
+      () =>
+        shownGroups.map((group) => ({
+          label: group.label,
+          count: String(group.count),
+          entries: group.entries.map((entry) => {
+            const card = find(entry.name);
+            const printingFace = entry.card?.printingId
+              ? deckPrintings.get(entry.card.printingId)?.faceUrl
+              : null;
+            const artUrl =
+              (printingFace ? toArtCropUrl(printingFace) : null) ??
+              card?.artUrl ??
+              null;
+            const faceUrl = printingFace ?? card?.faceUrl ?? null;
+            return {
+              id: entry.id,
+              name: entry.name,
+              quantity: entry.quantity,
+              removeOnDecrease: copiesOf(entry) === 1n,
+              canIncrease:
+                addBlock(
+                  entry.name,
+                  entry.section === "considering" ? "considering" : "main",
+                  1n,
+                  entry.card?.definitionId,
+                ) === null,
+              hideStepper: isRole(entry.section),
+              artUrl,
+              faceUrl,
+              subLabel: card?.type ?? "",
+              ...(card?.cost ? { cost: card.cost } : {}),
+              manaValue: card?.manaValue ?? null,
+              invalidMark: invalidMark(entry),
+              statusMark:
+                source.legality?.(entry.name, format) === "not-legal"
+                  ? null
+                  : statusMark(entry, card),
+              ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`,
+              raw: entry,
+            };
+          }),
+        })),
+      [
+        shownGroups,
+        find,
+        deckPrintings,
+        section,
+        format,
+        draft.lines,
+        deck.mode,
+        sourceLegality,
+        ownedByDefId,
+        ownedByNameKey,
+        collectionCards.status,
+        collectionInventory.isPending,
+        activeUsedByDefId,
+        activeUsedByNameKey,
+        activeUsedByNameWithoutDef,
+        isCommanderDeck,
+        commanderManifest,
+      ],
+    );
+
+  const selectionKey =
+    previewSelection?.origin === "deck"
+      ? `deck:${previewSelection.entryId}`
+      : previewSelection?.origin === "search"
+        ? `search:${previewSelection.name}`
+        : null;
+  const matchedPrinting =
+    selectionKey && activePrinting?.key === selectionKey
+      ? activePrinting.choice
+      : previewEntry?.card?.printingId
+        ? deckPrintings.get(previewEntry.card.printingId)
+        : null;
+  const inspectorCardUrl =
+    matchedPrinting?.faceUrl ?? previewCard?.faceUrl ?? null;
+  const previewName =
+    previewEntry?.name ??
+    (previewSelection?.origin === "search" ? previewSelection.name : null);
+  const previewGameChangerKind = previewName
+    ? gameChangerKind(
+        previewName,
+        previewCard,
+        Boolean(
+          previewEntry?.customCardRevisionId ||
+            (previewSelection?.origin === "search" && !previewSelection.card),
+        ),
+      )
+    : null;
+  const inspectorIssueBadge =
+    previewName && source.legality?.(previewName, format) === "not-legal" ? (
+      <Tooltip
+        className={s.inspectorIssueBadge}
+        placement="top"
+        text={
+          format.name
+            ? `Not legal in ${format.name}.`
+            : "Not legal in this format."
+        }
+        aria-label={
+          format.name
+            ? `${previewName} is not legal in ${format.name}`
+            : `${previewName} is not legal in this format`
+        }
+      >
+        !
+      </Tooltip>
+    ) : previewName && previewGameChangerKind ? (
+      <Tooltip
+        className={s.inspectorGameChangerBadge}
+        placement="top"
+        text={gameChangerTooltipText(previewGameChangerKind)}
+        aria-label={`${previewName}: ${gameChangerTooltipText(previewGameChangerKind)}`}
+      >
+        <Sparkle aria-hidden="true" />
+      </Tooltip>
+    ) : null;
+
+  const inspectorDefId =
+    previewEntry?.card?.definitionId ??
+    (previewSelection?.origin === "search"
+      ? previewSelection.card?.definitionId
+      : null) ??
+    null;
+  const inspectorPrintingId = previewEntry
+    ? (previewEntry.card?.printingId ?? null)
+    : matchedPrinting
+      ? matchedPrinting.printingId
+      : previewSelection?.origin === "search"
+        ? (previewSelection.card?.printingId ?? null)
+        : null;
+
+  const searchItems = useMemo(
+    () =>
+      search.results.map((found) => ({
+        id:
+          found.card?.definitionId ?? found.customCardRevisionId ?? found.name,
+        name: found.name,
+        type: found.facts?.type ?? "",
+        artUrl: found.facts?.artUrl ?? null,
+        faceUrl: found.facts?.faceUrl ?? null,
+        ...(found.facts?.cost ? { cost: found.facts.cost } : {}),
+        raw: found,
+      })),
+    [search.results],
+  );
+
+  return (
+    <BuilderShell
+      kind="deck"
+      isNew={deck.id === "new"}
+      backLabel="Decks"
+      shelfPath={shelfPath}
+      name={draft.name}
+      onRename={(name) => setDraft((current) => ({ ...current, name }))}
+      isDirty={isDirty}
+      isEmpty={draft.lines.length === 0}
+      isSaving={isSaving}
+      onSave={save}
+      onRemove={
+        source.remove
+          ? async () => {
+              const res = await source.remove!();
+              if (res.status === "success") return { ok: true as const };
+              setNotice({ text: res.message, tone: "error" });
+              return { ok: false as const, message: res.message };
             }
-          >
-            {canlander.totalPoints} / {canlander.maxPoints} pts
-          </Tooltip>
-        )}
-        <ActionButton
-          treatment="compact-form"
-          emphasis="primary"
-          disabled={!isDirty || isSaving}
-          onClick={() => void save()}
-        >
-          Save
-        </ActionButton>
-        <ActionMenu
-          label="Deck actions"
-          commands={[
-            // A command the source cannot carry out is left off the menu.
-            ...(source.duplicate
-              ? [{ id: "duplicate", label: "Duplicate", leading: <Copy /> }]
-              : []),
-            // The header hides Appearance on a narrow screen, so the menu carries it there.
-            ...(isCompact && source.appearanceOptions
-              ? [
-                  {
-                    id: "appearance",
-                    label: "Appearance",
-                    leading: <Palette />,
-                  },
-                ]
-              : []),
-            { id: "export", label: "Export", leading: <Upload /> },
-            ...(source.remove
-              ? [
-                  {
-                    id: "delete",
-                    label: "Delete",
-                    leading: <Trash2 />,
-                    danger: true,
-                    dividerBefore: true,
-                  },
-                ]
-              : []),
-          ]}
-          onCommand={(command) => {
-            if (command === "appearance") {
-              setDialog("appearance");
-              return;
-            }
-            if (command === "export" || command === "delete") {
-              setExportNotice(null);
-              setDialog(command);
-              return;
-            }
-            void source
-              .duplicate?.({
+          : null
+      }
+      onDuplicate={
+        source.duplicate
+          ? async () => {
+              const res = await source.duplicate!({
                 ...draft,
                 name: `${draft.name} (copy)`.slice(0, 120),
-              })
-              .then((result) =>
-                setNotice(
-                  result.status === "success"
-                    ? "Deck duplicated."
-                    : result.message,
-                ),
+              });
+              setNotice(
+                res.status === "success"
+                  ? { text: "Deck duplicated.", tone: "success" }
+                  : { text: res.message, tone: "error" },
               );
-          }}
-          trigger={
-            <ActionButton
-              treatment="compact-form"
-              className={s.iconOnly}
-              aria-label="Deck actions"
-              icon={<MoreVertical />}
-            />
-          }
-        />
-      </TaskHeader>
-
-      <div className={s.workbench}>
-        <div className={s.panes} data-pane={pane}>
-          <section
-            className={`${s.pane} ${s.inspectorPane}`}
-            aria-label="Selected card"
-          >
-            <div className={s.inspector}>
-              {!selection || (selection.origin === "deck" && !selectedEntry) ? (
-                <EmptyState treatment="quiet" title="Select a card" />
-              ) : (
-                <>
-                  {selectedCard ? (
-                    <img
-                      className={s.face}
-                      src={selectedCard.faceUrl}
-                      alt={selectedCard.name}
-                    />
-                  ) : (
-                    <EmptyState
-                      treatment="quiet"
-                      title={
-                        selectedEntry?.name ??
-                        (selection.origin === "search" ? selection.name : "")
-                      }
-                    />
-                  )}
-                  {selectedEntry ? (
-                    isRole(selectedEntry.section) ? (
-                      <div className={s.moves}>
-                        <ActionButton
-                          treatment="compact-form"
-                          onClick={() => {
-                            editEntries((entries) =>
-                              clearRole(entries, selectedEntry.id, newId),
-                            );
-                            setSelection(null);
-                          }}
-                        >
-                          Remove {selectedEntry.section}
-                        </ActionButton>
-                      </div>
-                    ) : (
-                      <>
-                        <QuantityControl
-                          label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
-                          treatment="joined"
-                          value={selectedEntry.quantity}
-                          canDecrease
-                          canIncrease={addBlock(selectedEntry.name) === null}
-                          removeOnDecrease={copiesOf(selectedEntry) === 1n}
-                          edit={{
-                            draft: quantityDraft ?? selectedEntry.quantity,
-                            onChange: (text) => {
-                              setQuantityDraft(text);
-                              setQuantityError(null);
-                            },
-                            onCommit: () => commitQuantity(selectedEntry),
-                            onCancel: () => {
-                              setQuantityDraft(null);
-                              setQuantityError(null);
-                            },
-                            ...(quantityError ? { error: quantityError } : {}),
-                          }}
-                          onDecrease={() => {
-                            setQuantityDraft(null);
-                            editEntries((entries) =>
-                              setCopies(
-                                entries,
-                                selectedEntry.id,
-                                copiesOf(selectedEntry) - 1n,
-                              ),
-                            );
-                          }}
-                          onIncrease={() => {
-                            setQuantityDraft(null);
-                            editEntries((entries) =>
-                              setCopies(
-                                entries,
-                                selectedEntry.id,
-                                copiesOf(selectedEntry) + 1n,
-                              ),
-                            );
-                          }}
-                        />
-                        {quantityError && (
-                          <p className={s.fieldError} role="alert">
-                            {quantityError}
-                          </p>
-                        )}
-                        <div className={s.moves}>
-                          <div className={s.movePair}>
-                            {BUILDER_SECTIONS.filter(
-                              (other) => other !== selectedEntry.section,
-                            ).map((other) => (
-                              <ActionButton
-                                key={other}
-                                treatment="compact-form"
-                                aria-label={`Move every copy to ${SECTION_LABEL[other]}`}
-                                onClick={() => {
-                                  editEntries((entries) =>
-                                    moveAll(entries, selectedEntry.id, other),
-                                  );
-                                  // The row left this section, so nothing here is selected any more.
-                                  setSelection(null);
-                                }}
-                              >
-                                {SECTION_LABEL[other]}
-                              </ActionButton>
-                            ))}
-                          </div>
-                          {roleAction(selectedCard, {
-                            entryId: selectedEntry.id,
-                          })}
-                        </div>
-                      </>
-                    )
-                  ) : (
-                    selection.origin === "search" && (
-                      <div className={s.moves}>
-                        {BUILDER_SECTIONS.map((target) => {
-                          const block = addBlock(selection.name);
-                          return block ? (
-                            <Tooltip
-                              key={target}
-                              text={block}
-                              aria-disabled="true"
-                              className={s.pendingAction}
-                            >
-                              Add to {SECTION_LABEL[target]}
-                            </Tooltip>
-                          ) : (
-                            <ActionButton
-                              key={target}
-                              treatment="compact-form"
-                              onClick={() =>
-                                add(selection.name, target, selection.card)
-                              }
-                            >
-                              Add to {SECTION_LABEL[target]}
-                            </ActionButton>
-                          );
-                        })}
-                        {roleAction(selectedCard, selection)}
-                      </div>
-                    )
-                  )}
-                  {selectedEntry && faceCardAction(selectedEntry.name)}
-                </>
-              )}
-            </div>
-          </section>
-
-          <section className={`${s.pane} ${s.deckPane}`} aria-label="Deck">
-            <div className={s.deckHead}>
-              <PanelTabs
-                label="Deck sections"
-                treatment="segmented"
-                value={section}
-                onValueChange={(value) => {
-                  if (!isBuilderSection(value)) return;
-                  setSection(value);
-                  // A deck row belongs to its section, so it stops being the selection.
-                  setSelection((current) =>
-                    current?.origin === "deck" ? null : current,
-                  );
-                }}
-                tabs={BUILDER_SECTIONS.map((value) => ({
-                  value,
-                  label: `${SECTION_LABEL[value]} ${sectionCount(draft.lines, value)}`,
-                  content: null,
-                }))}
-              />
-              <div className={s.deckControls}>
-                <div
-                  className={s.viewToggle}
-                  role="group"
-                  aria-label="Deck view"
+            }
+          : null
+      }
+      headerPills={
+        <>
+          {canlander && (
+            <Tooltip
+              text={[
+                canlander.pointedCards.length > 0
+                  ? `Pointed: ${canlander.pointedCards
+                      .map((item) => `${item.name} (${item.points})`)
+                      .join(", ")}.`
+                  : "No pointed cards in this deck.",
+                ...canlander.warnings,
+              ].join(" ")}
+              placement="bottom"
+              aria-label={`Canadian Highlander points: ${canlander.totalPoints} of ${canlander.maxPoints}${
+                canlander.totalPoints > canlander.maxPoints
+                  ? ", over budget"
+                  : ""
+              }`}
+              className={s.pointsPill}
+              data-over={
+                canlander.totalPoints > canlander.maxPoints ||
+                canlander.hasDisallowedSections
+                  ? "true"
+                  : "false"
+              }
+            >
+              {canlander.totalPoints} / {canlander.maxPoints} pts
+            </Tooltip>
+          )}
+          {!legalityReport.isLegal && (
+            <Tooltip
+              text={legalityReport.issues.map((i) => `• ${i}`).join("\n")}
+              body={<IssueTooltipList items={legalityReport.issues} />}
+              placement="bottom"
+              aria-label={`${legalityReport.issues.length} deck ${legalityReport.issues.length === 1 ? "issue" : "issues"}`}
+              className={s.pointsPill}
+              data-over="true"
+            >
+              <span>Issues</span>
+              <span className={s.issueCount}>
+                {legalityReport.issues.length}
+              </span>
+            </Tooltip>
+          )}
+          {commanderBracket &&
+            (() => {
+              const verified = !isDirty
+                ? (source.serverBracketBadge ?? null)
+                : null;
+              const level = verified
+                ? verified.assessedBracket
+                : commanderBracket.assessment.assessedBracket;
+              const badgeMeta = verified
+                ? getCommanderBracketMeta(
+                    Math.min(5, Math.max(1, verified.assessedBracket)) as
+                      | 1
+                      | 2
+                      | 3
+                      | 4
+                      | 5,
+                  )
+                : commanderBracket.meta;
+              const { assessment } = commanderBracket;
+              const breakdownItems: string[] = [badgeMeta.summary];
+              if (assessment.gameChangerCards.length > 0) {
+                breakdownItems.push(
+                  `Game Changers (${assessment.gameChangerCount}): ${assessment.gameChangerCards.join(", ")}`,
+                );
+              }
+              if (assessment.permanentFastManaCards.length > 0) {
+                breakdownItems.push(
+                  `Permanent Fast Mana (${assessment.permanentFastManaCount}): ${assessment.permanentFastManaCards.join(", ")}`,
+                );
+              }
+              if (assessment.mldCards.length > 0) {
+                breakdownItems.push(
+                  `Mass Land Denial: ${assessment.mldCards.join(", ")}`,
+                );
+              }
+              if (assessment.twoCardComboPairs.length > 0) {
+                const shownCombos = assessment.twoCardComboPairs
+                  .slice(0, 4)
+                  .map(([a, b]) => `${a} + ${b}`)
+                  .join("; ");
+                const extraCombos =
+                  assessment.twoCardComboPairs.length > 4
+                    ? ` (+${assessment.twoCardComboPairs.length - 4} more)`
+                    : "";
+                breakdownItems.push(
+                  `2-Card Combos: ${shownCombos}${extraCombos}`,
+                );
+              }
+              if (assessment.extraTurnCards.length >= 2) {
+                breakdownItems.push(
+                  `Extra Turns (${assessment.extraTurnCards.length}): ${assessment.extraTurnCards.join(", ")}`,
+                );
+              }
+              return (
+                <Tooltip
+                  text={breakdownItems.join("\n")}
+                  body={
+                    breakdownItems.length > 1 ? (
+                      <IssueTooltipList items={breakdownItems} />
+                    ) : undefined
+                  }
+                  placement="bottom"
+                  aria-label={`Bracket ${level}: ${badgeMeta.name}. ${breakdownItems.join(". ")}`}
+                  className={s.pointsPill}
+                  data-over="false"
                 >
-                  <button
-                    type="button"
-                    className={s.viewChoice}
-                    aria-pressed={view === "list"}
-                    onClick={() => setView("list")}
-                  >
-                    <LayoutList aria-hidden="true" />
-                    <span className={s.viewLabel}>List</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={s.viewChoice}
-                    aria-pressed={view === "cards"}
-                    onClick={() => setView("cards")}
-                  >
-                    <RectangleVertical aria-hidden="true" />
-                    <span className={s.viewLabel}>Cards</span>
-                  </button>
-                </div>
-                <span className={s.sortBox}>
-                  <SelectMenu
-                    label="Group"
-                    valuePrefix="Group "
-                    value={groupBy === "type" ? "Type" : "Mana value"}
-                    options={options(["Type", "Mana value"])}
-                    onValueChange={(value) =>
-                      setGroupBy(value === "Type" ? "type" : "mana")
-                    }
+                  <span>Bracket {level}</span>
+                  <Circle
+                    size={6}
+                    style={{ color: badgeMeta.color, flexShrink: 0 }}
+                    aria-hidden="true"
                   />
-                </span>
-                <span className={s.sortBox}>
-                  <SelectMenu
-                    label="Sort"
-                    valuePrefix="Sort "
-                    value={sortBy === "name" ? "Name" : "Mana value"}
-                    options={options(["Name", "Mana value"])}
-                    onValueChange={(value) =>
-                      setSortBy(value === "Name" ? "name" : "mana")
-                    }
-                  />
-                </span>
-              </div>
-            </div>
-            <div
-              className={s.deckScroll}
-              role="region"
-              aria-label={`${SECTION_LABEL[section]} cards`}
-              tabIndex={0}
-            >
-              {shownGroups.length === 0 && (
-                <div className={s.quiet}>
-                  <EmptyState
-                    treatment="quiet"
-                    title={`No cards in ${SECTION_LABEL[section]}`}
-                  />
-                </div>
-              )}
-              <div className={view === "cards" ? s.tiles : undefined}>
-                {shownGroups.map((group) => {
-                  const isOpen = !collapsed.includes(group.label);
-                  return (
-                    <div
-                      key={group.label}
-                      className={view === "cards" ? s.tileGroup : s.group}
-                    >
-                      <button
-                        type="button"
-                        className={s.groupHead}
-                        aria-expanded={isOpen}
-                        onClick={() =>
-                          setCollapsed((current) =>
-                            isOpen
-                              ? [...current, group.label]
-                              : current.filter(
-                                  (label) => label !== group.label,
-                                ),
-                          )
-                        }
-                      >
-                        <ChevronDown aria-hidden="true" />
-                        {group.label}
-                        <span className={s.groupCount}>
-                          {String(group.count)}
-                        </span>
-                      </button>
-                      {isOpen &&
-                        group.entries.map((entry) => {
-                          const card = find(entry.name);
-                          const isSelected =
-                            selection?.origin === "deck" &&
-                            selection.entryId === entry.id;
-                          const pick = (
-                            <button
-                              type="button"
-                              className={s.rowSelect}
-                              aria-label={`Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`}
-                              aria-pressed={isSelected}
-                              onClick={() =>
-                                select({ origin: "deck", entryId: entry.id })
-                              }
-                            />
-                          );
-                          return view === "cards" ? (
-                            <div
-                              key={entry.id}
-                              className={s.tile}
-                              data-selected={isSelected}
-                              style={
-                                card
-                                  ? { backgroundImage: `url("${card.artUrl}")` }
-                                  : undefined
-                              }
-                            >
-                              {pick}
-                              <div className={s.tileBar}>
-                                <span className={s.cardName}>{entry.name}</span>
-                                {invalidMark(entry)}
-                                <span className={s.tileCount}>
-                                  {entry.quantity}
-                                </span>
-                              </div>
-                            </div>
-                          ) : (
-                            <div
-                              key={entry.id}
-                              className={s.listRow}
-                              data-selected={isSelected}
-                            >
-                              {pick}
-                              <span className={s.quantity}>
-                                {entry.quantity}
-                              </span>
-                              {card ? (
-                                <img
-                                  className={s.thumb}
-                                  src={card.artUrl}
-                                  alt=""
-                                />
-                              ) : (
-                                <span className={s.thumb} />
-                              )}
-                              <span className={s.cardName}>{entry.name}</span>
-                              <span className={s.cardType}>{card?.type}</span>
-                              <span className={s.rowEnd}>
-                                <CardCost card={card} />
-                                {invalidMark(entry)}
-                              </span>
-                            </div>
-                          );
-                        })}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          <section
-            className={`${s.pane} ${s.searchPane}`}
-            aria-label="Card search"
-          >
-            <div className={s.searchHead}>
-              <TextField
-                type="search"
-                label="Search cards"
-                placeholder="Search cards…"
-                value={search.query}
-                onValueChange={search.setQuery}
-                hideLabel
-                treatment="compact-form"
-              />
-              {search.filters && (
-                <div className={s.filters}>
-                  <span className={s.filterBox}>
-                    <SelectMenu
-                      label="Color"
-                      valuePrefix="Color "
-                      value={search.filters.color}
-                      options={options(COLORS)}
-                      onValueChange={search.filters.setColor}
-                    />
-                  </span>
-                  <span className={s.filterBox}>
-                    <SelectMenu
-                      label="Type"
-                      valuePrefix="Type "
-                      value={search.filters.type}
-                      options={options(TYPES)}
-                      onValueChange={search.filters.setType}
-                    />
-                  </span>
-                </div>
-              )}
-            </div>
-            <div
-              className={s.searchScroll}
-              role="region"
-              aria-label="Search results"
-              tabIndex={0}
-            >
-              {search.state === "idle" && (
-                <div className={s.quiet}>
-                  <EmptyState treatment="quiet" title="Search by card name" />
-                </div>
-              )}
-              {search.state === "ready" && search.results.length === 0 && (
-                <div className={s.quiet}>
-                  <EmptyState
-                    title="No matching cards"
-                    description={
-                      search.filters
-                        ? "Try another name or filter."
-                        : "Try another name."
-                    }
-                  />
-                </div>
-              )}
-              {search.results.map((found) => {
-                const block = addBlock(found.name);
-                const isSelected =
-                  selection?.origin === "search" &&
-                  selection.name === found.name;
-                return (
-                  <div
-                    key={
-                      found.card?.definitionId ??
-                      found.customCardRevisionId ??
-                      found.name
-                    }
-                    className={s.result}
-                    data-selected={isSelected}
-                  >
-                    <button
-                      type="button"
-                      className={s.rowSelect}
-                      aria-label={`Inspect ${found.name}`}
-                      aria-pressed={isSelected}
-                      onClick={() =>
-                        select({
-                          origin: "search",
-                          name: found.name,
-                          ...(found.card ? { card: found.card } : {}),
-                        })
+                  <span>{badgeMeta.name}</span>
+                </Tooltip>
+              );
+            })()}
+        </>
+      }
+      wideHeaderControls={
+        <span className={s.formatBox}>
+          <FormatSelector
+            formats={source.formats}
+            scope="constructed"
+            size="compact"
+            value={format.id}
+            onValueChange={(formatId) =>
+              setDraft((current) => ({ ...current, formatId }))
+            }
+          />
+        </span>
+      }
+      appearance={draft.appearance}
+      appearanceOptions={source.appearanceOptions}
+      onAppearanceChange={(appearance) =>
+        setDraft((current) => ({ ...current, appearance }))
+      }
+      showcaseCardFaceUrl={(() => {
+        if (!faceCard) return null;
+        const faceLine =
+          draft.lines.find(
+            (line) =>
+              line.name === faceCard &&
+              (line.card?.printingId ?? null) ===
+                (draft.facePrintingId ?? null),
+          ) ?? draft.lines.find((line) => line.name === faceCard);
+        const printingFace = faceLine?.card?.printingId
+          ? deckPrintings.get(faceLine.card.printingId)?.faceUrl
+          : null;
+        return printingFace ?? find(faceCard)?.faceUrl ?? null;
+      })()}
+      getExportText={() => {
+        const faceLine = faceCard
+          ? (draft.lines.find(
+              (line) =>
+                line.name === faceCard &&
+                (line.card?.printingId ?? null) ===
+                  (draft.facePrintingId ?? null),
+            ) ?? draft.lines.find((line) => line.name === faceCard))
+          : undefined;
+        const facePrint = faceLine ? source.printingOf(faceLine) : null;
+        return exportDeckText(draft.lines, source.printingOf, {
+          name: draft.name,
+          format: format.name,
+          formatId: format.id,
+          ...(faceCard
+            ? {
+                faceCard: {
+                  name: faceCard,
+                  ...(facePrint
+                    ? {
+                        setCode: facePrint.set,
+                        collectorNumber: facePrint.number,
                       }
-                    />
-                    {found.facts ? (
-                      <img
-                        className={s.resultArt}
-                        src={found.facts.artUrl}
-                        alt=""
-                      />
-                    ) : (
-                      <span className={s.resultArt} aria-hidden="true" />
-                    )}
-                    <span>
-                      <span className={s.resultName}>{found.name}</span>
-                      {found.facts && (
-                        <>
-                          <br />
-                          <span className={s.resultType}>
-                            {found.facts.type}
-                          </span>
-                        </>
-                      )}
-                    </span>
-                    <CardCost card={found.facts} />
-                    {block ? (
-                      <Tooltip
-                        className={s.add}
-                        text={block}
-                        placement="left"
-                        aria-disabled="true"
-                        aria-label={`Add ${found.name} to ${SECTION_LABEL[section]}`}
-                      >
-                        <Plus aria-hidden="true" />
-                      </Tooltip>
-                    ) : (
-                      <button
-                        type="button"
-                        className={s.add}
-                        aria-label={`Add ${found.name} to ${SECTION_LABEL[section]}`}
-                        onClick={() =>
-                          add(
-                            found.name,
-                            section,
-                            found.card,
-                            found.customCardRevisionId,
-                          )
+                    : {}),
+                },
+              }
+            : {}),
+          appearance: appearanceMetadataFromSelection(draft.appearance),
+        });
+      }}
+      pane={pane}
+      onPaneChange={setPane}
+      onModalOpenChange={setIsShellModalOpen}
+    >
+      <BuilderInspectorPane
+        ariaLabel="Selected card"
+        backdropUrl={
+          matchedPrinting?.faceUrl ?? previewCard?.artUrl ?? inspectorCardUrl
+        }
+        showcase={
+          selectedEntry &&
+          source.canChooseFaceCard &&
+          source.showsOnBox(selectedEntry.name)
+            ? {
+                isActive: (() => {
+                  if (faceCard !== selectedEntry.name) return false;
+                  const resolvedFaceLine =
+                    draft.lines.find(
+                      (line) =>
+                        line.name === faceCard &&
+                        (line.card?.printingId ?? null) ===
+                          (draft.facePrintingId ?? null),
+                    ) ?? draft.lines.find((line) => line.name === faceCard);
+                  return resolvedFaceLine?.id === selectedEntry.id;
+                })(),
+                activeTooltip: "Deck face card",
+                inactiveTooltip: "Use as deck face card",
+                activeAriaLabel: `${selectedEntry.name} is the deck face card`,
+                inactiveAriaLabel: `Set ${selectedEntry.name} as deck face card`,
+                onActivate: () =>
+                  setDraft((current) => ({
+                    ...current,
+                    faceCard: selectedEntry.name,
+                    facePrintingId: selectedEntry.card?.printingId ?? null,
+                  })),
+              }
+            : null
+        }
+        issueBadge={inspectorIssueBadge}
+        hasSelection={Boolean(
+          selection && !(selection.origin === "deck" && !selectedEntry),
+        )}
+        preview={
+          previewCard || (inspectorCardUrl && previewName)
+            ? {
+                url: inspectorCardUrl,
+                name: previewCard?.name ?? previewName ?? "",
+                setCode: matchedPrinting ? matchedPrinting.setCode : previewCard?.printing?.set ?? null,
+                collectorNumber: matchedPrinting
+                  ? matchedPrinting.collectorNumber
+                  : previewCard?.printing?.number ?? null,
+                layout: matchedPrinting?.layout ?? null,
+                finish:
+                  matchedPrinting?.finish ?? previewCard?.finish ?? "Nonfoil",
+                promoTypes:
+                  matchedPrinting?.promoTypes ??
+                  previewCard?.promoTypes ??
+                  null,
+                hideFinishTag: !matchedPrinting && !previewCard?.finish,
+              }
+            : null
+        }
+        fallbackName={previewName}
+      >
+        {selectedEntry ? (
+          isRole(selectedEntry.section) ? (
+            <div className={s.moves}>
+              <ActionButton
+                treatment="compact-form"
+                onClick={() => {
+                  const nextEntries = clearRole(
+                    draft.lines,
+                    selectedEntry.id,
+                    newId,
+                  );
+                  const nextMain = nextEntries.find(
+                    (entry) =>
+                      entry.section === "main" &&
+                      entry.name === selectedEntry.name &&
+                      (entry.card?.printingId ?? null) ===
+                        (selectedEntry.card?.printingId ?? null),
+                  );
+                  setDraft((current) => ({ ...current, lines: nextEntries }));
+                  if (nextMain) {
+                    setSelection({ origin: "deck", entryId: nextMain.id });
+                  }
+                }}
+              >
+                Remove {selectedEntry.section}
+              </ActionButton>
+            </div>
+          ) : (
+            <>
+              <QuantityControl
+                label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
+                treatment="joined"
+                value={selectedEntry.quantity}
+                canDecrease
+                canIncrease={addBlock(selectedEntry.name) === null}
+                removeOnDecrease={copiesOf(selectedEntry) === 1n}
+                edit={{
+                  draft: quantityDraft ?? selectedEntry.quantity,
+                  onChange: (text) => {
+                    setQuantityDraft(text);
+                    setQuantityError(null);
+                  },
+                  onCommit: () => commitQuantity(selectedEntry),
+                  onCancel: () => {
+                    setQuantityDraft(null);
+                    setQuantityError(null);
+                  },
+                  ...(quantityError ? { error: quantityError } : {}),
+                }}
+                onDecrease={() => {
+                  setQuantityDraft(null);
+                  const removingLast = copiesOf(selectedEntry) === 1n;
+                  editEntries((entries) =>
+                    setCopies(
+                      entries,
+                      selectedEntry.id,
+                      copiesOf(selectedEntry) - 1n,
+                    ),
+                  );
+                  if (removingLast) selectAfterRemoving(selectedEntry.id);
+                }}
+                onIncrease={() => increaseEntry(selectedEntry)}
+              />
+              {quantityError && (
+                <p className={s.fieldError} role="alert">
+                  {quantityError}
+                </p>
+              )}
+              <div className={s.moves}>
+                <div className={s.movePair}>
+                  {BUILDER_SECTIONS.filter(
+                    (other) => other !== selectedEntry.section,
+                  ).map((other) => (
+                    <ActionButton
+                      key={other}
+                      treatment="compact-form"
+                      aria-label={`Move every copy to ${SECTION_LABEL[other]}`}
+                      onClick={() => {
+                        const nextEntries = moveAll(
+                          draft.lines,
+                          selectedEntry.id,
+                          other,
+                        );
+                        const moved = nextEntries.find(
+                          (entry) =>
+                            entry.section === other &&
+                            entry.name === selectedEntry.name &&
+                            (entry.card?.printingId ?? null) ===
+                              (selectedEntry.card?.printingId ?? null),
+                        );
+                        setDraft((current) => ({
+                          ...current,
+                          lines: nextEntries,
+                        }));
+                        if (moved) {
+                          setSelection({ origin: "deck", entryId: moved.id });
                         }
-                      >
-                        <Plus aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
+                      }}
+                    >
+                      {SECTION_LABEL[other]}
+                    </ActionButton>
+                  ))}
+                </div>
+              </div>
+            </>
+          )
+        ) : (
+          selection?.origin === "search" && (
+            <div className={s.moves}>
+              {BUILDER_SECTIONS.map((target) => {
+                const block = addBlock(
+                  selection.name,
+                  target,
+                  1n,
+                  selection.card?.definitionId,
+                );
+                return block ? (
+                  <Tooltip
+                    key={target}
+                    text={block}
+                    aria-disabled="true"
+                    className={s.pendingAction}
+                  >
+                    Add to {SECTION_LABEL[target]}
+                  </Tooltip>
+                ) : (
+                  <ActionButton
+                    key={target}
+                    treatment="compact-form"
+                    onClick={() => {
+                      const chosenPrinting =
+                        activePrinting?.key === `search:${selection.name}`
+                          ? activePrinting.choice
+                          : null;
+                      const cardRef =
+                        selection.card && chosenPrinting
+                          ? {
+                              definitionId: selection.card.definitionId,
+                              printingId: chosenPrinting.printingId,
+                            }
+                          : selection.card;
+                      add(selection.name, target, cardRef);
+                    }}
+                  >
+                    Add to {SECTION_LABEL[target]}
+                  </ActionButton>
                 );
               })}
             </div>
-          </section>
-        </div>
-      </div>
+          )
+        )}
 
-      <div
-        className={s.paneSwitch}
-        role="group"
-        aria-label="Builder panes"
-        data-frame="pane-switch"
-      >
-        {PANES.map((choice) => (
-          <button
-            key={choice.id}
-            type="button"
-            className={s.paneChoice}
-            aria-pressed={choice.id === pane}
-            onClick={() => setPane(choice.id)}
-          >
-            {choice.label}
-          </button>
-        ))}
-      </div>
-
-      <Dialog
-        open={blocker.state === "blocked"}
-        size="compact"
-        title="Unsaved changes"
-        busy={isSaving}
-        onClose={() => blocker.reset?.()}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => blocker.proceed?.()}
-            >
-              Discard
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              emphasis="primary"
-              disabled={isSaving}
-              onClick={() =>
-                // Leave only once the save is accepted. A failed save keeps the draft and this screen.
-                void save().then((isSaved) =>
-                  isSaved ? blocker.proceed?.() : blocker.reset?.(),
-                )
+        {inspectorDefId && selectionKey && (
+          <PrintingPicker
+            definitionId={inspectorDefId}
+            selectedPrintingId={inspectorPrintingId}
+            currentFaceUrl={previewCard?.faceUrl ?? null}
+            mode={deck.mode === "open" ? "open" : "collection"}
+            ownedByPrinting={deck.mode === "collection" ? ownedByPrinting : undefined}
+            onResolveActive={(choice, choices) => {
+              cachePrintingChoices(inspectorDefId, choices);
+              setActivePrinting(
+                choice ? { key: selectionKey, choice, choices } : null,
+              );
+            }}
+            onSelect={(choice, choices) => {
+              cachePrintingChoices(inspectorDefId, choices);
+              const targetEntry = previewEntry;
+              if (!targetEntry) {
+                setActivePrinting({ key: selectionKey, choice, choices });
+                return;
               }
-            >
-              Save
-            </ActionButton>
-          </>
-        }
-      >
-        Save your changes to {draft.name}?
-      </Dialog>
-      <Dialog
-        open={dialog === "export"}
-        title="Export deck"
-        onClose={() => setDialog(null)}
-        actions={
-          <>
-            <ActionButton
-              treatment="compact-form"
-              onClick={() => setDialog(null)}
-            >
-              Close
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              disabled={exportText === ""}
-              onClick={() => {
-                navigator.clipboard.writeText(exportText).then(
-                  () => setExportNotice("List copied."),
-                  () => setExportNotice("Couldn’t copy list."),
+              const result = assignLinePrinting({
+                entries: draft.lines,
+                entryId: targetEntry.id,
+                definitionId: inspectorDefId,
+                targetPrintingId: choice.printingId,
+                mode: deck.mode === "open" ? "open" : "collection",
+                availablePrintings: choices,
+                newId,
+              });
+              const unchanged =
+                result.selectedEntryId === targetEntry.id &&
+                result.entries.length === draft.lines.length &&
+                result.entries.every(
+                  (e, idx) =>
+                    e.card?.printingId ===
+                      draft.lines[idx]?.card?.printingId &&
+                    e.quantity === draft.lines[idx]?.quantity,
                 );
-              }}
-            >
-              Copy list
-            </ActionButton>
-            <ActionButton
-              treatment="compact-form"
-              emphasis="primary"
-              // An empty deck has nothing to copy or save.
-              disabled={exportText === ""}
-              onClick={() =>
-                void saveTextFile(
-                  textFileName(draft.name, "deck"),
-                  exportText,
-                ).then((outcome) => {
-                  // A closed save dialog needs no message, and a browser shows its own download.
-                  if (outcome === "saved") setExportNotice("Deck list saved.");
-                  if (outcome === "failed")
-                    setExportNotice("Couldn’t save the file.");
-                  if (outcome === "cancelled" || outcome === "started")
-                    setExportNotice(null);
-                })
+              if (unchanged && deck.mode !== "open") {
+                toast(
+                  "All owned copies of that printing are already in this deck.",
+                );
+                return;
               }
-            >
-              Download .txt
-            </ActionButton>
-          </>
-        }
-      >
-        <textarea
-          className={s.exportText}
-          aria-label="Deck list"
-          readOnly
-          value={exportText}
-        />
-        <div className={s.exportNotice}>
-          <FeedbackMessages
-            label="Export messages"
-            presentation="inline"
-            items={
-              exportNotice === null
-                ? []
-                : [{ id: exportNotice, text: exportNotice }]
-            }
+              setActivePrinting({
+                key: `deck:${result.selectedEntryId}`,
+                choice,
+                choices,
+              });
+              setDraft((current) => ({ ...current, lines: result.entries }));
+              if (result.selectedEntryId !== targetEntry.id) {
+                setSelection({
+                  origin: "deck",
+                  entryId: result.selectedEntryId,
+                });
+              }
+            }}
           />
-        </div>
-      </Dialog>
-      {dialog === "appearance" && source.appearanceOptions && (
-        <AppearanceDialog
-          title="Deck appearance"
-          subtitle={draft.name}
-          confirmLabel="Apply"
-          working={null}
-          options={source.appearanceOptions}
-          initial={draft.appearance}
-          failure={
-            source.appearanceOptions.items.state === "failed"
-              ? "Couldn’t load your cosmetics."
-              : null
-          }
-          // Apply changes the deck being edited. Save writes it with everything else.
-          onConfirm={(appearance) => {
-            setDraft((current) => ({ ...current, appearance }));
-            return Promise.resolve(succeeded(undefined));
-          }}
-          onClose={() => setDialog(null)}
-        />
-      )}
-      <ConfirmationDialog
-        open={dialog === "delete"}
-        appearance="lobby"
-        tone="danger"
-        title="Delete deck?"
-        description={`Delete ${draft.name}? This cannot be undone.`}
-        cancelLabel="Cancel"
-        confirmLabel="Delete"
-        onCancel={() => setDialog(null)}
-        onConfirm={() =>
-          void source.remove?.().then((result) => {
-            if (result.status !== "success") {
-              setDialog(null);
-              setNotice(result.message);
-              return;
-            }
-            isLeaving.current = true;
-            void navigate(shelfPath, { replace: true });
-          })
+        )}
+
+        {selectedEntry && !isRole(selectedEntry.section)
+          ? (() => {
+              const roleBtn = roleAction(selectedCard, {
+                entryId: selectedEntry.id,
+              });
+              return roleBtn ? <div className={s.moves}>{roleBtn}</div> : null;
+            })()
+          : !selectedEntry && selection?.origin === "search"
+            ? (() => {
+                const chosenPrinting =
+                  activePrinting?.key === `search:${selection.name}`
+                    ? activePrinting.choice
+                    : null;
+                const roleCardRef =
+                  selection.card && chosenPrinting
+                    ? {
+                        definitionId: selection.card.definitionId,
+                        printingId: chosenPrinting.printingId,
+                      }
+                    : selection.card;
+                const roleBtn = roleAction(selectedCard, {
+                  name: selection.name,
+                  ...(roleCardRef ? { card: roleCardRef } : {}),
+                });
+                return roleBtn ? (
+                  <div className={s.moves}>{roleBtn}</div>
+                ) : null;
+              })()
+            : null}
+      </BuilderInspectorPane>
+
+      <BuilderListPane
+        paneAriaLabel="Deck"
+        tabsAriaLabel="Deck sections"
+        scrollAriaLabel={`${SECTION_LABEL[section]} cards`}
+        layoutIdPrefix="builder"
+        scrollRef={deckScrollRef}
+        sections={BUILDER_SECTIONS.map((value) => ({
+          id: value,
+          label: SECTION_LABEL[value],
+          count: String(sectionCount(draft.lines, value)),
+        }))}
+        activeSection={section}
+        onSectionChange={(sec) => setSection(sec as BuilderSection)}
+        view={view}
+        onViewChange={setView}
+        groupBy={groupBy}
+        groupOptions={GROUP_OPTIONS}
+        onGroupByChange={(next) => setGroupBy(next as "type" | "mana")}
+        sortBy={sortBy}
+        sortOptions={SORT_OPTIONS}
+        onSortByChange={(next) => setSortBy(next as "name" | "mana")}
+        groups={listGroups}
+        collapsed={collapsed}
+        onToggleGroup={(label) =>
+          setCollapsed((current) =>
+            current.includes(label)
+              ? current.filter((l) => l !== label)
+              : [...current, label],
+          )
+        }
+        onExpandGroup={(label) =>
+          setCollapsed((current) =>
+            current.includes(label)
+              ? current.filter((l) => l !== label)
+              : current,
+          )
+        }
+        selectedEntryId={selection?.origin === "deck" ? selection.entryId : null}
+        onSelectEntry={(item) =>
+          select({ origin: "deck", entryId: item.id })
+        }
+        onDecreaseEntry={(item, modifiers) =>
+          handleEntryStep(
+            item.raw,
+            "left",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
+        onIncreaseEntry={(item, modifiers) =>
+          handleEntryStep(
+            item.raw,
+            "right",
+            modifiers ?? { shift: false, ctrlOrMeta: false },
+            false,
+          )
+        }
+        emptyTitle={`No cards in ${SECTION_LABEL[section]}`}
+      />
+
+      <CardSearchPane
+        ariaLabel="Card search"
+        query={search.query}
+        onQueryChange={search.setQuery}
+        filters={
+          search.filters
+            ? {
+                color: search.filters.color,
+                onColorChange: search.filters.setColor,
+                type: search.filters.type,
+                onTypeChange: search.filters.setType,
+              }
+            : null
+        }
+        state={search.state}
+        results={searchItems}
+        selectedId={selection?.origin === "search" ? selection.id : null}
+        searchWrapRef={searchWrapRef}
+        searchListRef={searchListRef}
+        addLabel={(item) => `Add ${item.name} to ${SECTION_LABEL[section]}`}
+        addBlock={(item, destination = section) =>
+          addBlock(item.name, destination, 1n, item.raw.card?.definitionId)
+        }
+        onSelect={(item, source) => {
+          const next: Selection = {
+            origin: "search",
+            id: item.id,
+            name: item.name,
+            ...(item.raw.card ? { card: item.raw.card } : {}),
+          };
+          if (source === "arrow") setSelectionFromArrow(next);
+          else setSelection(next);
+          setQuantityDraft(null);
+          setQuantityError(null);
+          if (source === "click") setPane("inspector");
+        }}
+        onAdd={(item, destination = section) =>
+          add(
+            item.name,
+            destination,
+            item.raw.card,
+            item.raw.customCardRevisionId,
+          )
         }
       />
-      <FeedbackMessages
-        label="Deck builder messages"
-        presentation="toast"
-        items={[
-          ...(source.hasCardsFailed
-            ? [{ id: "catalogue", text: "Couldn’t load cards." }]
-            : []),
-          ...(notice === null
-            ? []
-            : [{ id: notice, text: notice, onDismiss: () => setNotice(null) }]),
-        ]}
-      />
-    </section>
+    </BuilderShell>
   );
 }

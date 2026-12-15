@@ -16,14 +16,14 @@ async fn all_application_relations_deny_raw_mutation_and_personal_recreation() -
             .iter()
             .filter(|row| row.get::<_, String>(2) == "r")
             .count(),
-        145
+        super::APPLICATION_TABLE_COUNT as usize
     );
     assert_eq!(
         relations
             .iter()
             .filter(|row| row.get::<_, String>(2) == "v")
             .count(),
-        12
+        super::APPLICATION_VIEW_COUNT as usize
     );
     for role in [
         "anon",

@@ -1,4 +1,9 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
+
+const sans = t.font.face;
+const serif = '"Lora", Georgia, serif';
+
 export const srOnly = style({
   position: "absolute",
   width: 1,
@@ -10,6 +15,7 @@ export const srOnly = style({
   padding: 0,
   border: 0,
 });
+
 export const picker = style({
   containerType: "inline-size",
   display: "block",
@@ -19,18 +25,20 @@ export const picker = style({
   border: 0,
   minWidth: 0,
   width: "100%",
-  color: "#f1eadf",
-  font: '400 20px/1.18 "Times New Roman",serif',
+  color: t.color.ink,
+  font: `400 ${t.type.sm}/1.3 ${sans}`,
   WebkitFontSmoothing: "antialiased",
-  textShadow: "0 1px 2px #030505",
   selectors: {
     "&[data-mode=add]": {
-      border: "1px solid #46494a",
-      borderRadius: 11,
-      background: "linear-gradient(105deg,#0d1315,#0b1012)",
+      border: `1px solid ${t.color.edge}`,
+      borderRadius: 12,
+      background: t.glass.recessed,
+      backdropFilter: t.glass.blurControl,
+      WebkitBackdropFilter: t.glass.blurControl,
     },
   },
 });
+
 export const row = style({
   display: "flex",
   alignItems: "center",
@@ -38,74 +46,60 @@ export const row = style({
   position: "relative",
   isolation: "isolate",
   minWidth: 0,
-  minHeight: 77,
-  padding: "6px 13px 6px 17px",
+  minHeight: 62,
+  padding: "8px 14px",
   gap: 0,
   selectors: {
     "&::after": {
       content: '""',
       position: "absolute",
       height: 1,
-      inset: "auto 1% 0",
+      inset: "auto 12px 0",
       background:
-        "linear-gradient(90deg,transparent,#494d4b 5%,#3d4343 95%,transparent)",
+        "linear-gradient(90deg, transparent, rgba(255, 244, 214, 0.12) 8%, rgba(255, 244, 214, 0.12) 92%, transparent)",
     },
     [`${picker}[data-mode=select] &`]: { cursor: "pointer" },
-    [`${picker}[data-mode=select] &[data-kind=pack]`]: {
-      minHeight: 67,
-      padding: "4px 10px 4px 19px",
-    },
-    [`${picker}[data-mode=add] &`]: { minHeight: 73, padding: "5px 15px" },
-    [`${picker}[data-mode=add] &[data-kind=pack]`]: {
-      minHeight: 96,
-      padding: "4px 15px",
-    },
     [`${picker}[data-mode=add] &:last-child::after`]: { content: "none" },
-    [`${picker}[data-mode=add] &::after`]: { left: "23%", right: 14 },
-    [`${picker}[data-mode=add] &[data-kind=pack]::after`]: { left: 14 },
-    "&[data-disabled=true]": { cursor: "default", color: "#c5bdaf" },
+    "&[data-disabled=true]": { cursor: "default", opacity: 0.55 },
     "&:has(input:focus-visible)": {
-      outline: "2px solid #ffe5a8",
-      outlineOffset: -3,
+      outline: `2px solid ${t.color.focus}`,
+      outlineOffset: -2,
       borderRadius: 10,
     },
   },
 });
+
 export const radio = style([srOnly]);
+
 export const highlight = style({
   position: "absolute",
   zIndex: -1,
-  inset: 0,
-  border: "2px solid #e7dbb9",
-  borderRadius: 11,
-  background: "linear-gradient(115deg,#191d1d,#141919)",
-  boxShadow: "inset 0 0 0 2px #101415,0 0 4px #c1ae6d30",
+  inset: "2px 0",
+  border: `1px solid ${t.color.gold}`,
+  borderRadius: 10,
+  background: "rgba(215, 183, 124, 0.12)",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.14)",
   pointerEvents: "none",
 });
+
 export const art = style({
-  width: 80,
-  height: 62,
-  flex: "0 1 80px",
-  minWidth: 32,
+  width: 52,
+  height: 52,
+  flex: "0 0 52px",
+  minWidth: 36,
   display: "grid",
   placeItems: "center",
   overflow: "hidden",
-  selectors: {
-    [`${row}[data-kind=pack] &`]: { height: 60, width: 56, flexBasis: 56 },
-    [`${picker}[data-mode=add] &`]: { height: 60, width: 103, flexBasis: 103 },
-    [`${picker}[data-mode=add] ${row}[data-kind=pack] &`]: {
-      height: 86,
-      width: 96,
-      flexBasis: 96,
-    },
-  },
+  borderRadius: 6,
 });
+
 globalStyle(`${art} > :is(img,svg)`, {
   maxWidth: "100%",
   maxHeight: "100%",
   display: "block",
   objectFit: "contain",
 });
+
 export const identity = style({
   display: "flex",
   flexDirection: "column",
@@ -113,97 +107,93 @@ export const identity = style({
   flex: "1 1 0",
   minWidth: 0,
   overflowWrap: "anywhere",
-  gap: 4,
-  marginInline: "clamp(7px,4%,25px) 8px",
-  selectors: {
-    [`${picker}[data-mode=add] &`]: { marginInlineStart: 21 },
-    [`${picker}[data-mode=select] ${row}[data-kind=pack] &`]: {
-      marginInlineStart: "clamp(9px,6%,32px)",
-    },
-  },
+  gap: 2,
+  marginInline: "14px 10px",
 });
+
 export const name = style({
-  fontSize: 23,
-  lineHeight: 1.13,
-  selectors: { [`${row}[data-kind=pack] &`]: { fontSize: 21 } },
+  fontFamily: serif,
+  fontSize: 15.5,
+  fontWeight: 500,
+  lineHeight: 1.2,
+  color: t.color.ink,
 });
+
 export const detail = style({
-  fontSize: 19,
-  color: "#e4dccc",
-  selectors: { [`${picker}[data-mode=add] &`]: { fontSize: 17 } },
+  fontSize: 12.5,
+  color: t.color.muted,
 });
+
 export const availability = style({
   display: "inline-flex",
   alignItems: "center",
   flex: "none",
-  gap: 14,
+  gap: 10,
   whiteSpace: "nowrap",
 });
+
 export const stock = style({
-  fontSize: 20,
+  fontSize: 13,
+  fontWeight: 500,
+  color: t.color.muted,
   selectors: {
     [`${picker}[data-mode=add] &`]: {
-      borderInlineStart: "1px solid #555957",
-      padding: "7px 0 7px 17px",
-      fontSize: 18,
+      borderInlineStart: `1px solid ${t.color.edge}`,
+      padding: "4px 0 4px 12px",
     },
   },
 });
+
 export const added = style({
-  fontSize: 15,
-  padding: "3px 15px",
-  borderRadius: 20,
-  border: "1px solid #736858",
-  background: "linear-gradient(#40392d,#322b22)",
+  fontSize: 12,
+  fontWeight: 600,
+  padding: "3px 10px",
+  borderRadius: 999,
+  border: `1px solid ${t.color.goldEdge}`,
+  color: t.color.gold,
+  background: "rgba(215, 183, 124, 0.14)",
 });
+
 export const check = style({
-  width: 28,
+  width: 24,
   display: "grid",
   placeItems: "center",
-  marginInlineStart: 10,
-  color: "#fff6df",
+  marginInlineStart: 8,
+  color: t.color.gold,
 });
+
 export const addButton = style({
   selectors: {
     "&&": {
       flex: "none",
       padding: 0,
-      width: 39,
+      width: 34,
       minWidth: 0,
-      height: 35,
-      marginInlineStart: 20,
+      height: 34,
+      marginInlineStart: 12,
       borderRadius: 9,
-      border: "1px solid #bb9f79",
-      background: "linear-gradient(125deg,#1c2020,#101314)",
-      boxShadow: "inset 0 0 0 1px #534a3a66",
-      color: "#f6f0e4",
+      border: `1px solid ${t.color.goldEdge}`,
+      background: t.glass.control,
+      boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.12)",
+      color: t.color.gold,
     },
-    "&&:disabled": { borderColor: "#514d46", opacity: 0.5 },
+    "&&:enabled:hover": {
+      borderColor: t.color.gold,
+      background: "rgba(215, 183, 124, 0.18)",
+    },
+    "&&:disabled": { borderColor: t.color.edge, opacity: 0.42 },
   },
 });
 
-globalStyle(`${picker}[data-mode=add] ${row}[data-kind=pack] ${identity}`, {
-  marginInlineStart: 12,
-  position: "relative",
-  top: -12,
-});
-globalStyle(`${picker}[data-mode=select] ${row}[data-kind=card] ${identity}`, {
-  marginInlineStart: "clamp(8px,5%,28px)",
-});
-globalStyle(`${row}[data-kind=pack] ${check}`, {
-  width: 23,
-  marginInlineStart: 4,
-});
-globalStyle(`${addButton} svg`, { width: 25, height: 25 });
+globalStyle(`${addButton} svg`, { width: 18, height: 18 });
 
-// Give stock its own line when the picker is embedded in a narrow panel.
 const narrow = "(max-width: 420px)";
 globalStyle(`${picker} ${row}`, {
   "@container": {
     [narrow]: {
       display: "grid",
-      gridTemplateColumns: "min(18%,60px) minmax(0,1fr) auto",
-      gap: "4px 9px",
+      gridTemplateColumns: "48px minmax(0, 1fr) auto",
+      gap: "4px 10px",
     },
   },
 });
@@ -219,18 +209,17 @@ globalStyle(`${picker}[data-mode] ${row}[data-kind] ${identity}`, {
 });
 globalStyle(`${row} ${availability}`, {
   "@container": {
-    [narrow]: { gridColumn: "2", gridRow: "2", flexWrap: "wrap", gap: 5 },
+    [narrow]: { gridColumn: "2", gridRow: "2", flexWrap: "wrap", gap: 6 },
   },
 });
 globalStyle(`${picker}[data-mode] ${stock}`, {
-  "@container": { [narrow]: { border: 0, padding: 0, fontSize: 16 } },
+  "@container": { [narrow]: { border: 0, padding: 0, fontSize: 12.5 } },
 });
 globalStyle(`${row} :is(${check},${addButton})`, {
   "@container": {
     [narrow]: { gridColumn: "3", gridRow: "1 / span 2", marginInlineStart: 0 },
   },
 });
-// Add keeps its square on touch screens, at a fingertip's size.
 globalStyle(`${addButton}${addButton}`, {
   "@media": { "(pointer: coarse)": { width: "44PX", height: "44PX" } },
 });

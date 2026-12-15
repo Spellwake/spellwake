@@ -1,6 +1,6 @@
 """Validate pinned local reference smoke artifacts. Never claim a Rust comparison.
 
-Run Maven separately using docs/reference-engine-harness-research.md. XML is trusted
+Run Maven separately to produce the local XML build evidence. XML is trusted
 local build evidence, not proof supplied by an untrusted remote engine or user.
 """
 from __future__ import annotations

@@ -1,52 +1,60 @@
 import { globalStyle, style } from "@vanilla-extract/css";
+import { controlTokens as t } from "../controls.css";
+
+const serif = '"Lora", Georgia, serif';
+const sans = t.font.face;
 
 export const card = style({
   boxSizing: "border-box",
   width: "100%",
   containerType: "inline-size",
   display: "grid",
-  gridTemplateColumns: "auto minmax(0,1fr)",
+  gridTemplateColumns: "auto minmax(0, 1fr)",
   alignItems: "center",
-  padding: "8px 10px 8px 16px",
-  columnGap: 14,
+  padding: "12px 14px",
+  columnGap: 12,
   rowGap: 6,
-  border: "1px solid #3c3b39",
-  borderRadius: 13,
-  background: "linear-gradient(120deg, #242422,#29292b 52%,#232322)",
-  boxShadow: "inset 0 1px 1px #ffffff06",
-  font: '400 21px/1.2 Georgia,"Times New Roman",serif',
-  color: "#f1ece3",
-  textShadow: "0 1px 2px #101010",
+  border: `1px solid ${t.color.edge}`,
+  borderRadius: 12,
+  background: "rgba(13, 17, 25, 0.54)",
+  backdropFilter: "blur(18px) saturate(165%)",
+  WebkitBackdropFilter: "blur(18px) saturate(165%)",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 244, 214, 0.14), 0 8px 22px rgba(0, 0, 0, 0.28)",
+  font: `500 14.5px/1.3 ${sans}`,
+  color: t.color.ink,
   WebkitFontSmoothing: "antialiased",
   selectors: {
     '&[data-kind="friend"], &[data-resolved=true]': {
-      padding: "12px 12px 11px 26px",
-      columnGap: 20,
-      rowGap: 7,
+      padding: "12px 16px",
+      columnGap: 14,
+      rowGap: 5,
     },
-    '&[data-kind="game"][data-resolved=false]': { paddingBlock: 10 },
-    "&[data-resolved=true]": { minHeight: 66 },
+    '&[data-kind="game"][data-resolved=false]': { paddingBlock: 12 },
+    "&[data-resolved=true]": { minHeight: 56 },
     '&[data-kind="game"][data-resolved=true]': {
-      minHeight: 90,
-      rowGap: 3,
-      paddingBlock: 9,
+      minHeight: 68,
+      rowGap: 4,
+      paddingBlock: 10,
     },
-    "&[data-blocked=true]": { color: "#b4b1ac" },
+    "&[data-blocked=true]": { opacity: 0.65, color: t.color.muted },
   },
 });
+
 export const symbol = style({
-  width: 30,
-  height: 26,
-  color: "#e3c16f",
+  width: 24,
+  height: 24,
+  color: t.color.gold,
   selectors: {
-    [`${card}[data-kind="game"] &`]: { width: 42 },
-    [`${card}[data-kind="friend"] &`]: { width: 40, height: 35 },
+    [`${card}[data-kind="game"] &`]: { width: 28, height: 28 },
+    [`${card}[data-kind="friend"] &`]: { width: 26, height: 26 },
     [`${card}[data-kind="game"][data-resolved=true] &`]: {
       gridRow: "1 / span 2",
-      height: 34,
+      height: 26,
     },
   },
 });
+
 export const heading = style({
   display: "flex",
   flexWrap: "wrap",
@@ -54,6 +62,8 @@ export const heading = style({
   justifyContent: "space-between",
   gap: "2px 8px",
   paddingInlineEnd: 4,
+  fontFamily: serif,
+  fontSize: 15.5,
   selectors: {
     [`${card}[data-kind="game"][data-resolved=true] &`]: {
       flexDirection: "column-reverse",
@@ -61,69 +71,63 @@ export const heading = style({
     },
   },
 });
+
 globalStyle(`${heading} h3`, { all: "unset", overflowWrap: "anywhere" });
+
 export const format = style({
-  color: "#e1cfaa",
-  fontSize: 16,
+  color: t.color.gold,
+  fontFamily: sans,
+  fontSize: 12,
+  fontWeight: 600,
+  letterSpacing: "0.04em",
+  textTransform: "uppercase",
   textAlign: "end",
   marginInlineStart: "auto",
 });
+
 export const detail = style({
   gridColumn: 2,
   margin: 0,
-  fontSize: 17,
-  fontStyle: "italic",
-  color: "#c2bbb1",
+  fontSize: 13,
+  color: t.color.muted,
 });
+
 export const actions = style({
   gridColumn: "1 / -1",
   display: "flex",
   flexWrap: "wrap",
   justifyContent: "flex-end",
-  gap: "6px 10px",
-});
-globalStyle(`${actions} button`, {
-  font: '400 18px/1 Georgia,"Times New Roman",serif',
-  height: 34,
-  width: "min(108px, 100%)",
-  borderRadius: 10,
-  border: "1px solid #4b4946",
-  background: "linear-gradient(130deg,#292829,#242424)",
-  color: "#eeeae4",
-  boxShadow: "inset 0 0 0 1px #ffffff05",
-});
-globalStyle(`${actions} button:first-child:enabled`, {
-  borderColor: "#e4bc62",
-  color: "#eed083",
-  boxShadow: "inset 0 0 0 1px #c49a4833",
-});
-globalStyle(
-  `${card}[data-kind="friend"] ${actions} button:first-child, ${card}[data-kind="trade"] ${actions} button:first-child`,
-  { width: "min(117px, 100%)" },
-);
-globalStyle(`${actions} button:disabled`, {
-  color: "#a7a6a1",
-  background: "#323131",
+  gap: 8,
+  paddingTop: 4,
 });
 
-globalStyle(
-  `${card}[data-kind="friend"] ${heading}, ${card}[data-resolved=true] ${heading}`,
-  {
-    fontSize: 19,
-    paddingInlineEnd: 0,
-  },
-);
-globalStyle(`${card}[data-kind="friend"] ${heading} h3`, {
-  letterSpacing: "-.28px",
+globalStyle(`${actions} button`, {
+  font: `500 13px/1 ${sans}`,
+  height: 34,
+  minWidth: 92,
+  padding: "0 14px",
+  borderRadius: 9,
+  border: `1px solid ${t.color.edge}`,
+  background: "rgba(16, 21, 31, 0.56)",
+  color: t.color.ink,
+  cursor: "pointer",
+  boxShadow: "inset 0 1px 0 rgba(255, 244, 214, 0.1)",
 });
-globalStyle(`${card}[data-blocked=true] ${format}`, { color: "#b5b1aa" });
-globalStyle(`${actions} button:enabled`, {
-  boxShadow: "inset 0 0 0 1px #ffffff08,0 1px 1px #171717",
-});
+
 globalStyle(`${actions} button:first-child:enabled`, {
-  boxShadow: "inset 0 0 0 1px #a0793b66,0 0 0 1px #161513,0 1px 3px #19150d",
+  borderColor: t.color.gold,
+  color: "#15120c",
+  fontWeight: 600,
+  background:
+    "linear-gradient(180deg, rgba(246, 224, 170, 0.96), rgba(203, 169, 102, 0.96))",
+  boxShadow:
+    "inset 0 1px 0 rgba(255, 250, 232, 0.5), 0 4px 14px rgba(0, 0, 0, 0.3)",
 });
+
 globalStyle(`${actions} button:disabled`, {
-  opacity: 0.8,
-  borderColor: "#54514f",
+  opacity: 0.45,
+  color: t.color.muted,
+  cursor: "default",
 });
+
+globalStyle(`${card}[data-blocked=true] ${format}`, { color: t.color.muted });

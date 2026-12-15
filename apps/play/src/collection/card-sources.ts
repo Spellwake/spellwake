@@ -1,3 +1,9 @@
+import {
+  FOIL_FINISH_SPECS,
+  parseCardTreatment,
+  type CardBorderColor,
+} from "../cosmetics/card-foils";
+import { lookupFormatLegality } from "../data/card-metadata-adapter";
 import { matchesScryfallQuery, parseScryfallQuery } from "./scryfall-query";
 
 /**
@@ -45,6 +51,92 @@ export const CARD_TYPES = [
   "Kindred",
 ] as const;
 
+/**
+ * Exact 18 Spellwake WebGL2 card foil treatments (`apps/play/src/cosmetics/card-foils.ts`
+ * & `CardFinish` in `services/application/src/sealed_products.rs`) plus Any finish.
+ */
+export type CardFinishFilter =
+  | "any"
+  | "nonfoil"
+  | "traditional"
+  | "etched"
+  | "galaxy"
+  | "surge"
+  | "fractured"
+  | "halo"
+  | "gilded"
+  | "neon_ink"
+  | "pattern_foil"
+  | "double_rainbow"
+  | "confetti"
+  | "oil_slick"
+  | "textured"
+  | "raised_foil"
+  | "ripple"
+  | "first_place"
+  | "silver_scroll";
+
+export const CARD_FINISH_LABELS: Record<CardFinishFilter, string> = {
+  any: "Any finish",
+  nonfoil: "Nonfoil",
+  traditional: "Traditional Foil",
+  etched: "Etched Foil",
+  galaxy: "Galaxy Foil",
+  surge: "Surge Foil",
+  fractured: "Fractured Foil",
+  halo: "Halo Foil",
+  gilded: "Gilded Foil",
+  neon_ink: "Neon Ink Foil",
+  pattern_foil: "Pattern Foil",
+  double_rainbow: "Double Rainbow (Serialized)",
+  confetti: "Confetti Foil",
+  oil_slick: "Oil Slick Raised Foil",
+  textured: "Textured Foil",
+  raised_foil: "Raised Foil",
+  ripple: "Ripple Foil",
+  first_place: "First-Place Gold Foil",
+  silver_scroll: "Silver Scroll Foil",
+};
+
+export const CARD_FINISHES = Object.keys(
+  CARD_FINISH_LABELS,
+) as CardFinishFilter[];
+
+/** Match a printing's display or raw finish string against a `CardFinishFilter`. */
+export function matchesCardFinish(
+  printingFinish: string,
+  filter: CardFinishFilter,
+): boolean {
+  if (filter === "any") return true;
+  const normalized = printingFinish
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (filter === "nonfoil") {
+    return (
+      normalized === "" ||
+      normalized === "nonfoil" ||
+      normalized === "non_foil" ||
+      (!normalized.includes("foil") && !normalized.includes("etched"))
+    );
+  }
+  if (filter === "traditional") {
+    return (
+      normalized === "foil" ||
+      normalized === "traditional" ||
+      normalized === "traditional_foil" ||
+      normalized.endsWith("_traditional_foil") ||
+      normalized.includes("·_foil") ||
+      normalized.includes("·_traditional_foil")
+    );
+  }
+  return (
+    normalized === filter ||
+    normalized.includes(filter) ||
+    normalized.replace(/_/g, " ").includes(filter.replace(/_/g, " "))
+  );
+}
+
 /** One owned printing of a card: where it is from, its finish and how many copies. */
 export type OwnedPrinting = {
   id: string;
@@ -61,8 +153,20 @@ export type OwnedPrinting = {
   faceUrl: string | null;
   /** The other face of a two-faced printing. */
   backUrl: string | null;
+  /** Optional Scryfall / MTGJSON promoTypes (e.g. "neoninkpink", "manafoil", "serialized"). */
+  promoTypes?: readonly string[] | null;
+  /** Optional serialized stamp plaque (e.g. "042 / 500"). */
+  serialNumber?: string | null;
+  /** Optional frame border color ("black", "white", "silver", "gold", "borderless"). */
+  borderColor?: CardBorderColor | null;
+  /** True for square-corner printings such as Collector's Edition (CED/CEI). */
+  squareCorners?: boolean;
+  /** Optional MTG card layout ("normal", "flip", "split", "aftermath", "planar", "battle", etc.). */
+  layout?: string | null;
   /** True when this printing belongs to Universes Beyond. */
   isUniversesBeyond?: boolean;
+  /** True when this printing is one of the 6 canonical unlimited basic land printings. */
+  isUnlimitedBasic?: boolean;
 };
 
 /** One card of the collection, with every printing owned of it. */
@@ -72,6 +176,8 @@ export type OwnedCard = {
   name: string;
   /** Copies owned across every printing. */
   copies: number;
+  /** True when any printing of this card is a canonical unlimited basic land. */
+  isUnlimitedBasic?: boolean;
   /** Most copies first. */
   printings: readonly OwnedPrinting[];
   /** The type line, or null when unknown. */
@@ -83,6 +189,8 @@ export type OwnedCard = {
   identity: readonly CardColor[] | null;
   /** Legality by lower-case format name, or null when unknown. */
   legality: Readonly<Record<string, string>> | null;
+  /** Parsed mana symbols (e.g. ["1", "W"]) when known. */
+  cost?: readonly string[];
   power?: string | null;
   toughness?: string | null;
   isGameChanger?: boolean;
@@ -97,6 +205,8 @@ export type CardFacets = {
   type: boolean;
   rarity: boolean;
   manaValue: boolean;
+  finish?: boolean;
+  universesBeyond?: boolean;
 };
 
 /** Why a source has no collection to give. Loading shows the neutral loading state. */
@@ -149,6 +259,9 @@ export type CardQuery = {
   rarities: readonly Rarity[];
   manaMin: number | null;
   manaMax: number | null;
+  finish: CardFinishFilter;
+  /** True by default (Universes Beyond shown); flip false to hide UB cards. */
+  includeUniversesBeyond: boolean;
   sort: SortKey;
 };
 export const NEUTRAL_QUERY: CardQuery = {
@@ -162,6 +275,8 @@ export const NEUTRAL_QUERY: CardQuery = {
   rarities: [],
   manaMin: null,
   manaMax: null,
+  finish: "any",
+  includeUniversesBeyond: true,
   sort: "name-asc",
 };
 
@@ -176,14 +291,35 @@ export const printingLabel = (printing: OwnedPrinting): string =>
   [printing.setCode ?? printing.setName, printing.number]
     .filter(Boolean)
     .join(" · ");
-/** A catalogue finish as written for people: "nonfoil" is "Nonfoil", "foil" is "Foil". */
-export const finishLabel = (finish: string): string =>
-  finish.charAt(0).toUpperCase() + finish.slice(1);
+/** A catalogue finish as written for people across all 18 WebGL2 foil treatments. */
+export const finishLabel = (finish: string): string => {
+  const norm = finish.trim().toLowerCase();
+  if (!norm) return "Nonfoil";
+  if (norm === "nonfoil" || norm === "non-foil") return "Nonfoil";
+  if (norm === "foil" || norm === "traditional") return "Traditional Foil";
+  const parsed = parseCardTreatment(norm);
+  if (parsed.finish !== "nonfoil") return FOIL_FINISH_SPECS[parsed.finish].label;
+  return finish.charAt(0).toUpperCase() + finish.slice(1);
+};
 export const copiesLabel = (copies: number): string =>
   `${copies} ${copies === 1 ? "copy" : "copies"}`;
 
 /** How many separate restrictions apply, counted the way the Filters button shows it. */
-export function activeFilterCount(query: CardQuery): number {
+export function activeFilterCount(
+  query: Pick<
+    CardQuery,
+    | "format"
+    | "sets"
+    | "colors"
+    | "colorless"
+    | "types"
+    | "rarities"
+    | "manaMin"
+    | "manaMax"
+    | "finish"
+    | "includeUniversesBeyond"
+  >,
+): number {
   return (
     (query.format ? 1 : 0) +
     query.sets.length +
@@ -191,11 +327,115 @@ export function activeFilterCount(query: CardQuery): number {
     (query.colorless ? 1 : 0) +
     query.types.length +
     query.rarities.length +
-    (query.manaMin !== null || query.manaMax !== null ? 1 : 0)
+    (query.manaMin !== null || query.manaMax !== null ? 1 : 0) +
+    (query.finish !== "any" ? 1 : 0) +
+    (!query.includeUniversesBeyond ? 1 : 0)
   );
 }
 
-const typeMatches = (card: OwnedCard, types: readonly string[]): boolean =>
+/** Shared card-level facet filter target (Collection, Market Listings, Predictions). */
+export type CardFacetTarget = {
+  type: string | null;
+  manaValue: number | null;
+  colors: readonly CardColor[] | null;
+  identity: readonly CardColor[] | null;
+  legality: Readonly<Record<string, string>> | null;
+  rarity?: Rarity | null;
+  finish?: string | null;
+  isUniversesBeyond?: boolean | null;
+};
+
+export type CardFilterChipItem = {
+  key: string;
+  label: string;
+  remove: () => void;
+};
+
+/** Build active filter chips for the shared card filter facets. */
+export function buildCardFilterChips(
+  query: Omit<CardQuery, "sort" | "search">,
+  sets: readonly { key: string; name: string; code: string | null }[],
+  update: (next: Partial<Omit<CardQuery, "sort" | "search">>) => void,
+): CardFilterChipItem[] {
+  return [
+    ...(!query.includeUniversesBeyond
+      ? [
+          {
+            key: "ub",
+            label: "No Universes Beyond",
+            remove: () => update({ includeUniversesBeyond: true }),
+          },
+        ]
+      : []),
+    ...(query.format
+      ? [
+          {
+            key: "format",
+            label: query.format,
+            remove: () => update({ format: null }),
+          },
+        ]
+      : []),
+    ...query.sets.map((key) => ({
+      key: `set-${key}`,
+      label: sets.find((set) => set.key === key)?.code ?? key,
+      remove: () =>
+        update({ sets: query.sets.filter((value) => value !== key) }),
+    })),
+    ...query.colors.map((color: CardColor) => ({
+      key: `color-${color}`,
+      label: COLOR_NAMES[color],
+      remove: () =>
+        update({ colors: query.colors.filter((value) => value !== color) }),
+    })),
+    ...(query.colorless
+      ? [
+          {
+            key: "colorless",
+            label: "Colorless",
+            remove: () => update({ colorless: false }),
+          },
+        ]
+      : []),
+    ...query.types.map((type) => ({
+      key: `type-${type}`,
+      label: type,
+      remove: () =>
+        update({ types: query.types.filter((value) => value !== type) }),
+    })),
+    ...query.rarities.map((rarity: Rarity) => ({
+      key: `rarity-${rarity}`,
+      label: RARITY_NAMES[rarity],
+      remove: () =>
+        update({
+          rarities: query.rarities.filter((value) => value !== rarity),
+        }),
+    })),
+    ...(query.manaMin !== null || query.manaMax !== null
+      ? [
+          {
+            key: "mana",
+            label: `MV ${query.manaMin ?? "0"}–${query.manaMax ?? "any"}`,
+            remove: () => update({ manaMin: null, manaMax: null }),
+          },
+        ]
+      : []),
+    ...(query.finish !== "any"
+      ? [
+          {
+            key: "finish",
+            label: CARD_FINISH_LABELS[query.finish],
+            remove: () => update({ finish: "any" }),
+          },
+        ]
+      : []),
+  ];
+}
+
+const typeMatches = (
+  card: Pick<CardFacetTarget, "type">,
+  types: readonly string[],
+): boolean =>
   types.length === 0 ||
   (card.type !== null &&
     types.some((type) =>
@@ -205,7 +445,10 @@ const typeMatches = (card: OwnedCard, types: readonly string[]): boolean =>
         .includes(type.toLowerCase()),
     ));
 
-function colorMatches(card: OwnedCard, query: CardQuery): boolean {
+function colorMatches(
+  card: Pick<CardFacetTarget, "colors" | "identity">,
+  query: Pick<CardQuery, "colors" | "colorless" | "colorMode">,
+): boolean {
   if (query.colors.length === 0 && !query.colorless) return true;
   const colors = query.colorMode === "color" ? card.colors : card.identity;
   if (colors === null) return false;
@@ -215,7 +458,10 @@ function colorMatches(card: OwnedCard, query: CardQuery): boolean {
   );
 }
 
-function manaMatches(card: OwnedCard, query: CardQuery): boolean {
+function manaMatches(
+  card: Pick<CardFacetTarget, "manaValue">,
+  query: Pick<CardQuery, "manaMin" | "manaMax">,
+): boolean {
   if (query.manaMin === null && query.manaMax === null) return true;
   if (card.manaValue === null) return false;
   return (
@@ -225,10 +471,47 @@ function manaMatches(card: OwnedCard, query: CardQuery): boolean {
 }
 
 /**
+ * Shared single-printing card facet matcher used by Market Listings and Predictions.
+ */
+export function cardMatchesFacets(
+  card: CardFacetTarget,
+  query: Omit<CardQuery, "sort" | "search" | "sets">,
+): boolean {
+  if (!query.includeUniversesBeyond && card.isUniversesBeyond === true) {
+    return false;
+  }
+  if (query.format) {
+    if (lookupFormatLegality(card.legality, query.format) !== "legal") {
+      return false;
+    }
+  }
+  if (
+    !colorMatches(card, query) ||
+    !typeMatches(card, query.types) ||
+    !manaMatches(card, query)
+  ) {
+    return false;
+  }
+  if (
+    query.rarities.length > 0 &&
+    !(card.rarity != null && query.rarities.includes(card.rarity))
+  ) {
+    return false;
+  }
+  if (
+    query.finish !== "any" &&
+    !(card.finish != null && matchesCardFinish(card.finish, query.finish))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
  * The cards that match, each with the owned printing that represents it.
- * Facets combine with AND and the choices within one facet with OR. Set and
- * rarity must hold for the same owned printing, which then represents the
- * card; otherwise the printing with the most copies does.
+ * Facets combine with AND and the choices within one facet with OR. Set,
+ * rarity, finish, and Universes Beyond must hold for the same owned printing,
+ * which then represents the card; otherwise the printing with the most copies does.
  */
 export function matchCards(
   cards: readonly OwnedCard[],
@@ -237,8 +520,9 @@ export function matchCards(
   const scryfallAst = parseScryfallQuery(query.search);
   const matches = cards.flatMap((card): CardMatch[] => {
     if (query.format) {
-      const record = card.legality?.[query.format.toLowerCase()];
-      if (record !== "legal" && record !== "restricted") return [];
+      if (lookupFormatLegality(card.legality, query.format) !== "legal") {
+        return [];
+      }
     }
     if (
       !colorMatches(card, query) ||
@@ -248,11 +532,14 @@ export function matchCards(
       return [];
     const printing = card.printings.find(
       (candidate) =>
+        (query.includeUniversesBeyond ||
+          (candidate.isUniversesBeyond ?? card.isUniversesBeyond) !== true) &&
         matchesScryfallQuery(scryfallAst, card, candidate) &&
         (query.sets.length === 0 || query.sets.includes(setKey(candidate))) &&
         (query.rarities.length === 0 ||
           (candidate.rarity !== null &&
-            query.rarities.includes(candidate.rarity))),
+            query.rarities.includes(candidate.rarity))) &&
+        matchesCardFinish(candidate.finish, query.finish),
     );
     return printing ? [{ card, printing }] : [];
   });
@@ -316,6 +603,8 @@ export function orderPrintings(
 ): OwnedPrinting[] {
   return [...printings].sort(
     (a, b) =>
+      Number(Boolean(b.isUnlimitedBasic)) -
+        Number(Boolean(a.isUnlimitedBasic)) ||
       b.copies - a.copies ||
       printingLabel(a).localeCompare(printingLabel(b)) ||
       a.finish.localeCompare(b.finish),

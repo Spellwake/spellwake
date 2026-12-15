@@ -121,6 +121,7 @@ export type AutomatedEventScheduleEntry = {
   isPhantom: boolean;
   entryCoins: number;
   burnCoins: number;
+  houseBonusCoins: number;
   requiredSealedProductKind: string | null;
 };
 
@@ -232,7 +233,8 @@ export function evaluateAutomatedSetRelease(
         : new Date(nowMs + DAY_MS).toISOString(),
     isPhantom: true,
     entryCoins: 400,
-    burnCoins: 100,
+    burnCoins: 0,
+    houseBonusCoins: 150,
     requiredSealedProductKind: null,
   });
 
@@ -284,7 +286,8 @@ export function evaluateAutomatedSetRelease(
           endsAtIso: prereleaseEndIso,
           isPhantom: false,
           entryCoins: 600,
-          burnCoins: 200,
+          burnCoins: 0,
+          houseBonusCoins: 250,
           requiredSealedProductKind: "prerelease_pack",
         },
         {
@@ -296,7 +299,8 @@ export function evaluateAutomatedSetRelease(
           endsAtIso: prereleaseEndIso,
           isPhantom: false,
           entryCoins: 600,
-          burnCoins: 200,
+          burnCoins: 0,
+          houseBonusCoins: 200,
           requiredSealedProductKind: "play_booster",
         },
         {
@@ -308,7 +312,8 @@ export function evaluateAutomatedSetRelease(
           endsAtIso: prereleaseEndIso,
           isPhantom: false,
           entryCoins: 600,
-          burnCoins: 200,
+          burnCoins: 0,
+          houseBonusCoins: 250,
           requiredSealedProductKind: "prerelease_pack",
         },
       ],

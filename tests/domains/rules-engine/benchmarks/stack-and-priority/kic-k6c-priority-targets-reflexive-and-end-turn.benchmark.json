@@ -1,0 +1,1496 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k6c-priority-targets-reflexive-and-end-turn",
+  "title": "Stack & Priority: Tatyova Active-Player Land Play Before Beast Within, CR 504.1 Draw-Step Turn-Based Draw Before Priority, Divergent Transformations Partial Target Legality, Espers to Magicite Reflexive Trigger Escaping Counterspell, Lotus Field Mana-Pool Emptying Across Steps, and Mishra + Obeka Ending the Turn Expiring Warform Haste Under CR 302.6",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:29Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.4",
+        "summary": "Unspent mana remains in a player's mana pool only until the current step or phase ends, at which point it is lost."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source; destroying the source does not remove or counter the ability."
+      },
+      {
+        "rule": "115.1a",
+        "summary": "An instant or sorcery spell can only target objects matching its stated target restriction; Counterspell ('Counter target spell') cannot target a triggered ability on the stack."
+      },
+      {
+        "rule": "116.2a",
+        "summary": "Playing a land is a special action that does not use the stack and cannot be responded to."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority immediately after a spell or ability (other than a mana ability) resolves."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature's activated ability with the tap symbol in its cost (including mana abilities) cannot be activated unless the creature has haste or its controller has controlled it continuously since the beginning of their most recent turn."
+      },
+      {
+        "rule": "305.1",
+        "summary": "A player who has priority may play a land card from their hand during a main phase of their turn when the stack is empty."
+      },
+      {
+        "rule": "405.5",
+        "summary": "Spells and abilities on the stack resolve in last-in, first-out (LIFO) order."
+      },
+      {
+        "rule": "500.4",
+        "summary": "When a step or phase ends, any unused mana left in a player's mana pool empties."
+      },
+      {
+        "rule": "503.1a",
+        "summary": "The active player receives priority during the upkeep step after any beginning-of-upkeep triggers are put on the stack."
+      },
+      {
+        "rule": "504.1",
+        "summary": "First, the active player draws a card as a turn-based action at the beginning of the draw step; no player receives priority in the draw step before this draw occurs."
+      },
+      {
+        "rule": "504.2",
+        "summary": "Only after the draw step's turn-based draw and any triggered abilities are placed on the stack does the active player receive priority."
+      },
+      {
+        "rule": "514.2",
+        "summary": "Until-end-of-turn continuous effects end simultaneously during the cleanup step."
+      },
+      {
+        "rule": "603.7b",
+        "summary": "A delayed triggered ability triggers only once; if it is exiled from the stack before resolving, it will not trigger again on a later end step."
+      },
+      {
+        "rule": "603.12",
+        "summary": "A resolving spell or ability that uses 'when you do' creates a reflexive triggered ability whose targets are chosen only when that reflexive trigger is put on the stack after the initial instruction resolves."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If a spell or ability has multiple targets and at least one remains legal on resolution, it still resolves and performs as much of its effect as possible on the remaining legal targets while ignoring illegal targets."
+      },
+      {
+        "rule": "703.4c",
+        "summary": "Drawing a card as the draw step begins is a turn-based action that does not use the stack."
+      },
+      {
+        "rule": "707.9b",
+        "summary": "Copy effects that modify card types as part of the copy exception (such as 'except it's an artifact and it loses all other card types') alter the token's copiable values."
+      },
+      {
+        "rule": "722.1a",
+        "summary": "Ending the turn exiles every spell and ability currently on the stack, including delayed sacrifice triggers."
+      },
+      {
+        "rule": "722.1d",
+        "summary": "Ending the turn skips directly to the cleanup step, where 'until end of turn' effects such as temporary haste immediately expire."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (U2AXN57xo_8-01, TgF4A4o8FaU-01, acm67tsxtO8-03, LGd4PxoyylQ-01, aIsf5Muw5Fw-01, XA9x7k9uQoA-01) verified independently against 2026-09-25 CR (correcting TgF4A4o8FaU-01's draw-step priority ambiguity under CR 504.1).",
+    "scope_notes": "Declarative rules benchmark covering active-player priority and land-play timing after Tatyova resolves before Beast Within, CR 504.1 turn-based draw occurring before draw-step priority, CR 608.2b partial target resolution on Divergent Transformations, CR 603.12 reflexive trigger on Espers to Magicite escaping Counterspell, CR 500.4 mana-pool emptying on Lotus Field across steps, and CR 722.1 / 302.6 Mishra's Warform surviving via Obeka while losing temporary haste and remaining unable to tap on the opponent's turn."
+  },
+  "required_capabilities": [
+    "end-turn.obeka-exiles-sacrifice-expires-haste-302-6",
+    "mana.pool-empties-at-step-end-500-4",
+    "phases.draw-step-turn-based-draw-before-priority-504-1",
+    "priority.active-player-land-play-before-removal-117-3b",
+    "stack.partial-target-illegality-still-resolves-608-2b",
+    "triggers.reflexive-trigger-not-counterspell-target-603-12"
+  ],
+  "cards": {
+    "tatyova": {
+      "name": "Tatyova, Benthic Druid",
+      "oracle_id": "0715e860-3b3b-4331-9718-207973e94fee",
+      "mana_cost": "{3}{G}{U}",
+      "type_line": "Legendary Creature — Merfolk Druid",
+      "oracle_text": "Landfall — Whenever a land you control enters, you gain 1 life and draw a card.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "beast_within": {
+      "name": "Beast Within",
+      "oracle_id": "7735eeba-693b-47e2-bd51-414379cf1016",
+      "mana_cost": "{2}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target permanent. Its controller creates a 3/3 green Beast creature token."
+    },
+    "consider": {
+      "name": "Consider",
+      "oracle_id": "4c9bcba6-87b5-4fb3-97ee-6fe5b739337d",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Surveil 1. (Look at the top card of your library. You may put it into your graveyard.)\nDraw a card."
+    },
+    "divergent_transformations": {
+      "name": "Divergent Transformations",
+      "oracle_id": "f08e835a-7827-4fdc-8dcf-ae74507da052",
+      "mana_cost": "{6}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Undaunted (This spell costs {1} less to cast for each opponent.)\nExile two target creatures. For each of those creatures, its controller reveals cards from the top of their library until they reveal a creature card, puts that card onto the battlefield, then shuffles the rest into their library."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "espers_to_magicite": {
+      "name": "Espers to Magicite",
+      "oracle_id": "06f7ec6d-d70e-44d8-bf43-ae667d244ab4",
+      "mana_cost": "{3}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Exile each opponent's graveyard. When you do, choose up to one target creature card exiled this way. Create a token that's a copy of that card, except it's an artifact and it loses all other card types."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "lotus_field": {
+      "name": "Lotus Field",
+      "oracle_id": "134d5b82-7940-4b33-a922-7f9d1f403e50",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "Hexproof\nThis land enters tapped.\nWhen this land enters, sacrifice two lands.\n{T}: Add three mana of any one color."
+    },
+    "spell_pierce": {
+      "name": "Spell Pierce",
+      "oracle_id": "d64b0848-0193-4025-ba62-63ecd8fb9f50",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target noncreature spell unless its controller pays {2}."
+    },
+    "mishra": {
+      "name": "Mishra, Eminent One",
+      "oracle_id": "d3438037-3efd-4ce0-88ec-6d48ab521992",
+      "mana_cost": "{2}{U}{B}{R}",
+      "type_line": "Legendary Creature — Human Artificer",
+      "oracle_text": "At the beginning of combat on your turn, create a token that's a copy of target noncreature artifact you control, except its name is Mishra's Warform and it's a 4/4 Construct artifact creature in addition to its other types. It gains haste until end of turn. Sacrifice it at the beginning of the next end step.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "obeka": {
+      "name": "Obeka, Brute Chronologist",
+      "oracle_id": "21b76a94-d9f3-4c34-ab24-7e89321b04f0",
+      "mana_cost": "{1}{U}{B}{R}",
+      "type_line": "Legendary Creature — Ogre Wizard",
+      "oracle_text": "{T}: The player whose turn it is may end the turn. (Exile all spells and abilities from the stack. The player whose turn it is discards down to their maximum hand size. Damage wears off, and \"this turn\" and \"until end of turn\" effects end.)",
+      "power": "3",
+      "toughness": "4"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "tatyova-active-player-priority-land-play-before-beast-within",
+      "name": "Active player receives priority after Tatyova resolves, plays a land as a special action, and Landfall resolves despite Beast Within (CR 117.3b, 116.2a, 113.7a)",
+      "summary": "Player A casts Tatyova, Benthic Druid during their Precombat Main Phase and it resolves. Under CR 117.3b, Player A (active player) receives priority first and immediately plays a Forest as a special action without using the stack (CR 116.2a, 305.1), putting Tatyova's Landfall trigger on the stack before Player B ever gets priority. When Player B responds with Beast Within destroying Tatyova (creating a 3/3 Beast token), Tatyova's Landfall trigger exists independently on the stack under CR 113.7a and still resolves to gain 1 life and draw 1 card.",
+      "rules": [
+        "113.7a",
+        "116.2a",
+        "117.3b",
+        "305.1",
+        "405.5"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tatyova",
+            "card": "tatyova",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_beast_within",
+            "card": "beast_within",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "tatyova",
+            "description": "Player A casts Tatyova, Benthic Druid paying {3}{G}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Tatyova resolves onto the battlefield; active player A immediately receives priority under CR 117.3b."
+          },
+          "checkpoint": {
+            "id": "tatyova-on-battlefield-active-priority",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tatyova",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "a_forest",
+            "description": "Holding active-player priority, Player A plays Forest as a CR 116.2a special action; Tatyova's Landfall trigger goes on the stack."
+          },
+          "checkpoint": {
+            "id": "landfall-stacked-before-removal",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_forest",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "tatyova"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "tatyova",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_beast_within",
+            "target": "tatyova",
+            "description": "In response to Tatyova's Landfall trigger, Player B casts Beast Within targeting Tatyova."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Beast Within resolves first (LIFO, CR 405.5), destroying Tatyova and creating a 3/3 Beast token for Player A while Landfall remains on the stack."
+          },
+          "checkpoint": {
+            "id": "tatyova-destroyed-trigger-still-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "tatyova",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Beast",
+                "count": 1
+              },
+              {
+                "kind": "stack-contains",
+                "source": "tatyova"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Tatyova's Landfall trigger resolves independently of its source under CR 113.7a, gaining 1 life and drawing a_lib_1."
+          },
+          "checkpoint": {
+            "id": "landfall-resolves-after-removal",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "active-player-land-play-beats-instant-removal",
+          "rules": [
+            "113.7a",
+            "116.2a",
+            "117.3b"
+          ],
+          "description": "Active player priority after a permanent spell resolves enables an unrespondable land play whose Landfall trigger still resolves even if the source is destroyed in response."
+        }
+      ]
+    },
+    {
+      "id": "draw-step-turn-based-draw-before-priority-504-1",
+      "name": "CR 504.1 correction: no player gets priority before the draw-step turn-based draw; acting before the turn draw requires upkeep priority",
+      "summary": "Corrects the source video's suggestion that priority occurs before the turn draw in the draw step. Starting in Player A's Upkeep, Player A has priority under CR 503.1a and casts Consider (leaving a_lib_1 on top and drawing it). When the game then advances into the Draw step, CR 504.1 / 703.4c immediately executes the turn-based draw of a_lib_2 BEFORE either player receives draw-step priority under CR 504.2—so a_lib_2 is already in Player A's hand when Player B casts Shock during the Draw step.",
+      "rules": [
+        "503.1a",
+        "504.1",
+        "504.2",
+        "703.4c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "a_consider",
+            "card": "consider",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_mountain",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_shock",
+            "card": "shock",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_consider",
+            "description": "In Upkeep (CR 503.1a), Player A casts Consider before the Draw step begins."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Consider resolves in Upkeep: Player A keeps a_lib_1 on top and draws a_lib_1 (1 card drawn so far)."
+          },
+          "checkpoint": {
+            "id": "upkeep-consider-resolved-before-draw-step",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "DRAW",
+            "description": "Advance from Upkeep to Draw step; CR 504.1 immediately performs the turn-based draw of a_lib_2 before any player gets draw-step priority."
+          },
+          "checkpoint": {
+            "id": "turn-based-draw-already-completed-before-priority",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_mountain",
+            "ability": "add-red",
+            "description": "In the Draw step after receiving priority (CR 504.2), Player B taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_shock",
+            "target": "A",
+            "description": "Player B casts Shock targeting Player A—strictly after a_lib_2 was already drawn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock resolves dealing 2 damage to Player A during Draw step."
+          },
+          "checkpoint": {
+            "id": "draw-step-priority-follows-turn-draw",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "draw-step-turn-based-draw-precedes-priority",
+          "rules": [
+            "504.1",
+            "504.2",
+            "703.4c"
+          ],
+          "description": "Under CR 504.1 and 703.4c, the draw-step turn-based draw occurs before any player receives priority in the draw step; spells meant to precede the draw must be cast in upkeep."
+        }
+      ]
+    },
+    {
+      "id": "divergent-transformations-partial-target-illegality-608-2b",
+      "name": "Removing one of Divergent Transformations' two targets still exiles and transforms the remaining legal target (CR 608.2b)",
+      "summary": "Player A casts Divergent Transformations targeting two creatures (a_bear_1 and a_bear_2). In response, Player B destroys a_bear_1 with Murder. Under CR 608.2b, because at least one target (a_bear_2) remains legal on resolution, Divergent Transformations does not fizzle: it ignores the missing a_bear_1, exiles a_bear_2, and puts the sole creature card in Player A's library (a_hill_giant) onto the battlefield.",
+      "rules": [
+        "405.5",
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_bear_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bear_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_divergent",
+            "card": "divergent_transformations",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_hill_giant",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_divergent",
+            "targets": [
+              "a_bear_1",
+              "a_bear_2"
+            ],
+            "description": "Player A casts Divergent Transformations (Undaunted reduces {6}{R} by {1} for 1 opponent to {5}{R}) targeting a_bear_1 and a_bear_2."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_murder",
+            "target": "a_bear_1",
+            "description": "In response, Player B casts Murder targeting a_bear_1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder resolves first, destroying a_bear_1 into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "first-target-destroyed-second-still-legal",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bear_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bear_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_divergent"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Divergent Transformations resolves with one legal target under CR 608.2b: a_bear_1 is unaffected in graveyard, a_bear_2 is exiled, and a_hill_giant enters the battlefield from Player A's library."
+          },
+          "checkpoint": {
+            "id": "remaining-target-transformed-only",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bear_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bear_2",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_hill_giant",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "partial-target-removal-resolves-remaining-target",
+          "rules": [
+            "608.2b"
+          ],
+          "description": "Destroying one of Divergent Transformations' two targets does not counter or fizzle the spell; the remaining legal target is still exiled and replaced from its controller's library."
+        }
+      ]
+    },
+    {
+      "id": "espers-to-magicite-reflexive-trigger-escapes-counterspell-603-12",
+      "name": "Espers to Magicite chooses its exiled creature target via a CR 603.12 reflexive trigger after resolution, making Counterspell illegal",
+      "summary": "Player A casts Espers to Magicite, which has no targets on the stack. After it resolves and exiles Player B's graveyard (b_bears and b_hill_giant), its CR 603.12 reflexive triggered ability ('When you do, choose up to one target creature card exiled this way...') is placed on the stack targeting b_hill_giant. Player B's attempt to cast Counterspell targeting that reflexive trigger is rejected under CR 115.1a because Counterspell can only target a spell. The reflexive trigger resolves, creating a noncreature Artifact token copy of Hill Giant under CR 707.9b.",
+      "rules": [
+        "115.1a",
+        "603.12",
+        "707.9b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_espers",
+            "card": "espers_to_magicite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "b_hill_giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_espers",
+            "description": "Player A casts Espers to Magicite paying {3}{B}; no target is chosen on cast because the creature target belongs to the CR 603.12 reflexive trigger."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "b_hill_giant",
+            "description": "Espers to Magicite resolves, exiling Player B's graveyard and putting its CR 603.12 reflexive triggered ability on the stack targeting b_hill_giant in exile."
+          },
+          "checkpoint": {
+            "id": "graveyard-exiled-and-reflexive-trigger-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_espers",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_hill_giant",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_espers"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "a_espers",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "b_counterspell",
+            "target": "a_espers",
+            "description": "Player B attempts to cast Counterspell targeting the Espers to Magicite reflexive triggered ability on the stack; rejected under CR 115.1a because Counterspell only targets spells."
+          },
+          "checkpoint": {
+            "id": "counterspell-rejected-against-reflexive-trigger",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_counterspell",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The reflexive triggered ability resolves, creating a noncreature Artifact token copy of Hill Giant under CR 707.9b."
+          },
+          "checkpoint": {
+            "id": "noncreature-artifact-token-copy-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Hill Giant",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reflexive-trigger-escapes-counterspell-after-spell-resolution",
+          "rules": [
+            "115.1a",
+            "603.12",
+            "707.9b"
+          ],
+          "description": "Because Espers to Magicite chooses its exiled target in a CR 603.12 reflexive trigger after resolving, Counterspell is too late once the target is revealed."
+        }
+      ]
+    },
+    {
+      "id": "lotus-field-mana-empties-at-step-end-cannot-span-turns-500-4",
+      "name": "Excess mana floated from a single Lotus Field activation empties at step/phase end under CR 500.4 and cannot fund spells in later steps or turns",
+      "summary": "Player A taps Lotus Field for {U}{U}{U} during Player B's Precombat Main Phase and spends {U}{U} on Counterspell, leaving {U} floating in Player A's mana pool. When the game advances to the End Step, CR 500.4 / 106.4 empties the unspent {U} from Player A's mana pool, so Player A cannot cast Spell Pierce ({U}) in the End Step or a later turn from that same single Lotus Field activation.",
+      "rules": [
+        "106.4",
+        "500.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_lotus_field",
+            "card": "lotus_field",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_counterspell",
+            "card": "counterspell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_spell_pierce",
+            "card": "spell_pierce",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_consider",
+            "card": "consider",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_bears",
+            "description": "Player B casts Grizzly Bears during Precombat Main Phase."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_lotus_field",
+            "ability": "add-blue-three",
+            "description": "Player A taps Lotus Field to add {U}{U}{U}."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_counterspell",
+            "target": "b_bears",
+            "description": "Player A spends {U}{U} to cast Counterspell targeting Grizzly Bears, leaving {U} floating."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters Grizzly Bears; Player A still has {U} floating during Precombat Main Phase."
+          },
+          "checkpoint": {
+            "id": "one-blue-floating-before-phase-end",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to End Step; CR 500.4 empties Player A's unspent {U} mana."
+          },
+          "checkpoint": {
+            "id": "unspent-mana-emptied-at-phase-change",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island",
+            "ability": "add-blue",
+            "description": "In the End Step, Player B taps Island for {U}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_consider",
+            "description": "Player B casts Consider during the End Step."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "a_spell_pierce",
+            "target": "b_consider",
+            "description": "Player A attempts to cast Spell Pierce ({U}) targeting Consider; rejected because Lotus Field is already tapped and the leftover {U} from Precombat Main emptied under CR 500.4."
+          },
+          "checkpoint": {
+            "id": "spell-pierce-rejected-without-floating-mana",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_spell_pierce",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_lotus_field",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lotus-field-excess-mana-cannot-span-steps",
+          "rules": [
+            "106.4",
+            "500.4"
+          ],
+          "description": "Unspent mana produced by Lotus Field empties when the step or phase ends under CR 500.4 and cannot be carried across steps or turns to pay for a second counterspell."
+        }
+      ]
+    },
+    {
+      "id": "mishra-warform-obeka-end-turn-loses-haste-and-summoning-sick-722-1",
+      "name": "Obeka ending the turn saves Mishra's Warform from its delayed sacrifice trigger, but temporary haste expires and CR 302.6 bars tapping it during the opponent's turn",
+      "summary": "At beginning of combat on Turn 5, Mishra, Eminent One creates Mishra's Warform (a 4/4 Construct artifact creature copy of Sol Ring) with haste until end of turn and a delayed sacrifice trigger at the next end step (CR 603.7b). At Turn 5 End Step with that sacrifice trigger on the stack, Player A activates Obeka, Brute Chronologist to end the turn (CR 722.1a/d): the delayed sacrifice trigger is exiled permanently so Warform survives, AND Warform's temporary haste expires. On Player B's Turn 6 Upkeep, Warform is still summoning sick under CR 302.6, so Player A's attempt to activate Warform's {T}: Add {C}{C} mana ability is rejected; only on Player A's Turn 7 can Warform legally tap for {C}{C}.",
+      "rules": [
+        "302.6",
+        "514.2",
+        "603.7b",
+        "722.1a",
+        "722.1d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_mishra",
+            "card": "mishra",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_obeka",
+            "card": "obeka",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGIN_COMBAT",
+            "description": "Advance to Beginning of Combat on Turn 5; Mishra, Eminent One triggers targeting Sol Ring."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "a_sol_ring",
+            "description": "Mishra creates Mishra's Warform (4/4 Construct Artifact Creature copy of Sol Ring) with haste until end of turn and a delayed end-step sacrifice trigger."
+          },
+          "checkpoint": {
+            "id": "warform-created-with-temporary-haste",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Mishra's Warform",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Mishra's Warform",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Turn 5 End Step; Mishra's delayed sacrifice trigger goes on the stack."
+          },
+          "checkpoint": {
+            "id": "delayed-sacrifice-on-stack",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "a_mishra"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_obeka",
+            "ability": "end-the-turn",
+            "description": "In response to the delayed sacrifice trigger, Player A activates Obeka, Brute Chronologist to end the turn."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Obeka ends Turn 5 under CR 722.1a/d: the delayed sacrifice trigger is exiled permanently, Warform survives, and Warform's temporary haste expires in cleanup."
+          },
+          "checkpoint": {
+            "id": "warform-survives-end-turn-without-haste",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Mishra's Warform",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player B's Turn 6 Upkeep; Warform is still summoning sick without haste."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "Mishra's Warform",
+            "ability": "add-colorless-two",
+            "description": "During Player B's Turn 6 Upkeep, Player A attempts to activate Warform's {T}: Add {C}{C} ability; rejected under CR 302.6 because temporary haste expired and Player A has not yet started a turn controlling Warform."
+          },
+          "checkpoint": {
+            "id": "warform-tap-blocked-on-opponents-turn",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 7 Precombat Main Phase; summoning sickness has now worn off (CR 302.6)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "Mishra's Warform",
+            "ability": "add-colorless-two",
+            "description": "Player A legally taps Mishra's Warform on Turn 7 to add {C}{C}."
+          },
+          "checkpoint": {
+            "id": "warform-taps-legally-on-owners-next-turn",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "obeka-saves-warform-but-expires-haste-under-302-6",
+          "rules": [
+            "302.6",
+            "514.2",
+            "603.7b",
+            "722.1a",
+            "722.1d"
+          ],
+          "description": "Ending the turn with Obeka exiles Mishra's one-shot delayed sacrifice trigger so Warform survives, while simultaneously ending temporary haste so CR 302.6 prevents tapping Warform until Player A's next turn."
+        }
+      ]
+    }
+  ]
+}

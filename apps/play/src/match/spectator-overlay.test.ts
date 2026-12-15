@@ -11,29 +11,24 @@ describe("spectator-overlay", () => {
   const standardPolicy: SpectatorWindowPolicy = {
     allowSpectators: true,
     delaySeconds: 240,
-    organizerZeroDelay: false,
     revealHandsAfterDelay: false,
     broadcastOverlayEnabled: true,
-    isOrganizer: false,
   };
 
-  it("enforces 180..300s anti-snipe delay for spectators and 0s only for authorized organizers", () => {
+  it("enforces the ranked delay floor and accepts a live casual window", () => {
     expect(resolveEffectiveSpectatorDelaySeconds(standardPolicy)).toBe(240);
-    // Non-organizers cannot bypass the 180s floor even if delaySeconds is 0.
+    // Ranked viewers cannot bypass the 180s floor even if delaySeconds is 0.
     expect(
       resolveEffectiveSpectatorDelaySeconds({
         ...standardPolicy,
         delaySeconds: 0,
-        organizerZeroDelay: true,
-        isOrganizer: false,
       }),
     ).toBe(180);
     expect(
       resolveEffectiveSpectatorDelaySeconds({
         ...standardPolicy,
         delaySeconds: 0,
-        organizerZeroDelay: true,
-        isOrganizer: true,
+        revealHandsAfterDelay: true,
       }),
     ).toBe(0);
 
@@ -124,15 +119,12 @@ describe("spectator-overlay", () => {
     expect(hiddenHands.showHands).toBe(false);
     expect(hiddenHands.seats[0]?.revealedHandNames).toEqual([]);
 
-    // Organizer mode with revealHandsAfterDelay + caster toggle honors reveal & hide cleanly.
-    const orgPolicy: SpectatorWindowPolicy = {
+    const casualPolicy: SpectatorWindowPolicy = {
       ...standardPolicy,
       delaySeconds: 0,
-      organizerZeroDelay: true,
       revealHandsAfterDelay: true,
-      isOrganizer: true,
     };
-    expect(formatSpectatorDelayBadge(orgPolicy)).toBe("ORGANIZER LIVE");
+    expect(formatSpectatorDelayBadge(casualPolicy)).toBe("LIVE");
     const revealed = buildBroadcastOverlayModel({
       eventTitle: "Weekly Modern Swiss",
       roundLabel: "Round 3",
@@ -140,7 +132,7 @@ describe("spectator-overlay", () => {
       turnNumber: 4,
       phaseLabel: "Main 1",
       stackCount: 0,
-      policy: orgPolicy,
+      policy: casualPolicy,
       seats: [sampleSeat],
     });
     expect(revealed.showHands).toBe(true);
@@ -148,19 +140,5 @@ describe("spectator-overlay", () => {
       "Counterspell",
       "Island",
     ]);
-
-    const casterHidden = buildBroadcastOverlayModel({
-      eventTitle: "Weekly Modern Swiss",
-      roundLabel: "Round 3",
-      formatLabel: "Modern",
-      turnNumber: 4,
-      phaseLabel: "Main 1",
-      stackCount: 0,
-      policy: orgPolicy,
-      seats: [sampleSeat],
-      casterShowHandsToggle: false,
-    });
-    expect(casterHidden.showHands).toBe(false);
-    expect(casterHidden.seats[0]?.revealedHandNames).toEqual([]);
   });
 });

@@ -80,6 +80,7 @@ mod tests {
                             one_shot: true,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     )),
                     crate::program::Instruction::ApplyContinuous(Box::new(
@@ -93,6 +94,7 @@ mod tests {
                             one_shot: true,
                             as_emblem: None,
                             emblem_label: None,
+                            record_chosen_player: None,
                         },
                     )),
                 ],

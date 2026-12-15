@@ -1,6 +1,12 @@
 //! Concrete RPC lifecycle adapter for AI runner bindings, grants, readiness,
 //! stop acknowledgments, and opening-choice responses.
-use super::quota::AiTier;
+use super::{
+    limited_driver::{
+        AiBetweenGameWorkItem, AiDeckbuildWorkItem, AiDraftWorkItem, ValidatedLimitedDeck,
+        ValidatedSideboardPlan,
+    },
+    quota::AiTier,
+};
 use crate::{
     ApiResponse,
     amount::Amount,
@@ -465,6 +471,108 @@ impl AiLifecycleClient {
         self.backend.rpc(
             "restore_ai_usage_reservation",
             &json!({ "p_match": match_id }),
+        )
+    }
+
+    /// Discover AI seats awaiting a Booster/Cube Draft pick.
+    pub(crate) fn read_draft_work(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<AiDraftWorkItem>, BackendError> {
+        let resp: ApiResponse<WorkPage<AiDraftWorkItem>> = self
+            .backend
+            .rpc("read_native_ai_draft_work", &json!({ "p_limit": limit }))?;
+        match resp {
+            ApiResponse::Success { data } => Ok(data.items),
+            ApiResponse::Fail { .. } | ApiResponse::Error { .. } => Ok(Vec::new()),
+        }
+    }
+
+    /// Submit one validated AI draft pick (with optional burn card) via `app.submit_native_ai_draft_pick`.
+    pub(crate) fn submit_draft_pick(
+        &self,
+        event_id: Uuid,
+        participant_id: Uuid,
+        item_ids: &[Uuid],
+        burn_item_id: Option<Uuid>,
+    ) -> Result<Value, BackendError> {
+        self.backend.rpc(
+            "submit_native_ai_draft_pick",
+            &json!({
+                "p_event_id": event_id,
+                "p_participant_id": participant_id,
+                "p_item_ids": item_ids,
+                "p_burn_item_id": burn_item_id,
+            }),
+        )
+    }
+
+    /// Discover AI seats awaiting Sealed/Limited deck construction.
+    pub(crate) fn read_deckbuild_work(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<AiDeckbuildWorkItem>, BackendError> {
+        let resp: ApiResponse<WorkPage<AiDeckbuildWorkItem>> = self.backend.rpc(
+            "read_native_ai_deckbuild_work",
+            &json!({ "p_limit": limit }),
+        )?;
+        match resp {
+            ApiResponse::Success { data } => Ok(data.items),
+            ApiResponse::Fail { .. } | ApiResponse::Error { .. } => Ok(Vec::new()),
+        }
+    }
+
+    /// Submit one validated AI Limited/Sealed deck via `app.submit_native_ai_limited_deck`.
+    pub(crate) fn submit_limited_deck(
+        &self,
+        event_id: Uuid,
+        participant_id: Uuid,
+        deck: &ValidatedLimitedDeck,
+    ) -> Result<Value, BackendError> {
+        self.backend.rpc(
+            "submit_native_ai_limited_deck",
+            &json!({
+                "p_event_id": event_id,
+                "p_participant_id": participant_id,
+                "p_mainboard": deck.mainboard,
+                "p_sideboard": deck.sideboard,
+                "p_basics": deck.basics,
+            }),
+        )
+    }
+
+    /// Discover AI seats awaiting Bo3 between-game sideboarding decisions.
+    pub(crate) fn read_between_game_work(
+        &self,
+        limit: usize,
+    ) -> Result<Vec<AiBetweenGameWorkItem>, BackendError> {
+        let resp: ApiResponse<WorkPage<AiBetweenGameWorkItem>> = self.backend.rpc(
+            "read_native_ai_between_game_work",
+            &json!({ "p_limit": limit }),
+        )?;
+        match resp {
+            ApiResponse::Success { data } => Ok(data.items),
+            ApiResponse::Fail { .. } | ApiResponse::Error { .. } => Ok(Vec::new()),
+        }
+    }
+
+    /// Submit one validated AI Bo3 sideboarding decision via `app.submit_native_ai_between_game_reply`.
+    pub(crate) fn submit_between_game_reply(
+        &self,
+        work: &AiBetweenGameWorkItem,
+        plan: &ValidatedSideboardPlan,
+    ) -> Result<Value, BackendError> {
+        self.backend.rpc(
+            "submit_native_ai_between_game_reply",
+            &json!({
+                "p_decision_id": work.decision_id,
+                "p_expected": work.expected_revision,
+                "p_keep_deck": plan.keep_deck,
+                "p_mainboard": plan.mainboard,
+                "p_sideboard": plan.sideboard,
+                "p_basics": plan.basics,
+                "p_request": Uuid::new_v4(),
+            }),
         )
     }
 }

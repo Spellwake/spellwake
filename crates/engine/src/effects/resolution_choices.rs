@@ -11,7 +11,9 @@ pub(super) enum CounterPlacement {
     Ordinary,
     Renown,
     Evolve,
+    Training,
     Mentor(ObjectId),
+    Modular,
 }
 #[cfg(test)]
 mod tests;
@@ -172,6 +174,7 @@ pub(super) struct ResolutionPaymentWork {
     x_factor: RulesInteger,
     record_last_action: bool,
     restricted_colors: Option<[ManaType; 2]>,
+    snow_required: RulesInteger,
     pub(super) cursor: ResolutionCursor,
     pub(super) payer: SeatId,
     cost: ManaCost,
@@ -199,9 +202,13 @@ impl ResolutionPaymentWork {
 pub(super) enum ManaParent {
     CombatPayment(Box<crate::combat::CombatCursor>),
     Casting(StackEntryId),
-    Recovery(CastRecoveryFrame, StackEntryId),
+    Recovery(CastRecoveryFrame, Option<StackEntryId>),
+    /// CR 602.2b / 601.2g: Mana ability activated inline during activated ability activation,
+    /// before costs are paid and without transitioning priority to `ChecksRequired`.
+    AbilityActivation,
     Priority,
     Payment(ResolutionPaymentWork),
+    LibraryTop(Box<LibraryTopWork>),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ManaColorWork {
@@ -282,7 +289,9 @@ impl EffectWindow {
             PendingWork::LibraryTop(_) => PendingWorkKind::LibraryTop,
             PendingWork::LookTop(_) => PendingWorkKind::LookTop,
             PendingWork::ResolutionSelection(_) => PendingWorkKind::ResolutionSelection,
-            PendingWork::Resolution(_) => PendingWorkKind::Resolution,
+            PendingWork::Resolution(_)
+            | PendingWork::AsEntersBody(_)
+            | PendingWork::ResolutionExit(_) => PendingWorkKind::Resolution,
             PendingWork::OptionalEffect(_) => PendingWorkKind::OptionalEffect,
             PendingWork::ResolutionPayment(_) => PendingWorkKind::ResolutionPayment,
             PendingWork::ManaColor(_) => PendingWorkKind::ManaColor,
@@ -295,14 +304,34 @@ impl EffectWindow {
     /// Current actual effect-time choice, derived at the latest executor revision.
     /// A color child exposes its own decision until its mana ability completes.
     pub fn pending_resolution_decision(&self) -> Option<EffectDecision> {
+        if let Some(frame) = self.pending_turn_replacement_decision() {
+            return Some(frame);
+        }
         if let Some(frame) = self.pending_life_replacement_decision() {
             return Some(frame);
         }
+        if let Some(frame) = self.pending_token_replacement_decision() {
+            return Some(frame);
+        }
+        if let Some(frame) = self.pending_entering_attacker_decision() {
+            return Some(frame);
+        }
         match self.pending_work.as_ref() {
-            Some(PendingWork::Combat(cursor)) if cursor.attack_payment.is_some() => {
+            Some(PendingWork::Combat(cursor))
+                if cursor.attack_payment.is_some()
+                    || matches!(cursor.frame, CombatDecision::Attackers(_)) =>
+            {
                 match &cursor.frame {
                     CombatDecision::Attackers(frame) => Some(EffectDecision::Combat(
                         CombatDecision::Attackers(frame.at_revision(self.revision)),
+                    )),
+                    _ => None,
+                }
+            }
+            Some(PendingWork::Combat(cursor)) if cursor.block_payment.is_some() => {
+                match &cursor.frame {
+                    CombatDecision::Blockers(frame) => Some(EffectDecision::Combat(
+                        CombatDecision::Blockers(frame.at_revision(self.revision)),
                     )),
                     _ => None,
                 }
@@ -347,6 +376,16 @@ impl EffectWindow {
                     token_offer: work.cursor.tempting_token_offer.clone(),
                 }))
             }
+            Some(PendingWork::AsEntersBody(work)) => {
+                work.pending_prompt.clone().map(|mut frame| {
+                    frame.revision = self.revision;
+                    EffectDecision::PromptChoice(frame)
+                })
+            }
+            Some(PendingWork::ResolutionExit(work)) => work
+                .batch
+                .frame(self.revision)
+                .map(EffectDecision::ZoneReplacement),
             Some(PendingWork::ResolutionPayment(work)) => {
                 Some(EffectDecision::ResolutionPayment(work.frame(self.revision)))
             }
@@ -360,9 +399,14 @@ impl EffectWindow {
                 | PendingWork::LandPlay(_)
                 | PendingWork::Checks(_)
                 | PendingWork::Combat(_)
-                | PendingWork::Damage(_)
                 | PendingWork::ManaColor(_),
             ) => None,
+            Some(PendingWork::Damage(work)) => work.pending_optional_redirect.as_ref().map(|p| {
+                EffectDecision::OptionalEffect(OptionalEffectFrame::event_replacement(
+                    self.revision,
+                    p.chooser,
+                ))
+            }),
         }
     }
 
@@ -380,9 +424,11 @@ impl EffectWindow {
             Some(PendingWork::ManaColor(work)) => match &work.parent {
                 ManaParent::Payment(parent) => (parent, true),
                 ManaParent::Priority
+                | ManaParent::AbilityActivation
                 | ManaParent::CombatPayment(_)
                 | ManaParent::Casting(_)
-                | ManaParent::Recovery(_, _) => return None,
+                | ManaParent::Recovery(_, _)
+                | ManaParent::LibraryTop(_) => return None,
             },
             None
             | Some(
@@ -403,6 +449,8 @@ impl EffectWindow {
                 | PendingWork::Checks(_)
                 | PendingWork::Combat(_)
                 | PendingWork::Damage(_)
+                | PendingWork::AsEntersBody(_)
+                | PendingWork::ResolutionExit(_)
                 | PendingWork::Resolution(_),
             ) => return None,
         };
@@ -578,6 +626,13 @@ impl EffectWindow {
         role: ResolvingPlayer,
         selection_cursor: Option<&ResolutionCursor>,
     ) -> Result<SeatId, EffectError> {
+        if role == ResolvingPlayer::LoopPlayer
+            && let Some(seat) = selection_cursor
+                .or_else(|| self.resolution_cursor())
+                .and_then(|cursor| cursor.results.loop_player)
+        {
+            return Ok(seat);
+        }
         let index = selection_cursor
             .map(|cursor| cursor.instruction)
             .or_else(|| self.instruction_index());
@@ -711,24 +766,38 @@ impl EffectWindow {
                 }
             }
             ResolvingPlayer::ActivePlayer => self.window.active_player(),
-            ResolvingPlayer::EnchantedPlayer => {
+            ResolvingPlayer::ChallengeDeck => self
+                .characteristics
+                .challenge_deck_seat
+                .ok_or(EffectError::InvalidResolvingPlayer)?,
+            ResolvingPlayer::PersonOutsideTheGame => self
+                .characteristics
+                .tabletop_external_chooser_seat
+                .unwrap_or_else(|| entry.controller()),
+            ResolvingPlayer::GiftRecipient => entry
+                .cast_summary()
+                .gift_recipient
+                .or_else(|| {
+                    let src = match entry.kind() {
+                        StackKind::CardSpell(id) => Some(*id),
+                        StackKind::TriggeredAbility { source }
+                        | StackKind::ActivatedAbility { source } => Some(source.id()),
+                        StackKind::SpellCopy { .. } => self.window.spell_object(entry),
+                        _ => None,
+                    }?;
+                    self.characteristics
+                        .cast_summaries
+                        .get(&src)
+                        .and_then(|s| s.gift_recipient)
+                })
+                .ok_or(EffectError::InvalidResolvingPlayer)?,
+            ResolvingPlayer::EnchantedPlayer | ResolvingPlayer::AttachedHostController => {
                 let src = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
                     | StackKind::TriggeredAbility { source, .. } => source.id(),
                     _ => return Err(EffectError::InvalidResolvingPlayer),
                 };
-                match self.attached_to(src) {
-                    Some(TargetRef::Player(seat)) => seat,
-                    _ => return Err(EffectError::InvalidResolvingPlayer),
-                }
-            }
-            ResolvingPlayer::AttachedHostController => {
-                let src = match entry.kind() {
-                    StackKind::ActivatedAbility { source, .. }
-                    | StackKind::TriggeredAbility { source, .. } => source.id(),
-                    _ => return Err(EffectError::InvalidResolvingPlayer),
-                };
-                match self.attached_to(src) {
+                match self.attachment_host_for_ability(src) {
                     Some(TargetRef::Player(seat)) => seat,
                     Some(TargetRef::Object(host)) => self
                         .evaluated_characteristics()?
@@ -787,7 +856,7 @@ impl EffectWindow {
                     }
                     crate::occurrence::TriggerRelated::Discard { player, .. } => Some(*player),
                     crate::occurrence::TriggerRelated::SpellCast(cast) => Some(cast.controller()),
-                    crate::occurrence::TriggerRelated::CardDrawn { player }
+                    crate::occurrence::TriggerRelated::CardDrawn { player, .. }
                     | crate::occurrence::TriggerRelated::PlayerLost(player) => Some(*player),
                     _ => None,
                 };
@@ -864,32 +933,42 @@ impl EffectWindow {
                     .ok_or(EffectError::InvalidResolvingPlayer)?
             }
             ResolvingPlayer::DefendingPlayer => {
-                let combat = self
-                    .combat
-                    .as_ref()
-                    .ok_or(EffectError::InvalidResolvingPlayer)?;
                 let src_opt = match entry.kind() {
                     StackKind::ActivatedAbility { source, .. }
                     | StackKind::TriggeredAbility { source, .. } => Some(source.id()),
                     _ => None,
                 };
-                src_opt
-                    .and_then(|src| combat.attacker(src).map(|a| a.defender()))
-                    .or_else(|| combat.attackers().next().map(|a| a.defender()))
-                    .ok_or(EffectError::InvalidResolvingPlayer)?
+                if let Some(combat) = self.combat.as_ref()
+                    && let Some(defender) = src_opt
+                        .and_then(|src| combat.attacker(src).map(|a| a.defender()))
+                        .or_else(|| combat.attackers().next().map(|a| a.defender()))
+                {
+                    defender
+                } else {
+                    self.resolving_player_identity_at(
+                        ResolvingPlayer::UniqueRelatedPlayer,
+                        selection_cursor,
+                    )?
+                }
             }
             ResolvingPlayer::ChosenPlayer => selection_cursor
                 .or_else(|| self.resolution_cursor())
                 .and_then(|cursor| cursor.chosen_opponent)
+                .or_else(|| {
+                    let src = match entry.kind() {
+                        StackKind::ActivatedAbility { source, .. }
+                        | StackKind::TriggeredAbility { source, .. } => source.id(),
+                        _ => return None,
+                    };
+                    self.characteristics.entry_player_choices.get(&src).copied()
+                })
                 .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::LoopPlayer => selection_cursor
                 .or_else(|| self.resolution_cursor())
                 .and_then(|cursor| cursor.results.loop_player)
                 .ok_or(EffectError::InvalidResolvingPlayer)?,
             ResolvingPlayer::RandomOpponent => {
-                let opponents = self
-                    .combat_rules
-                    .opponents(self.window.participants(), entry.controller())?;
+                let opponents = self.opponents_of(entry.controller())?;
                 if opponents.is_empty() {
                     return Err(EffectError::InvalidResolvingPlayer);
                 }
@@ -930,6 +1009,53 @@ impl EffectWindow {
                     .map(|t| t.source.object.owner())
                     .unwrap_or_else(|| entry.controller()),
             },
+            ResolvingPlayer::SourceController => match entry.kind() {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.evaluated_characteristics()?
+                        .get(source.id())
+                        .and_then(|v| v.controller)
+                        .unwrap_or_else(|| entry.controller())
+                }
+                _ => entry.controller(),
+            },
+            ResolvingPlayer::BoundObjectOwner(binding) => {
+                let env = selection_cursor
+                    .or_else(|| self.resolution_cursor())
+                    .map(|cursor| &cursor.env)
+                    .ok_or(EffectError::InvalidResolvingPlayer)?;
+                match env.get(binding) {
+                    Some(crate::toolbox::ExecValue::Objects(ids)) => ids
+                        .first()
+                        .and_then(|id| self.window.cards().get(*id).map(GameObject::owner))
+                        .ok_or(EffectError::InvalidResolvingPlayer)?,
+                    Some(crate::toolbox::ExecValue::ObjectSnapshots(snaps)) => snaps
+                        .first()
+                        .map(|s| s.owner)
+                        .ok_or(EffectError::InvalidResolvingPlayer)?,
+                    _ => return Err(EffectError::InvalidResolvingPlayer),
+                }
+            }
+            ResolvingPlayer::BoundObjectController(binding) => {
+                let env = selection_cursor
+                    .or_else(|| self.resolution_cursor())
+                    .map(|cursor| &cursor.env)
+                    .ok_or(EffectError::InvalidResolvingPlayer)?;
+                match env.get(binding) {
+                    Some(crate::toolbox::ExecValue::Objects(ids)) => {
+                        let id = *ids.first().ok_or(EffectError::InvalidResolvingPlayer)?;
+                        let eval = self.evaluated_characteristics()?;
+                        eval.get(id)
+                            .and_then(|c| c.controller)
+                            .or_else(|| self.window.cards().get(id).map(GameObject::owner))
+                            .ok_or(EffectError::InvalidResolvingPlayer)?
+                    }
+                    Some(crate::toolbox::ExecValue::ObjectSnapshots(snaps)) => snaps
+                        .first()
+                        .map(|s| s.controller)
+                        .ok_or(EffectError::InvalidResolvingPlayer)?,
+                    _ => return Err(EffectError::InvalidResolvingPlayer),
+                }
+            }
         };
         if !self.window.original_participants().contains(&player) {
             return Err(EffectError::InvalidResolvingPlayer);
@@ -949,14 +1075,31 @@ impl EffectWindow {
         &self,
         cursor: &ResolutionCursor,
     ) -> Result<&Instruction, EffectError> {
-        let following = cursor
+        let body = self
+            .payloads
+            .get(&cursor.entry)
+            .and_then(StackPayload::instructions)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let start = cursor
             .instruction
             .checked_add(1)
             .ok_or(EffectError::InconsistentProgram)?;
-        self.payloads
-            .get(&cursor.entry)
-            .and_then(StackPayload::instructions)
-            .and_then(|body| body.get(following))
+        let count = match body.get(cursor.instruction) {
+            Some(Instruction::OptionalSequence { instructions, .. }) => *instructions,
+            _ => 1,
+        };
+        let end = start
+            .checked_add(count)
+            .ok_or(EffectError::InconsistentProgram)?;
+        let window = body
+            .get(start..end)
+            .ok_or(EffectError::InconsistentProgram)?;
+        // Skip leading setup BindEnv instructions (e.g. ok = false before Cost::Or / Forage)
+        // so availability checks inspect the actual optional action.
+        window
+            .iter()
+            .find(|op| !matches!(op, Instruction::BindEnv { .. }))
+            .or_else(|| window.first())
             .ok_or(EffectError::InconsistentProgram)
     }
 
@@ -1107,6 +1250,38 @@ impl EffectWindow {
         Ok(())
     }
 
+    fn optional_query_has_required_count(
+        &self,
+        controller: SeatId,
+        entry: &crate::stack_window::StackEntry,
+        query: &crate::toolbox::ObjectQuery,
+    ) -> Result<bool, EffectError> {
+        match query {
+            crate::toolbox::ObjectQuery::Take { source, count } => {
+                let requested = self.resolve_value_expr(controller, count)?;
+                if !requested.is_positive() {
+                    return Ok(true);
+                }
+                let candidates = self.eval_object_query_at(
+                    controller,
+                    Some(entry),
+                    source,
+                    self.resolution_cursor(),
+                )?;
+                Ok(RulesInteger::from_usize(candidates.len()) >= requested)
+            }
+            crate::toolbox::ObjectQuery::Union(parts) => {
+                for part in parts {
+                    if !self.optional_query_has_required_count(controller, entry, part)? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            _ => Ok(true),
+        }
+    }
+
     /// Availability is distinct from the driver's targeted-operation dispatch.
     fn optional_effect_available(
         &self,
@@ -1149,7 +1324,7 @@ impl EffectWindow {
                     Ok(!seats.is_empty()
                         && seats
                             .iter()
-                            .all(|s| self.life.get(*s).is_some_and(|total| *total >= cost)))
+                            .all(|s| self.can_pay_life_at(&evaluated, *s, &cost)))
                 } else if spec.players.uses_target() {
                     let entry = self
                         .window
@@ -1239,16 +1414,31 @@ impl EffectWindow {
                 crate::toolbox::PlayerMutation::KeywordAction(
                     crate::toolbox::PlayerKeywordAction::Blight { .. },
                 ) => {
-                    let player = spec
-                        .resolving_player()
-                        .ok_or(EffectError::InconsistentProgram)?;
-                    let actor = self.resolving_player_identity_at(player, None)?;
+                    let controller = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?
+                        .controller();
+                    let players = match &spec.players {
+                        crate::toolbox::PlayerSelector::Resolving(p) => {
+                            crate::program::AffectedPlayers::One(*p)
+                        }
+                        crate::toolbox::PlayerSelector::Group(group) => *group,
+                        crate::toolbox::PlayerSelector::Bound(slot) => {
+                            crate::program::AffectedPlayers::BoundSlot(*slot)
+                        }
+                        _ => return Err(EffectError::InconsistentProgram),
+                    };
+                    let actors =
+                        self.selection_players(players, controller, self.resolution_cursor())?;
                     let evaluated = self.evaluated_characteristics()?;
-                    Ok(evaluated.objects.values().any(|v| {
-                        v.zone == ObjectZone::Battlefield
-                            && v.controller == Some(actor)
-                            && v.is_creature()
-                            && self.window.cards().phased_out_under(v.object).is_none()
+                    Ok(actors.into_iter().any(|actor| {
+                        evaluated.objects.values().any(|v| {
+                            v.zone == ObjectZone::Battlefield
+                                && v.controller == Some(actor)
+                                && v.is_creature()
+                                && self.window.cards().phased_out_under(v.object).is_none()
+                        })
                     }))
                 }
                 crate::toolbox::PlayerMutation::LibraryTop(
@@ -1299,10 +1489,58 @@ impl EffectWindow {
                     excluding,
                     ..
                 } => Ok(excluding.len() < self.creature_vocabulary.len()),
+                crate::toolbox::PromptDomain::Options { min, .. }
+                    if *min > 0 && !spec.option_branches.is_empty() =>
+                {
+                    for branch in &spec.option_branches {
+                        let first_op = branch
+                            .instructions
+                            .iter()
+                            .find(|op| !matches!(op, Instruction::BindEnv { .. }));
+                        let Some(op) = first_op else {
+                            return Ok(true);
+                        };
+                        let branch_is_seq = branch.instructions.len() > 1;
+                        let checkable = op.is_optional_primitive()
+                            || matches!(
+                                op,
+                                Instruction::PromptChoice(inner) if inner.as_mana_payment().is_some()
+                            )
+                            || (branch_is_seq
+                                && matches!(
+                                    op,
+                                    Instruction::BranchCondition { .. } | Instruction::Jump { .. }
+                                ));
+                        if !checkable || self.optional_effect_available(op, branch_is_seq)? {
+                            return Ok(true);
+                        }
+                    }
+                    Ok(false)
+                }
                 _ => Ok(true),
             },
-            Instruction::DrawCards(_)
-            | Instruction::BranchCondition { .. }
+            Instruction::DrawCards(spec) => {
+                let Some(entry) = self.window.resolving() else {
+                    return Ok(true);
+                };
+                let players = self.eval_player_selector_at(
+                    entry.controller(),
+                    Some(entry),
+                    &spec.players,
+                    self.resolution_cursor(),
+                )?;
+                if players.is_empty() {
+                    return Ok(true);
+                }
+                for player in players {
+                    let (_, _, prohibited) = self.draw_replacers(player, &1.into())?;
+                    if prohibited {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            Instruction::BranchCondition { .. }
             | Instruction::ForEach { .. }
             | Instruction::ForEachPlayerQuery { .. }
             | Instruction::BindEnv { .. }
@@ -1310,7 +1548,7 @@ impl EffectWindow {
             | Instruction::UpdateStateTrack { .. }
             | Instruction::SideDeckOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. } => Ok(true),
+            | Instruction::RepeatLoop(_) => Ok(true),
             Instruction::ApplyContinuous(spec) => match &spec.payload {
                 crate::toolbox::ContinuousPayload::DamageMultiplier { .. } => {
                     let entry = self
@@ -1381,7 +1619,8 @@ impl EffectWindow {
                     || matches!(
                         spec.op,
                         crate::toolbox::StackOpKind::Retarget {
-                            single_target_only: false
+                            single_target_only: false,
+                            ..
                         }
                     )
                 {
@@ -1475,7 +1714,7 @@ impl EffectWindow {
                         }
                         | crate::toolbox::DelayedZoneAction::SacrificeObjects(_)
                         | crate::toolbox::DelayedZoneAction::ReturnPermanentToHand(_)
-                        | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters(_)
+                        | crate::toolbox::DelayedZoneAction::ReturnExileWithCounters { .. }
                         | crate::toolbox::DelayedZoneAction::ReturnExile(_) => Ok(true),
                     };
                 }
@@ -1538,8 +1777,80 @@ impl EffectWindow {
                                 .count();
                             RulesInteger::from_usize(matching_count) >= requested
                         }))
+                } else if let crate::toolbox::ObjectQuery::ZoneScan {
+                    zone: crate::toolbox::QueryZone::Hand(player_sel),
+                    ..
+                } = &spec.source
+                    && let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let requested = self.resolve_value_expr(controller, min)?;
+                    if !requested.is_positive() {
+                        return Ok(true);
+                    }
+                    let seats = self.eval_player_selector_at(
+                        controller,
+                        Some(entry),
+                        player_sel,
+                        self.resolution_cursor(),
+                    )?;
+                    Ok(!seats.is_empty()
+                        && seats.iter().all(|player| {
+                            let hand_count = self
+                                .window
+                                .cards()
+                                .iter()
+                                .filter(|card| {
+                                    card.zone() == ObjectZone::Hand(*player)
+                                        && card.card_id().is_some()
+                                })
+                                .count();
+                            RulesInteger::from_usize(hand_count) >= requested
+                        }))
+                } else if let crate::toolbox::ZoneSelection::Prompt { min, .. } = &spec.selection
+                    && !matches!(
+                        &spec.source,
+                        crate::toolbox::ObjectQuery::ZoneScan {
+                            zone: crate::toolbox::QueryZone::OutsideTheGame(_),
+                            ..
+                        }
+                    )
+                {
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    let controller = entry.controller();
+                    let requested = self.resolve_value_expr(controller, min)?;
+                    if !requested.is_positive() {
+                        return Ok(true);
+                    }
+                    let mut candidates = self.eval_object_query_at(
+                        controller,
+                        Some(entry),
+                        &spec.source,
+                        self.resolution_cursor(),
+                    )?;
+                    if matches!(
+                        spec.destination,
+                        crate::toolbox::ZoneDest::Graveyard {
+                            semantics: crate::toolbox::GraveyardSemantics::Sacrifice
+                        }
+                    ) {
+                        let evaluated = self.evaluated_characteristics()?;
+                        candidates.retain(|id| !evaluated.sacrifice_prohibited(*id));
+                    }
+                    Ok(RulesInteger::from_usize(candidates.len()) >= requested)
                 } else {
-                    Ok(true)
+                    let entry = self
+                        .window
+                        .resolving()
+                        .ok_or(EffectError::WrongResolutionFrame)?;
+                    self.optional_query_has_required_count(entry.controller(), entry, &spec.source)
                 }
             }
             Instruction::DealDamage(spec) => match &spec.recipients {
@@ -1628,8 +1939,11 @@ impl EffectWindow {
                         crate::toolbox::ObjectStateMarkerOp::AdvanceClassLevel(_)
                             | crate::toolbox::ObjectStateMarkerOp::SolveCase
                             | crate::toolbox::ObjectStateMarkerOp::SetPrepared
+                            | crate::toolbox::ObjectStateMarkerOp::Harness
+                            | crate::toolbox::ObjectStateMarkerOp::Motivate
                             | crate::toolbox::ObjectStateMarkerOp::BecomeMonstrous { .. }
                             | crate::toolbox::ObjectStateMarkerOp::UnlockDoor { .. }
+                            | crate::toolbox::ObjectStateMarkerOp::PutSticker { .. }
                     ) | crate::toolbox::ObjectMutation::Counters(
                         crate::toolbox::CounterOp::Distribute { .. }
                     ) | crate::toolbox::ObjectMutation::Combat(
@@ -1646,6 +1960,8 @@ impl EffectWindow {
                             crate::toolbox::KeywordZoneOp::ScheduleArtifactReturn(_)
                                 | crate::toolbox::KeywordZoneOp::ExileUnearthed(_)
                                 | crate::toolbox::KeywordZoneOp::SacrificeStateTriggerSource
+                                | crate::toolbox::KeywordZoneOp::ExileHauntingTarget
+                                | crate::toolbox::KeywordZoneOp::AuraSwap
                         )
                         | crate::toolbox::ObjectMutation::ResolveTransfer(_)
                         | crate::toolbox::ObjectMutation::ResolvePowerAbility(_)
@@ -1656,27 +1972,62 @@ impl EffectWindow {
                         .window
                         .resolving()
                         .ok_or(EffectError::WrongResolutionFrame)?;
-                    Ok(match self.instruction_target(entry)?.choice().target {
-                        TargetRef::Object(card) => {
-                            if matches!(
-                                spec.op,
-                                crate::toolbox::ObjectMutation::Combat(
-                                    crate::toolbox::ObjectCombatOp::RemoveFromCombat
-                                )
-                            ) {
-                                self.combat.as_ref().is_some_and(|combat| {
-                                    combat.attacker(card).is_some()
-                                        || combat.blocker(card).is_some()
-                                })
-                            } else {
-                                self.window
-                                    .cards()
-                                    .get(card)
-                                    .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                    let targets = self.eval_object_query_at(
+                        entry.controller(),
+                        Some(entry),
+                        &spec.source,
+                        self.resolution_cursor(),
+                    )?;
+                    if targets.is_empty() {
+                        return Ok(entry
+                            .targets()
+                            .targets()
+                            .iter()
+                            .any(|b| !matches!(b.choice().target, TargetRef::Object(_))));
+                    }
+                    let mut any_work = false;
+                    for card in targets {
+                        let card_ok = if matches!(
+                            spec.op,
+                            crate::toolbox::ObjectMutation::Combat(
+                                crate::toolbox::ObjectCombatOp::RemoveFromCombat
+                            )
+                        ) {
+                            self.combat.as_ref().is_some_and(|combat| {
+                                combat.attacker(card).is_some() || combat.blocker(card).is_some()
+                            })
+                        } else if let crate::toolbox::ObjectMutation::Counters(
+                            crate::toolbox::CounterOp::Remove {
+                                kind: Some(kind),
+                                amount,
                             }
+                            | crate::toolbox::CounterOp::RemoveExact {
+                                kind: Some(kind),
+                                amount,
+                            },
+                        ) = &spec.op
+                        {
+                            let needed = self
+                                .resolve_value_expr(entry.controller(), amount)?
+                                .max(0.into());
+                            self.window
+                                .cards()
+                                .get(card)
+                                .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                                && (!needed.is_positive()
+                                    || self.counters_of_kind(card, *kind) >= needed)
+                        } else {
+                            self.window
+                                .cards()
+                                .get(card)
+                                .is_some_and(|v| v.zone() == ObjectZone::Battlefield)
+                        };
+                        if card_ok {
+                            any_work = true;
+                            break;
                         }
-                        _ => true,
-                    })
+                    }
+                    Ok(any_work)
                 } else if matches!(spec.source, crate::toolbox::ObjectQuery::Source) {
                     let entry = self
                         .window
@@ -1702,6 +2053,10 @@ impl EffectWindow {
             Instruction::SearchLibrary { filter } => {
                 if let Some(host) = filter.curse_host() {
                     Ok(self.searched_curse_host(host)?.is_some())
+                } else if let crate::program::SearchSource::MultiZone { owner, .. } = filter.source
+                {
+                    Ok(self.resolving_player(filter.searcher).is_ok()
+                        && self.resolving_player(owner).is_ok())
                 } else {
                     Ok(self.resolving_player(filter.searcher).is_ok())
                 }
@@ -1724,10 +2079,50 @@ impl EffectWindow {
         let StackKind::CardSpell(object) = entry.kind() else {
             return Ok(None);
         };
-        if !entry.bought_back()
-            || (!entry.exiles_if_put_into_graveyard() && !entry.cast_from_controllers_hand())
-            || !matches!(self.payloads.get(&entry.id()),Some(StackPayload::Instructions(payload)) if payload.rebound_over_buyback.is_none() && !payload.exile_on_resolve)
-            || (!entry.exiles_if_put_into_graveyard() && {
+        if matches!(
+            self.payloads.get(&entry.id()),
+            Some(StackPayload::Instructions(payload))
+                if payload.exile_on_resolve_optional == Some(false)
+        ) {
+            let cursor = self
+                .resolution_cursor()
+                .ok_or(EffectError::WrongResolutionFrame)?
+                .clone();
+            self.pending_work = Some(PendingWork::OptionalEffect(Box::new(OptionalEffectWork {
+                rebound_or_buyback: false,
+                cast: None,
+                cursor,
+                chooser: entry.controller(),
+                options: BTreeSet::from([
+                    OptionalEffectChoice::Take,
+                    OptionalEffectChoice::Decline,
+                ]),
+            })));
+            return Ok(self.pending_resolution_decision());
+        }
+        let payload_exile_if_gy = matches!(
+            self.payloads.get(&entry.id()),
+            Some(StackPayload::Instructions(p)) if p.exile_if_graveyard
+        );
+        let via_flashback = entry.cast_with_flashback()
+            || entry.exiles_if_put_into_graveyard()
+            || payload_exile_if_gy;
+        let flashback_vs_adventure = via_flashback
+            && self
+                .stack_copiable_spell_subtypes(entry.id())
+                .is_some_and(|types| types.contains(&crate::program::SpellSubtype::Adventure));
+        // CR 702.34a: Flashback's "exile instead of putting anywhere else" always overrides Buyback
+        // (unlike Buyback + Rebound or Buyback + non-Flashback graveyard-exile permissions).
+        let buyback_competes = entry.bought_back() && !entry.cast_with_flashback();
+        if (!buyback_competes && !flashback_vs_adventure)
+            || (!via_flashback && !entry.cast_from_controllers_hand())
+            || !matches!(
+                self.payloads.get(&entry.id()),
+                Some(StackPayload::Instructions(payload))
+                    if payload.rebound_over_buyback.is_none()
+                        && (!payload.exile_on_resolve || flashback_vs_adventure)
+            )
+            || (!via_flashback && {
                 let eval = self.evaluated_characteristics()?;
                 !eval.get(*object).is_some_and(|c| {
                     c.has_keyword(KeywordAbility::Rebound)
@@ -1872,7 +2267,24 @@ impl EffectWindow {
                             Instruction::StackOp(spec)
                                 if matches!(spec.op, crate::toolbox::StackOpKind::Cascade)
                         ) {
-                            self.exile_for_cascade(&cursor, append)?;
+                            if self.cascade_batch(cursor.entry).is_none() {
+                                self.exile_for_cascade(&cursor, append)?;
+                            }
+                            let actor = self.resolving_player(ResolvingPlayer::Controller)?;
+                            if let Some(as_you_cascade_ops) =
+                                self.next_as_you_cascade_body(cursor.entry, actor)?
+                            {
+                                let remaining = self.cascade_remaining(cursor.entry)?;
+                                if let Some(cur) = self.resolution_cursor_mut() {
+                                    cur.results.last_moved_objects = remaining;
+                                }
+                                self.splice_before_current(
+                                    cursor.entry,
+                                    cursor.instruction,
+                                    &as_you_cascade_ops,
+                                )?;
+                                return Ok(true);
+                            }
                         }
                         let Some(cast) = self.exiled_cast_offer(instruction)? else {
                             if matches!(
@@ -1937,6 +2349,15 @@ impl EffectWindow {
                         .max(0.into());
                     cost.generic = cost.generic.plus(&extra);
                 }
+                let snow_required = if let Some(snow_expr) = spec.mana_payment_snow_required() {
+                    let snow = self
+                        .resolve_value_expr(controller, snow_expr)?
+                        .max(0.into());
+                    cost.generic = cost.generic.plus(&snow);
+                    snow
+                } else {
+                    RulesInteger::from(0)
+                };
                 let payer = self.resolving_player_identity_at(payer, Some(&cursor))?;
                 let restricted_colors = self
                     .payloads
@@ -1963,6 +2384,7 @@ impl EffectWindow {
                         x_factor,
                         record_last_action: true,
                         restricted_colors,
+                        snow_required,
                         cursor,
                         payer,
                         cost,
@@ -1990,7 +2412,7 @@ impl EffectWindow {
             | Instruction::SideDeckOp(_)
             | Instruction::StackOp(_)
             | Instruction::ScheduleDelayedEventTrigger { .. }
-            | Instruction::RepeatLoop { .. }
+            | Instruction::RepeatLoop(_)
             | Instruction::CreateTokens { .. }
             | Instruction::FixedTargetClause(_)
             | Instruction::ScheduleDelayedStepTrigger { .. }
@@ -2003,16 +2425,24 @@ impl EffectWindow {
 
     pub(super) fn mana_activation_parent(&self, actor: SeatId) -> Result<ManaParent, EffectError> {
         if let Some(PendingWork::Combat(cursor)) = &self.pending_work
-            && cursor.attack_payment.is_some()
+            && (cursor.attack_payment.is_some()
+                || cursor.block_payment.is_some()
+                || matches!(cursor.frame, crate::combat::CombatDecision::Attackers(_)))
         {
             if cursor.frame.chooser() != actor {
                 return Err(EffectError::WrongChooser);
             }
             return Ok(ManaParent::CombatPayment(Box::new(cursor.clone())));
         }
+        if let Some(PendingWork::LibraryTop(work)) = &self.pending_work {
+            if !work.allows_mana_actor(actor, self.revision) {
+                return Err(EffectError::WrongChooser);
+            }
+            return Ok(ManaParent::LibraryTop(work.clone()));
+        }
 
         if let Some(PendingWork::CastRecovery(frame)) = &self.pending_work {
-            if frame.chooser != actor {
+            if frame.caster() != actor {
                 return Err(EffectError::WrongChooser);
             }
             let parent = self
@@ -2056,7 +2486,27 @@ impl EffectWindow {
             plus_one: amount,
             minus_one: 0.into(),
         };
-        let added = self.adjusted_pt_counters(&before.view().evaluated, source, added, None)?;
+        let mut added = self.adjusted_pt_counters(&before.view().evaluated, source, added, None)?;
+        if added.plus_one.is_positive() {
+            let affected_player = before
+                .view()
+                .evaluated
+                .get(source)
+                .and_then(|p| p.controller)
+                .or_else(|| self.window.cards().get(source).map(|c| c.owner()))
+                .ok_or(EffectError::InconsistentProgram)?;
+            let replaced = self.apply_put_counters_event_replacement_with_origin(
+                &before.view().evaluated,
+                Some(source),
+                affected_player,
+                CounterKind::PlusOne,
+                &added.plus_one,
+                placement == CounterPlacement::Modular,
+                EventCause::Instruction { entry, instruction },
+                append,
+            )?;
+            added.plus_one = replaced.unwrap_or_else(|| 0.into());
+        }
         if added.plus_one.is_positive() {
             self.characteristics.place_counters(source, &added)?;
         }
@@ -2076,6 +2526,23 @@ impl EffectWindow {
                     }
                     CounterPlacement::Evolve if added.plus_one.is_positive() => {
                         changes.push(RulesOccurrence::CreatureEvolved { object: source })
+                    }
+                    CounterPlacement::Training if added.plus_one.is_positive() => {
+                        let ctrl = new
+                            .evaluated
+                            .get(source)
+                            .and_then(|v| v.controller)
+                            .or_else(|| new.window.cards().get(source).map(|c| c.owner()));
+                        if let Some(controller) = ctrl {
+                            changes.push(RulesOccurrence::CreatureTrained {
+                                object: source,
+                                controller,
+                            });
+                            changes.push(RulesOccurrence::KeywordActionPerformed {
+                                player: controller,
+                                action: crate::program::PlayerTriggerAction::Trained,
+                            });
+                        }
                     }
                     CounterPlacement::Mentor(mentor) => {
                         changes.push(RulesOccurrence::CreatureMentored {
@@ -2194,6 +2661,20 @@ impl EffectWindow {
             };
             payload.rebound_over_buyback = Some(choice == OptionalEffectChoice::Take);
             frame.instruction
+        } else if matches!(
+            next.payloads.get(&frame.entry),
+            Some(StackPayload::Instructions(payload))
+                if payload.exile_on_resolve_optional == Some(false)
+                    && frame.instruction == payload.body.instructions.len()
+        ) {
+            let Some(StackPayload::Instructions(payload)) = next.payloads.get_mut(&frame.entry)
+            else {
+                return Err(EffectError::InconsistentProgram);
+            };
+            payload.exile_on_resolve_optional = Some(true);
+            payload.exile_on_resolve = choice == OptionalEffectChoice::Take;
+            continue_current_instruction = true;
+            frame.instruction
         } else {
             let instruction = next
                 .payloads
@@ -2259,23 +2740,122 @@ impl EffectWindow {
                         }) {
                             return Err(EffectError::IllegalTarget);
                         }
-                        let (cast, _, journal) = next
-                            .cast_in_context(
-                                next.revision,
-                                actor,
-                                offer.spell,
-                                target,
-                                payment,
+                        let play_suspended_land = offer.ability
+                            == crate::effects::ExileCastAbility::Suspend
+                            && next.copiable_program(offer.spell).is_some_and(|program| {
+                                program.has_type(CardType::Land)
+                                    || (payment.modal_back
+                                        && program
+                                            .modal_back
+                                            .as_deref()
+                                            .is_some_and(|b| b.has_type(CardType::Land)))
+                            });
+                        if play_suspended_land {
+                            // CR 702.62a / CR 305.2 / CR 305.3 / CR 305.9 / CR 712.12:
+                            // A suspended land (or MDFC land back face) is played as a land
+                            // during resolution of the suspend trigger, consuming a land play
+                            // for the turn and never gaining suspend's haste.
+                            if actor != next.window.active_player() {
+                                return Err(EffectError::IllegalOptionalEffect);
+                            }
+                            let allowance = next.land_play_allowance(actor)?;
+                            if let Some(t) = turn {
+                                t.record_land_play(&allowance)
+                                    .map_err(|_| EffectError::IllegalOptionalEffect)?;
+                            } else {
+                                let played = next
+                                    .characteristics
+                                    .lands_played_this_turn
+                                    .get(&actor)
+                                    .copied()
+                                    .unwrap_or(0);
+                                if RulesInteger::from(i64::from(played)) >= allowance {
+                                    return Err(EffectError::IllegalOptionalEffect);
+                                }
+                            }
+                            let before_land = next.rules_snapshot(turn)?;
+                            let (window, mut record) =
+                                next.window.record_land_play_during_resolution(
+                                    next.window.revision(),
+                                    actor,
+                                    offer.spell,
+                                    ObjectDestination::Battlefield { controller: actor },
+                                )?;
+                            next.window = window;
+                            let is_mdfc_land_back = payment.modal_back
+                                && next.copiable_program(record.after.id()).is_some_and(|p| {
+                                    p.modal_back
+                                        .as_deref()
+                                        .is_some_and(|b| b.has_type(CardType::Land))
+                                });
+                            if is_mdfc_land_back {
+                                let _ =
+                                    next.window.set_transformed_in_zone(record.after.id(), true);
+                                if let Some(updated) =
+                                    next.window.cards().get(record.after.id()).cloned()
+                                {
+                                    record.after = updated;
+                                }
+                            }
+                            let count = next
+                                .characteristics
+                                .lands_played_this_turn
+                                .entry(actor)
+                                .or_insert(0);
+                            *count = count.saturating_add(1);
+                            next.resolution_land_plays_consumed.push(actor);
+                            let movement = crate::object_identity::ObjectMovement {
+                                before: record.before.clone(),
+                                after: record.after.clone(),
+                            };
+                            next.characteristics
+                                .register_battlefield_entry(record.after.id())?;
+                            next.emit_from(
+                                crate::occurrence::EventCause::Instruction {
+                                    entry: frame.entry,
+                                    instruction: frame.instruction,
+                                },
+                                &before_land,
                                 turn,
-                                Some(ResolvingCast {
-                                    parent: frame.entry,
-                                    kind: offer.ability,
-                                    mana_abilities: &mana_abilities,
-                                }),
-                            )?
-                            .into_parts();
-                        next = cast;
-                        append.append(journal);
+                                &mut append,
+                                |previous, current, controllers| {
+                                    Ok(vec![zone_occurrence_at(
+                                        previous,
+                                        current,
+                                        &movement,
+                                        crate::occurrence::ZoneReason::LandPlay,
+                                        controllers,
+                                    )?])
+                                },
+                            )?;
+                        } else {
+                            let (cast, _, journal) = next
+                                .cast_in_context(
+                                    next.revision,
+                                    actor,
+                                    offer.spell,
+                                    target,
+                                    payment,
+                                    turn,
+                                    Some(ResolvingCast {
+                                        parent: frame.entry,
+                                        kind: offer.ability,
+                                        mana_abilities: &mana_abilities,
+                                        immediate_override: None,
+                                        chooser_override: None,
+                                    }),
+                                )?
+                                .into_parts();
+                            let cast_entry_id = cast.window.entries().last().map(|e| e.id());
+                            next = cast;
+                            if let Some(cast_entry_id) = cast_entry_id {
+                                work.cursor
+                                    .results
+                                    .cast_stack_entries_this_resolution
+                                    .push(cast_entry_id);
+                            }
+                            append.append(journal);
+                        }
                     } else if is_madness {
                         next.finish_declined_madness(&work.cursor, &mut append)?;
                     }
@@ -2496,6 +3076,26 @@ impl EffectWindow {
                     self.unrestricted_mana(work.payer, kind)
                 })
                 .map_err(EffectError::InvalidManaPayment)?;
+                if work.snow_required.is_positive() {
+                    let mut snow_covered = RulesInteger::from(0);
+                    for row in &spend {
+                        let snow_avail = self
+                            .floating_mana
+                            .source_traits
+                            .get(&(work.payer, row.mana_type))
+                            .and_then(|traits| {
+                                traits.counts.get(&crate::program::ManaSourceTrait::Snow)
+                            })
+                            .cloned()
+                            .unwrap_or_else(|| 0.into());
+                        snow_covered = snow_covered.plus(&row.amount.clone().min(snow_avail));
+                    }
+                    if snow_covered < work.snow_required {
+                        return Err(EffectError::InvalidManaPayment(
+                            crate::mana::ManaPaymentError::MissingRequired,
+                        ));
+                    }
+                }
                 let payment = ManaPaymentRecord {
                     from_lots: allocation.from_lots,
                     source: work.cursor.entry,
@@ -2564,6 +3164,53 @@ impl EffectWindow {
         if destination != frame.instruction {
             self.set_instruction(destination)?;
         }
+        let upkeep_info = self
+            .execution_bindings(frame.entry)
+            .and_then(|b| b.trigger.as_ref())
+            .and_then(|t| t.upkeep_keyword.map(|kw| (t.source.object.id(), kw)));
+        let paid_outcome = matches!(outcome, ResolutionPaymentOutcome::Paid(_));
+        let body_len = self
+            .payloads
+            .get(&frame.entry)
+            .and_then(StackPayload::body)
+            .map_or(0, |b| b.instructions.len());
+        if let Some((source, kw)) = upkeep_info
+            && matches!(
+                kw,
+                crate::program::UpkeepKeyword::Echo
+                    | crate::program::UpkeepKeyword::CumulativeUpkeep
+            )
+            && let ResolutionPaymentOutcome::Paid(ref payment) = outcome
+        {
+            let mut counts: [RulesInteger; 5] = [0.into(), 0.into(), 0.into(), 0.into(), 0.into()];
+            let mut tally = |mt: ManaType, amt: &RulesInteger| match mt {
+                ManaType::White => counts[0] = counts[0].plus(amt),
+                ManaType::Blue => counts[1] = counts[1].plus(amt),
+                ManaType::Black => counts[2] = counts[2].plus(amt),
+                ManaType::Red => counts[3] = counts[3].plus(amt),
+                ManaType::Green => counts[4] = counts[4].plus(amt),
+                ManaType::Colourless => {}
+            };
+            for s in &payment.spend {
+                tally(s.mana_type, &s.amount);
+            }
+            for s in &payment.restricted_mana {
+                tally(s.mana_type, &s.amount);
+            }
+            const NAMES: [&str; 5] = [
+                "upkeep_mana_W",
+                "upkeep_mana_U",
+                "upkeep_mana_B",
+                "upkeep_mana_R",
+                "upkeep_mana_G",
+            ];
+            for (name, count) in NAMES.iter().zip(counts) {
+                self.state_tracks.set(
+                    crate::toolbox::StateTrackKey::Object(source, (*name).to_owned()),
+                    crate::toolbox::StateTrackValue::Int(count),
+                );
+            }
+        }
         append
             .records
             .push(crate::occurrence::RulesRecord::ResolutionPaymentOutcome {
@@ -2575,6 +3222,35 @@ impl EffectWindow {
                 outcome,
                 next: destination,
             });
+        if let Some((source_id, keyword)) = upkeep_info
+            && matches!(
+                keyword,
+                crate::program::UpkeepKeyword::Echo
+                    | crate::program::UpkeepKeyword::CumulativeUpkeep
+            )
+            && (!paid_outcome || destination >= body_len)
+        {
+            let snapshot = self.rules_snapshot(None)?;
+            self.emit_from(
+                crate::occurrence::EventCause::Instruction {
+                    entry: frame.entry,
+                    instruction: frame.instruction,
+                },
+                &snapshot,
+                None,
+                append,
+                |_, _, _| {
+                    Ok(vec![
+                        crate::occurrence::RulesOccurrence::UpkeepKeywordOutcome {
+                            object: source_id,
+                            player: frame.payer,
+                            keyword,
+                            paid: paid_outcome,
+                        },
+                    ])
+                },
+            )?;
+        }
         Ok(())
     }
 }

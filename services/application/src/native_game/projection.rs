@@ -24,7 +24,7 @@ fn activated_kind(
         activated::{HandDiscardKeyword, PowerAbility, SourceCost},
         program::BodyTarget,
     };
-    match ability.map(|a| (a.source_cost, a.body.target)) {
+    match ability.map(|a| (a.source_cost, &a.body.target)) {
         Some((
             SourceCost::Power {
                 kind: PowerAbility::Crew,
@@ -117,6 +117,7 @@ impl<'a> HistoricalProjectionPermit<'a> {
 /// The native State stays borrowed by the scope; this owner retains only public
 /// values and small source-derived membership/reference metadata. It grants no
 /// participant authority or archive/source qualification by itself.
+#[derive(Clone)]
 pub struct NativeProjectedSnapshot {
     snapshot: PlayerSnapshot,
     roster: Vec<Uuid>,
@@ -126,11 +127,17 @@ pub struct NativeProjectedSnapshot {
     ability_bindings: Vec<PlayerAbilityBinding>,
     full_disclosure: bool,
     vocabulary_id: CreatureVocabularyId,
+    legal_surface: Option<legal_surface::LegalActionSurface>,
 }
 impl NativeProjectedSnapshot {
     /// Borrow the actual projected values without mutable access to their facts.
     pub fn snapshot(&self) -> &PlayerSnapshot {
         &self.snapshot
+    }
+    /// Authoritative full-zone legal priority action surface computed during live projection,
+    /// if the viewer currently holds priority with no pending required decisions.
+    pub fn legal_surface(&self) -> Option<&legal_surface::LegalActionSurface> {
+        self.legal_surface.as_ref()
     }
     /// Discard validation metadata and move only the public snapshot.
     pub fn into_snapshot(self) -> PlayerSnapshot {
@@ -409,7 +416,30 @@ impl From<NativeBridgeError> for NativeProjectionError {
     }
 }
 
+/// Only the trusted spectator access record may grant hand visibility.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SpectatorHands {
+    Hidden,
+    Revealed,
+}
+
 impl NativeScope<'_> {
+    /// One ephemeral, non-interactive projection. Never publish it as a seat receipt.
+    pub(super) fn project_spectator(
+        mut self,
+        through: Amount,
+        display: &dyn NativeDisplaySource,
+        hands: SpectatorHands,
+    ) -> Result<PlayerSnapshot, NativeProjectionError> {
+        let metadata = NativeProjectionMetadata {
+            through_event_sequence: through,
+            deadline_at: None,
+            disclosure: NativeDisclosure::LiveParticipant,
+        };
+        self.project_checked(&metadata, display, None, Some(hands))
+            .map(NativeProjectedSnapshot::into_snapshot)
+    }
+
     /// Build a participant snapshot and atomically retain its typed handle registry.
     /// The borrowed source is never changed. Only small binding/registry metadata
     /// is cloned for staging; explicit native CopyTargets probes own ephemeral candidates.
@@ -434,7 +464,7 @@ impl NativeScope<'_> {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, None)
+        self.project_checked(metadata, display, None, None)
     }
     pub(super) fn project_historical(
         &mut self,
@@ -442,13 +472,14 @@ impl NativeScope<'_> {
         display: &dyn NativeDisplaySource,
         permit: &HistoricalProjectionPermit<'_>,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
-        self.project_checked(metadata, display, Some(permit))
+        self.project_checked(metadata, display, Some(permit), None)
     }
     fn project_checked(
         &mut self,
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
         permit: Option<&HistoricalProjectionPermit<'_>>,
+        spectator: Option<SpectatorHands>,
     ) -> Result<NativeProjectedSnapshot, NativeProjectionError> {
         if permit.is_some_and(|permit| !permit.matches(self, metadata)) {
             return Err(NativeProjectionError::InvalidMetadata);
@@ -492,6 +523,7 @@ impl NativeScope<'_> {
         };
         let builder = Projection {
             scope: &mut staged,
+            spectator,
             evaluated,
             metadata,
             display,
@@ -503,7 +535,9 @@ impl NativeScope<'_> {
             stack: vec![],
         };
         let mut projected = builder.build()?;
-        populate_cast_offers(&staged, metadata, &mut projected)?;
+        if spectator.is_none() {
+            populate_cast_offers(&staged, metadata, &mut projected)?;
+        }
         self.references = staged.references;
         self.used_handles = staged.used_handles;
         Ok(projected)
@@ -526,28 +560,64 @@ fn populate_cast_offers(
     {
         return Ok(());
     }
-    let affordances =
-        crate::ai_runtime::affordances::probe_priority_affordances(scope, &projected.snapshot);
-    let mut offers = Vec::with_capacity(affordances.castable_spells.len());
-    for spell in affordances.castable_spells {
+    let surface = legal_surface::probe_legal_surface(scope, &projected.snapshot);
+    for object in &mut projected.snapshot.visible_objects {
+        for ability in &mut object.abilities {
+            ability.activation = surface
+                .activation_offers
+                .iter()
+                .find(|(handle, _)| *handle == ability.handle)
+                .map(|(_, offer)| offer.clone());
+            ability.mana_color = surface
+                .mana_sources
+                .iter()
+                .find(|source| source.ability == ability.handle)
+                .and_then(|source| source.production.single_fixed_color());
+        }
+    }
+    let mut seen_sources = BTreeSet::new();
+    let mut offers = Vec::with_capacity(surface.castable_spells.len());
+    for spell in &surface.castable_spells {
+        if !seen_sources.insert(spell.source.clone()) {
+            continue;
+        }
         let mut seen_pay = BTreeSet::new();
         let pay_sources: Vec<PlayerHandle> = spell
             .pay_sources
-            .into_iter()
-            .filter(|handle| seen_pay.insert(handle.clone()))
+            .iter()
+            .filter(|handle| seen_pay.insert((*handle).clone()))
+            .cloned()
             .collect();
         offers.push(crate::player_wire::PlayerCastOffer {
-            source: spell.source,
+            source: spell.source.clone(),
+            taps: spell.taps.clone(),
             targets: if spell.untargeted {
                 None
             } else {
-                Some(spell.legal_targets)
+                Some(spell.legal_targets.clone())
             },
-            cost: spell.cost_text,
+            cost: spell.cost_text.clone(),
             pay_sources,
-            payment: spell.payment,
+            payment: spell.payment.clone(),
         });
     }
+    projected.snapshot.land_play_offers = Some(
+        surface
+            .land_plays
+            .iter()
+            .map(|play| play.source.clone())
+            .collect(),
+    );
+    // Looking at a revealed library card does not need an engine command.
+    // Only count cards already visible to this participant.
+    let can_inspect_library = projected
+        .snapshot
+        .zones
+        .iter()
+        .any(|zone| zone.zone_type() == PlayerZoneKind::Library && !zone.objects().is_empty());
+    projected.snapshot.has_priority_action =
+        Some(surface.has_any_legal_non_pass || can_inspect_library);
+    projected.legal_surface = Some(surface);
     projected.snapshot.cast_offers = Some(offers);
     let facts = projected.facts(scope.source.execution().creature_vocabulary())?;
     projected
@@ -556,6 +626,7 @@ fn populate_cast_offers(
         .map_err(|_| NativeProjectionError::InvalidSnapshot)
 }
 struct Projection<'a, 's> {
+    spectator: Option<SpectatorHands>,
     scope: &'a mut NativeScope<'s>,
     evaluated: EvaluatedCharacteristics,
     metadata: &'a NativeProjectionMetadata,
@@ -628,6 +699,15 @@ impl Projection<'_, '_> {
             ] {
                 zones.push(self.zone(zone)?);
             }
+            if !source
+                .execution()
+                .window()
+                .cards()
+                .outside_the_game(*seat)
+                .is_empty()
+            {
+                zones.push(self.zone(ObjectZone::OutsideTheGame(*seat))?);
+            }
         }
         for zone in [
             ObjectZone::Battlefield,
@@ -636,6 +716,20 @@ impl Projection<'_, '_> {
             ObjectZone::Command,
         ] {
             zones.push(self.zone(zone)?);
+        }
+        for zone in [
+            ObjectZone::Ante,
+            ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever,
+        ] {
+            if source
+                .execution()
+                .window()
+                .cards()
+                .iter()
+                .any(|card| card.zone() == zone)
+            {
+                zones.push(self.zone(zone)?);
+            }
         }
         self.objects
             .sort_by(|left, right| left.handle.cmp(&right.handle));
@@ -715,7 +809,7 @@ impl Projection<'_, '_> {
                     spellwake_engine::emblem::EmblemDefinition::SpellcastDamage { amount, noncreature_only } => PlayerEmblem::SpellcastDamage { amount: amount.clone(), noncreature_only: *noncreature_only },
                     spellwake_engine::emblem::EmblemDefinition::ControlledCreatureBonus { power_toughness, keywords } => PlayerEmblem::ControlledCreatureBonus {
                         power: power_toughness.power.clone(), toughness: power_toughness.toughness.clone(),
-                        keywords: keywords.iter().copied().map(keyword).collect(),
+                        keywords: keywords.iter().copied().filter_map(keyword).collect(),
                     },
                     spellwake_engine::emblem::EmblemDefinition::Authored { label, .. } => {
                         let clean: String = label
@@ -780,6 +874,7 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::RetainUntilEndOfCombat => PlayerManaSpendEffect::RetainUntilEndOfCombat,
                         ManaSpendEffect::CommanderEntryCounters => PlayerManaSpendEffect::CommanderEntryCounters,
                         ManaSpendEffect::SharedCommanderTypeScry => PlayerManaSpendEffect::SharedCommanderTypeScry,
+                        ManaSpendEffect::CommanderCastCountScry => PlayerManaSpendEffect::CommanderCastCountScry,
                         ManaSpendEffect::CantBeCountered(_) => PlayerManaSpendEffect::CantBeCountered,
                         ManaSpendEffect::GrantKeyword { .. } => PlayerManaSpendEffect::GrantKeyword,
                         ManaSpendEffect::GrantRiot(_) => PlayerManaSpendEffect::GrantRiot,
@@ -789,76 +884,30 @@ impl Projection<'_, '_> {
                         ManaSpendEffect::CastGainLife { .. } => PlayerManaSpendEffect::CastGainLife,
                         ManaSpendEffect::CastScry { .. } => PlayerManaSpendEffect::CastScry,
                         ManaSpendEffect::CastCopySpell(_) => PlayerManaSpendEffect::CastCopySpell,
-                        ManaSpendEffect::ExileOnResolveLinked(_) => PlayerManaSpendEffect::ExileOnResolveLinked,
+                        ManaSpendEffect::ExileOnResolveLinked { .. } => {
+                            PlayerManaSpendEffect::ExileOnResolveLinked
+                        }
+                        ManaSpendEffect::CastCreateCreatureToken { .. } => {
+                            PlayerManaSpendEffect::CastCopySpell
+                        }
                     };
                     Ok(PlayerManaLot { id, effect, color: mana(lot.mana_type), amount: quantity(&lot.remaining)? })
                 }).collect::<Result<_,NativeProjectionError>>()?,
-                restricted_mana: source.execution().restricted_mana().iter().filter(|((seat, _, _), amount)| *seat == native && amount.is_positive()).map(|((_, kind, restriction), amount)| {
-                    Ok(crate::player_wire::PlayerRestrictedManaSpend {
-                        color: mana(*kind), amount: quantity(amount)?,
-                        restriction: match restriction {
-                            spellwake_engine::mana::ManaRestriction::SpellWithFlashbackFromGraveyard => crate::player_wire::PlayerManaRestriction::SpellWithFlashbackFromGraveyard,
-                            spellwake_engine::mana::ManaRestriction::PlaneswalkerSpell => crate::player_wire::PlayerManaRestriction::PlaneswalkerSpell,
-                            spellwake_engine::mana::ManaRestriction::ColorlessSpell => crate::player_wire::PlayerManaRestriction::ColorlessSpell,
-                            spellwake_engine::mana::ManaRestriction::CommanderSpell => crate::player_wire::PlayerManaRestriction::CommanderSpell,
-                            spellwake_engine::mana::ManaRestriction::ColorlessEldraziSpellOrAbility => crate::player_wire::PlayerManaRestriction::ColorlessEldraziSpellOrAbility,
-                            spellwake_engine::mana::ManaRestriction::NoncreatureSpell => crate::player_wire::PlayerManaRestriction::NoncreatureSpell,
-                            spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAbility => crate::player_wire::PlayerManaRestriction::ArtifactSpellOrAbility,
-                            spellwake_engine::mana::ManaRestriction::NotNonartifactSpell => crate::player_wire::PlayerManaRestriction::NotNonartifactSpell,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpell => crate::player_wire::PlayerManaRestriction::CreatureSpell,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(_) => crate::player_wire::PlayerManaRestriction::CreatureSpellOfTypeUncounterable,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellOfType(_) => crate::player_wire::PlayerManaRestriction::CreatureSpellOfType,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbilityOfType(_) => crate::player_wire::PlayerManaRestriction::CreatureSpellOrAbilityOfType,
-                            spellwake_engine::mana::ManaRestriction::InstantOrSorcerySpell => crate::player_wire::PlayerManaRestriction::InstantOrSorcerySpell,
-                            spellwake_engine::mana::ManaRestriction::ArtifactSpell => crate::player_wire::PlayerManaRestriction::ArtifactSpell,
-                            spellwake_engine::mana::ManaRestriction::ArtifactAbility => crate::player_wire::PlayerManaRestriction::ArtifactAbility,
-                            spellwake_engine::mana::ManaRestriction::ArtifactSpellOrAnyAbility => crate::player_wire::PlayerManaRestriction::ArtifactSpellOrAnyAbility,
-                            spellwake_engine::mana::ManaRestriction::ActivatedAbility => crate::player_wire::PlayerManaRestriction::ActivatedAbility,
-                            spellwake_engine::mana::ManaRestriction::CastSpell => crate::player_wire::PlayerManaRestriction::CastSpell,
-                            spellwake_engine::mana::ManaRestriction::NotSpellFromHand => crate::player_wire::PlayerManaRestriction::NotSpellFromHand,
-                            spellwake_engine::mana::ManaRestriction::CostContainingX => crate::player_wire::PlayerManaRestriction::CostContainingX,
-                            spellwake_engine::mana::ManaRestriction::LegendarySpell => crate::player_wire::PlayerManaRestriction::LegendarySpell,
-                            spellwake_engine::mana::ManaRestriction::MulticoloredSpell => crate::player_wire::PlayerManaRestriction::MulticoloredSpell,
-                            spellwake_engine::mana::ManaRestriction::EnchantmentSpell => crate::player_wire::PlayerManaRestriction::EnchantmentSpell,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbility => crate::player_wire::PlayerManaRestriction::CreatureSpellOrAbility,
-                            spellwake_engine::mana::ManaRestriction::ColoredSpellWithoutX => crate::player_wire::PlayerManaRestriction::ColoredSpellWithoutX,
-                            spellwake_engine::mana::ManaRestriction::InstantOrSorceryOrForetell => crate::player_wire::PlayerManaRestriction::InstantOrSorceryOrForetell,
-                            spellwake_engine::mana::ManaRestriction::SpellWithMinManaValue(_) => crate::player_wire::PlayerManaRestriction::SpellWithMinManaValue,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValue(_) => crate::player_wire::PlayerManaRestriction::CreatureSpellWithMinManaValue,
-                            spellwake_engine::mana::ManaRestriction::HistoricSpell => crate::player_wire::PlayerManaRestriction::HistoricSpell,
-                            spellwake_engine::mana::ManaRestriction::CreatureOrPlaneswalkerSpell => crate::player_wire::PlayerManaRestriction::CreatureOrPlaneswalkerSpell,
-                            spellwake_engine::mana::ManaRestriction::CreatureAbility => crate::player_wire::PlayerManaRestriction::CreatureAbility,
-                            spellwake_engine::mana::ManaRestriction::PermanentSpell => crate::player_wire::PlayerManaRestriction::PermanentSpell,
-                            spellwake_engine::mana::ManaRestriction::SpellFromGraveyardOrExile => crate::player_wire::PlayerManaRestriction::SpellFromGraveyardOrExile,
-                            spellwake_engine::mana::ManaRestriction::EquipmentOrEquipAbility => crate::player_wire::PlayerManaRestriction::EquipmentOrEquipAbility,
-                            spellwake_engine::mana::ManaRestriction::SpellWithMinManaValueOrX(_) => crate::player_wire::PlayerManaRestriction::SpellWithMinManaValueOrX,
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValueOrX(_) => crate::player_wire::PlayerManaRestriction::CreatureSpellWithMinManaValueOrX,
-                            spellwake_engine::mana::ManaRestriction::CreatureOrEnchantmentSpell => crate::player_wire::PlayerManaRestriction::CreatureOrEnchantmentSpell,
-                            spellwake_engine::mana::ManaRestriction::Predicate(_) => crate::player_wire::PlayerManaRestriction::Predicate,
-                        },
-                        creature_type: match restriction {
-                            spellwake_engine::mana::ManaRestriction::CreatureSpellOfTypeUncounterable(Some(kind)) | spellwake_engine::mana::ManaRestriction::CreatureSpellOfType(Some(kind)) | spellwake_engine::mana::ManaRestriction::CreatureSpellOrAbilityOfType(Some(kind)) => Some(PlayerCreatureTypeLabel::try_from(source.execution().creature_vocabulary().label(*kind).ok_or(NativeProjectionError::MissingNativeValue)?.to_owned()).map_err(|_| NativeProjectionError::InvalidSnapshot)?),
-                            _ => None,
-                        },
-                        min_mana_value: match restriction {
-                            spellwake_engine::mana::ManaRestriction::SpellWithMinManaValue(n)
-                            | spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValue(n)
-                            | spellwake_engine::mana::ManaRestriction::SpellWithMinManaValueOrX(n)
-                            | spellwake_engine::mana::ManaRestriction::CreatureSpellWithMinManaValueOrX(n) => Some(*n),
-                            _ => None,
-                        },
-                        predicate: match restriction {
-                            spellwake_engine::mana::ManaRestriction::Predicate(pred) => {
-                                Some(project_mana_predicate(
-                                    pred,
-                                    source.execution().creature_vocabulary(),
-                                    |seat| self.app_seat(seat),
-                                )?)
-                            }
-                            _ => None,
-                        },
+                restricted_mana: source
+                    .execution()
+                    .restricted_mana()
+                    .iter()
+                    .filter(|((seat, _, _), amount)| *seat == native && amount.is_positive())
+                    .map(|((_, kind, restriction), amount)| {
+                        project_restricted_mana_spend(
+                            *kind,
+                            restriction,
+                            amount,
+                            source.execution().creature_vocabulary(),
+                            |seat| self.app_seat(seat),
+                        )
                     })
-                }).collect::<Result<_, NativeProjectionError>>()?,
+                    .collect::<Result<_, NativeProjectionError>>()?,
                 hand_count: count(
                     cards
                         .iter()
@@ -912,7 +961,11 @@ impl Projection<'_, '_> {
             None
         };
         self.stack = self.stack_entries()?;
-        let decisions = self.decisions()?;
+        let decisions = if self.spectator.is_some() {
+            vec![]
+        } else {
+            self.decisions()?
+        };
         let visible_objects: Vec<_> = self
             .objects
             .iter()
@@ -928,6 +981,8 @@ impl Projection<'_, '_> {
             stack: self.stack,
             decisions,
             cast_offers: None,
+            land_play_offers: None,
+            has_priority_action: None,
             through_event_sequence: self.metadata.through_event_sequence.clone(),
         };
         snapshot
@@ -954,6 +1009,7 @@ impl Projection<'_, '_> {
             ability_bindings: self.abilities,
             full_disclosure: self.metadata.disclosure == NativeDisclosure::CompletedParticipant,
             vocabulary_id: source.execution().creature_vocabulary().id(),
+            legal_surface: None,
         })
     }
     fn zone(&mut self, zone: ObjectZone) -> Result<PlayerZone, NativeProjectionError> {
@@ -966,6 +1022,13 @@ impl Projection<'_, '_> {
             ObjectZone::Stack => (PlayerZoneKind::Stack, None),
             ObjectZone::Exile => (PlayerZoneKind::Exile, None),
             ObjectZone::Command => (PlayerZoneKind::Command, None),
+            ObjectZone::OutsideTheGame(seat) => {
+                (PlayerZoneKind::OutsideTheGame, Some(self.app_seat(seat)?))
+            }
+            ObjectZone::Ante => (PlayerZoneKind::Ante, None),
+            ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                (PlayerZoneKind::AbsolutelyRemoved, None)
+            }
         };
         let ids: Vec<_> = match zone {
             ObjectZone::Library(seat) => source.execution().window().cards().library(seat).to_vec(),
@@ -982,97 +1045,150 @@ impl Projection<'_, '_> {
                 .collect(),
         };
         let handle = self.issue(NativeReference::Zone(zone))?;
-        let hidden = self.metadata.disclosure == NativeDisclosure::LiveParticipant
+        // A spectator has a camera seat, never its private knowledge. Do not
+        // enter player-only library search, choice or reveal branches.
+        if let Some(hands) = self.spectator
+            && (matches!(zone, ObjectZone::Library(_) | ObjectZone::OutsideTheGame(_))
+                || matches!(zone, ObjectZone::Hand(_)) && hands == SpectatorHands::Hidden)
+        {
+            return Ok(PlayerZone::Hidden {
+                handle,
+                zone_type,
+                owner_seat_id: owner,
+                hidden_count: count(ids.len())?,
+            });
+        }
+        let hidden = self.spectator.is_none()
+            && self.metadata.disclosure == NativeDisclosure::LiveParticipant
             && match zone {
                 ObjectZone::Library(_) => true,
-                ObjectZone::Hand(seat) => seat != self.scope.binding.actor,
+                ObjectZone::Hand(seat) | ObjectZone::OutsideTheGame(seat) => {
+                    seat != self.scope.binding.actor
+                }
                 _ => false,
             };
         let total = ids.len();
-        let ids =
-            if hidden {
-                match zone {
-                    ObjectZone::Library(owner) => {
-                        let reveals = source.execution().draw_reveals(owner);
-                        let top_visible = source
-                            .execution()
-                            .library_top_access(&self.evaluated, owner, self.scope.binding.actor)
-                            .visible;
-                        let order_domain: &[ObjectId] =
-                        match source.pending_decision().map(|d| d.frame()) {
-                            Some(spellwake_engine::game::RuleFrame::ResolutionGraveyardOrder(
-                                frame,
-                            )) if frame.chooser() == self.scope.binding.actor => frame.domain(),
-                            Some(spellwake_engine::game::RuleFrame::PromptChoice(frame)) => {
-                                match &frame.domain {
-                                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
-                                        candidates,
-                                        hidden,
-                                        ..
-                                    } if !*hidden || frame.chooser == self.scope.binding.actor => {
-                                        candidates.as_slice()
-                                    }
-                                    spellwake_engine::toolbox::ResolvedPromptDomain::Partition {
-                                        candidates,
-                                        ..
-                                    } if frame.chooser == self.scope.binding.actor => {
-                                        candidates.as_slice()
-                                    }
-                                    _ => &[],
+        let ids = if hidden {
+            match zone {
+                ObjectZone::Library(owner) => {
+                    let reveals = source.execution().draw_reveals(owner);
+                    let top_visible = source
+                        .execution()
+                        .library_top_access(&self.evaluated, owner, self.scope.binding.actor)
+                        .visible;
+                    let order_domain: Vec<ObjectId> = match source
+                        .pending_decision()
+                        .map(|d| d.frame())
+                    {
+                        Some(spellwake_engine::game::RuleFrame::ResolutionGraveyardOrder(
+                            frame,
+                        )) if frame.chooser() == self.scope.binding.actor => {
+                            frame.domain().to_vec()
+                        }
+                        Some(spellwake_engine::game::RuleFrame::PromptChoice(frame)) => {
+                            match &frame.domain {
+                                spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                                    candidates,
+                                    hidden,
+                                    ..
+                                } if !*hidden || frame.chooser == self.scope.binding.actor => {
+                                    candidates.clone()
                                 }
-                            }
-                            _ => &[],
-                        };
-                        ids.into_iter()
-                            .enumerate()
-                            .filter_map(|(i, id)| {
-                                (reveals.contains(&id)
-                                    || (i == 0 && top_visible)
-                                    || order_domain.contains(&id))
-                                .then_some(id)
-                            })
-                            .collect()
-                    }
-                    ObjectZone::Hand(_) => {
-                        let revealed_select: &[ObjectId] =
-                        match source.pending_decision().map(|d| d.frame()) {
-                            Some(spellwake_engine::game::RuleFrame::ResolutionSelect(frame))
-                                if frame.chooser() == self.scope.binding.actor =>
-                            {
-                                frame.domain()
-                            }
-                            Some(spellwake_engine::game::RuleFrame::PromptChoice(frame)) => {
-                                match &frame.domain {
-                                    spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
-                                        candidates,
-                                        hidden,
-                                        ..
-                                    } if !*hidden || frame.chooser == self.scope.binding.actor => {
-                                        candidates.as_slice()
-                                    }
-                                    spellwake_engine::toolbox::ResolvedPromptDomain::Partition {
-                                        candidates,
-                                        ..
-                                    } if frame.chooser == self.scope.binding.actor => {
-                                        candidates.as_slice()
-                                    }
-                                    _ => &[],
+                                spellwake_engine::toolbox::ResolvedPromptDomain::Partition {
+                                    candidates,
+                                    ..
                                 }
+                                | spellwake_engine::toolbox::ResolvedPromptDomain::Distribute {
+                                    candidates,
+                                    ..
+                                } if frame.chooser == self.scope.binding.actor => {
+                                    candidates.clone()
+                                }
+                                spellwake_engine::toolbox::ResolvedPromptDomain::Targets {
+                                    candidates,
+                                    ..
+                                } if frame.chooser == self.scope.binding.actor => candidates
+                                    .iter()
+                                    .filter_map(|t| match t {
+                                        spellwake_engine::targets::TargetRef::Object(id) => {
+                                            Some(*id)
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
                             }
-                            _ => &[],
-                        };
-                        ids.into_iter()
-                            .filter(|id| {
-                                source.execution().revealed_by_ninjutsu(*id)
-                                    || revealed_select.contains(id)
-                            })
-                            .collect()
-                    }
-                    _ => Vec::new(),
+                        }
+                        _ => Vec::new(),
+                    };
+                    ids.into_iter()
+                        .enumerate()
+                        .filter_map(|(i, id)| {
+                            (reveals.contains(&id)
+                                || (i == 0 && top_visible)
+                                || order_domain.contains(&id))
+                            .then_some(id)
+                        })
+                        .collect()
                 }
-            } else {
-                ids
-            };
+                ObjectZone::Hand(_) => {
+                    let revealed_select: Vec<ObjectId> = match source
+                        .pending_decision()
+                        .map(|d| d.frame())
+                    {
+                        Some(spellwake_engine::game::RuleFrame::ResolutionSelect(frame))
+                            if frame.chooser() == self.scope.binding.actor =>
+                        {
+                            frame.domain().to_vec()
+                        }
+                        Some(spellwake_engine::game::RuleFrame::PromptChoice(frame)) => {
+                            match &frame.domain {
+                                spellwake_engine::toolbox::ResolvedPromptDomain::Objects {
+                                    candidates,
+                                    hidden,
+                                    ..
+                                } if !*hidden || frame.chooser == self.scope.binding.actor => {
+                                    candidates.clone()
+                                }
+                                spellwake_engine::toolbox::ResolvedPromptDomain::Partition {
+                                    candidates,
+                                    ..
+                                }
+                                | spellwake_engine::toolbox::ResolvedPromptDomain::Distribute {
+                                    candidates,
+                                    ..
+                                } if frame.chooser == self.scope.binding.actor => {
+                                    candidates.clone()
+                                }
+                                spellwake_engine::toolbox::ResolvedPromptDomain::Targets {
+                                    candidates,
+                                    ..
+                                } if frame.chooser == self.scope.binding.actor => candidates
+                                    .iter()
+                                    .filter_map(|t| match t {
+                                        spellwake_engine::targets::TargetRef::Object(id) => {
+                                            Some(*id)
+                                        }
+                                        _ => None,
+                                    })
+                                    .collect(),
+                                _ => Vec::new(),
+                            }
+                        }
+                        _ => Vec::new(),
+                    };
+                    ids.into_iter()
+                        .filter(|id| {
+                            source.execution().revealed_by_ninjutsu(*id)
+                                || revealed_select.contains(id)
+                        })
+                        .collect()
+                }
+                _ => Vec::new(),
+            }
+        } else {
+            ids
+        };
         let concealed = total - ids.len();
         if hidden && ids.is_empty() {
             return Ok(PlayerZone::Hidden {
@@ -1140,16 +1256,21 @@ impl Projection<'_, '_> {
             FaceDownKind::Cloak => PlayerFaceDownKind::Cloak,
             FaceDownKind::Morph => PlayerFaceDownKind::Morph,
             FaceDownKind::Disguise => PlayerFaceDownKind::Disguise,
+            FaceDownKind::HiddenAgenda | FaceDownKind::FaceDownCreature => {
+                PlayerFaceDownKind::Morph
+            }
         });
         let foretold = source.execution().foretold_on(id);
         let exiled_face_down_viewer = source.execution().face_down_exile_viewer(id);
         let may_look =
             (face_down.is_none() && foretold.is_none() && exiled_face_down_viewer.is_none())
-                || self.metadata.disclosure == NativeDisclosure::CompletedParticipant
-                || source.conclusion().is_some()
-                || (face_down.is_some() && current.controller == Some(self.scope.binding.actor))
-                || (foretold.is_some() && physical.owner() == self.scope.binding.actor)
-                || exiled_face_down_viewer == Some(self.scope.binding.actor);
+                || self.spectator.is_none()
+                    && (self.metadata.disclosure == NativeDisclosure::CompletedParticipant
+                        || source.conclusion().is_some()
+                        || (face_down.is_some()
+                            && current.controller == Some(self.scope.binding.actor))
+                        || (foretold.is_some() && physical.owner() == self.scope.binding.actor)
+                        || exiled_face_down_viewer == Some(self.scope.binding.actor));
         let face_down_order =
             if face_down.is_some() || foretold.is_some() || exiled_face_down_viewer.is_some() {
                 let earlier = source
@@ -1173,7 +1294,8 @@ impl Projection<'_, '_> {
                 None
             };
         let mut face_up_options = Vec::new();
-        if face_down.is_some()
+        if self.spectator.is_none()
+            && face_down.is_some()
             && current.zone == ObjectZone::Battlefield
             && current.controller == Some(self.scope.binding.actor)
             && source.conclusion().is_none()
@@ -1344,10 +1466,15 @@ impl Projection<'_, '_> {
                 self.display.ability(physical, &current, ability)?
             };
             if let NativeAbilityReference::Activated(number) = ability
-                && let Some(cost) = current.printed_text.loyalty_costs.get(&number)
+                && let Some(cost) = current
+                    .printed_text
+                    .activation_tables
+                    .loyalty_costs
+                    .get(&number)
             {
                 label = if current
                     .printed_text
+                    .activation_tables
                     .variable_loyalty_costs
                     .contains(&number)
                 {
@@ -1368,7 +1495,11 @@ impl Projection<'_, '_> {
                 NativeAbilityReference::Activated(number)
                     if current.zone == ObjectZone::Battlefield
                         && current.abilities.activated.contains(&number)
-                        && current.printed_text.activation_restrictions.get(&number)
+                        && current
+                            .printed_text
+                            .activation_tables
+                            .restrictions
+                            .get(&number)
                             == Some(
                                 &spellwake_engine::activated::ActivationRestriction::PowerUp,
                             ) =>
@@ -1400,6 +1531,8 @@ impl Projection<'_, '_> {
                 _ => None,
             };
             abilities.push(PlayerAbilityView {
+                activation: None,
+                mana_color: None,
                 power_up_cost,
                 exhausted:matches!(ability,NativeAbilityReference::Activated(number) if self.scope.source.execution().ability_exhausted(id,number)),
                 handle: issued,
@@ -1511,6 +1644,8 @@ impl Projection<'_, '_> {
                 let exhausted =
                     terms.is_some_and(|t| source.execution().inherited_ability_exhausted(id, t));
                 abilities.push(PlayerAbilityView {
+                    activation: None,
+                    mana_color: None,
                     power_up_cost,
                     exhausted,
                     handle: issued,
@@ -1633,7 +1768,7 @@ impl Projection<'_, '_> {
                 .current_supertypes
                 .iter()
                 .copied()
-                .map(supertype)
+                .filter_map(supertype)
                 .collect(),
             creature_types: current
                 .current_creature_subtypes
@@ -1654,7 +1789,7 @@ impl Projection<'_, '_> {
                 .current_land_subtypes
                 .iter()
                 .copied()
-                .map(land_type)
+                .filter_map(land_type)
                 .collect(),
             planeswalker_types: current
                 .current_planeswalker_subtypes
@@ -1669,14 +1804,19 @@ impl Projection<'_, '_> {
             spell_types: current
                 .current_spell_subtypes
                 .iter()
-                .map(|kind| match kind {
-                    spellwake_engine::program::SpellSubtype::Arcane => PlayerSpellSubtype::Arcane,
-                    spellwake_engine::program::SpellSubtype::Adventure => {
-                        PlayerSpellSubtype::Adventure
+                .filter_map(|kind| match kind {
+                    spellwake_engine::program::SpellSubtype::Arcane => {
+                        Some(PlayerSpellSubtype::Arcane)
                     }
-                    spellwake_engine::program::SpellSubtype::Lesson => PlayerSpellSubtype::Lesson,
-                    spellwake_engine::program::SpellSubtype::Trap => PlayerSpellSubtype::Trap,
-                    spellwake_engine::program::SpellSubtype::Omen => PlayerSpellSubtype::Omen,
+                    spellwake_engine::program::SpellSubtype::Adventure => {
+                        Some(PlayerSpellSubtype::Adventure)
+                    }
+                    spellwake_engine::program::SpellSubtype::Lesson => {
+                        Some(PlayerSpellSubtype::Lesson)
+                    }
+                    spellwake_engine::program::SpellSubtype::Trap => Some(PlayerSpellSubtype::Trap),
+                    spellwake_engine::program::SpellSubtype::Omen => Some(PlayerSpellSubtype::Omen),
+                    spellwake_engine::program::SpellSubtype::Vengeance => None,
                 })
                 .collect(),
             colors: current.current_colors.iter().copied().map(color).collect(),
@@ -1686,11 +1826,11 @@ impl Projection<'_, '_> {
                     .keywords
                     .iter()
                     .copied()
-                    .map(keyword)
+                    .filter_map(keyword)
                     .chain(
                         current
                             .printed_text
-                            .activation_restrictions
+                            .activation_tables.restrictions
                             .iter()
                             .any(|(id, r)| {
                                 *r == spellwake_engine::activated::ActivationRestriction::PowerUp
@@ -1859,6 +1999,7 @@ impl Projection<'_, '_> {
                             CombatTriggerKeyword::Afflict(_) => PlayerKeyword::Afflict,
                             CombatTriggerKeyword::Dethrone => PlayerKeyword::Dethrone,
                             CombatTriggerKeyword::Melee => PlayerKeyword::Melee,
+                            CombatTriggerKeyword::DoubleTeam => PlayerKeyword::DoubleTeam,
                             CombatTriggerKeyword::Renown(_) => PlayerKeyword::Renown,
                             CombatTriggerKeyword::Training => PlayerKeyword::Training,
                             CombatTriggerKeyword::Prowess => PlayerKeyword::Prowess,
@@ -1866,7 +2007,8 @@ impl Projection<'_, '_> {
                             CombatTriggerKeyword::Bushido(_) => PlayerKeyword::Bushido,
                             CombatTriggerKeyword::Flanking => PlayerKeyword::Flanking,
                             CombatTriggerKeyword::Frenzy(_) => PlayerKeyword::Frenzy,
-                            CombatTriggerKeyword::Rampage(_) => PlayerKeyword::Rampage,
+                            CombatTriggerKeyword::Rampage(_)
+                            | CombatTriggerKeyword::ArtRampage(_) => PlayerKeyword::Rampage,
                         }
                     }))
                     .filter(|kw| seen.insert(*kw))
@@ -1966,33 +2108,44 @@ impl Projection<'_, '_> {
             split_faces,
             transform_face,
             commander,
-            exile_mana: source
-                .execution()
-                .flexible_exile_mana(id, self.scope.binding.actor)
-                .map(|any_type| {
-                    if any_type {
-                        crate::player_wire::ExileManaPermission::AnyType
-                    } else {
-                        crate::player_wire::ExileManaPermission::AnyColor
-                    }
-                }),
-            may_play_from_library: matches!(physical.zone(),ObjectZone::Library(owner)
-                if source.execution().window().cards().library(owner).first()==Some(&id) && source.execution().library_top_access(&self.evaluated,owner,self.scope.binding.actor).playable),
-            free_exile_types: source
-                .execution()
-                .free_exile_types(id, self.scope.binding.actor)
-                .into_iter()
-                .map(card_type)
-                .collect(),
-            may_cast_free_from_exile: source
-                .execution()
-                .may_cast_free_from_exile(id, self.scope.binding.actor),
-            may_play_from_exile: source
-                .execution()
-                .may_play_from_exile(id, self.scope.binding.actor)
-                || source
+            exile_mana: if self.spectator.is_some() {
+                None
+            } else {
+                source
                     .execution()
-                    .may_cast_from_granted_exile(id, self.scope.binding.actor),
+                    .flexible_exile_mana(id, self.scope.binding.actor)
+                    .map(|any_type| {
+                        if any_type {
+                            crate::player_wire::ExileManaPermission::AnyType
+                        } else {
+                            crate::player_wire::ExileManaPermission::AnyColor
+                        }
+                    })
+            },
+            may_play_from_library: self.spectator.is_none()
+                && matches!(physical.zone(),ObjectZone::Library(owner)
+                if source.execution().window().cards().library(owner).first()==Some(&id) && source.execution().library_top_access(&self.evaluated,owner,self.scope.binding.actor).playable),
+            free_exile_types: if self.spectator.is_some() {
+                vec![]
+            } else {
+                source
+                    .execution()
+                    .free_exile_types(id, self.scope.binding.actor)
+                    .into_iter()
+                    .map(card_type)
+                    .collect()
+            },
+            may_cast_free_from_exile: self.spectator.is_none()
+                && source
+                    .execution()
+                    .may_cast_free_from_exile(id, self.scope.binding.actor),
+            may_play_from_exile: self.spectator.is_none()
+                && (source
+                    .execution()
+                    .may_play_from_exile(id, self.scope.binding.actor)
+                    || source
+                        .execution()
+                        .may_cast_from_granted_exile(id, self.scope.binding.actor)),
             handle,
             zone: zone.clone(),
             owner_seat_id: self.app_seat(physical.owner())?,
@@ -2183,6 +2336,356 @@ fn project_color_to_mana(color: spellwake_engine::characteristics::Color) -> Man
     }
 }
 
+fn project_color_mask(mask: spellwake_engine::program::ColorMask) -> Vec<ManaColor> {
+    use spellwake_engine::characteristics::Color;
+    [
+        Color::White,
+        Color::Blue,
+        Color::Black,
+        Color::Red,
+        Color::Green,
+    ]
+    .into_iter()
+    .filter(|color| mask.contains(*color))
+    .map(project_color_to_mana)
+    .collect()
+}
+
+fn project_card_type_mask(mask: spellwake_engine::program::CardTypeMask) -> Vec<PlayerCardType> {
+    use spellwake_engine::program::CardType;
+    [
+        CardType::Battle,
+        CardType::Planeswalker,
+        CardType::Land,
+        CardType::Artifact,
+        CardType::Creature,
+        CardType::Enchantment,
+        CardType::Kindred,
+        CardType::Instant,
+        CardType::Sorcery,
+        CardType::Stickers,
+    ]
+    .into_iter()
+    .filter(|kind| mask.contains(*kind))
+    .map(project_card_type_to_wire)
+    .collect()
+}
+
+fn project_supertype_mask(mask: spellwake_engine::program::SupertypeMask) -> Vec<String> {
+    use spellwake_engine::program::{Supertype, SupertypeMask};
+    [
+        Supertype::Basic,
+        Supertype::Legendary,
+        Supertype::Ongoing,
+        Supertype::Snow,
+        Supertype::World,
+    ]
+    .into_iter()
+    .filter(|kind| mask.union(SupertypeMask::from_supertype(*kind)) == mask)
+    .map(|kind| kind.wire_label().to_owned())
+    .collect()
+}
+
+fn project_protection_clause(
+    clause: spellwake_engine::characteristics::ProtectionClause,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+) -> Result<crate::player_wire::PlayerProtectionClause, NativeProjectionError> {
+    use crate::player_wire::{
+        PlayerProtectionClause, PlayerProtectionColorFilter, PlayerProtectionFlag,
+        PlayerProtectionSubtype,
+    };
+    use spellwake_engine::{
+        characteristics::ProtectionClause,
+        program::{ObjectColorFilter, SingleSubtype},
+    };
+    const FLAG_PAIRS: [(u64, PlayerProtectionFlag); 25] = [
+        (
+            ProtectionClause::FLAG_ODD_MV,
+            PlayerProtectionFlag::OddManaValue,
+        ),
+        (
+            ProtectionClause::FLAG_EVEN_MV,
+            PlayerProtectionFlag::EvenManaValue,
+        ),
+        (ProtectionClause::FLAG_TAPPED, PlayerProtectionFlag::Tapped),
+        (
+            ProtectionClause::FLAG_UNTAPPED,
+            PlayerProtectionFlag::Untapped,
+        ),
+        (ProtectionClause::FLAG_TOKEN, PlayerProtectionFlag::Token),
+        (
+            ProtectionClause::FLAG_NONTOKEN,
+            PlayerProtectionFlag::Nontoken,
+        ),
+        (
+            ProtectionClause::FLAG_COMMANDER,
+            PlayerProtectionFlag::Commander,
+        ),
+        (
+            ProtectionClause::FLAG_NONCOMMANDER,
+            PlayerProtectionFlag::Noncommander,
+        ),
+        (
+            ProtectionClause::FLAG_HISTORIC,
+            PlayerProtectionFlag::Historic,
+        ),
+        (
+            ProtectionClause::FLAG_MODIFIED,
+            PlayerProtectionFlag::Modified,
+        ),
+        (
+            ProtectionClause::FLAG_ENCHANTED,
+            PlayerProtectionFlag::Enchanted,
+        ),
+        (
+            ProtectionClause::FLAG_EQUIPPED,
+            PlayerProtectionFlag::Equipped,
+        ),
+        (
+            ProtectionClause::FLAG_CONTROLLER_OPPONENT,
+            PlayerProtectionFlag::ControllerOpponent,
+        ),
+        (
+            ProtectionClause::FLAG_CONTROLLER_YOU,
+            PlayerProtectionFlag::ControllerYou,
+        ),
+        (
+            ProtectionClause::FLAG_CONTROLLER_NOT_YOU,
+            PlayerProtectionFlag::ControllerNotYou,
+        ),
+        (
+            ProtectionClause::FLAG_IS_ABILITY,
+            PlayerProtectionFlag::IsAbility,
+        ),
+        (
+            ProtectionClause::FLAG_IS_SPELL,
+            PlayerProtectionFlag::IsSpell,
+        ),
+        (
+            ProtectionClause::FLAG_IS_PERMANENT,
+            PlayerProtectionFlag::IsPermanent,
+        ),
+        (
+            ProtectionClause::FLAG_COMMANDER_COLOR,
+            PlayerProtectionFlag::CommanderColor,
+        ),
+        (
+            ProtectionClause::FLAG_CHOSEN_COLOR,
+            PlayerProtectionFlag::ChosenColor,
+        ),
+        (
+            ProtectionClause::FLAG_CHOSEN_CARD_TYPE,
+            PlayerProtectionFlag::ChosenCardType,
+        ),
+        (
+            ProtectionClause::FLAG_CHOSEN_CREATURE_TYPE,
+            PlayerProtectionFlag::ChosenCreatureType,
+        ),
+        (
+            ProtectionClause::FLAG_CHOSEN_NAME,
+            PlayerProtectionFlag::ChosenName,
+        ),
+        (
+            ProtectionClause::FLAG_CHOSEN_PLAYER,
+            PlayerProtectionFlag::ChosenPlayer,
+        ),
+        (
+            ProtectionClause::FLAG_FORBID_SUBTYPE,
+            PlayerProtectionFlag::ForbidSubtype,
+        ),
+    ];
+    let mut known_mask = ProtectionClause::FLAG_HAS_MV_MAX;
+    let mut flags = Vec::new();
+    for (bit, wire_flag) in FLAG_PAIRS {
+        known_mask |= bit;
+        if (clause.flags & bit) != 0 {
+            flags.push(wire_flag);
+        }
+    }
+    if (clause.flags & !known_mask) != 0 {
+        return Err(NativeProjectionError::InvalidSnapshot);
+    }
+    let color = match clause.color {
+        ObjectColorFilter::Any => PlayerProtectionColorFilter::Any,
+        ObjectColorFilter::Colorless => PlayerProtectionColorFilter::Colorless,
+        ObjectColorFilter::Colored => PlayerProtectionColorFilter::Colored,
+        ObjectColorFilter::Multicolored => PlayerProtectionColorFilter::Multicolored,
+        ObjectColorFilter::Monocolored => PlayerProtectionColorFilter::Monocolored,
+        ObjectColorFilter::Mask { any_of, none_of } => PlayerProtectionColorFilter::Mask {
+            any_of: project_color_mask(any_of),
+            none_of: project_color_mask(none_of),
+        },
+        ObjectColorFilter::ColorCount { .. } | ObjectColorFilter::ControllerChosenColor { .. } => {
+            return Err(NativeProjectionError::InvalidSnapshot);
+        }
+    };
+    let subtype = clause
+        .subtype
+        .map(|sub| -> Result<_, NativeProjectionError> {
+            match sub {
+                SingleSubtype::Creature(id) => {
+                    let label = vocabulary
+                        .label(id)
+                        .ok_or(NativeProjectionError::MissingNativeValue)?;
+                    Ok(PlayerProtectionSubtype::Creature {
+                        subtype: PlayerCreatureTypeLabel::try_from(label.to_owned())
+                            .map_err(|_| NativeProjectionError::InvalidSnapshot)?,
+                    })
+                }
+                SingleSubtype::Land(kind) => Ok(PlayerProtectionSubtype::Land {
+                    subtype: kind.wire_label().to_owned(),
+                }),
+                SingleSubtype::Artifact(kind) => Ok(PlayerProtectionSubtype::Artifact {
+                    subtype: kind.wire_label().to_owned(),
+                }),
+                SingleSubtype::Enchantment(kind) => Ok(PlayerProtectionSubtype::Enchantment {
+                    subtype: kind.wire_label().to_owned(),
+                }),
+                SingleSubtype::Planeswalker(kind) => Ok(PlayerProtectionSubtype::Planeswalker {
+                    subtype: kind.label().to_owned(),
+                }),
+                SingleSubtype::Spell(kind) => Ok(PlayerProtectionSubtype::Spell {
+                    subtype: kind.wire_label().to_owned(),
+                }),
+                SingleSubtype::Aura => Ok(PlayerProtectionSubtype::Aura),
+            }
+        })
+        .transpose()?;
+    Ok(PlayerProtectionClause {
+        any_types: project_card_type_mask(clause.any_types),
+        required_types: project_card_type_mask(clause.required_types),
+        forbidden_types: project_card_type_mask(clause.forbidden_types),
+        required_supertypes: project_supertype_mask(clause.required_supertypes),
+        forbidden_supertypes: project_supertype_mask(clause.forbidden_supertypes),
+        color,
+        subtype,
+        mana_value_min: (clause.mana_value_min > 0).then_some(clause.mana_value_min),
+        mana_value_max: ((clause.flags & ProtectionClause::FLAG_HAS_MV_MAX) != 0)
+            .then_some(clause.mana_value_max),
+        flags,
+    })
+}
+
+pub(super) fn project_restricted_mana_spend(
+    kind: spellwake_engine::mana::ManaType,
+    restriction: &spellwake_engine::mana::ManaRestriction,
+    amount: &spellwake_contracts::RulesInteger,
+    vocabulary: &spellwake_contracts::creature_types::CreatureTypeVocabulary,
+    resolve_seat: impl Fn(SeatId) -> Result<Uuid, NativeProjectionError>,
+) -> Result<crate::player_wire::PlayerRestrictedManaSpend, NativeProjectionError> {
+    use crate::player_wire::{PlayerManaRestriction, PlayerRestrictedManaSpend};
+    use spellwake_engine::mana::ManaRestriction;
+    Ok(PlayerRestrictedManaSpend {
+        color: mana(kind),
+        amount: quantity(amount)?,
+        restriction: match restriction {
+            ManaRestriction::SpellWithFlashbackFromGraveyard => {
+                PlayerManaRestriction::SpellWithFlashbackFromGraveyard
+            }
+            ManaRestriction::PlaneswalkerSpell => PlayerManaRestriction::PlaneswalkerSpell,
+            ManaRestriction::ColorlessSpell => PlayerManaRestriction::ColorlessSpell,
+            ManaRestriction::CommanderSpell => PlayerManaRestriction::CommanderSpell,
+            ManaRestriction::ColorlessEldraziSpellOrAbility => {
+                PlayerManaRestriction::ColorlessEldraziSpellOrAbility
+            }
+            ManaRestriction::NoncreatureSpell => PlayerManaRestriction::NoncreatureSpell,
+            ManaRestriction::ArtifactSpellOrAbility => {
+                PlayerManaRestriction::ArtifactSpellOrAbility
+            }
+            ManaRestriction::NotNonartifactSpell => PlayerManaRestriction::NotNonartifactSpell,
+            ManaRestriction::CreatureSpell => PlayerManaRestriction::CreatureSpell,
+            ManaRestriction::CreatureSpellOfTypeUncounterable(_) => {
+                PlayerManaRestriction::CreatureSpellOfTypeUncounterable
+            }
+            ManaRestriction::CreatureSpellOfType(_) => PlayerManaRestriction::CreatureSpellOfType,
+            ManaRestriction::CreatureSpellOrAbilityOfType(_) => {
+                PlayerManaRestriction::CreatureSpellOrAbilityOfType
+            }
+            ManaRestriction::InstantOrSorcerySpell => PlayerManaRestriction::InstantOrSorcerySpell,
+            ManaRestriction::ArtifactSpell => PlayerManaRestriction::ArtifactSpell,
+            ManaRestriction::ArtifactAbility => PlayerManaRestriction::ArtifactAbility,
+            ManaRestriction::ArtifactSpellOrAnyAbility => {
+                PlayerManaRestriction::ArtifactSpellOrAnyAbility
+            }
+            ManaRestriction::ActivatedAbility => PlayerManaRestriction::ActivatedAbility,
+            ManaRestriction::CastSpell => PlayerManaRestriction::CastSpell,
+            ManaRestriction::NotSpellFromHand => PlayerManaRestriction::NotSpellFromHand,
+            ManaRestriction::CostContainingX => PlayerManaRestriction::CostContainingX,
+            ManaRestriction::LegendarySpell => PlayerManaRestriction::LegendarySpell,
+            ManaRestriction::MulticoloredSpell => PlayerManaRestriction::MulticoloredSpell,
+            ManaRestriction::EnchantmentSpell => PlayerManaRestriction::EnchantmentSpell,
+            ManaRestriction::CreatureSpellOrAbility => {
+                PlayerManaRestriction::CreatureSpellOrAbility
+            }
+            ManaRestriction::ColoredSpellWithoutX => PlayerManaRestriction::ColoredSpellWithoutX,
+            ManaRestriction::InstantOrSorceryOrForetell => {
+                PlayerManaRestriction::InstantOrSorceryOrForetell
+            }
+            ManaRestriction::SpellWithMinManaValue(_) => {
+                PlayerManaRestriction::SpellWithMinManaValue
+            }
+            ManaRestriction::CreatureSpellWithMinManaValue(_) => {
+                PlayerManaRestriction::CreatureSpellWithMinManaValue
+            }
+            ManaRestriction::HistoricSpell => PlayerManaRestriction::HistoricSpell,
+            ManaRestriction::CreatureOrPlaneswalkerSpell => {
+                PlayerManaRestriction::CreatureOrPlaneswalkerSpell
+            }
+            ManaRestriction::CreatureAbility => PlayerManaRestriction::CreatureAbility,
+            ManaRestriction::PermanentSpell => PlayerManaRestriction::PermanentSpell,
+            ManaRestriction::SpellFromGraveyardOrExile => {
+                PlayerManaRestriction::SpellFromGraveyardOrExile
+            }
+            ManaRestriction::EquipmentOrEquipAbility => {
+                PlayerManaRestriction::EquipmentOrEquipAbility
+            }
+            ManaRestriction::SpellWithMinManaValueOrX(_) => {
+                PlayerManaRestriction::SpellWithMinManaValueOrX
+            }
+            ManaRestriction::CreatureSpellWithMinManaValueOrX(_) => {
+                PlayerManaRestriction::CreatureSpellWithMinManaValueOrX
+            }
+            ManaRestriction::CreatureOrEnchantmentSpell => {
+                PlayerManaRestriction::CreatureOrEnchantmentSpell
+            }
+            ManaRestriction::Predicate(_) => PlayerManaRestriction::Predicate,
+            ManaRestriction::NthSpellInTurn(_)
+            | ManaRestriction::UnCosts
+            | ManaRestriction::SpellWithWatermark
+            | ManaRestriction::SpellSharingWatermarkWithSource => {
+                return Err(NativeBridgeError::Unsupported.into());
+            }
+        },
+        creature_type: match restriction {
+            ManaRestriction::CreatureSpellOfTypeUncounterable(Some(kind))
+            | ManaRestriction::CreatureSpellOfType(Some(kind))
+            | ManaRestriction::CreatureSpellOrAbilityOfType(Some(kind)) => Some(
+                PlayerCreatureTypeLabel::try_from(
+                    vocabulary
+                        .label(*kind)
+                        .ok_or(NativeProjectionError::MissingNativeValue)?
+                        .to_owned(),
+                )
+                .map_err(|_| NativeProjectionError::InvalidSnapshot)?,
+            ),
+            _ => None,
+        },
+        min_mana_value: match restriction {
+            ManaRestriction::SpellWithMinManaValue(n)
+            | ManaRestriction::CreatureSpellWithMinManaValue(n)
+            | ManaRestriction::SpellWithMinManaValueOrX(n)
+            | ManaRestriction::CreatureSpellWithMinManaValueOrX(n) => Some(*n),
+            _ => None,
+        },
+        predicate: match restriction {
+            ManaRestriction::Predicate(pred) => {
+                Some(project_mana_predicate(pred, vocabulary, resolve_seat)?)
+            }
+            _ => None,
+        },
+    })
+}
+
 fn project_card_type_to_wire(kind: spellwake_engine::program::CardType) -> PlayerCardType {
     match kind {
         spellwake_engine::program::CardType::Battle => PlayerCardType::Battle,
@@ -2194,6 +2697,16 @@ fn project_card_type_to_wire(kind: spellwake_engine::program::CardType) -> Playe
         spellwake_engine::program::CardType::Kindred => PlayerCardType::Kindred,
         spellwake_engine::program::CardType::Instant => PlayerCardType::Instant,
         spellwake_engine::program::CardType::Sorcery => PlayerCardType::Sorcery,
+        spellwake_engine::program::CardType::Stickers => PlayerCardType::Stickers,
+        spellwake_engine::program::CardType::Emblem => PlayerCardType::Emblem,
+        spellwake_engine::program::CardType::Plane => PlayerCardType::Plane,
+        spellwake_engine::program::CardType::Phenomenon => PlayerCardType::Phenomenon,
+        spellwake_engine::program::CardType::Scheme => PlayerCardType::Scheme,
+        spellwake_engine::program::CardType::Conspiracy => PlayerCardType::Conspiracy,
+        spellwake_engine::program::CardType::Dungeon => PlayerCardType::Dungeon,
+        spellwake_engine::program::CardType::HelperCard
+        | spellwake_engine::program::CardType::Boss
+        | spellwake_engine::program::CardType::Event => PlayerCardType::HelperCard,
     }
 }
 
@@ -2310,6 +2823,12 @@ fn project_mana_keyword(
                 ProtectionFromQuality::OpponentCreatures => {
                     PlayerProtectionQuality::OpponentCreatures
                 }
+                ProtectionFromQuality::Clause(clause) => PlayerProtectionQuality::Clause {
+                    clause: Box::new(project_protection_clause(clause, vocabulary)?),
+                },
+                ProtectionFromQuality::WithCounter(_) | ProtectionFromQuality::Dynamic(_) => {
+                    return Err(NativeProjectionError::InvalidSnapshot);
+                }
             },
         }),
         KeywordAbility::HexproofFrom(quality) => Ok(PlayerManaKeyword::HexproofFrom {
@@ -2328,6 +2847,8 @@ fn project_mana_keyword(
                 HexproofQuality::ActivatedOrTriggeredAbility => {
                     PlayerHexproofQuality::ActivatedOrTriggeredAbility
                 }
+                HexproofQuality::EachOfItsColors => PlayerHexproofQuality::EachOfItsColors,
+                HexproofQuality::ChosenColor => PlayerHexproofQuality::ChosenColor,
             },
         }),
         KeywordAbility::EscapeEqualToManaCost { exile } => {
@@ -2337,7 +2858,7 @@ fn project_mana_keyword(
             Ok(PlayerManaKeyword::ForetellReduced { generic_discount })
         }
         other => Ok(PlayerManaKeyword::Simple {
-            keyword: keyword(other),
+            keyword: keyword(other).ok_or(NativeBridgeError::Unsupported)?,
         }),
     }
 }
@@ -2361,6 +2882,9 @@ fn project_mana_spend_rider(
         ManaSpendRiderKind::SharedCommanderTypeScry => {
             PlayerManaSpendRiderKind::SharedCommanderTypeScry
         }
+        ManaSpendRiderKind::CommanderCastCountScry => {
+            PlayerManaSpendRiderKind::CommanderCastCountScry
+        }
         ManaSpendRiderKind::CantBeCountered => PlayerManaSpendRiderKind::CantBeCountered,
         ManaSpendRiderKind::GrantKeyword {
             keyword,
@@ -2382,7 +2906,10 @@ fn project_mana_spend_rider(
         }
         ManaSpendRiderKind::CastScry { amount } => PlayerManaSpendRiderKind::CastScry { amount },
         ManaSpendRiderKind::CastCopySpell => PlayerManaSpendRiderKind::CastCopySpell,
-        ManaSpendRiderKind::ExileOnResolveLinked => PlayerManaSpendRiderKind::ExileOnResolveLinked,
+        ManaSpendRiderKind::ExileOnResolveLinked { .. } => {
+            PlayerManaSpendRiderKind::ExileOnResolveLinked
+        }
+        ManaSpendRiderKind::CastCreateCreatureToken(_) => PlayerManaSpendRiderKind::CastCopySpell,
     };
     Ok(PlayerManaSpendRider {
         spell_clauses,
@@ -2439,6 +2966,7 @@ pub(super) fn project_mana_predicate(
             ManaSpecialAction::TurnCreatureFaceUp => PlayerManaSpecialAction::TurnCreatureFaceUp,
             ManaSpecialAction::UnlockDoor => PlayerManaSpecialAction::UnlockDoor,
             ManaSpecialAction::CumulativeUpkeep => PlayerManaSpecialAction::CumulativeUpkeep,
+            ManaSpecialAction::TemporaryInstantAction => PlayerManaSpecialAction::Foretell,
         })
         .collect();
     let spend_rider = pred

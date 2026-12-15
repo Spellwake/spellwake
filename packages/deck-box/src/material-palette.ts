@@ -11,6 +11,6 @@ export const BOX_PALETTE: Record<string, string> = {
   B: "#655078",
   R: "#be392a",
   G: "#438653",
-  gold: "#a37b30",
+  gold: "#d4ab48",
   C: "#899197",
 };

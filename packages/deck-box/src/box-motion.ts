@@ -1,6 +1,11 @@
 import * as THREE from "three";
-import { createBoxSurface } from "./box-renderer";
-import { createBoxTextures, type BoxTextures } from "./box-textures";
+import { contactShadow } from "./leather-finish";
+import { createBoxSurface, prepareBoxRoom } from "./box-renderer";
+import {
+  createBoxTextures,
+  preloadSharedBoxInputs,
+  type BoxTextures,
+} from "./box-textures";
 import type { BoxAppearance } from "./box-appearance";
 import { DEFAULT_BOX_VIEW, type BoxView } from "./box-view";
 import { createLeatherBend, type LeatherBend } from "./leather-bend";
@@ -30,13 +35,17 @@ export async function mountBoxMotion(
     appearance?: BoxAppearance;
     view?: BoxView | undefined;
     signal?: AbortSignal;
+    /** Called after the 2D canvas receives a freshly rendered 3D frame. */
+    onDraw?: (cacheable: boolean) => void;
+    onArtworkError?: (error: unknown) => void;
   },
 ): Promise<BoxMotion> {
   options.signal?.throwIfAborted();
   // Every box is drawn by the page's one renderer into its own canvas.
-  const surface = createBoxSurface(
+  const surface = await createBoxSurface(
     Math.min(window.devicePixelRatio, options.collection ? 1.5 : 2),
     () => draw(),
+    options.signal,
   );
   const canvas = surface.canvas;
   canvas.setAttribute(
@@ -51,7 +60,12 @@ export async function mountBoxMotion(
   const camera = new THREE.PerspectiveCamera(30, 1, 0.01, 100);
   const controls = new OrbitControls(camera, canvas);
   controls.enabled = !options.collection;
-  if (options.collection) canvas.style.touchAction = "pan-y";
+  if (options.collection) {
+    canvas.style.touchAction = "pan-y";
+    canvas.style.position = "absolute";
+    canvas.style.inset = "0";
+    canvas.style.margin = "auto";
+  }
   controls.enablePan = false;
   controls.minDistance = 2.3;
   controls.maxDistance = 9;
@@ -61,7 +75,8 @@ export async function mountBoxMotion(
   const key = new THREE.DirectionalLight(0xffe1b5, 2.5);
   key.position.set(-3, 5, 4);
   key.castShadow = true;
-  key.shadow.mapSize.set(1024, 1024);
+  const shadowDim = options.collection ? 512 : 1024;
+  key.shadow.mapSize.set(shadowDim, shadowDim);
   key.shadow.camera.left = -3;
   key.shadow.camera.right = 3;
   key.shadow.camera.top = 3;
@@ -71,15 +86,11 @@ export async function mountBoxMotion(
   const rim = new THREE.DirectionalLight(0xa4bfff, 1.4);
   rim.position.set(3, 3, -3);
   scene.add(rim);
-  const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(200, 200),
-    new THREE.ShadowMaterial({ opacity: 0.28 }),
-  );
-  ground.rotation.x = -Math.PI / 2;
+  const ground = contactShadow(2.35, 1.84);
   ground.position.y = -0.965;
-  ground.receiveShadow = true;
   scene.add(ground);
   let disposed = false;
+  let texturesReady = false;
   let body: THREE.Object3D | undefined;
   let flap: THREE.Object3D | undefined;
   let leather: LeatherBend | undefined;
@@ -101,11 +112,22 @@ export async function mountBoxMotion(
   let frontDegrees = 0;
   const guides: THREE.Object3D[] = [];
   let frame = 0;
+  const renderFrame = (): void => {
+    const state = textures?.frameState();
+    if (state !== "ready") return;
+    canvas.style.visibility = "visible";
+    surface.render(scene, camera);
+    if (body && canvas.width > 0 && canvas.height > 0) {
+      options.onDraw?.(progress === 0);
+    }
+  };
   const draw = (): void => {
-    if (disposed || frame) return;
+    if (disposed || frame || !texturesReady) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (!disposed) surface.render(scene, camera);
+      if (!disposed && texturesReady) {
+        renderFrame();
+      }
     });
   };
   const pose = (scheduleDraw = true): void => {
@@ -142,7 +164,7 @@ export async function mountBoxMotion(
   };
   const animate = (now: number): void => {
     animationFrame = 0;
-    if (disposed || inspection) return;
+    if (disposed || inspection || !texturesReady) return;
     const target = pinned || hovered ? 1 : 0;
     const elapsed = Math.min((now - previousTime) / 1000, 0.05);
     previousTime = now;
@@ -164,7 +186,7 @@ export async function mountBoxMotion(
     rearDegrees = 8 * progress;
     frontDegrees = 12 * progress;
     pose(false);
-    surface.render(scene, camera);
+    renderFrame();
     if (progress !== target || velocity !== 0)
       animationFrame = requestAnimationFrame(animate);
   };
@@ -186,7 +208,11 @@ export async function mountBoxMotion(
   const setAppearance = (appearance: BoxAppearance): void => {
     if (disposed) return;
     textures?.repaint(appearance);
-    draw();
+    if (textures?.frameState() === "pending") {
+      canvas.style.visibility = "hidden";
+    } else {
+      draw();
+    }
   };
   const setOpen = (open: boolean): void => {
     if (disposed) return;
@@ -314,9 +340,14 @@ export async function mountBoxMotion(
     draw();
   };
   controls.addEventListener("change", draw);
-  const resize = new ResizeObserver(() => {
-    if (disposed) return;
-    const { width, height } = host.getBoundingClientRect();
+  const applyHostSize = (): void => {
+    const { clientWidth, clientHeight } = host;
+    if (clientWidth <= 0 || clientHeight <= 0) return;
+    // Live and cached boxes use identical framing across shelf and lobby slots.
+    const width = options.collection
+      ? Math.min(clientWidth, clientHeight * 1.18)
+      : clientWidth;
+    const height = options.collection ? width / 1.18 : clientHeight;
     surface.setSize(width, height);
     camera.aspect = width / Math.max(height, 1);
     const nextScale = Math.max(1, 1.35 / camera.aspect);
@@ -328,20 +359,28 @@ export async function mountBoxMotion(
     controls.minDistance = 2.3 * framingScale;
     controls.maxDistance = 9 * framingScale * poseScale;
     camera.updateProjectionMatrix();
+  };
+  const resize = new ResizeObserver(() => {
+    if (disposed) return;
+    applyHostSize();
     draw();
   });
   resize.observe(host);
   reset();
+  applyHostSize();
   options.signal?.addEventListener("abort", dispose, { once: true });
+  let model: THREE.Object3D | undefined;
   try {
-    // Each box is a copy of one prepared model that shares its geometry.
-    const model = cloneSkinned(await preparedModel(url));
+    // Load the shared GLB model and shared leather PBR maps/glyphs in parallel.
+    const [baseModel] = await Promise.all([
+      preparedModel(url),
+      preloadSharedBoxInputs(options.artworkUrl),
+    ]);
+    model = cloneSkinned(baseModel);
     if (disposed) {
-      disposeObject(model);
       options.signal?.throwIfAborted();
       throw new Error("Deck box was disposed while loading.");
     }
-    scene.add(model);
     body = model.getObjectByName("Case");
     flap = model.getObjectByName("Flap_Assembly");
     if (!body || !flap) {
@@ -350,23 +389,37 @@ export async function mountBoxMotion(
       );
     }
     leather = createLeatherBend(flap);
-    // Face art that arrives after the first paint needs a fresh frame.
+    // Apply leather PBR maps and deck color textures BEFORE adding the model to the
+    // scene so no early ResizeObserver/RAF frame can ever flash the untextured white GLB.
     textures = await createBoxTextures(
       model,
       options.artworkUrl,
       options.signal,
       draw,
+      options.appearance,
+      options.onArtworkError,
     );
+    if (disposed) {
+      options.signal?.throwIfAborted();
+      throw new Error("Deck box was disposed while loading.");
+    }
     options.signal?.throwIfAborted();
-    if (options.appearance) textures.repaint(options.appearance);
+    scene.add(model);
+    await surface.prepare(scene, camera, textures.uploads);
+    options.signal?.throwIfAborted();
     flap.add(rear, front);
     addJointGuide(rear, 0xe4b66c);
     addJointGuide(front, 0x83d9e4);
     setGuides(false);
-    pose();
+    texturesReady = true;
+    pose(false);
     draw();
   } catch (error) {
-    if (disposed) textures?.dispose();
+    if (model && !model.parent) disposeObject(model);
+    if (disposed) {
+      textures?.dispose();
+      textures = undefined;
+    }
     dispose();
     throw error;
   }
@@ -384,6 +437,7 @@ export async function mountBoxMotion(
     hitBox.material.dispose();
     resize.disconnect();
     controls.dispose();
+    ground.material.map?.dispose();
     disposeObject(scene);
     textures?.dispose();
     key.shadow.dispose();
@@ -433,6 +487,18 @@ function preparedModel(url: string): Promise<THREE.Object3D> {
     models.set(url, model);
   }
   return model;
+}
+
+/** Warms the shared GLB model and leather PBR inputs before boxes mount. */
+export async function preloadDeckBoxAssets(
+  modelUrl: string,
+  artworkUrl: string,
+): Promise<void> {
+  await Promise.all([
+    prepareBoxRoom(),
+    preparedModel(modelUrl),
+    preloadSharedBoxInputs(artworkUrl),
+  ]);
 }
 
 /** Release a box's scene. Geometry shared with other copies of its model stays. */

@@ -1,0 +1,906 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k5b-token-replacements-reflexive-and-subtypes",
+  "title": "Token replacements, reflexive trigger counts, and static subtype timing: Eastfarthing Farmer with Anointed Procession, Peregrin Took, and Ragost + Academy Manufactor; Peregrin Took + Slime Against Humanity + Titania's Song; Senator Peacock + Academy Manufactor",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.10",
+        "summary": "Predefined tokens such as Food, Clue, and Treasure have fixed characteristics defined by the rules."
+      },
+      {
+        "rule": "122.1a",
+        "summary": "A +1/+1 counter on a noncreature permanent remains on it and modifies its power and toughness in Layer 7c once it becomes a creature."
+      },
+      {
+        "rule": "603.12a",
+        "summary": "If the trigger event of a reflexive triggered ability ('When you do') occurs multiple times during resolution of the spell or ability that created it, the reflexive ability triggers once for each of those times."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects, including static abilities that add subtypes like Food or Clue to permanents on the battlefield."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set a creature's base power and toughness to a specific number or value (such as Titania's Song setting base P/T to mana value)."
+      },
+      {
+        "rule": "613.4c",
+        "summary": "Layer 7c applies power and toughness modifications from +1/+1 counters after Layer 7b base P/T-setting effects."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects that modify an event as it happens."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the modified event occurs instead, and subsequent instructions referencing the created tokens (or reflexive triggers watching that event) apply to all tokens created by the modified event."
+      },
+      {
+        "rule": "701.7a",
+        "summary": "To create a token, put a token with the specified characteristics onto the battlefield; static battlefield subtype additions do not alter the creation instruction itself."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (hz6socuYSMw-01, hz6socuYSMw-02, FY_OnfMG3WM-01, 56fMvHa81es-02, I8uLv6Ijh4g-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering CR 603.12a reflexive trigger counts on Eastfarthing Farmer under Anointed Procession (2 triggers), Peregrin Took (2 triggers via CR 614.6), and Ragost + Academy Manufactor (1 trigger counting 4 battlefield Foods because Ragost's Layer 4 static typing does not alter token-creation instructions), Peregrin Took's added Food receiving Slime Against Humanity's +1/+1 counters and surviving Titania's Song animation in Layer 7c, and Senator Peacock's static Clue typing applying too late for Academy Manufactor."
+  },
+  "required_capabilities": [
+    "layers.titanias-song-7b-plus-counters-7c-saves-food-token",
+    "replacement.eastfarthing-farmer-reflexive-trigger-count-603-12a",
+    "replacement.peregrin-took-added-food-qualifies-for-reflexive-and-counters-614-6",
+    "replacement.static-battlefield-subtypes-ignored-during-token-creation-701-7a"
+  ],
+  "cards": {
+    "eastfarthing_farmer": {
+      "name": "Eastfarthing Farmer",
+      "oracle_id": "4b1603f3-a246-449b-a109-99adb49e5ea4",
+      "mana_cost": "{2}{W}",
+      "type_line": "Creature — Halfling Peasant",
+      "oracle_text": "When this creature enters, create a Food token. When you do, target creature you control gets +1/+1 until end of turn for each Food you control. (A Food token is an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")",
+      "power": "2",
+      "toughness": "3"
+    },
+    "anointed_procession": {
+      "name": "Anointed Procession",
+      "oracle_id": "7246d45b-2185-4cdd-981b-5419b7d52bce",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "peregrin_took": {
+      "name": "Peregrin Took",
+      "oracle_id": "188da0ad-8524-4fb2-915e-1876dc9df89f",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Halfling Citizen",
+      "oracle_text": "If one or more tokens would be created under your control, those tokens plus an additional Food token are created instead. (It's an artifact with \"{2}, {T}, Sacrifice this token: You gain 3 life.\")\nSacrifice three Foods: Draw a card.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "academy_manufactor": {
+      "name": "Academy Manufactor",
+      "oracle_id": "f36d1d8b-8303-44a9-ab56-531931641ea2",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Assembly-Worker",
+      "oracle_text": "If you would create a Clue, Food, or Treasure token, instead create one of each.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "ragost": {
+      "name": "Ragost, Deft Gastronaut",
+      "oracle_id": "76f5445a-5193-4794-8593-b44f961334b6",
+      "mana_cost": "{R}{W}",
+      "type_line": "Legendary Creature — Lobster Citizen",
+      "oracle_text": "Artifacts you control are Foods in addition to their other types and have \"{2}, {T}, Sacrifice this artifact: You gain 3 life.\"\n{1}, {T}, Sacrifice a Food: Ragost deals 3 damage to each opponent.\nAt the beginning of each end step, if you gained life this turn, untap Ragost.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "slime_against_humanity": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "titanias_song": {
+      "name": "Titania's Song",
+      "oracle_id": "30ac0f06-3dd3-4827-8136-4cf8adbf9b12",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn."
+    },
+    "senator_peacock": {
+      "name": "Senator Peacock",
+      "oracle_id": "10d8f29a-d483-4f06-bc13-d41d62847ffe",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature — Human Advisor",
+      "oracle_text": "Artifacts you control are Clues in addition to their other types and have \"{2}, Sacrifice this artifact: Draw a card.\"\nWhenever you sacrifice a Clue, target creature can't be blocked this turn.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "servo_exhibition": {
+      "name": "Servo Exhibition",
+      "oracle_id": "76a6ddc2-f894-4331-89a9-87ca16efd0c0",
+      "mana_cost": "{1}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create two 1/1 colorless Servo artifact creature tokens."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "eastfarthing-farmer-anointed-procession-two-reflexive-triggers",
+      "name": "Anointed Procession doubles Eastfarthing Farmer's Food creation so its CR 603.12a reflexive trigger fires twice (+4/+4 total)",
+      "summary": "Player A controls Anointed Procession and casts Eastfarthing Farmer (2/3). When Eastfarthing Farmer's ETB resolves, Anointed Procession replaces creating one Food token with creating two Food tokens (CR 614.6). Because the reflexive trigger event ('create a Food token') occurs twice during resolution, CR 603.12a puts TWO reflexive triggers on the stack, each targeting Eastfarthing Farmer after the Foods are created and each giving +2/+2 (2 Foods controlled) for +4/+4 total (6/7).",
+      "rules": [
+        "111.10",
+        "603.12a",
+        "614.1a",
+        "614.6",
+        "701.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "procession",
+            "card": "anointed_procession",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "farmer",
+            "card": "eastfarthing_farmer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "farmer",
+            "description": "Player A casts Eastfarthing Farmer ({2}{W}) while controlling Anointed Procession."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Eastfarthing Farmer resolves and enters the battlefield, placing its ETB Food-creation trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "farmer",
+            "description": "Eastfarthing Farmer's ETB trigger resolves: Anointed Procession doubles the single Food token into two Food tokens, causing Eastfarthing Farmer's CR 603.12a reflexive ability to trigger TWICE (both targeting farmer)."
+          },
+          "checkpoint": {
+            "id": "two-foods-and-two-reflexive-triggers-stacked",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "farmer",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both reflexive triggers resolve, each giving Eastfarthing Farmer +2/+2 (for 2 Foods controlled) for +4/+4 total (2/3 -> 6/7)."
+          },
+          "checkpoint": {
+            "id": "farmer-buffed-twice-to-6-7",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "farmer",
+                "power": 6,
+                "toughness": 7
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "doubled-food-creation-triggers-reflexive-ability-twice",
+          "rules": [
+            "603.12a",
+            "614.6"
+          ],
+          "description": "Replacing Eastfarthing Farmer's single Food token with two Food tokens via Anointed Procession satisfies its 'When you do' reflexive trigger twice, stacking two independent +2/+2 buffs."
+        }
+      ]
+    },
+    {
+      "id": "eastfarthing-farmer-peregrin-took-added-food-two-reflexive-triggers",
+      "name": "Peregrin Took's replacement adds an extra Food to Eastfarthing Farmer's modified event, firing the CR 603.12a reflexive trigger twice",
+      "summary": "Player A controls Peregrin Took and casts Eastfarthing Farmer (2/3). When Eastfarthing Farmer's ETB trigger resolves, Peregrin Took replaces 'create a Food token' with 'create a Food token plus an additional Food token' (CR 614.6). Because the modified event performed by Eastfarthing Farmer's ability creates two Food tokens, both qualify for 'When you do' under CR 603.12a, firing TWO reflexive triggers that each grant +2/+2 for +4/+4 total (2/3 -> 6/7).",
+      "rules": [
+        "111.10",
+        "603.12a",
+        "614.1a",
+        "614.6",
+        "701.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "peregrin",
+            "card": "peregrin_took",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "farmer",
+            "card": "eastfarthing_farmer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "farmer",
+            "description": "Player A casts Eastfarthing Farmer ({2}{W}) while controlling Peregrin Took."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Eastfarthing Farmer enters the battlefield and puts its ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "farmer",
+            "description": "Eastfarthing Farmer's ETB trigger resolves: Peregrin Took modifies the event to create two Food tokens (CR 614.6), causing the CR 603.12a reflexive ability to trigger TWICE targeting farmer."
+          },
+          "checkpoint": {
+            "id": "peregrin-added-food-fires-two-reflexive-triggers",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 2
+              },
+              {
+                "kind": "trigger-count",
+                "source": "farmer",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both reflexive triggers resolve targeting Eastfarthing Farmer (+2/+2 twice -> 6/7)."
+          },
+          "checkpoint": {
+            "id": "farmer-reaches-6-7-from-two-peregrin-triggers",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "farmer",
+                "power": 6,
+                "toughness": 7
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "replacement-added-food-counts-as-created-by-modified-event",
+          "rules": [
+            "603.12a",
+            "614.6"
+          ],
+          "description": "Peregrin Took's replacement modifies Eastfarthing Farmer's own token-creation event into creating two Food tokens, so both Food tokens trigger the CR 603.12a reflexive ability."
+        }
+      ]
+    },
+    {
+      "id": "eastfarthing-farmer-academy-manufactor-ragost-single-reflexive-trigger",
+      "name": "Ragost's static Food typing does not rewrite Academy Manufactor's creation event: Eastfarthing Farmer fires only 1 reflexive trigger (+4/+4 from 4 battlefield Foods)",
+      "summary": "Player A controls Ragost, Deft Gastronaut ('Artifacts you control are Foods in addition to their other types') and Academy Manufactor, then casts Eastfarthing Farmer (2/3). Academy Manufactor replaces creating 1 Food with creating 1 Clue, 1 Food, and 1 Treasure. Because Ragost's Layer 4 static ability only applies to artifacts on the battlefield and does not rewrite the token-creation instruction (CR 613.1d, 701.7a), only ONE Food token was created, so Eastfarthing Farmer's reflexive ability triggers ONCE (not three times). On resolution, Ragost makes all four artifacts controlled by Player A (Clue, Food, Treasure, and artifact creature Academy Manufactor) Foods, giving Eastfarthing Farmer +4/+4 (6/7, not 14/15).",
+      "rules": [
+        "111.10",
+        "603.12a",
+        "613.1d",
+        "614.6",
+        "701.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ragost",
+            "card": "ragost",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "manufactor",
+            "card": "academy_manufactor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "farmer",
+            "card": "eastfarthing_farmer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "farmer",
+            "description": "Player A casts Eastfarthing Farmer ({2}{W}) while controlling Ragost, Deft Gastronaut and Academy Manufactor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Eastfarthing Farmer enters the battlefield and puts its ETB trigger on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "farmer",
+            "description": "Academy Manufactor replaces creating 1 Food with creating 1 Clue, 1 Food, and 1 Treasure. Only 1 Food token was created by the instruction (Ragost's static subtype change applies only on the battlefield), so only ONE reflexive trigger goes on the stack."
+          },
+          "checkpoint": {
+            "id": "manufactor-creates-three-tokens-but-only-one-reflexive-trigger",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "trigger-count",
+                "source": "farmer",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The single reflexive trigger resolves: Ragost makes Clue, Food, Treasure, and artifact creature Academy Manufactor all Foods (4 Foods total), buffing Eastfarthing Farmer by +4/+4 to 6/7."
+          },
+          "checkpoint": {
+            "id": "single-trigger-counts-four-ragost-foods-for-6-7",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "manufactor",
+                "contains": [
+                  "Food"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "farmer",
+                "power": 6,
+                "toughness": 7
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "static-food-typing-counts-on-resolution-not-creation",
+          "rules": [
+            "603.12a",
+            "613.1d",
+            "701.7a"
+          ],
+          "description": "Ragost's static Food subtype addition does not make Clue or Treasure creation count as creating a Food for Eastfarthing Farmer's reflexive trigger count, though all four controlled artifacts count as Foods when that single trigger resolves."
+        }
+      ]
+    },
+    {
+      "id": "peregrin-took-slime-against-humanity-food-counters-titanias-song",
+      "name": "Peregrin Took's Food token receives Slime Against Humanity's +1/+1 counters (CR 614.6), survives Titania's Song as a 2/2 in Layer 7c, and can attack",
+      "summary": "Player A controls Peregrin Took and casts Slime Against Humanity (with 0 Oozes/Slimes in graveyard or exile, so X = 2). Peregrin Took replaces creating a 0/0 Ooze with creating a 0/0 Ooze plus a Food token; under CR 614.6, the next instruction ('Put X +1/+1 counters on it') puts two +1/+1 counters on BOTH the Ooze token and the Food token (CR 122.1a). When Titania's Song enters the battlefield, its Layer 7b effect sets the MV-0 Food token's base P/T to 0/0 (CR 613.4b), while its two +1/+1 counters apply in Layer 7c (CR 613.4c) so it survives SBA 704.5f as a 2/2 Artifact Creature and attacks for 2 damage on Player A's next turn.",
+      "rules": [
+        "122.1a",
+        "613.1d",
+        "613.4b",
+        "613.4c",
+        "614.6",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "peregrin",
+            "card": "peregrin_took",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slime",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "song",
+            "card": "titanias_song",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime",
+            "description": "Player A casts Slime Against Humanity ({2}{G}) with Peregrin Took on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slime Against Humanity resolves: Peregrin Took adds a Food token to the Ooze creation event, and under CR 614.6 BOTH the 0/0 Ooze token and the Food token receive two +1/+1 counters."
+          },
+          "checkpoint": {
+            "id": "both-ooze-and-food-created-with-two-counters",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ooze",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Ooze",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "song",
+            "description": "Player A casts Titania's Song ({3}{G}) to animate noncreature artifacts to base P/T equal to mana value."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Titania's Song enters: the MV-0 Food token becomes a base 0/0 Artifact Creature (Layer 7b) with two +1/+1 counters (Layer 7c), surviving SBA 704.5f as a 2/2 creature."
+          },
+          "checkpoint": {
+            "id": "food-survives-titanias-song-as-2-2-creature",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Food",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance through Player B's turn."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player A's next turn Declare Attackers so the animated Food token is no longer summoning sick."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "Food",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with the animated 2/2 Food token."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "The animated 2/2 Food token deals 2 unblocked combat damage to Player B (20 -> 18)."
+          },
+          "checkpoint": {
+            "id": "animated-food-token-dealt-2-combat-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "modified-token-event-shares-subsequent-counter-instruction",
+          "rules": [
+            "122.1a",
+            "613.4b",
+            "613.4c",
+            "614.6",
+            "704.5f"
+          ],
+          "description": "Peregrin Took's added Food token receives Slime Against Humanity's +1/+1 counters under CR 614.6, enabling it to survive Titania's Song's 0/0 animation in Layer 7c and attack."
+        }
+      ]
+    },
+    {
+      "id": "senator-peacock-clue-subtype-timing-ignored-by-academy-manufactor",
+      "name": "Senator Peacock's static Clue subtype arrives on the battlefield too late for Academy Manufactor to replace Servo Exhibition's Servo tokens",
+      "summary": "Player A controls Senator Peacock ('Artifacts you control are Clues in addition to their other types') and Academy Manufactor, then casts Servo Exhibition ('Create two 1/1 colorless Servo artifact creature tokens'). Because Senator Peacock's static Layer 4 ability only adds the Clue subtype to artifacts already on the battlefield and does not alter the token-creation event (CR 613.1d, 701.7a), Academy Manufactor does not apply: exactly two 1/1 Servo tokens are created with zero Clue, Food, or Treasure tokens added.",
+      "rules": [
+        "111.10",
+        "613.1d",
+        "614.1a",
+        "614.6",
+        "701.7a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "peacock",
+            "card": "senator_peacock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "manufactor",
+            "card": "academy_manufactor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "exhibition",
+            "card": "servo_exhibition",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "exhibition",
+            "description": "Player A casts Servo Exhibition ({1}{W}) while controlling Senator Peacock and Academy Manufactor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Servo Exhibition resolves: Academy Manufactor ignores the Servo creation event because the tokens are not created as Clues, so exactly two 1/1 Servo tokens enter and then become Clues on the battlefield via Senator Peacock."
+          },
+          "checkpoint": {
+            "id": "two-servos-created-zero-manufactor-replacements",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Servo",
+                "count": 2
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 0
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 0
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "manufactor",
+                "contains": [
+                  "Clue"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "static-clue-subtype-does-not-trigger-manufactor-replacement",
+          "rules": [
+            "613.1d",
+            "614.6",
+            "701.7a"
+          ],
+          "description": "Senator Peacock adds the Clue subtype to artifacts on the battlefield in Layer 4, not to the token-creation instruction itself, so Academy Manufactor does not replace Servo tokens."
+        }
+      ]
+    }
+  ]
+}

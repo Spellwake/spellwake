@@ -27,6 +27,14 @@ pub struct CardId(pub u64);
 pub struct ObjectId(u64);
 impl ObjectId {
     pub(crate) const SENTINEL: Self = Self(u64::MAX);
+    #[must_use]
+    pub(crate) const fn raw(self) -> u64 {
+        self.0
+    }
+    #[cfg(test)]
+    pub(crate) const fn for_test(id: u64) -> Self {
+        Self(id)
+    }
 }
 
 /// Opaque control-history identity within one registry and object incarnation.
@@ -58,6 +66,13 @@ pub enum ObjectZone {
     Stack,
     Exile,
     Command,
+    /// CR 407: Ante zone holding cards anted during an ante game.
+    Ante,
+    /// Unordered sideboard/wishboard cards owned by `SeatId` outside the game (CR 400.11).
+    OutsideTheGame(SeatId),
+    /// Un-set (`AWOL`): the absolutely-removed-from-the-freaking-game-forever zone,
+    /// completely disjoint from Exile so no Exile-referencing effect can ever return objects from it.
+    AbsolutelyRemovedFromTheFreakingGameForever,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -90,6 +105,9 @@ pub enum ObjectDestination {
     /// Zero-based index from the top of the owner's library (1 = second from the top).
     LibraryFromTop(u8),
     Hand,
+    /// Put the card into a specific player's hand while preserving its original `owner`
+    /// (e.g. drawing from another player's library).
+    HandOf(SeatId),
     Graveyard,
     Battlefield {
         controller: SeatId,
@@ -99,19 +117,32 @@ pub enum ObjectDestination {
     },
     Exile,
     Command,
+    /// CR 407: Move a card to the ante zone.
+    Ante,
+    /// Place a card outside the game in its owner's sideboard/wishboard (CR 400.11).
+    OutsideTheGame,
+    /// Un-set (`AWOL`): move a card into the absolutely-removed-from-the-freaking-game-forever zone.
+    AbsolutelyRemovedFromTheFreakingGameForever,
 }
 impl ObjectDestination {
-    fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
+    pub(crate) fn placement(self, owner: SeatId) -> (ObjectZone, Option<SeatId>) {
         match self {
             Self::LibraryTop | Self::LibraryBottom | Self::LibraryFromTop(_) => {
                 (ObjectZone::Library(owner), None)
             }
             Self::Hand => (ObjectZone::Hand(owner), None),
+            Self::HandOf(holder) => (ObjectZone::Hand(holder), None),
             Self::Graveyard => (ObjectZone::Graveyard(owner), None),
             Self::Battlefield { controller } => (ObjectZone::Battlefield, Some(controller)),
             Self::Stack { controller } => (ObjectZone::Stack, Some(controller)),
             Self::Exile => (ObjectZone::Exile, None),
             Self::Command => (ObjectZone::Command, None),
+            Self::Ante => (ObjectZone::Ante, None),
+            Self::OutsideTheGame => (ObjectZone::OutsideTheGame(owner), None),
+            Self::AbsolutelyRemovedFromTheFreakingGameForever => (
+                ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever,
+                None,
+            ),
         }
     }
 }
@@ -129,6 +160,8 @@ pub enum ObjectOrigin {
 /// One current incarnation with its immutable origin and ordinary location/status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameObject {
+    #[cfg(debug_assertions)]
+    pub(crate) developer_printing: Option<std::sync::Arc<DeveloperPrinting>>,
     combined: Option<Box<CombinedPermanent>>,
     // On the top component’s destination incarnation, remember its simultaneous
     // arrivals. Receipts reconstructed from exact before/after objects keep this cut.
@@ -150,10 +183,27 @@ pub struct GameObject {
     unearthed: bool,
     face_down: Option<crate::face_down::FaceDownKind>,
 }
+/// Frozen official card and printing IDs for a card created after deck admission.
+#[cfg(debug_assertions)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DeveloperPrinting {
+    pub definition: [u8; 16],
+    pub printing: [u8; 16],
+}
+
 impl GameObject {
+    /// Retain art across changes of zone without attributing it to the starting deck.
+    #[cfg(debug_assertions)]
+    #[must_use]
+    pub fn developer_printing(&self) -> Option<&DeveloperPrinting> {
+        self.developer_printing.as_deref()
+    }
+
     /// Command-zone synthetic appearance anchor for an emblem's authored triggered abilities.
     pub(crate) fn synthetic_emblem(controller: SeatId) -> Self {
         Self {
+            #[cfg(debug_assertions)]
+            developer_printing: None,
             combined: None,
             other_arrivals: None,
             adventure: false,
@@ -179,6 +229,10 @@ impl GameObject {
     /// A transforming permanent retains its exact identity when changing face.
     pub fn transformed(&self) -> bool {
         self.transformed
+    }
+    /// Transformation sequence number for CR 701.27f checks.
+    pub fn last_transformed_at(&self) -> Option<u64> {
+        self.last_transformed_at
     }
     /// Whether this object was cast using its prototype characteristics (CR 702.160).
     pub fn prototype(&self) -> bool {
@@ -229,6 +283,25 @@ impl GameObject {
     pub fn is_spell_copy(&self) -> bool {
         matches!(self.origin, ObjectOrigin::SpellCopy { .. })
     }
+    /// Whether this incarnation is a permanent spell copy (CR 707.10f / 111.13).
+    pub fn is_permanent_spell_copy(&self) -> bool {
+        matches!(self.origin, ObjectOrigin::PermanentSpellCopy { .. })
+    }
+    /// Front/untransformed baseline definition belonging to this origin (before copy effects).
+    pub(crate) fn front_program<'a>(
+        &'a self,
+        programs: &'a BTreeMap<CardId, Program>,
+    ) -> Option<&'a Program> {
+        if let Some(combined) = &self.combined {
+            return Some(&combined.definition);
+        }
+        match &self.origin {
+            ObjectOrigin::Card(card) => programs.get(card),
+            ObjectOrigin::PermanentSpellCopy { definition }
+            | ObjectOrigin::SpellCopy { definition }
+            | ObjectOrigin::Token { definition } => Some(definition),
+        }
+    }
     /// Baseline before copy effects, from the sole definition belonging to this origin.
     pub(crate) fn base_program<'a>(
         &'a self,
@@ -241,20 +314,33 @@ impl GameObject {
             ObjectOrigin::Card(card) => {
                 let front = programs.get(card)?;
                 if let Some(half) = self.split_half {
-                    front.split.as_ref().map(|split| split.half(half))
+                    front.split.as_ref().and_then(|split| split.try_half(half))
                 } else if self.adventure {
                     front.adventure.as_deref()
                 } else if self.prototype {
                     front.prototype.as_deref()
                 } else if self.transformed {
-                    front.back_face()
+                    front.back_face().or(Some(front))
                 } else {
                     Some(front)
                 }
             }
             ObjectOrigin::PermanentSpellCopy { definition }
-            | ObjectOrigin::SpellCopy { definition }
-            | ObjectOrigin::Token { definition } => Some(definition),
+            | ObjectOrigin::Token { definition } => {
+                if let Some(half) = self.split_half
+                    && self.zone == ObjectZone::Stack
+                {
+                    definition
+                        .split
+                        .as_ref()
+                        .and_then(|split| split.try_half(half))
+                } else if self.transformed {
+                    definition.back_face().or(Some(definition))
+                } else {
+                    Some(definition)
+                }
+            }
+            ObjectOrigin::SpellCopy { definition } => Some(definition),
         }
     }
     pub fn owner(&self) -> SeatId {
@@ -266,9 +352,16 @@ impl GameObject {
     pub fn controller(&self) -> Option<SeatId> {
         self.controller
     }
+    /// Additional arrivals materialized when a combined permanent separated on this move.
+    pub(crate) fn other_arrival_ids(&self) -> &[ObjectId] {
+        self.other_arrivals.as_deref().unwrap_or(&[])
+    }
     /// Selected half of a split spell on the stack (CR 709.3).
     pub(crate) fn split_half(&self) -> Option<crate::program::SplitHalf> {
         self.split_half
+    }
+    pub(crate) fn is_adventure(&self) -> bool {
+        self.adventure
     }
     /// Malformed appearance probe only; no admitted registry transition uses this.
     #[cfg(test)]
@@ -291,6 +384,16 @@ impl GameObject {
     pub fn control_epoch(&self) -> Option<ControlEpoch> {
         self.control_history.map(|history| history.epoch)
     }
+    /// Snapshot of this object prior to conjuring, located outside the game.
+    pub(crate) fn as_outside_the_game(&self) -> Self {
+        let mut copy = self.clone();
+        copy.zone = ObjectZone::OutsideTheGame(self.owner);
+        copy.controller = None;
+        copy.default_controller = None;
+        copy.tapped = None;
+        copy.control_history = None;
+        copy
+    }
     /// Whether this incarnation has stayed under its current controller since
     /// that player's most-recent recorded turn start. This history fact does not
     /// implement attack legality, haste or tap-symbol ability restrictions.
@@ -305,6 +408,9 @@ impl GameObject {
 pub struct GameObjects {
     pub(crate) day_night: crate::day_night::DayNight,
     pub(crate) daybound_cards: std::collections::BTreeSet<CardId>,
+    /// Owners whose tokens become cards that are still tokens (`TokensBecomeCards`),
+    /// allowing departed tokens to persist and move between non-battlefield zones.
+    pub(crate) persistent_token_owners: std::collections::BTreeSet<SeatId>,
     revision: u64,
     next_identity: u64,
     current: BTreeMap<ObjectId, GameObject>,
@@ -456,6 +562,20 @@ pub enum ObjectIdentityError {
 }
 
 impl GameObjects {
+    #[cfg(debug_assertions)]
+    pub(crate) fn mark_developer_card(
+        &mut self,
+        object: ObjectId,
+        printing: DeveloperPrinting,
+    ) -> Result<(), ObjectIdentityError> {
+        let card = self
+            .current
+            .get_mut(&object)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        card.developer_printing = Some(std::sync::Arc::new(printing));
+        Ok(())
+    }
+
     pub(crate) fn attack_allocation_mark(&self) -> [u64; 2] {
         [self.revision, self.next_identity]
     }
@@ -479,7 +599,8 @@ impl GameObjects {
         let card = before.card_id().ok_or(ObjectIdentityError::NotCard)?;
         if !matches!(
             before.zone(),
-            ObjectZone::Graveyard(_)
+            ObjectZone::Hand(_)
+                | ObjectZone::Graveyard(_)
                 | ObjectZone::Library(_)
                 | ObjectZone::Exile
                 | ObjectZone::Command
@@ -507,10 +628,19 @@ impl GameObjects {
             cards.insert(at, before.id());
         }
         if let ObjectZone::Library(owner) = before.zone() {
-            next.ordered_zones
+            let cards = next
+                .ordered_zones
                 .entry(OrderedZone::Library(owner))
-                .or_default()
-                .insert(0, before.id());
+                .or_default();
+            let at = if graveyard_below.is_empty() {
+                0
+            } else {
+                graveyard_below
+                    .iter()
+                    .find_map(|id| cards.iter().position(|current| current == id))
+                    .unwrap_or(cards.len())
+            };
+            cards.insert(at, before.id());
         }
         Ok(next)
     }
@@ -520,6 +650,7 @@ impl GameObjects {
             next_identity: 1,
             day_night: crate::day_night::DayNight::Neither,
             daybound_cards: Default::default(),
+            persistent_token_owners: Default::default(),
             current: BTreeMap::new(),
             phased_out: BTreeMap::new(),
             by_card: BTreeMap::new(),
@@ -538,6 +669,10 @@ impl GameObjects {
     /// Next checked incarnation allocation, for privileged native inspection.
     pub fn next_identity_sequence(&self) -> u64 {
         self.next_identity
+    }
+    /// Highest `CardId` currently tracked by this registry, if any.
+    pub(crate) fn max_card_id(&self) -> Option<CardId> {
+        self.by_card.keys().next_back().copied()
     }
     /// Select the alternative characteristics in a prospective cast or on the stack.
     pub(crate) fn select_split_half(
@@ -577,22 +712,6 @@ impl GameObjects {
         object.prototype = true;
         Ok(())
     }
-    pub(crate) fn preview_spell_copy(
-        &mut self,
-        id: ObjectId,
-        definition: Program,
-    ) -> Result<(), ObjectIdentityError> {
-        let object = self
-            .current
-            .get_mut(&id)
-            .ok_or(ObjectIdentityError::UnknownObject)?;
-        object.origin = ObjectOrigin::SpellCopy {
-            definition: Box::new(definition),
-        };
-        object.zone = ObjectZone::Stack;
-        object.tapped = None;
-        Ok(())
-    }
     pub(crate) fn enter_transformed(&mut self, id: ObjectId) -> Result<(), ObjectIdentityError> {
         let card = self
             .current
@@ -602,6 +721,21 @@ impl GameObjects {
             return Err(ObjectIdentityError::NotPermanent);
         }
         card.transformed = true;
+        Ok(())
+    }
+    pub(crate) fn set_transformed_in_zone(
+        &mut self,
+        id: ObjectId,
+        transformed: bool,
+    ) -> Result<(), ObjectIdentityError> {
+        let card = self
+            .current
+            .get_mut(&id)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        if card.card_id().is_none() {
+            return Err(ObjectIdentityError::NotCard);
+        }
+        card.transformed = transformed;
         Ok(())
     }
     pub(crate) fn select_adventure(&mut self, id: ObjectId) -> Result<(), ObjectIdentityError> {
@@ -647,6 +781,45 @@ impl GameObjects {
         self.current.values()
     }
 
+    /// CR 725: Restart the game by removing non-card objects (tokens, emblems, copies) and
+    /// returning every non-preserved card to its owner's library while leaving cards in
+    /// `preserved_exile` untouched in exile.
+    pub(crate) fn restart_game_objects(
+        &mut self,
+        preserved_exile: &BTreeSet<ObjectId>,
+    ) -> Result<(), ObjectIdentityError> {
+        let revision = self.next_revision(self.revision)?;
+        self.phased_out.clear();
+        self.current.retain(|_, object| object.card_id().is_some());
+        self.by_card.retain(|_, id| self.current.contains_key(id));
+        for zone_ids in self.ordered_zones.values_mut() {
+            zone_ids.retain(|id| self.current.contains_key(id));
+        }
+
+        let to_library: Vec<(ObjectId, ObjectDestination)> = self
+            .current
+            .iter()
+            .filter_map(|(&id, obj)| {
+                if preserved_exile.contains(&id) {
+                    return None;
+                }
+                if obj.zone() == ObjectZone::Library(obj.owner())
+                    || obj.zone() == ObjectZone::Command
+                {
+                    return None;
+                }
+                Some((id, ObjectDestination::LibraryBottom))
+            })
+            .collect();
+
+        self.revision = revision;
+        if !to_library.is_empty() {
+            let (moved, _) = self.apply_zone_moves(self.revision, &to_library)?;
+            *self = moved;
+        }
+        Ok(())
+    }
+
     /// CR 800.4a removes owned objects in place, without a destination or new identity.
     pub(crate) fn remove_departed_owners(
         &mut self,
@@ -657,6 +830,21 @@ impl GameObjects {
             .retain(|_, object| !players.contains(&object.owner()));
         self.phased_out
             .retain(|id, _| self.current.contains_key(id));
+        // CR 800.4a: Control-changing effects giving a departed player control end immediately,
+        // even for permanents that are currently phased out (CR 702.26n keeps the phased_out slot).
+        for (id, object) in &mut self.current {
+            if self.phased_out.contains_key(id)
+                && object
+                    .controller
+                    .is_some_and(|seat| players.contains(&seat))
+            {
+                let reverted = object
+                    .default_controller
+                    .filter(|seat| !players.contains(seat))
+                    .unwrap_or(object.owner);
+                object.controller = Some(reverted);
+            }
+        }
         self.by_card.retain(|_, id| self.current.contains_key(id));
         self.ordered_zones.retain(|zone, _| {
             let owner = match zone {
@@ -738,21 +926,71 @@ impl GameObjects {
         Ok(changed)
     }
 
+    /// All currently phased-out permanent object ids.
+    pub(crate) fn phased_out_ids(&self) -> Vec<ObjectId> {
+        self.phased_out.keys().copied().collect()
+    }
+
+    /// CR 702.26g: Reassign phasing-in untap seats for surviving phased-out permanents whose
+    /// indirect-phasing host belonged to a departing player.
+    pub(crate) fn reassign_phased_out_under(
+        &mut self,
+        updates: &BTreeMap<ObjectId, SeatId>,
+    ) -> Result<(), ObjectIdentityError> {
+        let mut changed = false;
+        for (&id, &seat) in updates {
+            if let Some(slot) = self.phased_out.get_mut(&id)
+                && *slot != seat
+            {
+                *slot = seat;
+                changed = true;
+            }
+        }
+        if changed {
+            self.revision = self.next_revision(self.revision)?;
+        }
+        Ok(())
+    }
+
+    /// Phase in specific phased-out objects immediately (e.g. when a phasing-out source leaves).
+    pub(crate) fn phase_in(
+        &mut self,
+        objects: &[ObjectId],
+    ) -> Result<Vec<ObjectId>, ObjectIdentityError> {
+        let mut returned = Vec::new();
+        for &id in objects {
+            if self.phased_out.remove(&id).is_some() {
+                returned.push(id);
+            }
+        }
+        if !returned.is_empty() {
+            self.revision = self.next_revision(self.revision)?;
+        }
+        Ok(returned)
+    }
+
     /// Apply both sides of the untap phasing event from the same pre-event state.
     pub(crate) fn phase_at_untap(
         &mut self,
         active: SeatId,
         roots: &[ObjectId],
         skipped_turns: &BTreeSet<SeatId>,
+        locked: &BTreeSet<ObjectId>,
         attachments: &BTreeMap<ObjectId, crate::targets::TargetRef>,
+        allow_phase_in: bool,
     ) -> Result<(Vec<ObjectId>, Vec<ObjectId>), ObjectIdentityError> {
-        let returned = self
-            .phased_out
-            .iter()
-            .filter_map(|(&id, &controller)| {
-                (controller == active || skipped_turns.contains(&controller)).then_some(id)
-            })
-            .collect::<Vec<_>>();
+        let returned = if allow_phase_in {
+            self.phased_out
+                .iter()
+                .filter_map(|(&id, &controller)| {
+                    (!locked.contains(&id)
+                        && (controller == active || skipped_turns.contains(&controller)))
+                    .then_some(id)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let departed = self.phase_out(roots, attachments)?;
         if !returned.is_empty() {
             if departed.is_empty() {
@@ -774,8 +1012,25 @@ impl GameObjects {
     pub fn library(&self, owner: SeatId) -> &[ObjectId] {
         self.ordered_zone(OrderedZone::Library(owner))
     }
+    /// Privileged top card of every non-empty library.
+    pub fn top_library_cards(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.ordered_zones.iter().filter_map(|(zone, ids)| {
+            matches!(zone, OrderedZone::Library(_))
+                .then(|| ids.first().copied())
+                .flatten()
+        })
+    }
     /// Privileged top-to-bottom physical cards, never a public seat view or a
     /// complete pile of transient token and noncard objects.
+    /// Unordered cards owned by `owner` currently outside the game (CR 400.11).
+    pub fn outside_the_game(&self, owner: SeatId) -> Vec<ObjectId> {
+        self.current
+            .values()
+            .filter(|object| object.zone() == ObjectZone::OutsideTheGame(owner))
+            .map(GameObject::id)
+            .collect()
+    }
+
     pub fn graveyard(&self, owner: SeatId) -> &[ObjectId] {
         self.ordered_zone(OrderedZone::Graveyard(owner))
     }
@@ -934,10 +1189,59 @@ impl GameObjects {
         &mut self,
         player: SeatId,
     ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
-        let Some(top) = self.library(player).first().copied() else {
+        self.draw_card_from_library_in_place(player, player)
+    }
+    /// One actual unreplaced physical draw from `library_owner`'s library into `drawer`'s hand.
+    pub(crate) fn draw_card_from_library_in_place(
+        &mut self,
+        drawer: SeatId,
+        library_owner: SeatId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        let Some(top) = self.library(library_owner).first().copied() else {
             return Ok(None);
         };
-        self.apply_zone_move_in_place(self.revision(), top, ObjectDestination::Hand)
+        let dest = if drawer == library_owner {
+            ObjectDestination::Hand
+        } else {
+            ObjectDestination::HandOf(drawer)
+        };
+        self.apply_zone_move_in_place(self.revision(), top, dest)
+            .and_then(ZoneMoveOutcome::into_moved)
+            .map(Some)
+    }
+    /// One actual unreplaced physical draw from the bottom of `library_owner`'s library into `drawer`'s hand.
+    pub(crate) fn draw_card_from_bottom_of_library_in_place(
+        &mut self,
+        drawer: SeatId,
+        library_owner: SeatId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        let Some(bottom) = self.library(library_owner).last().copied() else {
+            return Ok(None);
+        };
+        let dest = if drawer == library_owner {
+            ObjectDestination::Hand
+        } else {
+            ObjectDestination::HandOf(drawer)
+        };
+        self.apply_zone_move_in_place(self.revision(), bottom, dest)
+            .and_then(ZoneMoveOutcome::into_moved)
+            .map(Some)
+    }
+    pub(crate) fn draw_specific_card_from_library_in_place(
+        &mut self,
+        drawer: SeatId,
+        library_owner: SeatId,
+        card: ObjectId,
+    ) -> Result<Option<ObjectMovement>, ObjectIdentityError> {
+        if !self.library(library_owner).contains(&card) {
+            return Ok(None);
+        }
+        let dest = if drawer == library_owner {
+            ObjectDestination::Hand
+        } else {
+            ObjectDestination::HandOf(drawer)
+        };
+        self.apply_zone_move_in_place(self.revision(), card, dest)
             .and_then(ZoneMoveOutcome::into_moved)
             .map(Some)
     }
@@ -978,6 +1282,8 @@ impl GameObjects {
         let (id, next_identity) = self.allocate_identity()?;
         let (zone, controller) = destination.placement(owner);
         let after = GameObject {
+            #[cfg(debug_assertions)]
+            developer_printing: None,
             combined: None,
             other_arrivals: None,
             id,
@@ -1016,6 +1322,8 @@ impl GameObjects {
         &mut self,
         owner: SeatId,
         definition: Program,
+        split_half: Option<crate::program::SplitHalf>,
+        prototype: bool,
     ) -> Result<ObjectId, ObjectIdentityError> {
         if definition.permanent().is_none() {
             return Err(ObjectIdentityError::InvalidTokenDefinition(
@@ -1028,6 +1336,8 @@ impl GameObjects {
             id,
             GameObject {
                 id,
+                #[cfg(debug_assertions)]
+                developer_printing: None,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::PermanentSpellCopy {
@@ -1042,8 +1352,8 @@ impl GameObjects {
                 corpse_return: false,
                 unearthed: false,
                 adventure: false,
-                prototype: false,
-                split_half: None,
+                prototype,
+                split_half,
                 transformed: false,
                 last_transformed_at: None,
                 face_down: None,
@@ -1070,6 +1380,8 @@ impl GameObjects {
             id,
             GameObject {
                 id,
+                #[cfg(debug_assertions)]
+                developer_printing: None,
                 combined: None,
                 other_arrivals: None,
                 origin: ObjectOrigin::SpellCopy {
@@ -1079,6 +1391,50 @@ impl GameObjects {
                 zone: ObjectZone::Stack,
                 controller: Some(owner),
                 default_controller: Some(owner),
+                tapped: None,
+                control_history: None,
+                corpse_return: false,
+                unearthed: false,
+                adventure: false,
+                prototype: false,
+                split_half: None,
+                transformed: false,
+                last_transformed_at: None,
+                face_down: None,
+            },
+        );
+        self.revision = revision;
+        self.next_identity = next;
+        Ok(id)
+    }
+    /// Create a non-permanent spell copy in Exile (CR 722.3c Preparation exile copy).
+    pub(crate) fn insert_exile_spell_copy(
+        &mut self,
+        owner: SeatId,
+        definition: Program,
+    ) -> Result<ObjectId, ObjectIdentityError> {
+        if definition.permanent().is_some() {
+            return Err(ObjectIdentityError::InvalidTokenDefinition(
+                DefinitionError::InvalidInstruction,
+            ));
+        }
+        let revision = self.next_revision(self.revision)?;
+        let (id, next) = self.allocate_identity()?;
+        self.current.insert(
+            id,
+            GameObject {
+                id,
+                #[cfg(debug_assertions)]
+                developer_printing: None,
+                combined: None,
+                other_arrivals: None,
+                origin: ObjectOrigin::SpellCopy {
+                    definition: Box::new(definition),
+                },
+                owner,
+                zone: ObjectZone::Exile,
+                controller: None,
+                default_controller: None,
                 tapped: None,
                 control_history: None,
                 corpse_return: false,
@@ -1106,7 +1462,12 @@ impl GameObjects {
             return Err(ObjectIdentityError::UnknownObject);
         }
         let revision = self.next_revision(self.revision)?;
-        self.current.remove(&id);
+        if let Some(removed) = self.current.remove(&id)
+            && let Some(zone) = OrderedZone::from_zone(removed.zone)
+            && let Some(pile) = self.ordered_zones.get_mut(&zone)
+        {
+            pile.retain(|&oid| oid != id);
+        }
         self.revision = revision;
         Ok(())
     }
@@ -1205,6 +1566,8 @@ impl GameObjects {
                 .checked_add(1)
                 .ok_or(ObjectIdentityError::RevisionExhausted)?;
             let object = GameObject {
+                #[cfg(debug_assertions)]
+                developer_printing: None,
                 combined: None,
                 other_arrivals: None,
                 id: ObjectId(identity),
@@ -1266,18 +1629,55 @@ impl GameObjects {
         }
         Ok((next, movements))
     }
+    /// True when CR 111.8 / CR 707.10a forbids this departed token or spell copy from moving zones.
+    pub(crate) fn is_departed_token_or_copy(&self, object: &GameObject) -> bool {
+        (object.is_token()
+            && object.zone() != ObjectZone::Battlefield
+            && !self.persistent_token_owners.contains(&object.owner()))
+            || (object.is_spell_copy() && object.zone() != ObjectZone::Stack)
+            || (object.is_permanent_spell_copy() && object.zone() != ObjectZone::Stack)
+    }
+    /// Move a combined permanent with CR 903.9c commander separation: commander components go
+    /// to `Command` while non-commander components go to `original_destination`.
+    pub(crate) fn apply_zone_move_commander_split(
+        &self,
+        expected: u64,
+        object: ObjectId,
+        original_destination: ObjectDestination,
+        commanders: &BTreeSet<CardId>,
+    ) -> Result<ZoneMoveResult, ObjectIdentityError> {
+        let mut next = self.clone();
+        let outcome = next.apply_zone_move_with_split(
+            expected,
+            object,
+            original_destination,
+            Some(commanders),
+        )?;
+        Ok(ZoneMoveResult { next, outcome })
+    }
     fn apply_zone_move_in_place(
         &mut self,
         expected: u64,
         object: ObjectId,
         destination: ObjectDestination,
     ) -> Result<ZoneMoveOutcome, ObjectIdentityError> {
+        self.apply_zone_move_with_split(expected, object, destination, None)
+    }
+    fn apply_zone_move_with_split(
+        &mut self,
+        expected: u64,
+        object: ObjectId,
+        destination: ObjectDestination,
+        commander_split: Option<&BTreeSet<CardId>>,
+    ) -> Result<ZoneMoveOutcome, ObjectIdentityError> {
         if expected != self.revision {
             return Err(ObjectIdentityError::StaleRevision);
         }
         if let Some(object) = self.get(object)
-            && ((object.is_token() && object.zone() != ObjectZone::Battlefield)
-                || (object.is_spell_copy() && object.zone() != ObjectZone::Stack))
+            && self.is_departed_token_or_copy(object)
+            && !((object.is_spell_copy()
+                || matches!(object.origin(), ObjectOrigin::PermanentSpellCopy { .. }))
+                && matches!(destination, ObjectDestination::Stack { .. }))
         {
             return Ok(ZoneMoveOutcome::Unchanged {
                 object: object.clone(),
@@ -1289,12 +1689,21 @@ impl GameObjects {
             .get(object)
             .ok_or(ObjectIdentityError::UnknownObject)?
             .clone();
-        let (zone, controller) = destination.placement(before.owner);
+        let top_destination = if let Some(commanders) = commander_split
+            && before.card_id().is_some_and(|c| commanders.contains(&c))
+        {
+            ObjectDestination::Command
+        } else {
+            destination
+        };
+        let (zone, controller) = top_destination.placement(before.owner);
         if zone == before.zone && !matches!(zone, ObjectZone::Exile | ObjectZone::Command) {
             return Err(ObjectIdentityError::SameZone);
         }
         let (id, next_identity) = self.allocate_identity()?;
         let after = GameObject {
+            #[cfg(debug_assertions)]
+            developer_printing: before.developer_printing.clone(),
             combined: None,
             other_arrivals: None,
             id,
@@ -1311,6 +1720,7 @@ impl GameObjects {
             controller,
             default_controller: if before.zone == ObjectZone::Stack
                 && zone == ObjectZone::Battlefield
+                && controller == before.controller
             {
                 before.default_controller
             } else {
@@ -1325,9 +1735,13 @@ impl GameObjects {
                 && before.prototype,
             split_half: None,
             last_transformed_at: None,
-            transformed: (zone == ObjectZone::Battlefield
-                && before.zone == ObjectZone::Stack
-                && before.transformed)
+            transformed: (before.transformed
+                && matches!(
+                    (before.zone, zone),
+                    (ObjectZone::Stack, ObjectZone::Battlefield)
+                        | (ObjectZone::Library(_), ObjectZone::Hand(_))
+                        | (ObjectZone::Hand(_), ObjectZone::Stack)
+                ))
                 || zone == ObjectZone::Battlefield
                     && before.face_down.is_none()
                     && self.day_night == crate::day_night::DayNight::Night
@@ -1353,18 +1767,14 @@ impl GameObjects {
             control_history: (zone == ObjectZone::Battlefield)
                 .then(|| ControlHistory::new(revision)),
         };
-        if let Some(zone) =
-            OrderedZone::from_zone(before.zone).filter(|_| before.card_id().is_some())
-        {
-            let pile = self
-                .ordered_zones
-                .get_mut(&zone)
-                .ok_or_else(|| zone.inconsistency())?;
-            let index = pile
-                .iter()
-                .position(|id| *id == object)
-                .ok_or_else(|| zone.inconsistency())?;
-            pile.remove(index);
+        if let Some(zone) = OrderedZone::from_zone(before.zone) {
+            if let Some(pile) = self.ordered_zones.get_mut(&zone)
+                && let Some(index) = pile.iter().position(|id| *id == object)
+            {
+                pile.remove(index);
+            } else if before.card_id().is_some() {
+                return Err(zone.inconsistency());
+            }
         }
         self.revision = revision;
         self.next_identity = next_identity;
@@ -1372,9 +1782,14 @@ impl GameObjects {
         self.current.insert(id, after.clone());
         if let Some(card) = before.card_id() {
             self.by_card.insert(card, id);
-            self.insert_ordered_zone(id, before.owner, destination);
+            self.insert_ordered_zone(id, before.owner, top_destination);
+        } else if (before.is_token() && self.persistent_token_owners.contains(&before.owner))
+            || matches!(before.origin, ObjectOrigin::PermanentSpellCopy { .. })
+        {
+            self.insert_ordered_zone(id, before.owner, top_destination);
         }
-        let other_arrivals = self.separate_components(&before, &after, destination)?;
+        let other_arrivals =
+            self.separate_components(&before, &after, destination, commander_split)?;
         let after = if other_arrivals.is_empty() {
             after
         } else {
@@ -1453,6 +1868,132 @@ impl GameObjects {
             .get_mut(&object)
             .ok_or(ObjectIdentityError::UnknownObject)?
             .face_down = kind;
+        self.revision = revision;
+        Ok(())
+    }
+    /// CR 407.3: Permanently change the owner of an object (updating owned-zone location if needed).
+    pub(crate) fn set_owner(
+        &mut self,
+        object: ObjectId,
+        new_owner: SeatId,
+    ) -> Result<(), ObjectIdentityError> {
+        let revision = self.next_revision(self.revision)?;
+        let entry = self
+            .current
+            .get_mut(&object)
+            .ok_or(ObjectIdentityError::UnknownObject)?;
+        entry.owner = new_owner;
+        self.revision = revision;
+        Ok(())
+    }
+    /// CR 407.3: Permanently exchange ownership of two objects.
+    pub(crate) fn exchange_ownership(
+        &mut self,
+        first: ObjectId,
+        second: ObjectId,
+    ) -> Result<(), ObjectIdentityError> {
+        if first == second {
+            return Ok(());
+        }
+        let owner_a = self
+            .current
+            .get(&first)
+            .ok_or(ObjectIdentityError::UnknownObject)?
+            .owner;
+        let owner_b = self
+            .current
+            .get(&second)
+            .ok_or(ObjectIdentityError::UnknownObject)?
+            .owner;
+        let revision = self.next_revision(self.revision)?;
+        if let Some(a) = self.current.get_mut(&first) {
+            a.owner = owner_b;
+        }
+        if let Some(b) = self.current.get_mut(&second) {
+            b.owner = owner_a;
+        }
+        self.revision = revision;
+        Ok(())
+    }
+    /// Atomically exchange cards in hands, libraries, and/or graveyards between two seats
+    /// (e.g. `Mirror Mirror`), preserving each ordered zone's card sequence.
+    pub(crate) fn exchange_player_zones(
+        &mut self,
+        seat_a: SeatId,
+        seat_b: SeatId,
+        include_hands: bool,
+        include_libraries: bool,
+        include_graveyards: bool,
+    ) -> Result<(), ObjectIdentityError> {
+        if seat_a == seat_b || (!include_hands && !include_libraries && !include_graveyards) {
+            return Ok(());
+        }
+        let revision = self.next_revision(self.revision)?;
+        if include_hands {
+            for obj in self.current.values_mut() {
+                if obj.zone == ObjectZone::Hand(seat_a) {
+                    obj.zone = ObjectZone::Hand(seat_b);
+                } else if obj.zone == ObjectZone::Hand(seat_b) {
+                    obj.zone = ObjectZone::Hand(seat_a);
+                }
+            }
+        }
+        if include_libraries {
+            let lib_a = self
+                .ordered_zones
+                .remove(&OrderedZone::Library(seat_a))
+                .unwrap_or_default();
+            let lib_b = self
+                .ordered_zones
+                .remove(&OrderedZone::Library(seat_b))
+                .unwrap_or_default();
+            for &id in &lib_a {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Library(seat_b);
+                }
+            }
+            for &id in &lib_b {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Library(seat_a);
+                }
+            }
+            if !lib_b.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Library(seat_a), lib_b);
+            }
+            if !lib_a.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Library(seat_b), lib_a);
+            }
+        }
+        if include_graveyards {
+            let gy_a = self
+                .ordered_zones
+                .remove(&OrderedZone::Graveyard(seat_a))
+                .unwrap_or_default();
+            let gy_b = self
+                .ordered_zones
+                .remove(&OrderedZone::Graveyard(seat_b))
+                .unwrap_or_default();
+            for &id in &gy_a {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Graveyard(seat_b);
+                }
+            }
+            for &id in &gy_b {
+                if let Some(obj) = self.current.get_mut(&id) {
+                    obj.zone = ObjectZone::Graveyard(seat_a);
+                }
+            }
+            if !gy_b.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Graveyard(seat_a), gy_b);
+            }
+            if !gy_a.is_empty() {
+                self.ordered_zones
+                    .insert(OrderedZone::Graveyard(seat_b), gy_a);
+            }
+        }
         self.revision = revision;
         Ok(())
     }
@@ -1604,6 +2145,35 @@ impl GameObjects {
             next = change.next;
         }
         Ok((next, changes))
+    }
+    /// CR 702.26d / 702.26f / 514.2: Reconcile `controller` (and `control_history`) on phased-out
+    /// battlefield permanents when Layer 2 control-changing effects expire (without altering the
+    /// `phased_out` phasing-in controller used by CR 702.26a).
+    pub(crate) fn reconcile_phased_out_controllers(
+        &self,
+        expected: u64,
+        updates: &BTreeMap<ObjectId, SeatId>,
+    ) -> Result<Self, ObjectIdentityError> {
+        let revision = self.next_revision(expected)?;
+        let mut next = self.clone();
+        let mut changed = false;
+        for (&object, &controller) in updates {
+            if !next.phased_out.contains_key(&object) {
+                continue;
+            }
+            if let Some(card) = next.current.get_mut(&object)
+                && card.zone == ObjectZone::Battlefield
+                && card.controller != Some(controller)
+            {
+                card.controller = Some(controller);
+                card.control_history = Some(ControlHistory::new(revision));
+                changed = true;
+            }
+        }
+        if changed {
+            next.revision = revision;
+        }
+        Ok(next)
     }
     fn update_controller(
         &self,

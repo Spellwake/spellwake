@@ -129,6 +129,7 @@ fn protected_player_receives_only_unprevented_infect_and_one_toxic_amount_on_a_h
                     one_shot: true,
                     as_emblem: None,
                     emblem_label: None,
+                    record_chosen_player: None,
                 },
             )),
         );

@@ -42,6 +42,9 @@ fn rule(id: u64, action: ZoneActionKind, from: D, to: D, optional: bool) -> Zone
         } else {
             ZoneReplacementChoice::Mandatory
         },
+        from_zone: None,
+        exclude_from_zone: None,
+        cast_from_exile: false,
     }
 }
 fn source(rules: Vec<ZoneReplacementAbility>) -> Program {
@@ -163,6 +166,7 @@ fn answer_replacements(run: &mut Run, apply: bool) {
             }
             ZoneReplacementRequest::Devour { .. }
             | ZoneReplacementRequest::DevourGraveyardOrder { .. }
+            | ZoneReplacementRequest::Amplify { .. }
             | ZoneReplacementRequest::EntryCopy { .. }
             | ZoneReplacementRequest::EntryController { .. } => {
                 panic!("fixture has no controller-changing entrants")
@@ -886,7 +890,7 @@ fn complete_pass_run() -> Run {
                 amount: crate::program::DamageAmountSpec::Expr(crate::program::ValueExpr::Literal(
                     2.into(),
                 )),
-                exile_if_dies: false,
+                exile_if_dies: crate::toolbox::ExileIfDiesMode::None,
             })),
             crate::program::Instruction::AdjustLife(Box::new(
                 crate::toolbox::AdjustLifeSpec::lose(
@@ -1624,6 +1628,7 @@ fn cleanup_sba_after_real_expiry_uses_pass_one_and_the_actual_turn_work_parent()
                                 one_shot: false,
                                 as_emblem: None,
                                 emblem_label: None,
+                                record_chosen_player: None,
                             },
                         ))
                     },

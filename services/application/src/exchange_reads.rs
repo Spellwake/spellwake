@@ -3,7 +3,7 @@ use crate::{
     account::PublicAccountIdentity,
     amount::Amount,
     inventory::AssetIdentity,
-    policy::{Rational, outgoing_allowed},
+    policy::{Rational, legacy_outgoing_allowed, outgoing_allowed},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -34,18 +34,41 @@ pub struct SettlementSummary {
     pub recipient_restricted: bool,
 }
 impl SettlementSummary {
-    fn validate(&self) -> Result<(), &'static str> {
+    fn validate_values(&self) -> Result<(), &'static str> {
+        let out = &self.outgoing.total;
+        let incoming = &self.incoming.total;
+        let recorded = (self.outgoing_allowed, self.incoming_allowed);
+        let current = (
+            outgoing_allowed(out, incoming),
+            outgoing_allowed(incoming, out),
+        );
+        let legacy = (
+            legacy_outgoing_allowed(out, incoming),
+            legacy_outgoing_allowed(incoming, out),
+        );
         if self.outgoing.policy_id.is_nil()
             || self.outgoing.policy_id != self.incoming.policy_id
             || self.outgoing.catalogue_revision != self.incoming.catalogue_revision
-            || self.outgoing_allowed != outgoing_allowed(&self.outgoing.total, &self.incoming.total)
-            || self.incoming_allowed != outgoing_allowed(&self.incoming.total, &self.outgoing.total)
-            || (self.sender_restricted && !self.outgoing_allowed)
+            || (recorded != current && recorded != legacy)
+        {
+            return Err("invalid accepted settlement summary");
+        }
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        self.validate_values()?;
+        if (self.sender_restricted && !self.outgoing_allowed)
             || (self.recipient_restricted && !self.incoming_allowed)
         {
             return Err("invalid accepted settlement summary");
         }
         Ok(())
+    }
+
+    /// Anonymized open-market listing fills retain valuation audit flags without P2P trade caps.
+    fn validate_for_listing(&self) -> Result<(), &'static str> {
+        self.validate_values()
     }
 }
 /// Offered quantity of an asset definition, independent of inventory and hold rows.
@@ -240,7 +263,7 @@ impl ListingRecord {
                     .settlement
                     .as_ref()
                     .ok_or("missing listing valuation")?;
-                settlement.validate()?;
+                settlement.validate_for_listing()?;
                 if settlement.incoming.total != Rational::whole(self.total_price.clone())
                     || settlement.outgoing.total == Rational::whole(Amount::from(0))
                 {

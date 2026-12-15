@@ -10,7 +10,7 @@ import {
 import { X } from "lucide-react";
 import { SectionRail, type RailArea } from "../SectionRail";
 import { ReviewHeader } from "../ReviewHeader";
-import coin from "../../../../../assets/ui-study/coin.svg?inline";
+import coin from "../../../../play/public/coin.webp?inline";
 
 export type Go = (id: string) => void;
 export const art: Record<string, string> = {};

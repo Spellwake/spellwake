@@ -44,7 +44,7 @@ pub(super) fn compile(card: &InventoryCard, profile: Profile) -> Option<Program>
         vec![ManaAbility {
             id: ManaAbilityId(0),
             output: ManaOutput::SpecialColor(
-                spellwake_engine::mana::SpecialColorYield::EntryChosenColor { fixed },
+                spellwake_engine::mana::SpecialColorYield::EntryChosenColor { fixed: Some(fixed) },
             ),
         }],
     );

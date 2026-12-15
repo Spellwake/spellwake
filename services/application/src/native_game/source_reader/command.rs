@@ -250,6 +250,7 @@ impl NativePlayerAuthority<'_> {
         }
         self.submit(repo, original, &serde_json::Value::Null)
     }
+    #[cfg(test)]
     pub(super) fn issue<'g>(
         &self,
         repo: &NativeSourceRepository,
@@ -258,14 +259,26 @@ impl NativePlayerAuthority<'_> {
         metadata: &NativeProjectionMetadata,
         display: &dyn NativeDisplaySource,
     ) -> Result<IssuedNativePlayerView<'g>, NativeSourceError> {
+        self.issue_cached(repo, store, recovered, metadata, display, None)
+    }
+    pub(super) fn issue_cached<'g>(
+        &self,
+        repo: &NativeSourceRepository,
+        store: &NativeArtifactStore,
+        recovered: &'g RecoveredNativeGame,
+        metadata: &NativeProjectionMetadata,
+        display: &dyn NativeDisplaySource,
+        cache: Option<(&view::VerifiedViewCache, &str)>,
+    ) -> Result<IssuedNativePlayerView<'g>, NativeSourceError> {
         if !self.valid()? {
             return Err(invalid());
         }
         match self {
-            Self::Human(_, a) => repo.issue_human_view(store, a, recovered, metadata, display),
-            Self::Controller(_, proof, a) => {
-                repo.issue_controller_view(store, a, proof, recovered, metadata, display)
+            Self::Human(_, a) => {
+                repo.issue_human_view_cached(store, a, recovered, metadata, display, cache)
             }
+            Self::Controller(_, proof, a) => repo
+                .issue_controller_view_cached(store, a, proof, recovered, metadata, display, cache),
         }
     }
     fn validate_frame(

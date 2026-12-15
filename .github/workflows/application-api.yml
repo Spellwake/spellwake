@@ -4,18 +4,36 @@ on:
   push:
     branches: [dev, staging, main]
   workflow_dispatch:
+    inputs:
+      deploy_fly:
+        description: "Build (or reuse) the verified prebuilt image and deploy to Fly.io (production requires main)"
+        type: boolean
+        default: false
+      fly_app:
+        description: "Target Fly.io app name"
+        type: string
+        default: "spellwake-api"
+      deploy_image:
+        description: "Optional immutable registry.fly.io image reference (@sha256:... or :sha-...) to deploy directly without rebuilding"
+        type: string
+        default: ""
+      reconcile_domains:
+        description: "Optional comma-separated /v1/internal/reconcile domains to trigger after deploy (e.g. ai_system_pool)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
   group: application-api-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' }}
 
 jobs:
   contracts:
     name: Application contracts
-    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.deploy_image != '') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -30,13 +48,22 @@ jobs:
 
   application:
     name: Application Rust and PostgreSQL
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.deploy_image != '') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: services/application
+          shared-key: app-test-v1
+          cache-on-failure: true
       - name: Prepare the pinned CI vocabulary
         run: |
           vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
@@ -46,6 +73,9 @@ jobs:
       - run: cargo clippy --locked --manifest-path services/application/Cargo.toml --workspace --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path services/application/Cargo.toml --workspace
         env:
+          # Keep the engine, card programs and API test binaries from competing
+          # for memory during code generation on hosted Linux runners.
+          CARGO_BUILD_JOBS: "1"
           RUST_MIN_STACK: "67108864"
       - name: Start an isolated PostgreSQL test container
         shell: bash
@@ -73,46 +103,339 @@ jobs:
 
   linux-release:
     name: Application Linux release build
-    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.deploy_image != '') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      CARGO_PROFILE_RELEASE_DEBUG: "0"
+    outputs:
+      native_runtime_id: ${{ steps.bundle.outputs.native_runtime_id }}
+      binary_sha256: ${{ steps.bundle.outputs.binary_sha256 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
       - run: rustup show
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: services/application
+          shared-key: app-release-v1
+          cache-on-failure: true
       - name: Build locked API, worker and release tool
         run: |
           cargo build --locked --release --manifest-path services/application/Cargo.toml \
             --bin application_api --bin qualified_opening_worker --bin unified_release_candidate
-      - name: Record Linux binary digests and native runtime identity
-        working-directory: services/application/target/release
+      - name: Stage release bundle and record binary digests and native runtime identity
+        id: bundle
         shell: bash
         run: |
-          sha256sum application_api qualified_opening_worker unified_release_candidate
+          set -euo pipefail
+          release_dir="services/application/target/release"
+          (cd "$release_dir" && sha256sum application_api qualified_opening_worker unified_release_candidate)
           shopt -s nullglob
-          manifests=(build/spellwake-application-*/out/native-runtime-inputs.json)
-          test "${#manifests[@]}" -eq 1
-          jq -er '.identity | select(test("^[0-9a-f]{64}$"))' "${manifests[0]}"
-      - name: Exercise the Linux API lifecycle
-        env:
-          SPELLWAKE_API_BIND: 127.0.0.1:58080
-          SPELLWAKE_SUPABASE_URL: http://127.0.0.1:1
-          SPELLWAKE_AUTH_ISSUER: http://127.0.0.1:1/auth/v1
-          SPELLWAKE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test_only
-          SPELLWAKE_SUPABASE_SECRET_KEY: sb_secret_test_only
-          SPELLWAKE_FREE_BACK_ID: 00000000-0000-4000-8000-000000000001
-          SPELLWAKE_FREE_SLEEVE_ID: 00000000-0000-4000-8000-000000000002
-          SPELLWAKE_FREE_DICE_ID: 00000000-0000-4000-8000-000000000003
+          manifests=("$release_dir"/build/spellwake-application-*/out/native-runtime-inputs.json)
+          test "${#manifests[@]}" -ge 1
+          manifest="$(ls -t "${manifests[@]}" | head -n 1)"
+          native_id="$(jq -er '.identity | select(test("^[0-9a-f]{64}$"))' "$manifest")"
+          install -d release-bundle
+          install -m 755 "$release_dir/application_api" release-bundle/application_api
+          install -m 644 "$manifest" release-bundle/native-runtime-inputs.json
+          (cd release-bundle && sha256sum application_api > SHA256SUMS)
+          binary_sha="$(awk '{print $1}' release-bundle/SHA256SUMS)"
+          echo "native_runtime_id=$native_id" >> "$GITHUB_OUTPUT"
+          echo "binary_sha256=$binary_sha" >> "$GITHUB_OUTPUT"
+          echo "Native runtime identity: $native_id"
+          echo "application_api SHA-256: $binary_sha"
+      - name: Set up Docker Buildx for container packaging
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Package and smoke-test prebuilt runtime container
         shell: bash
         run: |
-          services/application/target/release/application_api &
-          api_pid=$!
-          trap 'kill -KILL "$api_pid" 2>/dev/null || true' EXIT
+          set -euo pipefail
+          empty_ctx="$RUNNER_TEMP/empty-docker-context"
+          mkdir -p "$empty_ctx"
+          docker buildx build \
+            --file services/application/Dockerfile \
+            --target prebuilt-smoke \
+            --build-context prebuilt-release=release-bundle \
+            --load \
+            -t spellwake-api:smoke \
+            "$empty_ctx"
+          # Verify bundled static Codex CLI executes cleanly as non-root user 65532:65532.
+          docker run --rm --entrypoint /opt/spellwake-codex/package/vendor/x86_64-unknown-linux-musl/bin/codex spellwake-api:smoke --version
+          container_id="$(docker run --rm --detach \
+            --publish 127.0.0.1:58080:8080 \
+            -e SPELLWAKE_API_BIND=0.0.0.0:8080 \
+            -e SPELLWAKE_SUPABASE_URL=http://127.0.0.1:1 \
+            -e SPELLWAKE_AUTH_ISSUER=http://127.0.0.1:1/auth/v1 \
+            -e SPELLWAKE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_test_only \
+            -e SPELLWAKE_SUPABASE_SECRET_KEY=sb_secret_test_only \
+            -e SPELLWAKE_FREE_BACK_ID=00000000-0000-4000-8000-000000000001 \
+            -e SPELLWAKE_FREE_SLEEVE_ID=00000000-0000-4000-8000-000000000002 \
+            -e SPELLWAKE_FREE_DICE_ID=00000000-0000-4000-8000-000000000003 \
+            spellwake-api:smoke)"
+          trap 'docker logs "$container_id" 2>&1 | tail -n 50 || true; docker stop -t 5 "$container_id" >/dev/null 2>&1 || true' EXIT
           base=http://127.0.0.1:58080
-          health=$(curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 "$base/health")
+          health="$(curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 --max-time 3 "$base/health")"
           jq -e '.status == "success" and .data.service == "spellwake-application"' <<< "$health"
-          actor_status=$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 3 "$base/v1/account")
+          actor_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 3 "$base/v1/account")"
           test "$actor_status" = 401
-          kill -TERM "$api_pid"
-          wait "$api_pid"
+          docker stop -t 5 "$container_id" >/dev/null
           trap - EXIT
+      - name: Upload verified Linux API release bundle
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: application-api-linux-release
+          path: release-bundle/
+          if-no-files-found: error
+          retention-days: 7
+
+  deploy-fly:
+    name: Deploy Application API to Fly.io
+    needs: [contracts, application, linux-release]
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.contracts.result == 'success' &&
+        needs.application.result == 'success' &&
+        needs.linux-release.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.deploy_fly &&
+        (inputs.deploy_image != '' ||
+         (needs.contracts.result == 'success' &&
+          needs.application.result == 'success' &&
+          needs.linux-release.result == 'success'))))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-fly-${{ inputs.fly_app || 'spellwake-api' }}
+      cancel-in-progress: false
+    steps:
+      - name: Validate deploy inputs and branch promotion guard
+        id: gate
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF_VALUE: ${{ github.ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          FLY_APP_INPUT: ${{ inputs.fly_app || 'spellwake-api' }}
+          DEPLOY_IMAGE_INPUT: ${{ inputs.deploy_image || '' }}
+          RECONCILE_DOMAINS_INPUT: ${{ inputs.reconcile_domains || '' }}
+          HAS_FLY_TOKEN: ${{ secrets.FLY_API_TOKEN != '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$FLY_APP_INPUT" =~ ^[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$ ]]; then
+            echo "Invalid fly_app name: $FLY_APP_INPUT" >&2
+            exit 1
+          fi
+          if [[ "$FLY_APP_INPUT" == "spellwake-api" && "$GITHUB_REF_VALUE" != "refs/heads/main" ]]; then
+            echo "Production deploys to spellwake-api require refs/heads/main." >&2
+            exit 1
+          fi
+          if [[ -n "$DEPLOY_IMAGE_INPUT" && ! "$DEPLOY_IMAGE_INPUT" =~ ^registry\.fly\.io/[a-z0-9][a-z0-9-]*(@sha256:[0-9a-f]{64}|:[A-Za-z0-9._-]+)$ ]]; then
+            echo "deploy_image must be a registry.fly.io image reference." >&2
+            exit 1
+          fi
+          if [[ -n "$RECONCILE_DOMAINS_INPUT" && ! "$RECONCILE_DOMAINS_INPUT" =~ ^[a-z0-9_,]+$ ]]; then
+            echo "Invalid reconcile_domains format: $RECONCILE_DOMAINS_INPUT" >&2
+            exit 1
+          fi
+
+          echo "fly_app=$FLY_APP_INPUT" >> "$GITHUB_OUTPUT"
+          echo "deploy_image=$DEPLOY_IMAGE_INPUT" >> "$GITHUB_OUTPUT"
+          echo "reconcile_domains=$RECONCILE_DOMAINS_INPUT" >> "$GITHUB_OUTPUT"
+
+          # On automatic main pushes, skip Fly redeploys when only non-backend files changed.
+          if [[ "$EVENT_NAME" == "push" && "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ && "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]]; then
+            changed_files="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${BEFORE_SHA}...${AFTER_SHA}" --jq '.files[].filename' 2>/dev/null || echo "__fallback_deploy__")"
+            if ! grep -Eq '^(Cargo\.toml|rust-toolchain\.toml|crates/|services/application/|tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106\.json|\.github/workflows/application-api\.yml|__fallback_deploy__)' <<< "$changed_files"; then
+              echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+              echo "skip_reason=non_backend_change" >> "$GITHUB_OUTPUT"
+              {
+                echo "## Fly.io API Deployment Skipped"
+                echo ""
+                echo "Commit \`${AFTER_SHA:0:9}\` did not modify backend API or engine sources. Skipping Fly.io redeploy."
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+
+          if [[ "$HAS_FLY_TOKEN" != "true" ]]; then
+            if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "FLY_API_TOKEN secret is required for manual Fly.io deployment." >&2
+              exit 1
+            fi
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+            echo "skip_reason=missing_token" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Fly.io API Deployment Skipped (Secret Not Configured)"
+              echo ""
+              echo "The prebuilt Linux container passed smoke verification, but \`FLY_API_TOKEN\` is not configured in GitHub Actions secrets yet."
+              echo "Create a scoped deploy token with \`fly tokens create deploy -a ${FLY_APP_INPUT}\` and sync it via Infisical into GitHub Actions as \`FLY_API_TOKEN\`."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        if: steps.gate.outputs.should_deploy == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Download verified Linux API release bundle
+        if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.deploy_image == ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: application-api-linux-release
+          path: release-bundle
+
+      - name: Verify downloaded binary integrity and permissions
+        if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.deploy_image == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod 755 release-bundle/application_api
+          chmod 644 release-bundle/native-runtime-inputs.json release-bundle/SHA256SUMS
+          (cd release-bundle && sha256sum -c SHA256SUMS)
+
+      - name: Set up Docker Buildx
+        if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.deploy_image == ''
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to Fly container registry
+        if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.deploy_image == ''
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: registry.fly.io
+          username: x
+          password: ${{ secrets.FLY_API_TOKEN }}
+
+      - name: Package and push prebuilt release image to registry.fly.io
+        id: push
+        if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.deploy_image == ''
+        env:
+          FLY_APP: ${{ steps.gate.outputs.fly_app }}
+          SHORT_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          short="${SHORT_SHA:0:12}"
+          tag_sha="registry.fly.io/${FLY_APP}:sha-${short}"
+          tag_latest="registry.fly.io/${FLY_APP}:latest"
+          metadata_file="$RUNNER_TEMP/fly-image-metadata.json"
+          empty_ctx="$RUNNER_TEMP/empty-docker-context"
+          mkdir -p "$empty_ctx"
+          docker buildx build \
+            --file services/application/Dockerfile \
+            --target prebuilt \
+            --build-context prebuilt-release=release-bundle \
+            --push \
+            --metadata-file "$metadata_file" \
+            -t "$tag_sha" \
+            -t "$tag_latest" \
+            "$empty_ctx"
+          digest="$(jq -er '."containerimage.digest" | select(startswith("sha256:"))' "$metadata_file")"
+          image_ref="registry.fly.io/${FLY_APP}@${digest}"
+          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
+          echo "Pushed immutable image: $image_ref"
+
+      - name: Select immutable image to deploy
+        id: target
+        if: steps.gate.outputs.should_deploy == 'true'
+        env:
+          EXPLICIT_IMAGE: ${{ steps.gate.outputs.deploy_image }}
+          BUILT_IMAGE: ${{ steps.push.outputs.image_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_ref="${EXPLICIT_IMAGE:-$BUILT_IMAGE}"
+          test -n "$image_ref"
+          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
+
+      - name: Set up flyctl
+        if: steps.gate.outputs.should_deploy == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
+
+      - name: Deploy prebuilt image to Fly.io (zero remote compilation)
+        if: steps.gate.outputs.should_deploy == 'true'
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+          FLY_APP: ${{ steps.gate.outputs.fly_app }}
+          IMAGE_REF: ${{ steps.target.outputs.image_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          flyctl deploy \
+            --app "$FLY_APP" \
+            --config services/application/fly.toml \
+            --image "$IMAGE_REF" \
+            --strategy rolling \
+            --wait-timeout 300 \
+            --yes
+
+      - name: Verify live Fly.io API health and auth boundary
+        if: steps.gate.outputs.should_deploy == 'true'
+        env:
+          FLY_APP: ${{ steps.gate.outputs.fly_app }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://${FLY_APP}.fly.dev"
+          health="$(curl --fail --silent --show-error --retry 15 --retry-delay 3 --max-time 10 "$base/health")"
+          echo "Health response: $health"
+          jq -e '.status == "success" and .data.service == "spellwake-application" and .data.gameplayEnabled == true' <<< "$health"
+          actor_status="$(curl --silent --output /dev/null --write-out '%{http_code}' --max-time 10 "$base/v1/account")"
+          test "$actor_status" = 401
+
+      - name: Trigger requested post-deploy internal reconciliation
+        if: steps.gate.outputs.should_deploy == 'true' && steps.gate.outputs.reconcile_domains != ''
+        env:
+          FLY_APP: ${{ steps.gate.outputs.fly_app }}
+          RECONCILE_DOMAINS: ${{ steps.gate.outputs.reconcile_domains }}
+          RECONCILE_SECRET: ${{ secrets.SPELLWAKE_RECONCILE_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$RECONCILE_SECRET" ]]; then
+            echo "SPELLWAKE_RECONCILE_SECRET is required when reconcile_domains is specified." >&2
+            exit 1
+          fi
+          domains_json="$(jq -Rn --arg csv "$RECONCILE_DOMAINS" '{domains: ($csv | split(",") | map(select(length > 0)))}')"
+          curl --fail-with-body --silent --show-error --max-time 120 \
+            -X POST "https://${FLY_APP}.fly.dev/v1/internal/reconcile" \
+            -H "content-type: application/json" \
+            -H "x-spellwake-reconcile: ${RECONCILE_SECRET}" \
+            -d "$domains_json"
+          echo ""
+
+      - name: Publish Fly.io deployment receipt
+        if: steps.gate.outputs.should_deploy == 'true'
+        env:
+          FLY_APP: ${{ steps.gate.outputs.fly_app }}
+          IMAGE_REF: ${{ steps.target.outputs.image_ref }}
+          NATIVE_ID: ${{ needs.linux-release.outputs.native_runtime_id }}
+          BINARY_SHA: ${{ needs.linux-release.outputs.binary_sha256 }}
+          COMMIT_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          {
+            echo "## Fly.io API Deployment Complete"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| App | \`${FLY_APP}\` |"
+            echo "| Commit | \`${COMMIT_SHA}\` |"
+            echo "| Immutable image | \`${IMAGE_REF}\` |"
+            if [[ -n "$NATIVE_ID" ]]; then
+              echo "| Native runtime ID | \`${NATIVE_ID}\` |"
+            fi
+            if [[ -n "$BINARY_SHA" ]]; then
+              echo "| Binary SHA-256 | \`${BINARY_SHA}\` |"
+            fi
+            echo "| Health check | \`/health\` 200 (\`gameplayEnabled: true\`), \`/v1/account\` 401 |"
+            echo ""
+            echo "To redeploy or roll back to this exact image later, dispatch **Application API** on \`main\` with \`deploy_fly=true\` and \`deploy_image=${IMAGE_REF}\`."
+          } >> "$GITHUB_STEP_SUMMARY"

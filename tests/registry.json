@@ -63,6 +63,32 @@
       "suitePath": "tests/domains/ai/suite.json"
     }
   ],
+  "journeys": [
+    {
+      "slug": "play-ai-core",
+      "journeyPath": "tests/journeys/play-ai-core/journey.json"
+    },
+    {
+      "slug": "system-events",
+      "journeyPath": "tests/journeys/system-events/journey.json"
+    },
+    {
+      "slug": "economy-loop",
+      "journeyPath": "tests/journeys/economy-loop/journey.json"
+    },
+    {
+      "slug": "supporter-entitlements",
+      "journeyPath": "tests/journeys/supporter-entitlements/journey.json"
+    },
+    {
+      "slug": "browser-tabletop",
+      "journeyPath": "tests/journeys/browser-tabletop/journey.json"
+    },
+    {
+      "slug": "live-staging-canary",
+      "journeyPath": "tests/journeys/live-staging-canary/journey.json"
+    }
+  ],
   "rulesBenchmarks": {
     "root": "tests/domains/rules-engine/benchmarks",
     "schemaPath": "tests/domains/rules-engine/benchmarks/schema.json",

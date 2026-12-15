@@ -642,6 +642,7 @@ mod tests {
             ("duel", Legality::Banned),
             ("oldschool", Legality::NotLegal),
             ("oathbreaker", Legality::Legal),
+            ("tlr", Legality::Legal),
             ("pre-fire-modern", Legality::Legal),
             ("canadian-highlander", Legality::Legal),
         ]);

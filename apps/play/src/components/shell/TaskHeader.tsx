@@ -1,12 +1,15 @@
 import {
+  Children,
+  useContext,
   useEffect,
   useRef,
   useState,
   type ReactElement,
   type ReactNode,
 } from "react";
-import { ChevronLeft, Pencil } from "lucide-react";
+import { ChevronLeft, Pencil } from "@spellwake/ui/icons";
 import { ActionButton, designPixels } from "@spellwake/ui";
+import { GlobalUtilities, GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import * as s from "./frames.css";
 
 /**
@@ -18,15 +21,21 @@ export function TaskHeader({
   back,
   title,
   onRename,
+  showUtilities = false,
   children,
 }: {
-  back: { label: string; onActivate: () => void };
+  /** Omit for locked-in event flows where leaving requires an explicit Drop. */
+  back?: { label: string; onActivate: () => void } | undefined;
   title: string;
   /** Commits a new, non-empty title. Omit for a fixed title. */
   onRename?: (title: string) => void;
+  /** Render the global Messages + Account utility cluster on the right (opt-in, e.g. Tournament Hub). */
+  showUtilities?: boolean;
   /** The task's actions, most important last. */
   children?: ReactNode;
 }): ReactElement {
+  const hasUtilities = showUtilities && useContext(GlobalUtilities) !== null;
+  const hasActions = Children.toArray(children).some(Boolean);
   const [draft, setDraft] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const renameButton = useRef<HTMLButtonElement>(null);
@@ -43,16 +52,18 @@ export function TaskHeader({
   };
   return (
     <header className={s.taskHeader} data-frame="task-header">
-      <ActionButton
-        treatment="compact-form"
-        icon={<ChevronLeft />}
-        onClick={back.onActivate}
-      >
-        {back.label}
-      </ActionButton>
-      <div className={s.taskTitleRow}>
+      {back && (
+        <ActionButton
+          treatment="compact-form"
+          icon={<ChevronLeft />}
+          onClick={back.onActivate}
+        >
+          {back.label}
+        </ActionButton>
+      )}
+      <div className={s.taskTitleRow} data-no-back={!back ? "true" : undefined}>
         {draft === null ? (
-          <h1 className={s.taskTitle} title={title}>
+          <h1 className={s.taskTitle}>
             {title}
           </h1>
         ) : (
@@ -82,7 +93,15 @@ export function TaskHeader({
           </button>
         )}
       </div>
-      <div className={s.taskActions}>{children}</div>
+      {hasActions && <div className={s.taskActions}>{children}</div>}
+      {hasUtilities && (
+        <div
+          className={s.taskUtilities}
+          data-divided={hasActions ? "true" : undefined}
+        >
+          <GlobalUtilityCluster />
+        </div>
+      )}
     </header>
   );
 }

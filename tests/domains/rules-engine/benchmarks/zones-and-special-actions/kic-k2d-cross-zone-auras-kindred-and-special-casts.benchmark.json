@@ -1,0 +1,1209 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/kic-k2d-cross-zone-auras-kindred-and-special-casts",
+  "title": "Zones & special casts: Spellweaver Volute cross-zone graveyard Aura, Bison Whistle + Kindred Changeling instant barred from battlefield with Morophon discount, Transcendent Dragon stealing a Commander before CR 903.9a SBA, Honor-Worn Shaku vs Relic of Legends, and Etali casting Savage Beating for an extra combat",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "117.2e",
+        "summary": "State-based actions are never checked during the resolution of a spell or ability."
+      },
+      {
+        "rule": "205.3m",
+        "summary": "Kindred cards share the creature subtype list, so a Kindred Instant with Changeling has every creature type (including Bison) in all zones."
+      },
+      {
+        "rule": "205.4a",
+        "summary": "Legendary is a supertype that can appear on noncreature permanents such as planeswalkers and enchantments."
+      },
+      {
+        "rule": "303.4a",
+        "summary": "An Aura spell requires a target restricted by its enchant ability, which may specify a card in a graveyard such as 'Enchant instant card in a graveyard'."
+      },
+      {
+        "rule": "303.4b",
+        "summary": "An Aura enters the battlefield attached to the object it targeted, even when that object is in a graveyard."
+      },
+      {
+        "rule": "303.4c",
+        "summary": "An Aura on the battlefield attached to a legal object in another zone remains on the battlefield."
+      },
+      {
+        "rule": "304.4",
+        "summary": "Instants cannot enter the battlefield; if an effect would put an instant card onto the battlefield, it remains in its previous zone."
+      },
+      {
+        "rule": "306.5d",
+        "summary": "Being tapped does not prevent a planeswalker's controller from activating its loyalty abilities."
+      },
+      {
+        "rule": "400.4a",
+        "summary": "If an instant or sorcery card would enter the battlefield, it remains in its previous zone instead."
+      },
+      {
+        "rule": "500.8",
+        "summary": "An effect creating an additional combat phase 'after this phase' (such as Savage Beating) succeeds when resolved during combat, unlike 'after this main phase' effects."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Subtype spell cost reductions (such as Morophon naming Bison) apply to Kindred instant spells that have that creature type via Changeling."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "An effect that allows casting a spell during the resolution of an ability (such as Etali or Transcendent Dragon) ignores normal timing permissions."
+      },
+      {
+        "rule": "602.2",
+        "summary": "Activating an ability requires paying costs matching the exact permanent type criteria specified ('legendary permanent' vs 'legendary creature')."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling is a characteristic-defining ability that gives the object every creature type in all zones."
+      },
+      {
+        "rule": "704.4",
+        "summary": "State-based actions are checked only when a player would receive priority, never mid-resolution."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "An Aura is put into its owner's graveyard as an SBA only if it is not attached to an object or player that legally matches its enchant ability."
+      },
+      {
+        "rule": "704.6d",
+        "summary": "The commander graveyard/exile return choice is a state-based action checked after resolution finishes."
+      },
+      {
+        "rule": "903.9a",
+        "summary": "If a commander exiled mid-resolution leaves exile (e.g. cast onto the stack by Transcendent Dragon) before SBAs are checked, its owner cannot put it into the command zone."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (0w2r5Qv21y0-01, lVugqKjpd24-01, hHO4uKg4wcA-02, cy6DPQG6v4A-01, -_d1oLO-nIA-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Spellweaver Volute remaining on the battlefield while enchanting graveyard instants, Bison Whistle failing to put Kindred Changeling Crib Swap onto the battlefield while Morophon discounts casting it, Transcendent Dragon stealing a countered Commander from exile before CR 903.9a SBA, Honor-Worn Shaku tapping noncreature legends unlike Relic of Legends, and Etali casting Savage Beating during combat to create a second combat phase."
+  },
+  "required_capabilities": [
+    "commander.mid-resolution-exile-cast-denies-command-zone-sba-903-9a",
+    "mana.shaku-taps-noncreature-legends-vs-relic-creature-only",
+    "turns.savage-beating-during-combat-creates-extra-combat-500-8",
+    "zones.cross-zone-aura-enchanting-graveyard-instant-303-4c",
+    "zones.kindred-changeling-instant-barred-from-battlefield-304-4"
+  ],
+  "cards": {
+    "spellweaver_volute": {
+      "name": "Spellweaver Volute",
+      "oracle_id": "3d92e5ce-9d30-4203-9f84-6c36117440cf",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant instant card in a graveyard\nWhenever you cast a sorcery spell, copy the enchanted instant card. You may cast the copy without paying its mana cost. If you do, exile the enchanted card and attach this Aura to another instant card in a graveyard."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "ponder": {
+      "name": "Ponder",
+      "oracle_id": "02090581-61aa-4348-ad57-451be8ee91c2",
+      "mana_cost": "{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Look at the top three cards of your library, then put them back in any order. You may shuffle.\nDraw a card."
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "bison_whistle": {
+      "name": "Bison Whistle",
+      "oracle_id": "47e77918-13ec-47ce-9256-5a3b5bf8d315",
+      "mana_cost": "{1}{G}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, {T}: Look at the top card of your library. If it's a Bison card, you may put it onto the battlefield. If it's a creature card, you may reveal it and put it into your hand. Otherwise, you may put it into your graveyard."
+    },
+    "crib_swap": {
+      "name": "Crib Swap",
+      "oracle_id": "2987c385-011a-4032-a516-a46d1e9dc9e8",
+      "mana_cost": "{2}{W}",
+      "type_line": "Kindred Instant — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nExile target creature. Its controller creates a 1/1 colorless Shapeshifter creature token with changeling."
+    },
+    "morophon": {
+      "name": "Morophon, the Boundless",
+      "oracle_id": "bf418a2f-e639-4e52-9cad-5a0713a1829b",
+      "mana_cost": "{7}",
+      "type_line": "Legendary Creature — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nAs Morophon enters, choose a creature type.\nSpells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay.\nOther creatures you control of the chosen type get +1/+1.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "transcendent_dragon": {
+      "name": "Transcendent Dragon",
+      "oracle_id": "e83a629e-2d74-48e2-ad4d-f390067cc51a",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flash\nFlying\nWhen this creature enters, if you cast it, counter target spell. If that spell is countered this way, exile it instead of putting it into its owner's graveyard, then you may cast it without paying its mana cost.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "isamaru": {
+      "name": "Isamaru, Hound of Konda",
+      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Creature — Dog",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "honor_worn_shaku": {
+      "name": "Honor-Worn Shaku",
+      "oracle_id": "babeeaf6-0fe4-491f-bbf5-63a0568b3d6e",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}.\nTap an untapped legendary permanent you control: Untap this artifact."
+    },
+    "relic_of_legends": {
+      "name": "Relic of Legends",
+      "oracle_id": "4d9554de-c005-41ab-a941-39328ebff9de",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add one mana of any color.\nTap an untapped legendary creature you control: Add one mana of any color."
+    },
+    "jace": {
+      "name": "Jace, the Mind Sculptor",
+      "oracle_id": "7f77a84e-5a4b-4834-aefa-3cecc175ae8e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+      "loyalty": "3"
+    },
+    "oath_of_nissa": {
+      "name": "Oath of Nissa",
+      "oracle_id": "c4efdbab-711d-4269-9b24-b05d36f7e5c7",
+      "mana_cost": "{G}",
+      "type_line": "Legendary Enchantment",
+      "oracle_text": "When Oath of Nissa enters, look at the top three cards of your library. You may reveal a creature, land, or planeswalker card from among them and put it into your hand. Put the rest on the bottom of your library in any order.\nYou may spend mana as though it were mana of any color to cast planeswalker spells."
+    },
+    "oath_of_teferi": {
+      "name": "Oath of Teferi",
+      "oracle_id": "ee00a42d-6ee4-4e46-92d6-62e8e5910880",
+      "mana_cost": "{3}{W}{U}",
+      "type_line": "Legendary Enchantment",
+      "oracle_text": "When Oath of Teferi enters, exile another target permanent you control. Return it to the battlefield under its owner's control at the beginning of the next end step.\nYou may activate the loyalty abilities of planeswalkers you control twice each turn rather than only once."
+    },
+    "etali": {
+      "name": "Etali, Primal Storm",
+      "oracle_id": "078def07-ae5d-4591-8db6-d156834aab97",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Legendary Creature — Elder Dinosaur",
+      "oracle_text": "Whenever Etali attacks, exile the top card of each player's library, then you may cast any number of spells from among those cards without paying their mana costs.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "savage_beating": {
+      "name": "Savage Beating",
+      "oracle_id": "89d1cd45-8148-4396-a9b8-e0f495e94b5b",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Cast this spell only during combat on your turn.\nChoose one —\n• Creatures you control gain double strike until end of turn.\n• Untap all creatures you control. After this phase, there is an additional combat phase.\nEntwine {1}{R} (Choose both if you pay the entwine cost.)"
+    },
+    "black_cat": {
+      "name": "Black Cat",
+      "oracle_id": "10edf7e0-d6be-4510-819f-8834bedfba41",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie Cat",
+      "oracle_text": "When this creature dies, target opponent discards a card at random.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "spellweaver-volute-stays-on-battlefield-enchanting-graveyard-instant",
+      "name": "Spellweaver Volute stays on the battlefield while attached to an instant in a graveyard and re-attaches cross-zone when a sorcery is cast",
+      "summary": "Player A casts Spellweaver Volute targeting Opt in Player A's graveyard. Under CR 303.4a-c and 704.5m, Spellweaver Volute legally remains on the battlefield attached to Opt in the graveyard. When Player A then casts sorcery Ponder, Spellweaver Volute copies Opt (casting the copy for free), exiles Opt, and re-attaches on the battlefield to Lightning Bolt in the graveyard.",
+      "rules": [
+        "303.4a",
+        "303.4b",
+        "303.4c",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "volute",
+            "card": "spellweaver_volute",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ponder",
+            "card": "ponder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt_gy",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bolt_gy",
+            "card": "lightning_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_0",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "volute",
+            "target": "opt_gy",
+            "description": "Player A casts Spellweaver Volute targeting Opt in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Spellweaver Volute enters the battlefield attached to Opt in the graveyard and passes SBAs."
+          },
+          "checkpoint": {
+            "id": "volute-on-battlefield-attached-to-graveyard-opt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "volute",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opt_gy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "volute",
+                "target": "opt_gy"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ponder",
+            "description": "Player A casts sorcery Ponder, triggering Spellweaver Volute."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "bolt_gy",
+            "description": "Spellweaver Volute copies and casts Opt, exiles opt_gy, re-attaches to bolt_gy in the graveyard, and Ponder resolves."
+          },
+          "checkpoint": {
+            "id": "volute-reattaches-to-bolt-in-graveyard-while-staying-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "volute",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "opt_gy",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bolt_gy",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "volute",
+                "target": "bolt_gy"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "aura-enchanting-graveyard-card-remains-a-battlefield-permanent",
+          "rules": [
+            "303.4a",
+            "303.4b",
+            "303.4c",
+            "704.5m"
+          ],
+          "description": "Spellweaver Volute resides on the battlefield even while attached to an instant card in a graveyard."
+        }
+      ]
+    },
+    {
+      "id": "bison-whistle-kindred-changeling-instant-barred-from-battlefield-and-morophon-discount",
+      "name": "Bison Whistle cannot put Kindred Changeling Crib Swap onto the battlefield (CR 304.4), while Morophon naming Bison still discounts casting Crib Swap",
+      "summary": "Player A casts Morophon, the Boundless naming Bison. Crib Swap (Kindred Instant — Shapeshifter with Changeling) is a Bison card in all zones (CR 205.3m, 702.73a). Activating Bison Whistle with Crib Swap on top of the library qualifies as a Bison card, yet under CR 304.4 and 400.4a an instant can never enter the battlefield so it remains in the library. Meanwhile, Morophon's subtype cost reduction ('Spells of the chosen type cost {W}{U}{B}{R}{G} less', CR 601.2f) reduces Crib Swap in hand from {2}{W} to {2}, letting Player A cast it with only {C}{C}.",
+      "rules": [
+        "205.3m",
+        "304.4",
+        "400.4a",
+        "601.2f",
+        "702.73a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bison_whistle",
+            "card": "bison_whistle",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "morophon",
+            "card": "morophon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "crib_swap_hand",
+            "card": "crib_swap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "crib_swap_lib",
+            "card": "crib_swap",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "morophon",
+            "description": "Player A casts Morophon, the Boundless for {7}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "chosen_type": "Bison",
+            "description": "Morophon enters the battlefield naming Bison."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "bison_whistle",
+            "ability": "{1}, {T}",
+            "description": "Player A activates Bison Whistle paying {1} (leaving {C}{C} in pool), looking at Kindred Changeling instant Crib Swap on top of the library."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "put-onto-battlefield",
+            "description": "Crib Swap qualifies as a Bison card, but CR 304.4 bars instants from entering the battlefield so it remains in the library."
+          },
+          "checkpoint": {
+            "id": "crib-swap-cannot-enter-battlefield-via-bison-whistle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "crib_swap_lib",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "crib_swap_hand",
+            "target": "bear",
+            "description": "With 0 white mana, Player A casts Crib Swap ({2}{W}) discounted by Morophon naming Bison to {2}, targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "morophon-discounts-kindred-bison-instant-to-2",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Crib Swap exiles Grizzly Bears and gives Player B a 1/1 Shapeshifter token."
+          },
+          "checkpoint": {
+            "id": "crib-swap-resolves-exiling-bear",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "token-count",
+                "controller": "B",
+                "name": "Shapeshifter",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "kindred-changeling-instant-matches-subtype-but-never-enters-battlefield",
+          "rules": [
+            "205.3m",
+            "304.4",
+            "400.4a",
+            "601.2f",
+            "702.73a"
+          ],
+          "description": "Kindred Changeling instants qualify for creature-subtype spell discounts like Morophon yet can never enter the battlefield via Bison Whistle."
+        }
+      ]
+    },
+    {
+      "id": "transcendent-dragon-casts-countered-commander-from-exile-before-903-9a-sba",
+      "name": "Transcendent Dragon counters, exiles, and casts an opposing Commander mid-resolution before CR 903.9a SBA can return it to the command zone",
+      "summary": "Player B casts their Commander Isamaru, Hound of Konda from the command zone. Player A flashes in Transcendent Dragon, whose ETB trigger counters Isamaru, exiles it, and casts it without paying its mana cost during the same resolution (CR 601.3e). Because state-based actions are never checked mid-resolution (CR 117.2e, 704.4), Isamaru has already left exile for the stack before CR 903.9a / 704.6d is checked, denying Player B the command-zone move and putting Isamaru onto the battlefield under Player A's control.",
+      "rules": [
+        "117.2e",
+        "601.3e",
+        "704.4",
+        "704.6d",
+        "903.9a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "U": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "isamaru",
+            "card": "isamaru",
+            "owner": "B",
+            "controller": "B",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "dragon",
+            "card": "transcendent_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "isamaru",
+            "from_zone": "COMMAND",
+            "description": "Player B casts their Commander Isamaru, Hound of Konda from the command zone."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dragon",
+            "description": "In response, Player A casts Transcendent Dragon with Flash."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "isamaru",
+            "description": "Transcendent Dragon enters the battlefield and its ETB trigger stacks targeting Isamaru."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "cast",
+            "description": "Transcendent Dragon's trigger counters Isamaru, exiles it, and immediately casts it from exile onto the stack before SBAs can fire."
+          },
+          "checkpoint": {
+            "id": "commander-cast-from-exile-onto-stack-before-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isamaru",
+                "zone": "STACK"
+              },
+              {
+                "kind": "object-controller",
+                "object": "isamaru",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Isamaru resolves onto the battlefield under Player A's control."
+          },
+          "checkpoint": {
+            "id": "stolen-commander-on-battlefield-under-player-a",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "isamaru",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "isamaru",
+                "controller": "A"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mid-resolution-exile-cast-preempts-commander-sba",
+          "rules": [
+            "117.2e",
+            "704.4",
+            "704.6d",
+            "903.9a"
+          ],
+          "description": "Because CR 903.9a only operates as a state-based action after resolution finishes, casting a countered Commander out of exile during the same trigger resolution permanently denies the command-zone return."
+        }
+      ]
+    },
+    {
+      "id": "honor-worn-shaku-taps-noncreature-legends-unlike-relic-of-legends",
+      "name": "Honor-Worn Shaku taps a legendary planeswalker and legendary enchantment for repeated colorless mana (while Jace still activates loyalty), whereas Relic of Legends rejects noncreature legends",
+      "summary": "Player A controls Honor-Worn Shaku, Relic of Legends, Jace, the Mind Sculptor (Legendary Planeswalker), Oath of Nissa, and Oath of Teferi (Legendary Enchantments). Under CR 205.4a and 602.2, Honor-Worn Shaku's untap cost ('Tap an untapped legendary permanent you control') legally taps Jace and Oath of Nissa to produce {C}{C}{C}, and being tapped does not stop Jace's loyalty ability (CR 306.5d). By contrast, attempting to tap noncreature Oath of Teferi for Relic of Legends ('Tap an untapped legendary creature you control') is rejected.",
+      "rules": [
+        "205.4a",
+        "306.5d",
+        "602.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "shaku",
+            "card": "honor_worn_shaku",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "relic",
+            "card": "relic_of_legends",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jace",
+            "card": "jace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "oath_nissa",
+            "card": "oath_of_nissa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "oath_teferi",
+            "card": "oath_of_teferi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "shaku",
+            "ability": "{T}: Add {C}",
+            "description": "Player A taps Honor-Worn Shaku for {C}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "shaku",
+            "ability": "Tap an untapped legendary permanent you control: Untap this artifact",
+            "target": "jace",
+            "description": "Player A taps legendary planeswalker Jace, the Mind Sculptor to untap Honor-Worn Shaku."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Honor-Worn Shaku untaps while Jace remains tapped."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "shaku",
+            "ability": "{T}: Add {C}",
+            "description": "Player A taps Honor-Worn Shaku a second time for {C}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "shaku",
+            "ability": "Tap an untapped legendary permanent you control: Untap this artifact",
+            "target": "oath_nissa",
+            "description": "Player A taps legendary enchantment Oath of Nissa to untap Honor-Worn Shaku."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Honor-Worn Shaku untaps again."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "shaku",
+            "ability": "{T}: Add {C}",
+            "description": "Player A taps Honor-Worn Shaku a third time for {C} (3 total colorless mana)."
+          },
+          "checkpoint": {
+            "id": "shaku-generated-three-colorless-from-noncreature-legends",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 3
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "jace",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "oath_nissa",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "jace",
+            "ability": "+2",
+            "target": "A",
+            "loyalty": "+2",
+            "description": "Player A activates tapped Jace's +2 loyalty ability (CR 306.5d allows activating loyalty abilities while tapped)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Jace's +2 resolves."
+          },
+          "checkpoint": {
+            "id": "tapped-jace-still-activates-loyalty",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "jace",
+                "counters": {
+                  "loyalty": 5
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "relic",
+            "ability": "Tap an untapped legendary creature you control",
+            "target": "oath_teferi",
+            "description": "Player A attempts to tap noncreature legendary enchantment Oath of Teferi to activate Relic of Legends."
+          },
+          "checkpoint": {
+            "id": "relic-rejects-noncreature-legendary-permanent",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Relic of Legends requires tapping an untapped legendary creature, not a legendary enchantment"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "oath_teferi",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "shaku-accepts-any-legendary-permanent-relic-requires-legendary-creature",
+          "rules": [
+            "205.4a",
+            "306.5d",
+            "602.2"
+          ],
+          "description": "Honor-Worn Shaku can tap legendary planeswalkers and enchantments for untaps while Relic of Legends strictly requires legendary creatures."
+        }
+      ]
+    },
+    {
+      "id": "etali-casting-savage-beating-during-combat-creates-extra-combat-phase",
+      "name": "Etali casting Savage Beating ('after this phase') and Black Cat during Declare Attackers untaps Etali and creates an additional combat phase for a second exile trigger",
+      "summary": "Player A attacks with Etali, Primal Storm, exiling Savage Beating (Player A) and Black Cat (Player B). Casting both without paying their mana costs (CR 601.3e) and choosing Savage Beating's second mode ('Untap all creatures you control. After this phase, there is an additional combat phase') legally creates an extra combat phase immediately after the current combat phase under CR 500.8, letting untapped Etali attack a second time to exile and cast another wave of cards.",
+      "rules": [
+        "500.8",
+        "601.3e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "etali",
+            "card": "etali",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "savage_beating",
+            "card": "savage_beating",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "bear_a",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "black_cat",
+            "card": "black_cat",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "island_b",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "etali->B"
+            ],
+            "description": "Player A attacks Player B with Etali, Primal Storm, triggering its exile-and-cast attack ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "chosen_mode": 1,
+            "description": "Etali exiles Savage Beating and Black Cat and casts both free; Black Cat enters under Player A's control and Savage Beating (mode 2) untaps Etali and creates an additional combat phase after this combat phase."
+          },
+          "checkpoint": {
+            "id": "black-cat-stolen-and-etali-untapped-for-extra-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "black_cat",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "black_cat",
+                "controller": "A"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "etali",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "First combat damage: unblocked 6/6 Etali deals 6 damage to Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "First combat damage resolves."
+          },
+          "checkpoint": {
+            "id": "first-combat-deals-6",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance into the additional combat phase created by Savage Beating."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "etali->B"
+            ],
+            "description": "Player A attacks Player B with Etali a second time, triggering Etali again."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Etali's second trigger exiles Grizzly Bears (A) and Island (B), casting Grizzly Bears free while Island stays in exile."
+          },
+          "checkpoint": {
+            "id": "second-etali-attack-exiles-and-casts-second-wave",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_a",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "island_b",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Second combat damage: Etali deals 6 more damage to Player B."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second combat damage resolves."
+          },
+          "checkpoint": {
+            "id": "second-combat-deals-6-more",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 8
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "after-this-phase-extra-combat-works-during-combat",
+          "rules": [
+            "500.8",
+            "601.3e"
+          ],
+          "description": "Casting an 'after this phase' extra-combat spell such as Savage Beating off Etali during Declare Attackers legally inserts an additional combat phase immediately afterward."
+        }
+      ]
+    }
+  ]
+}

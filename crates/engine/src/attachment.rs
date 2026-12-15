@@ -7,6 +7,18 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+/// Zone targeted by a zone-enchanting Aura (`Enchant your graveyard`, `Enchant your library`, etc.).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnchantZoneKind {
+    Battlefield,
+    Graveyard,
+    Hand,
+    Library,
+    Exile,
+    Stack,
+    Command,
+}
+
 /// The object or player described by a permanent's enchant ability (CR 702.5).
 // Preserves `Copy` semantics for inline `ObjectFilter` without heap allocation.
 #[allow(clippy::large_enum_variant)]
@@ -23,19 +35,176 @@ pub enum EnchantRestriction {
     Player,
     /// General battlefield permanent filter (for example, "artifact or creature", "nonland permanent", "Forest", "tapped creature").
     Matching(ObjectFilter),
+    /// CR 702.5a / 303.4: Enchant a card matching `ObjectFilter` in a graveyard
+    /// (for example, "enchant creature card in a graveyard" on Animate Dead / Dance of the Dead,
+    /// or "enchant instant card in a graveyard" on Spellweaver Volute).
+    GraveyardCard(ObjectFilter),
+    /// Enchant a spell on the stack matching `ObjectFilter`
+    /// (for example, "enchant instant or sorcery spell on the stack" on Animate Spell).
+    StackSpell(ObjectFilter),
+    /// Enchant a card in a player's hand matching `ObjectFilter`
+    /// (for example, "enchant card in your hand" on Don't Worry About It).
+    HandCard(ObjectFilter),
+    /// CR 702.5a / 303.4: Enchant creature put onto the battlefield with this Aura
+    /// (Animate Dead, Dance of the Dead, Necromancy).
+    CreaturePutOntoBattlefieldBySource,
+    /// Enchant a specific player's zone (e.g. `Enchant your graveyard`, `Enchant your library`).
+    Zone {
+        zone: EnchantZoneKind,
+        owner: ControllerFilter,
+    },
+    /// Enchant any zone (e.g. `Enchant zone` on Zone of Flame).
+    AnyZone,
+    /// Enchant an exact count of battlefield objects matching `filter` (e.g. `Enchant two creatures`).
+    Multiple {
+        count: u8,
+        filter: ObjectFilter,
+    },
 }
 impl EnchantRestriction {
     pub(crate) fn target(self) -> BodyTarget {
         match self {
-            Self::Player => BodyTarget::SINGLE_PLAYER,
-            Self::Matching(filter) => BodyTarget::filtered_permanent(filter),
+            Self::Player | Self::Zone { .. } | Self::AnyZone => BodyTarget::SINGLE_PLAYER,
+            Self::Matching(filter) | Self::Multiple { filter, .. } => {
+                BodyTarget::filtered_permanent(filter)
+            }
+            Self::GraveyardCard(filter) => {
+                let mut saw_any = false;
+                let mut all_own = true;
+                let mut all_opp = true;
+                let _ = filter.any_clause(|&clause| {
+                    saw_any = true;
+                    if !matches!(
+                        clause.owner,
+                        ControllerFilter::You | ControllerFilter::OwnerYou
+                    ) {
+                        all_own = false;
+                    }
+                    if !matches!(
+                        clause.owner,
+                        ControllerFilter::Opponent
+                            | ControllerFilter::NotYou
+                            | ControllerFilter::OwnerOpponent
+                    ) {
+                        all_opp = false;
+                    }
+                    false
+                });
+                if saw_any && all_own {
+                    BodyTarget::filtered_own_graveyard(filter)
+                } else if saw_any && all_opp {
+                    BodyTarget::filtered_any_graveyard(filter, true)
+                } else {
+                    BodyTarget::filtered_any_graveyard(filter, false)
+                }
+            }
+            Self::StackSpell(filter) => BodyTarget::filtered_stack_spell(filter),
+            Self::HandCard(filter) => {
+                let mut saw_any = false;
+                let mut all_own = true;
+                let _ = filter.any_clause(|&clause| {
+                    saw_any = true;
+                    if !matches!(
+                        clause.owner,
+                        ControllerFilter::You | ControllerFilter::OwnerYou
+                    ) {
+                        all_own = false;
+                    }
+                    false
+                });
+                BodyTarget::filtered_hand_card(filter, saw_any && all_own)
+            }
             _ => BodyTarget::SINGLE_PERMANENT,
         }
     }
     pub(crate) fn permits(self, object: &ObjectCharacteristics, controller: SeatId) -> bool {
+        if let Self::GraveyardCard(filter) = self {
+            if !matches!(object.zone, ObjectZone::Graveyard(_)) {
+                return false;
+            }
+            let excluded = BTreeSet::new();
+            let matches_clause = |clause: ObjectClause| {
+                let owner_ok = match clause.owner {
+                    ControllerFilter::Any => true,
+                    ControllerFilter::You | ControllerFilter::OwnerYou => {
+                        object.owner == controller
+                    }
+                    ControllerFilter::Opponent
+                    | ControllerFilter::NotYou
+                    | ControllerFilter::OwnerOpponent => object.owner != controller,
+                    ControllerFilter::Player(seat) => object.owner == seat,
+                    ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
+                    ControllerFilter::RelatedPlayer
+                    | ControllerFilter::OpponentOf(None)
+                    | ControllerFilter::OtherOpponent
+                    | ControllerFilter::ChallengeDeck
+                    | ControllerFilter::ChallengeHeroes
+                    | ControllerFilter::TargetPlayer
+                    | ControllerFilter::TargetOpponent
+                    | ControllerFilter::ActivePlayer
+                    | ControllerFilter::DefendingPlayer
+                    | ControllerFilter::FirstTargetController
+                    | ControllerFilter::EnchantedPlayer
+                    | ControllerFilter::PlayerToLeft
+                    | ControllerFilter::PlayerToRight
+                    | ControllerFilter::PlayerToLeftOfLoopPlayer
+                    | ControllerFilter::PlayerToRightOfLoopPlayer
+                    | ControllerFilter::NextPlayerInDirection(_)
+                    | ControllerFilter::YourTeam
+                    | ControllerFilter::TargetPlayersTeam => false,
+                };
+                let mv = || Some(object.defined.mana_value.clone());
+                owner_ok && clause.matches_static_characteristics(object, &excluded, mv)
+            };
+            return filter.any_clause(|&clause| matches_clause(clause));
+        }
+        if let Self::StackSpell(filter) = self {
+            if object.zone != ObjectZone::Stack {
+                return false;
+            }
+            let excluded = BTreeSet::new();
+            let mv = || Some(object.defined.mana_value.clone());
+            return filter.any_clause(|&clause| {
+                let controller_ok = match clause.controller {
+                    ControllerFilter::Any => true,
+                    ControllerFilter::You => object.controller == Some(controller),
+                    ControllerFilter::Opponent | ControllerFilter::NotYou => {
+                        object.controller.is_some_and(|seat| seat != controller)
+                    }
+                    ControllerFilter::Player(seat) => object.controller == Some(seat),
+                    ControllerFilter::OpponentOf(Some(seat)) => {
+                        object.controller.is_some_and(|cand| cand != seat)
+                    }
+                    _ => false,
+                };
+                controller_ok && clause.matches_static_characteristics(object, &excluded, mv)
+            });
+        }
+        if let Self::HandCard(filter) = self {
+            if !matches!(object.zone, ObjectZone::Hand(_)) {
+                return false;
+            }
+            let excluded = BTreeSet::new();
+            let mv = || Some(object.defined.mana_value.clone());
+            return filter.any_clause(|&clause| {
+                let owner_ok = match clause.owner {
+                    ControllerFilter::Any => true,
+                    ControllerFilter::You | ControllerFilter::OwnerYou => {
+                        object.owner == controller
+                    }
+                    ControllerFilter::Opponent
+                    | ControllerFilter::NotYou
+                    | ControllerFilter::OwnerOpponent => object.owner != controller,
+                    ControllerFilter::Player(seat) => object.owner == seat,
+                    ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
+                    _ => false,
+                };
+                owner_ok && clause.matches_static_characteristics(object, &excluded, mv)
+            });
+        }
         object.zone == ObjectZone::Battlefield
             && match self {
-                Self::Creature => object.is_creature(),
+                Self::Creature | Self::CreaturePutOntoBattlefieldBySource => object.is_creature(),
                 Self::NonblackCreature => {
                     object.is_creature()
                         && !object
@@ -53,7 +222,7 @@ impl EnchantRestriction {
                 Self::Land => object.has_type(CardType::Land),
                 Self::Permanent => true,
                 Self::Player => false,
-                Self::Matching(filter) => {
+                Self::Matching(filter) | Self::Multiple { filter, .. } => {
                     let excluded = BTreeSet::new();
                     let matches_clause = |clause: ObjectClause| {
                         let controller_ok = match clause.controller {
@@ -63,15 +232,29 @@ impl EnchantRestriction {
                                 object.controller.is_some_and(|seat| seat != controller)
                             }
                             ControllerFilter::Player(seat) => object.controller == Some(seat),
+                            ControllerFilter::OpponentOf(Some(seat)) => {
+                                object.controller.is_some_and(|cand| cand != seat)
+                            }
                             ControllerFilter::OwnerYou
                             | ControllerFilter::OwnerOpponent
                             | ControllerFilter::RelatedPlayer
+                            | ControllerFilter::OpponentOf(None)
+                            | ControllerFilter::OtherOpponent
+                            | ControllerFilter::ChallengeDeck
+                            | ControllerFilter::ChallengeHeroes
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
                             | ControllerFilter::FirstTargetController
-                            | ControllerFilter::EnchantedPlayer => false,
+                            | ControllerFilter::EnchantedPlayer
+                            | ControllerFilter::PlayerToLeft
+                            | ControllerFilter::PlayerToRight
+                            | ControllerFilter::PlayerToLeftOfLoopPlayer
+                            | ControllerFilter::PlayerToRightOfLoopPlayer
+                            | ControllerFilter::NextPlayerInDirection(_)
+                            | ControllerFilter::YourTeam
+                            | ControllerFilter::TargetPlayersTeam => false,
                         };
                         let owner_ok = match clause.owner {
                             ControllerFilter::Any => true,
@@ -82,13 +265,25 @@ impl EnchantRestriction {
                             | ControllerFilter::NotYou
                             | ControllerFilter::OwnerOpponent => object.owner != controller,
                             ControllerFilter::Player(seat) => object.owner == seat,
+                            ControllerFilter::OpponentOf(Some(seat)) => object.owner != seat,
                             ControllerFilter::RelatedPlayer
+                            | ControllerFilter::OpponentOf(None)
+                            | ControllerFilter::OtherOpponent
+                            | ControllerFilter::ChallengeDeck
+                            | ControllerFilter::ChallengeHeroes
                             | ControllerFilter::TargetPlayer
                             | ControllerFilter::TargetOpponent
                             | ControllerFilter::ActivePlayer
                             | ControllerFilter::DefendingPlayer
                             | ControllerFilter::FirstTargetController
-                            | ControllerFilter::EnchantedPlayer => false,
+                            | ControllerFilter::EnchantedPlayer
+                            | ControllerFilter::PlayerToLeft
+                            | ControllerFilter::PlayerToRight
+                            | ControllerFilter::PlayerToLeftOfLoopPlayer
+                            | ControllerFilter::PlayerToRightOfLoopPlayer
+                            | ControllerFilter::NextPlayerInDirection(_)
+                            | ControllerFilter::YourTeam
+                            | ControllerFilter::TargetPlayersTeam => false,
                         };
                         let mv = || Some(object.defined.mana_value.clone());
                         controller_ok
@@ -97,6 +292,11 @@ impl EnchantRestriction {
                     };
                     filter.any_clause(|&clause| matches_clause(clause))
                 }
+                Self::GraveyardCard(_)
+                | Self::StackSpell(_)
+                | Self::HandCard(_)
+                | Self::Zone { .. }
+                | Self::AnyZone => false,
             }
     }
 }
@@ -116,24 +316,27 @@ pub enum AttachmentKind {
 pub enum AttachAbility {
     Reconfigure,
     Equip,
+    /// Playtest (`Avacyn's Collar, the Symbol of Her Church`): sorcery-speed attach to a creature
+    /// you don't control.
+    Shackle,
     Fortify,
 }
 impl AttachAbility {
     pub(crate) fn kind(self) -> AttachmentKind {
         match self {
-            Self::Equip | Self::Reconfigure => AttachmentKind::Equipment,
+            Self::Equip | Self::Reconfigure | Self::Shackle => AttachmentKind::Equipment,
             Self::Fortify => AttachmentKind::Fortification,
         }
     }
     pub(crate) fn target(self) -> BodyTarget {
         match self {
-            Self::Equip | Self::Reconfigure => BodyTarget::SINGLE_CREATURE,
+            Self::Equip | Self::Reconfigure | Self::Shackle => BodyTarget::SINGLE_CREATURE,
             Self::Fortify => BodyTarget::SINGLE_PERMANENT,
         }
     }
     pub(crate) fn host_type(self) -> CardType {
         match self {
-            Self::Equip | Self::Reconfigure => CardType::Creature,
+            Self::Equip | Self::Reconfigure | Self::Shackle => CardType::Creature,
             Self::Fortify => CardType::Land,
         }
     }

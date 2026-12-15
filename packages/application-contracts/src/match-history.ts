@@ -73,12 +73,19 @@ export const matchResultSchema = z
       resultWinners(r) &&
       (r.rankingFormatId !== null) === (r.rankSequence !== null),
   );
+export const matchRatingChangeSchema = z.strictObject({
+  before: amountSchema,
+  delta: z.string().regex(/^-?(0|[1-9][0-9]{0,77})$/),
+  after: amountSchema,
+});
 export const matchDetailSchema = z
   .strictObject({
     accountId: identifierSchema,
     match: matchSummarySchema,
     ownSeatId: identifierSchema,
     result: matchResultSchema.nullable(),
+    ownDeckName: z.string().min(1).max(120).nullable().optional(),
+    ownRating: matchRatingChangeSchema.nullable().optional(),
   })
   .refine((r) => {
     if (r.result === null) return true;
@@ -115,10 +122,37 @@ export const matchSeatSchema = z
     id: identifierSchema,
     seatIndex: amountSchema.refine((s) => BigInt(s) < 6n),
     controllerKind: z.enum(["human", "ai"]),
+    lobbyParticipantId: identifierSchema.nullish(),
+    aiTier: z.enum(["normal", "advanced"]).nullish(),
     person: publicAccountIdentitySchema.nullable(),
     clock: clockSummarySchema.nullable(),
+    cardArtProfile: z.unknown().nullable().optional(),
+    selectedBadge: z.string().nullable().optional(),
+    supporter: z.boolean().optional(),
+    supporterTier: z.string().nullable().optional(),
+    highestRank: z
+      .strictObject({
+        tier: z.string().min(1),
+        division: z.number().int().min(1).max(4).nullable().optional(),
+        rating: z.string(),
+        formatId: identifierSchema,
+        seasonId: identifierSchema,
+      })
+      .nullable()
+      .optional(),
+    formatRank: z
+      .strictObject({
+        tier: z.string().min(1),
+        division: z.number().int().min(1).max(4).nullable().optional(),
+        rating: z.string(),
+        formatId: identifierSchema,
+        seasonId: identifierSchema,
+      })
+      .nullable()
+      .optional(),
   })
-  .refine((s) => (s.controllerKind === "human") === (s.person !== null));
+  .refine((s) => (s.controllerKind === "human") === (s.person !== null))
+  .refine((s) => s.controllerKind === "ai" || (!s.lobbyParticipantId && !s.aiTier));
 export const ownDecisionSchema = z
   .strictObject({
     id: identifierSchema,

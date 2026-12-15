@@ -12,7 +12,12 @@ use super::{
     affordances::{PriorityAffordances, auto_tap_plan, diagnose_rejection, fallback_command},
     compact::{AiActionPlan, compact_prompt_with_knowledge, compact_reply_schema_for_snapshot},
     knowledge::SeatKnowledgeView,
+    langfuse::{
+        AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
+    },
     lifecycle::{ActiveAiGameRow, ActiveAiSeatRow, AiControllerRegistry, AiLifecycleClient},
+    limited_driver::{decide_draft_pick, decide_limited_deckbuild, decide_sideboarding},
+    opening::opening_command,
     provider::{AiDecisionProvider, AiModelRequest},
     scheduler::{AiScheduler, ScheduleDecision},
 };
@@ -22,14 +27,14 @@ use crate::{
     native_game::{
         NativeControllerViewOutcome, NativeGameRuntime, NativeHostOwner, NativeSourceRepository,
     },
-    player_wire::{PlayerAction, PlayerCommand, PlayerSnapshot, PlayerViewRequest},
+    player_wire::{PlayerAction, PlayerCommand, PlayerPhase, PlayerSnapshot, PlayerViewRequest},
 };
 use std::{
-    collections::{HashMap, HashSet, VecDeque},
-    sync::{Arc, Mutex},
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex, OnceLock},
     time::Duration,
 };
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
 const MAX_RETRIES_PER_BOUNDARY: usize = 3;
@@ -51,7 +56,10 @@ pub struct AiRuntimeService {
     runtime: Arc<NativeGameRuntime>,
     registry: Arc<AiControllerRegistry>,
     provider: Arc<dyn AiDecisionProvider>,
-    active_tasks: Mutex<HashSet<Uuid>>,
+    langfuse_config: Option<LangfuseConfig>,
+    langfuse: OnceLock<Option<Arc<LangfuseRecorder>>>,
+    active_tasks: Mutex<HashMap<Uuid, Option<ActiveAiGameRow>>>,
+    wake: Arc<Notify>,
 }
 
 impl AiRuntimeService {
@@ -62,13 +70,50 @@ impl AiRuntimeService {
         registry: Arc<AiControllerRegistry>,
         provider: Arc<dyn AiDecisionProvider>,
     ) -> Self {
+        let langfuse_config = LangfuseConfig::from_env(&config.runner_label);
         Self {
             config,
             runtime,
             registry,
             provider,
-            active_tasks: Mutex::new(HashSet::new()),
+            langfuse_config,
+            langfuse: OnceLock::new(),
+            active_tasks: Mutex::new(HashMap::new()),
+            wake: Arc::new(Notify::new()),
         }
+    }
+
+    /// Borrow a cloneable wakeup handle that triggers an immediate reconcile pass.
+    #[must_use]
+    pub fn wake_handle(&self) -> Arc<Notify> {
+        Arc::clone(&self.wake)
+    }
+
+    /// Trigger an immediate supervisor reconcile pass for newly provisioned bots.
+    pub fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    fn langfuse(&self) -> Option<&Arc<LangfuseRecorder>> {
+        let cfg = self.langfuse_config.as_ref()?;
+        if tokio::runtime::Handle::try_current().is_err() {
+            return None;
+        }
+        self.langfuse
+            .get_or_init(|| match LangfuseRecorder::spawn(cfg.clone()) {
+                Ok(recorder) => {
+                    tracing::info!(
+                        runner = %self.config.runner_label,
+                        "Langfuse AI telemetry enabled"
+                    );
+                    Some(Arc::new(recorder))
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "Failed to start Langfuse AI telemetry");
+                    None
+                }
+            })
+            .as_ref()
     }
 
     /// Construct a standalone `AiRuntimeService` from environment variables.
@@ -159,6 +204,35 @@ impl AiRuntimeService {
         let lifecycle = AiLifecycleClient::new(backend, self.config.runner_label.clone());
 
         match lifecycle.read_binding_work(None, 50) {
+            Ok(items) if items.len() > 1 => {
+                // Reconcile pending bots concurrently in bounded batches so a 4-player
+                // pod does not serialize 12+ sequential RPC round-trips on one thread.
+                for batch in items.chunks(6) {
+                    if *shutdown.borrow() {
+                        return;
+                    }
+                    std::thread::scope(|scope| {
+                        for item in batch {
+                            let lifecycle_ref = &lifecycle;
+                            let registry_ref = &self.registry;
+                            scope.spawn(move || {
+                                if *shutdown.borrow() {
+                                    return;
+                                }
+                                if let Err(err) =
+                                    lifecycle_ref.reconcile_binding(item, registry_ref)
+                                {
+                                    tracing::warn!(
+                                        binding = %item.id,
+                                        error = %err,
+                                        "AI binding reconcile failed"
+                                    );
+                                }
+                            });
+                        }
+                    });
+                }
+            }
             Ok(items) => {
                 for item in &items {
                     if *shutdown.borrow() {
@@ -174,9 +248,28 @@ impl AiRuntimeService {
             }
         }
 
+        // Reconcile AI Booster/Cube Draft picks, Sealed/Limited deckbuilding,
+        // and Best-of-3 sideboarding decisions so AI seats have full player parity.
+        self.reconcile_limited_and_sideboard(&lifecycle, shutdown);
+
         let Ok(games) = lifecycle.read_active_ai_games(50) else {
             return;
         };
+        // A private view cannot distinguish another player's opening decision
+        // from game end. Retire drivers only from a successful lifecycle scan.
+        if let Ok(mut tasks) = self.active_tasks.lock() {
+            for task in tasks.values_mut() {
+                *task = None;
+            }
+            for game in &games {
+                if game.game_state == "active"
+                    && !game.ai_seats.is_empty()
+                    && let Some(task) = tasks.get_mut(&game.id)
+                {
+                    *task = Some(game.clone());
+                }
+            }
+        }
         for game in games {
             if *shutdown.borrow() {
                 return;
@@ -200,6 +293,72 @@ impl AiRuntimeService {
         }
     }
 
+    fn reconcile_limited_and_sideboard(
+        &self,
+        lifecycle: &AiLifecycleClient,
+        shutdown: &watch::Receiver<bool>,
+    ) {
+        if let Ok(draft_items) = lifecycle.read_draft_work(32) {
+            for item in &draft_items {
+                if *shutdown.borrow() {
+                    return;
+                }
+                let selection = decide_draft_pick(self.provider.as_ref(), item);
+                if !selection.pick_item_ids.is_empty()
+                    && let Err(err) = lifecycle.submit_draft_pick(
+                        item.event_id,
+                        item.participant_id,
+                        &selection.pick_item_ids,
+                        selection.burn_item_id,
+                    )
+                {
+                    tracing::warn!(
+                        event = %item.event_id,
+                        participant = %item.participant_id,
+                        error = %err,
+                        "AI draft pick submission failed"
+                    );
+                }
+            }
+        }
+
+        if let Ok(deck_items) = lifecycle.read_deckbuild_work(32) {
+            for item in &deck_items {
+                if *shutdown.borrow() {
+                    return;
+                }
+                let deck = decide_limited_deckbuild(self.provider.as_ref(), item);
+                if let Err(err) =
+                    lifecycle.submit_limited_deck(item.event_id, item.participant_id, &deck)
+                {
+                    tracing::warn!(
+                        event = %item.event_id,
+                        participant = %item.participant_id,
+                        error = %err,
+                        "AI limited deckbuild submission failed"
+                    );
+                }
+            }
+        }
+
+        if let Ok(sb_items) = lifecycle.read_between_game_work(32) {
+            for item in &sb_items {
+                if *shutdown.borrow() {
+                    return;
+                }
+                let plan = decide_sideboarding(self.provider.as_ref(), item);
+                if let Err(err) = lifecycle.submit_between_game_reply(item, &plan) {
+                    tracing::warn!(
+                        decision = %item.decision_id,
+                        match_id = %item.match_id,
+                        error = %err,
+                        "AI sideboard submission failed"
+                    );
+                }
+            }
+        }
+    }
+
     /// Run the background supervisor loop until `shutdown` signals `true`.
     pub async fn run_supervisor(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
         tracing::info!(runner = %self.config.runner_label, "AI runtime supervisor started");
@@ -212,6 +371,11 @@ impl AiRuntimeService {
                     }
                 }
                 _ = ticker.tick() => {
+                    let svc = self.clone();
+                    let sd = shutdown.clone();
+                    let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
+                }
+                _ = self.wake.notified() => {
                     let svc = self.clone();
                     let sd = shutdown.clone();
                     let _ = tokio::task::spawn_blocking(move || svc.reconcile_once(&sd)).await;
@@ -229,9 +393,10 @@ impl AiRuntimeService {
         let Ok(mut guard) = self.active_tasks.lock() else {
             return;
         };
-        if !guard.insert(game.id) {
+        if guard.contains_key(&game.id) {
             return;
         }
+        guard.insert(game.id, Some(game.clone()));
         drop(guard);
 
         let svc = self.clone();
@@ -258,9 +423,15 @@ impl AiRuntimeService {
 
         tracing::info!(game = %game.id, ai_seats = game.ai_seats.len(), "AI game driver attached");
 
-        loop {
+        while !*shutdown.borrow() {
+            // Late deliveries and controller rebinds may change grants in place.
+            let Some(seats) = self.active_tasks.lock().ok().and_then(|tasks| {
+                let current = tasks.get(&game.id)?.as_ref()?;
+                (current.context_id == Some(context_id)).then(|| current.ai_seats.clone())
+            }) else {
+                break;
+            };
             let svc = self.clone();
-            let seats = game.ai_seats.clone();
             let state_map = schedulers.clone();
             let outcome = tokio::task::spawn_blocking(move || {
                 svc.step_game_seats(game.id, context_id, &seats, &state_map)
@@ -320,133 +491,168 @@ impl AiRuntimeService {
             context_id,
         };
 
-        let mut any_available = false;
-        for seat in seats {
-            let Some(proof) = self.registry.ensure_possessed(
-                seat.grant_id,
-                seat.binding_id,
-                &seat.epoch,
-                &seat.secret_ref,
-            ) else {
-                continue;
-            };
-            let view = match self.runtime.controller_view_with_actions(
+        // Cheap cached checkpoint check before projecting full controller views:
+        // on a human player's turn (or another bot's turn), skip projecting views
+        // and writing Storage artifacts for idle bot seats.
+        let (target_seat, mut observed) = match self
+            .runtime
+            .acting_seat_for_step(&repository, game_id)
+        {
+            Ok((crate::native_game::NativeActingSeat::Terminal, _)) => return DriverStep::Finished,
+            Ok((crate::native_game::NativeActingSeat::Blocked, _)) => {
+                return DriverStep::WaitingForOther;
+            }
+            Ok((crate::native_game::NativeActingSeat::Seat(seat_id), source)) => {
+                if !seats.iter().any(|s| s.seat_id == seat_id) {
+                    return DriverStep::WaitingForOther;
+                }
+                (Some(seat_id), source)
+            }
+            Ok((crate::native_game::NativeActingSeat::Unavailable, _)) | Err(_) => (None, None),
+        };
+
+        let views = seats
+            .iter()
+            .filter(|seat| target_seat.is_none_or(|id| seat.seat_id == id))
+            .filter_map(|seat| {
+                let proof = self.registry.ensure_possessed(
+                    seat.grant_id,
+                    seat.binding_id,
+                    &seat.epoch,
+                    &seat.secret_ref,
+                )?;
+                let view = match self.runtime.controller_view_for_step(
+                    &repository,
+                    self.registry.secrets(),
+                    &proof,
+                    &view_req,
+                    observed.take(),
+                ) {
+                    Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
+                    Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),
+                    Ok(NativeControllerViewOutcome::Unavailable) => return None,
+                    Err(err) => {
+                        tracing::warn!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
+                        return None;
+                    }
+                };
+                Some(Ok((seat, proof, view)))
+            });
+        let (seat, proof, view) = match first_acting_view(views, |(_, _, view)| &view.snapshot) {
+            Ok(acting) => acting,
+            Err(step) => return step,
+        };
+        let snapshot = &view.snapshot;
+
+        // Mulligans run in seat order. Resolve ordinary opening hands locally
+        // through exactly the same controller and frozen basis as a model turn.
+        if let Some(command) = opening_command(snapshot) {
+            return match self.runtime.controller_command(
                 &repository,
                 self.registry.secrets(),
                 &proof,
-                &view_req,
+                &self.config.host_owner,
+                &command,
             ) {
-                Ok(NativeControllerViewOutcome::Snapshot(v)) => v,
-                Ok(NativeControllerViewOutcome::Stale) => return DriverStep::Progressed,
-                Ok(NativeControllerViewOutcome::Unavailable) => continue,
-                Err(err) => {
-                    tracing::warn!(game = %game_id, seat = %seat.seat_id, error = %err, "AI controller_view failed");
-                    return DriverStep::WaitingForOther;
+                Ok(ApiResponse::Success { .. }) => DriverStep::Progressed,
+                _ => {
+                    tracing::warn!(game = %game_id, seat = %seat.seat_id, "AI opening command not confirmed");
+                    // Read a fresh controller view after an update or the next
+                    // poll. Never request a second choice on a stale basis.
+                    DriverStep::WaitingForOther
                 }
             };
-            any_available = true;
-            let snapshot = &view.snapshot;
-            if snapshot.turn.is_none() && snapshot.decisions.is_empty() {
-                return DriverStep::Finished;
-            }
-            if !seat_must_act(snapshot) {
-                continue;
-            }
+        }
 
-            // Deterministic <1 ms fast-pass: when holding priority with zero legal land plays,
-            // zero castable spells, and zero activatable non-mana abilities, passing is forced.
-            if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
+        // Sound deterministic <1 ms fast-pass: gated by `LegalActionSurface::has_any_legal_non_pass`
+        // (via `PriorityAffordances::has_non_pass_play`) so we NEVER silently skip any legal
+        // land play, spell from any zone, activated ability, or special action.
+        if snapshot.decisions.is_empty() && !view.affordances.has_non_pass_play() {
+            let cmd = PlayerCommand {
+                request_id: Uuid::new_v4(),
+                basis: snapshot.basis.clone(),
+                action: PlayerAction::Pass {},
+            };
+            if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command(
+                &repository,
+                self.registry.secrets(),
+                &proof,
+                &self.config.host_owner,
+                &cmd,
+            ) {
+                return DriverStep::Progressed;
+            }
+        }
+
+        let decision = {
+            let mut map = match state_map.lock() {
+                Ok(m) => m,
+                Err(_) => return DriverStep::Finished,
+            };
+            map.entry(seat.seat_id)
+                .or_default()
+                .scheduler
+                .evaluate(snapshot)
+        };
+
+        match decision {
+            ScheduleDecision::DelegatePass => {
                 let cmd = PlayerCommand {
                     request_id: Uuid::new_v4(),
                     basis: snapshot.basis.clone(),
                     action: PlayerAction::Pass {},
                 };
-                if let Ok(ApiResponse::Success { .. }) = self.runtime.controller_command(
+                match self.runtime.controller_command(
                     &repository,
                     self.registry.secrets(),
                     &proof,
                     &self.config.host_owner,
                     &cmd,
                 ) {
-                    return DriverStep::Progressed;
-                }
-            }
-
-            let decision = {
-                let mut map = match state_map.lock() {
-                    Ok(m) => m,
-                    Err(_) => return DriverStep::Finished,
-                };
-                map.entry(seat.seat_id)
-                    .or_default()
-                    .scheduler
-                    .evaluate(snapshot)
-            };
-
-            match decision {
-                ScheduleDecision::DelegatePass => {
-                    let cmd = PlayerCommand {
-                        request_id: Uuid::new_v4(),
-                        basis: snapshot.basis.clone(),
-                        action: PlayerAction::Pass {},
-                    };
-                    match self.runtime.controller_command(
-                        &repository,
-                        self.registry.secrets(),
-                        &proof,
-                        &self.config.host_owner,
-                        &cmd,
-                    ) {
-                        Ok(ApiResponse::Success { .. }) => {
-                            if let Ok(mut map) = state_map.lock()
-                                && let Some(st) = map.get_mut(&seat.seat_id)
-                            {
-                                st.scheduler.record_delegated_pass();
-                            }
-                            return DriverStep::Progressed;
+                    Ok(ApiResponse::Success { .. }) => {
+                        if let Ok(mut map) = state_map.lock()
+                            && let Some(st) = map.get_mut(&seat.seat_id)
+                        {
+                            st.scheduler.record_delegated_pass();
                         }
-                        _ => {
-                            if let Ok(mut map) = state_map.lock()
-                                && let Some(st) = map.get_mut(&seat.seat_id)
-                            {
-                                st.scheduler.revoke();
-                            }
-                            return DriverStep::Progressed;
+                        DriverStep::Progressed
+                    }
+                    _ => {
+                        if let Ok(mut map) = state_map.lock()
+                            && let Some(st) = map.get_mut(&seat.seat_id)
+                        {
+                            st.scheduler.revoke();
                         }
+                        DriverStep::Progressed
                     }
                 }
-                ScheduleDecision::CallModel(_reason) => {
-                    let own_recent = state_map
-                        .lock()
-                        .ok()
-                        .and_then(|m| {
-                            m.get(&seat.seat_id)
-                                .map(|s| s.recent.iter().cloned().collect::<Vec<_>>())
-                        })
-                        .unwrap_or_default();
+            }
+            ScheduleDecision::CallModel(_reason) => {
+                let own_recent = state_map
+                    .lock()
+                    .ok()
+                    .and_then(|m| {
+                        m.get(&seat.seat_id)
+                            .map(|s| s.recent.iter().cloned().collect::<Vec<_>>())
+                    })
+                    .unwrap_or_default();
 
-                    if self.execute_model_turn(
-                        &repository,
-                        &proof,
-                        seat,
-                        snapshot,
-                        &view.affordances,
-                        &view.knowledge,
-                        &own_recent,
-                        &view_req,
-                        state_map,
-                    ) {
-                        return DriverStep::Progressed;
-                    }
-                    return DriverStep::WaitingForOther;
+                if self.execute_model_turn(
+                    &repository,
+                    &proof,
+                    seat,
+                    snapshot,
+                    &view.affordances,
+                    &view.knowledge,
+                    &own_recent,
+                    &view_req,
+                    state_map,
+                ) {
+                    DriverStep::Progressed
+                } else {
+                    DriverStep::WaitingForOther
                 }
             }
-        }
-
-        if any_available {
-            DriverStep::WaitingForOther
-        } else {
-            DriverStep::Finished
         }
     }
 
@@ -470,6 +676,23 @@ impl AiRuntimeService {
             snapshot.basis.game_id,
             seat.seat_id
         );
+        let boundary = if !snapshot.decisions.is_empty() {
+            "required_decision"
+        } else {
+            "priority"
+        };
+        let turn_number = snapshot
+            .turn
+            .as_ref()
+            .and_then(|t| String::from(t.number.clone()).parse::<u64>().ok());
+        let phase = snapshot.turn.as_ref().map(|t| match t.phase {
+            PlayerPhase::Beginning => "beginning".to_owned(),
+            PlayerPhase::PrecombatMain => "precombat-main".to_owned(),
+            PlayerPhase::Combat => "combat".to_owned(),
+            PlayerPhase::PostcombatMain => "postcombat-main".to_owned(),
+            PlayerPhase::Ending => "ending".to_owned(),
+        });
+        let langfuse = self.langfuse();
         let mut feedback: Option<String> = None;
 
         for attempt in 0..MAX_RETRIES_PER_BOUNDARY {
@@ -482,6 +705,7 @@ impl AiRuntimeService {
             ) else {
                 return false;
             };
+            let logged_prompt = langfuse.is_some().then(|| prompt.clone());
             let req = AiModelRequest {
                 tier: seat.ai_tier,
                 game_id: snapshot.basis.game_id,
@@ -501,6 +725,28 @@ impl AiRuntimeService {
                         error = %err,
                         "AI model call failed"
                     );
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: "provider-error".to_owned(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: 0,
+                            input_tokens: 0,
+                            cached_input_tokens: 0,
+                            output_tokens: 0,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: String::new(),
+                            level: LangfuseLevel::Error,
+                            status_message: Some(err.to_string()),
+                            committed_action: None,
+                            delegate_pass: None,
+                        });
+                    }
                     if !err.is_retryable() {
                         break;
                     }
@@ -529,6 +775,28 @@ impl AiRuntimeService {
                         error = %err,
                         "AI reply codec expansion rejected"
                     );
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: response.model.clone(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: response.latency_ms,
+                            input_tokens: response.usage.input_tokens,
+                            cached_input_tokens: response.usage.cached_input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: response.raw_json.clone(),
+                            level: LangfuseLevel::Warning,
+                            status_message: Some(format!("codec_rejected: {err}")),
+                            committed_action: None,
+                            delegate_pass: None,
+                        });
+                    }
                     feedback = Some(format!("previous reply rejected before commit: {err}"));
                     continue;
                 }
@@ -540,6 +808,7 @@ impl AiRuntimeService {
                 &affordances.mana_sources,
                 &snapshot.basis,
             );
+            let action_summary = summarize_plan(&plan);
 
             let commit_result = match &plan {
                 AiActionPlan::Single(cmd) => self.runtime.controller_command(
@@ -560,6 +829,28 @@ impl AiRuntimeService {
 
             match commit_result {
                 Ok(ApiResponse::Success { .. }) => {
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: response.model.clone(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: response.latency_ms,
+                            input_tokens: response.usage.input_tokens,
+                            cached_input_tokens: response.usage.cached_input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: response.raw_json.clone(),
+                            level: LangfuseLevel::Default,
+                            status_message: None,
+                            committed_action: Some(action_summary.clone()),
+                            delegate_pass: Some(expanded.delegate_pass),
+                        });
+                    }
                     let post_snap = match self.runtime.controller_view_with_actions(
                         repository,
                         self.registry.secrets(),
@@ -571,8 +862,7 @@ impl AiRuntimeService {
                     };
                     if let Ok(mut map) = state_map.lock() {
                         let st = map.entry(seat.seat_id).or_default();
-                        let summary = summarize_plan(&plan);
-                        st.push_recent(summary);
+                        st.push_recent(action_summary);
                         if let Some(post) = post_snap {
                             st.scheduler.record_model_acceptance(
                                 expanded.delegate_pass,
@@ -592,6 +882,28 @@ impl AiRuntimeService {
                         .map(|(k, v)| format!("{k}: {v}"))
                         .collect::<Vec<_>>()
                         .join("; ");
+                    if let Some(lf) = langfuse {
+                        lf.record_generation(AiGenerationRecord {
+                            game_id: snapshot.basis.game_id,
+                            seat_id: seat.seat_id,
+                            tier: seat.ai_tier.as_str(),
+                            model: response.model.clone(),
+                            attempt,
+                            boundary,
+                            turn_number,
+                            phase: phase.clone(),
+                            latency_ms: response.latency_ms,
+                            input_tokens: response.usage.input_tokens,
+                            cached_input_tokens: response.usage.cached_input_tokens,
+                            output_tokens: response.usage.output_tokens,
+                            prompt: logged_prompt.unwrap_or_default(),
+                            output_text: response.raw_json.clone(),
+                            level: LangfuseLevel::Warning,
+                            status_message: Some(format!("engine_rejected: {msg}")),
+                            committed_action: Some(action_summary),
+                            delegate_pass: Some(expanded.delegate_pass),
+                        });
+                    }
                     if msg.contains("stale") {
                         return true;
                     }
@@ -624,6 +936,17 @@ impl AiRuntimeService {
                 &self.config.host_owner,
                 &cmd,
             ) {
+                if let Some(lf) = langfuse {
+                    lf.record_fallback(AiFallbackRecord {
+                        game_id: snapshot.basis.game_id,
+                        seat_id: seat.seat_id,
+                        tier: seat.ai_tier.as_str(),
+                        boundary,
+                        turn_number,
+                        phase,
+                        action_summary: summarize_action(&cmd.action),
+                    });
+                }
                 if let Ok(mut map) = state_map.lock() {
                     let st = map.entry(seat.seat_id).or_default();
                     st.scheduler.revoke();
@@ -650,7 +973,23 @@ impl SeatDriverState {
     }
 }
 
-enum DriverStep {
+/// An idle private view during mulligans says nothing about later seats.
+/// Stop on a changed revision, or after finding one actionable snapshot.
+pub(super) fn first_acting_view<T>(
+    views: impl Iterator<Item = Result<T, DriverStep>>,
+    snapshot: impl Fn(&T) -> &PlayerSnapshot,
+) -> Result<T, DriverStep> {
+    for view in views {
+        let view = view?;
+        if seat_must_act(snapshot(&view)) {
+            return Ok(view);
+        }
+    }
+    Err(DriverStep::WaitingForOther)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum DriverStep {
     Progressed,
     WaitingForOther,
     Finished,
@@ -668,17 +1007,53 @@ pub fn seat_must_act(snapshot: &PlayerSnapshot) -> bool {
         .is_some_and(|t| t.priority_seat_ids.contains(&snapshot.viewer_seat_id))
 }
 
+fn summarize_action(action: &PlayerAction) -> String {
+    match action {
+        PlayerAction::Pass {} => "pass".to_owned(),
+        PlayerAction::PlayLand { .. }
+        | PlayerAction::PlayLandWithEntryColor { .. }
+        | PlayerAction::PlayLandWithEntryReveal { .. } => "play-land".to_owned(),
+        PlayerAction::ActivateMana { .. }
+        | PlayerAction::ActivateManaWithCostObjects { .. }
+        | PlayerAction::ActivateManaForPlayer { .. }
+        | PlayerAction::ActivateManaWithPayment { .. }
+        | PlayerAction::ActivateHybridMana { .. }
+        | PlayerAction::ActivateManaWithBundle { .. } => "activate-mana".to_owned(),
+        PlayerAction::CastUntargeted { .. } => "cast-untargeted".to_owned(),
+        PlayerAction::CastTargeted { .. } => "cast-targeted".to_owned(),
+        PlayerAction::CastWithResources { .. } => "cast-with-resources".to_owned(),
+        PlayerAction::CastFaceDown { .. } => "cast-face-down".to_owned(),
+        PlayerAction::TurnFaceUp { .. } => "turn-face-up".to_owned(),
+        PlayerAction::Plot { .. } => "plot".to_owned(),
+        PlayerAction::Foretell { .. } => "foretell".to_owned(),
+        PlayerAction::Suspend { .. } => "suspend".to_owned(),
+        PlayerAction::Cycle { .. } => "cycle".to_owned(),
+        PlayerAction::Ninjutsu { .. } => "ninjutsu".to_owned(),
+        PlayerAction::Transmute { .. } => "transmute".to_owned(),
+        PlayerAction::DiscardSpecialAction { .. } => "discard-special-action".to_owned(),
+        PlayerAction::PayToIgnoreStatic { .. } => "pay-to-ignore-static".to_owned(),
+        PlayerAction::RevealCompanion { .. } => "reveal-companion".to_owned(),
+        PlayerAction::CompanionPutIntoHand { .. } => "companion-put-into-hand".to_owned(),
+        PlayerAction::Augment { .. } => "augment".to_owned(),
+        PlayerAction::ActivateAbility { .. }
+        | PlayerAction::ActivateUntargetedAbility { .. }
+        | PlayerAction::ActivateWithCreatures { .. }
+        | PlayerAction::ActivateWithCostObjects { .. }
+        | PlayerAction::ActivateEmblem { .. }
+        | PlayerAction::ActivatePermanentTargets { .. }
+        | PlayerAction::ActivateUntargetedX { .. }
+        | PlayerAction::ActivateLoyaltyX { .. }
+        | PlayerAction::ActivateModalAbility { .. } => "activate-ability".to_owned(),
+        PlayerAction::Choose { .. } => "choose".to_owned(),
+        #[cfg(debug_assertions)]
+        PlayerAction::Developer { .. } => "developer".to_owned(),
+        PlayerAction::Concede {} => "concede".to_owned(),
+    }
+}
+
 fn summarize_plan(plan: &AiActionPlan) -> String {
     match plan {
-        AiActionPlan::Single(cmd) => match &cmd.action {
-            PlayerAction::Pass {} => "pass".to_owned(),
-            PlayerAction::PlayLand { .. } => "play-land".to_owned(),
-            PlayerAction::ActivateMana { .. } => "activate-mana".to_owned(),
-            PlayerAction::CastUntargeted { .. } => "cast-untargeted".to_owned(),
-            PlayerAction::CastTargeted { .. } => "cast-targeted".to_owned(),
-            PlayerAction::Choose { .. } => "choose".to_owned(),
-            _ => "action".to_owned(),
-        },
+        AiActionPlan::Single(cmd) => summarize_action(&cmd.action),
         AiActionPlan::CastBatch(cmds) => format!("cast-batch({} steps)", cmds.len()),
     }
 }

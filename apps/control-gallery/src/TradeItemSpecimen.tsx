@@ -3,7 +3,7 @@ import { ActionButton, TradeItemRow, TradeQuantityEditor } from "@spellwake/ui";
 import { ReferenceArtwork, type ArtworkCrop } from "./ReferenceArtwork";
 import { references, type View } from "./references";
 import type { ControlUse } from "./UsageMap";
-import coin from "../../../assets/ui-study/coin.svg?inline";
+import coin from "../../play/public/coin.webp?inline";
 
 type Item = {
   kind: "card" | "coin" | "pack";

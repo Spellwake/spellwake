@@ -40,7 +40,19 @@ pub(super) fn select(
         let same_static_source = matches!((adjacent[0],adjacent[1]),(
             EffectInstanceKey::Static{source:first,..}, EffectInstanceKey::Static{source:second,..}
         ) if first==second);
-        if timestamps[&adjacent[0]] == timestamps[&adjacent[1]] && !same_static_source {
+        let granted_static_tie = matches!(
+            adjacent[0],
+            EffectInstanceKey::Static { ability, .. }
+                if super::world_eval::is_granted_static_id(ability)
+        ) || matches!(
+            adjacent[1],
+            EffectInstanceKey::Static { ability, .. }
+                if super::world_eval::is_granted_static_id(ability)
+        );
+        if timestamps[&adjacent[0]] == timestamps[&adjacent[1]]
+            && !same_static_source
+            && !granted_static_tie
+        {
             return Err(CharacteristicInvariantError::DuplicateTimestamp(
                 timestamps[&adjacent[0]],
             ));

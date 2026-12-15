@@ -54,14 +54,28 @@ pub const fn marketplace_fee_coins(unit_price: u64, order_total: u64) -> u64 {
 pub const OVERSTOCK_FLOOR_NUMERATOR: u32 = 3;
 pub const OVERSTOCK_FLOOR_DENOMINATOR: u32 = 5;
 
-/// Community quarterly ballot slot bucket (`3 Premier + 2 Supplemental + 2 Deep-Cut` = 7 slots).
+/// Community quarterly ballot slot bucket (`2 Premier + 2 Supplemental + 1 Deep-Cut` = 5 voted slots,
+/// plus automatic `Crucible` rotation unit drops of 1–3 incoming sets).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QuarterlyBallotSlotKind {
     Premier,
     Supplemental,
     DeepCut,
+    Crucible,
 }
+
+/// Community-voted quarterly ballot slot quotas (`2 + 2 + 1 = 5` voted slots).
+pub const BALLOT_PREMIER_SLOTS: usize = 2;
+pub const BALLOT_SUPPLEMENTAL_SLOTS: usize = 2;
+pub const BALLOT_DEEP_CUT_SLOTS: usize = 1;
+pub const BALLOT_TOTAL_VOTED_SLOTS: usize =
+    BALLOT_PREMIER_SLOTS + BALLOT_SUPPLEMENTAL_SLOTS + BALLOT_DEEP_CUT_SLOTS;
+
+/// Automatic Crucible rotation drop share: `12%` (`1,200` bps) per newly entering set,
+/// capped at `30%` (`3,000` bps) of the quarterly coin budget.
+pub const CRUCIBLE_SHARE_PER_SET_BPS: u32 = 1_200;
+pub const CRUCIBLE_MAX_TOTAL_SHARE_BPS: u32 = 3_000;
 
 /// Real-world relative print-run supply tier (in basis points, `10_000 = 1.00x` Standard).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,12 +113,12 @@ pub const fn is_deep_cut_eligible(
     age_ok && cooldown_ok
 }
 
-/// Candidate winning set in the quarterly `3 + 1 + 1` supply ballot.
+/// Candidate winning set in the quarterly `2 + 2 + 1` supply ballot + Automatic Crucible drop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuarterlyBallotWinner {
     pub set_code: String,
     pub slot_kind: QuarterlyBallotSlotKind,
-    /// Approval vote count received by this winning set.
+    /// Approval vote count received by this winning set (`0` for automatic Crucible drops).
     pub approval_votes: u64,
     /// Product price modifier numerator (e.g. `1` for standard, `2` for Masters).
     pub modifier_numerator: u64,
@@ -123,9 +137,14 @@ pub struct QuarterlySetAllocation {
     pub wave_unlocks: [u64; 3],
 }
 
-/// Compute approval-weighted, coin-budgeted (`1/m`) allocations across the 7 winning ballot
-/// sets (`3 Premier + 2 Supplemental + 2 Deep-Cut`) using `clamp(0.40/N + 0.60 * vote_share, 0.08, 0.32)`
-/// normalized to 10,000 bps.
+/// Compute coin-budgeted (`1/m`) allocations across the `2 + 2 + 1` voted ballot winners
+/// (`2 Premier + 2 Supplemental + 1 Deep-Cut`) and any automatic `Crucible` rotation sets.
+///
+/// - Automatic Crucible sets receive `min(30%, 12% × count)` of the quarterly coin budget,
+///   split evenly across incoming Crucible sets, with front-loaded `50% / 25% / 25%` waves.
+/// - Community-voted sets share the remaining `70%–88%` (or `100%` when no Crucible unit rotates)
+///   using `clamp(0.40/N + 0.60 * vote_share, 0.08, 0.32)` normalized to the remaining budget,
+///   with `33% / 33% / 33%` monthly waves.
 ///
 /// # Errors
 /// Returns [`PolicyError::InvalidWindow`] if `winners` is empty, `active_mau == 0`,
@@ -143,33 +162,75 @@ pub fn compute_quarterly_allocations(
             return Err(PolicyError::InvalidModifier);
         }
     }
-    let total_votes: u64 = winners.iter().map(|w| w.approval_votes).sum();
-    let count = winners.len() as u64;
-    let base_bps = 4000u64 / count;
 
-    let mut raw_bps: Vec<u64> = winners
+    let crucible_indices: Vec<usize> = winners
         .iter()
-        .map(|winner| {
-            let vote_component = 6000u64
-                .saturating_mul(winner.approval_votes)
-                .checked_div(total_votes)
-                .unwrap_or(6000u64 / count);
-            (base_bps + vote_component).clamp(800, 3200)
-        })
+        .enumerate()
+        .filter_map(|(i, w)| (w.slot_kind == QuarterlyBallotSlotKind::Crucible).then_some(i))
+        .collect();
+    let voted_indices: Vec<usize> = winners
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| (w.slot_kind != QuarterlyBallotSlotKind::Crucible).then_some(i))
         .collect();
 
-    // Normalize clamped shares back to exactly 10,000 bps.
-    let sum_bps: u64 = raw_bps.iter().sum();
-    if sum_bps == 0 {
-        return Err(PolicyError::InvalidWindow);
+    let mut shares_bps = vec![0u32; winners.len()];
+
+    let crucible_total_bps: u32 = if crucible_indices.is_empty() {
+        0
+    } else if voted_indices.is_empty() {
+        10_000
+    } else {
+        let count_u32 = u32::try_from(crucible_indices.len()).unwrap_or(u32::MAX);
+        count_u32
+            .saturating_mul(CRUCIBLE_SHARE_PER_SET_BPS)
+            .min(CRUCIBLE_MAX_TOTAL_SHARE_BPS)
+    };
+
+    if !crucible_indices.is_empty() {
+        let count_u32 = u32::try_from(crucible_indices.len()).unwrap_or(1);
+        let each = crucible_total_bps / count_u32;
+        let rem = crucible_total_bps % count_u32;
+        for (pos, &idx) in crucible_indices.iter().enumerate() {
+            let bonus = u32::from(u32::try_from(pos).unwrap_or(u32::MAX) < rem);
+            shares_bps[idx] = each + bonus;
+        }
     }
-    let mut normalized: Vec<u32> = raw_bps
-        .iter_mut()
-        .map(|bps| u32::try_from((*bps * 10_000) / sum_bps).unwrap_or(1000))
-        .collect();
-    let remainder = 10_000u32.saturating_sub(normalized.iter().sum());
-    if let Some(first) = normalized.first_mut() {
-        *first += remainder;
+
+    let voted_target_bps: u32 = 10_000u32.saturating_sub(crucible_total_bps);
+    if !voted_indices.is_empty() {
+        let total_votes: u64 = voted_indices
+            .iter()
+            .map(|&i| winners[i].approval_votes)
+            .sum();
+        let count = voted_indices.len() as u64;
+        let base_bps = 4000u64 / count;
+
+        let raw_bps: Vec<u64> = voted_indices
+            .iter()
+            .map(|&i| {
+                let vote_component = 6000u64
+                    .saturating_mul(winners[i].approval_votes)
+                    .checked_div(total_votes)
+                    .unwrap_or(6000u64 / count);
+                (base_bps + vote_component).clamp(800, 3200)
+            })
+            .collect();
+
+        let sum_bps: u64 = raw_bps.iter().sum();
+        if sum_bps == 0 {
+            return Err(PolicyError::InvalidWindow);
+        }
+        let mut assigned_voted = 0u32;
+        for (&idx, &raw) in voted_indices.iter().zip(&raw_bps) {
+            let scaled = u32::try_from((raw * u64::from(voted_target_bps)) / sum_bps).unwrap_or(0);
+            shares_bps[idx] = scaled;
+            assigned_voted += scaled;
+        }
+        let remainder = voted_target_bps.saturating_sub(assigned_voted);
+        if let Some(&first_idx) = voted_indices.first() {
+            shares_bps[first_idx] += remainder;
+        }
     }
 
     let total_coin_budget = active_mau
@@ -177,25 +238,52 @@ pub fn compute_quarterly_allocations(
         .saturating_mul(1000);
 
     let mut out = Vec::with_capacity(winners.len());
-    for (winner, share_bps) in winners.iter().zip(normalized) {
-        let coin_budget = ((u128::from(total_coin_budget) * u128::from(share_bps)) / 10_000) as u64;
+    for (winner, share_bps) in winners.iter().zip(shares_bps) {
+        let coin_budget =
+            u64::try_from((u128::from(total_coin_budget) * u128::from(share_bps)) / 10_000)
+                .unwrap_or(u64::MAX);
         // floor(coin_budget / (1000 * m)) = floor((coin_budget * m_den) / (1000 * m_num))
-        let pack_quantity = ((u128::from(coin_budget) * u128::from(winner.modifier_denominator))
-            / (1000u128 * u128::from(winner.modifier_numerator)))
-        .max(1) as u64;
-        let w1 = pack_quantity / 3;
-        let w2 = (pack_quantity * 2) / 3;
-        let w3 = pack_quantity;
+        let pack_quantity = u64::try_from(
+            ((u128::from(coin_budget) * u128::from(winner.modifier_denominator))
+                / (1000u128 * u128::from(winner.modifier_numerator)))
+            .max(1),
+        )
+        .unwrap_or(u64::MAX);
+        let wave_unlocks = [
+            compute_slot_wave_unlocked_quantity(pack_quantity, winner.slot_kind, 1),
+            compute_slot_wave_unlocked_quantity(pack_quantity, winner.slot_kind, 2),
+            compute_slot_wave_unlocked_quantity(pack_quantity, winner.slot_kind, 3),
+        ];
         out.push(QuarterlySetAllocation {
             set_code: winner.set_code.clone(),
             slot_kind: winner.slot_kind,
             share_bps,
             coin_budget,
             pack_quantity,
-            wave_unlocks: [w1, w2, w3],
+            wave_unlocks,
         });
     }
     Ok(out)
+}
+
+/// Compute cumulative unlocked packs for a quarter-wide monotonic wave release gate
+/// (`wave_index` in `1..=3`), supporting front-loaded `50% / 75% / 100%` waves for
+/// automatic Crucible rotation drops and `33% / 67% / 100%` for normal ballot drops.
+#[must_use]
+pub const fn compute_slot_wave_unlocked_quantity(
+    quarter_quantity: u64,
+    slot_kind: QuarterlyBallotSlotKind,
+    wave_index: u8,
+) -> u64 {
+    match slot_kind {
+        QuarterlyBallotSlotKind::Crucible => match wave_index {
+            0 => 0,
+            1 => quarter_quantity.div_ceil(2),
+            2 => quarter_quantity.saturating_mul(3).div_ceil(4),
+            _ => quarter_quantity,
+        },
+        _ => compute_wave_unlocked_quantity(quarter_quantity, wave_index),
+    }
 }
 
 /// Compute cumulative unlocked packs for a quarter-wide monotonic wave release gate
@@ -204,8 +292,8 @@ pub fn compute_quarterly_allocations(
 pub const fn compute_wave_unlocked_quantity(quarter_quantity: u64, wave_index: u8) -> u64 {
     match wave_index {
         0 => 0,
-        1 => quarter_quantity / 3,
-        2 => (quarter_quantity.saturating_mul(2)) / 3,
+        1 => quarter_quantity.div_ceil(3),
+        2 => quarter_quantity.saturating_mul(2).div_ceil(3),
         _ => quarter_quantity,
     }
 }
@@ -566,12 +654,160 @@ pub fn card_value(
     Rational::whole(pack_price).divide(&Rational::whole(candidates).multiply(&expected_copies))
 }
 
-/// Restricted parties may receive gifts but cannot give more than 130% of incoming value.
+/// Current direct trades require outgoing value between 60% and 140% of incoming value.
 pub fn outgoing_allowed(outgoing: &Rational, incoming: &Rational) -> bool {
+    let scaled = outgoing.multiply(&Rational::whole(5.into()));
+    scaled.compare(&incoming.multiply(&Rational::whole(3.into()))) != Ordering::Less
+        && scaled.compare(&incoming.multiply(&Rational::whole(7.into()))) != Ordering::Greater
+}
+
+/// Earlier settlement receipts recorded a one-sided 130% limit.
+pub(crate) fn legacy_outgoing_allowed(outgoing: &Rational, incoming: &Rational) -> bool {
     outgoing
         .multiply(&Rational::whole(10.into()))
         .compare(&incoming.multiply(&Rational::whole(13.into())))
         != Ordering::Greater
+}
+
+/// Resting order on the Marketplace book (bid or ask) eligible for server auto-crossing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestingBookOrder {
+    pub order_id: String,
+    pub account_id: String,
+    pub remaining_quantity: u64,
+    pub unit_price_coins: u64,
+}
+
+/// One executed fill produced by server auto-crossing at the resting maker's price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoCrossFill {
+    pub resting_order_id: String,
+    pub counterparty_account_id: String,
+    pub quantity: u64,
+    pub execution_unit_price_coins: u64,
+    pub gross_coins: u64,
+    pub fee_coins: u64,
+    pub seller_net_coins: u64,
+}
+
+/// Aggregate result of auto-crossing an incoming sell listing or buy order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoCrossOutcome {
+    pub fills: Vec<AutoCrossFill>,
+    pub filled_quantity: u64,
+    pub remaining_quantity: u64,
+    pub total_gross_coins: u64,
+    pub total_fee_coins: u64,
+}
+
+/// Match an incoming sell listing against resting open buy orders (`resting_bids` sorted
+/// highest bid first, FIFO). Fills execute at each resting buyer's bid price (price
+/// improvement for the incoming seller, zero leftover escrow rebate, `buyer_id != seller_id`).
+#[must_use]
+pub fn cross_sell_against_bids(
+    seller_account_id: &str,
+    sell_quantity: u64,
+    ask_unit_price_coins: u64,
+    resting_bids: &mut [RestingBookOrder],
+) -> AutoCrossOutcome {
+    let mut remaining = sell_quantity;
+    let mut fills = Vec::new();
+    let mut filled_quantity = 0u64;
+    let mut total_gross_coins = 0u64;
+    let mut total_fee_coins = 0u64;
+
+    for bid in resting_bids.iter_mut() {
+        if remaining == 0 {
+            break;
+        }
+        if bid.remaining_quantity == 0
+            || bid.account_id == seller_account_id
+            || bid.unit_price_coins < ask_unit_price_coins
+        {
+            continue;
+        }
+        let qty = remaining.min(bid.remaining_quantity);
+        let gross = qty.saturating_mul(bid.unit_price_coins);
+        let fee = marketplace_fee_coins(bid.unit_price_coins, gross);
+        let seller_net = gross.saturating_sub(fee);
+        bid.remaining_quantity -= qty;
+        remaining -= qty;
+        filled_quantity = filled_quantity.saturating_add(qty);
+        total_gross_coins = total_gross_coins.saturating_add(gross);
+        total_fee_coins = total_fee_coins.saturating_add(fee);
+        fills.push(AutoCrossFill {
+            resting_order_id: bid.order_id.clone(),
+            counterparty_account_id: bid.account_id.clone(),
+            quantity: qty,
+            execution_unit_price_coins: bid.unit_price_coins,
+            gross_coins: gross,
+            fee_coins: fee,
+            seller_net_coins: seller_net,
+        });
+    }
+
+    AutoCrossOutcome {
+        fills,
+        filled_quantity,
+        remaining_quantity: remaining,
+        total_gross_coins,
+        total_fee_coins,
+    }
+}
+
+/// Match an incoming buy order against resting unit-priced sell listings (`resting_asks` sorted
+/// lowest ask first, FIFO). Fills execute at each resting seller's ask price (price improvement
+/// for the incoming buyer; buyer keeps the saved difference un-escrowed, `seller_id != buyer_id`).
+#[must_use]
+pub fn cross_buy_against_asks(
+    buyer_account_id: &str,
+    buy_quantity: u64,
+    bid_unit_price_coins: u64,
+    resting_asks: &mut [RestingBookOrder],
+) -> AutoCrossOutcome {
+    let mut remaining = buy_quantity;
+    let mut fills = Vec::new();
+    let mut filled_quantity = 0u64;
+    let mut total_gross_coins = 0u64;
+    let mut total_fee_coins = 0u64;
+
+    for ask in resting_asks.iter_mut() {
+        if remaining == 0 {
+            break;
+        }
+        if ask.remaining_quantity == 0
+            || ask.account_id == buyer_account_id
+            || ask.unit_price_coins > bid_unit_price_coins
+        {
+            continue;
+        }
+        let qty = remaining.min(ask.remaining_quantity);
+        let gross = qty.saturating_mul(ask.unit_price_coins);
+        let fee = marketplace_fee_coins(ask.unit_price_coins, gross);
+        let seller_net = gross.saturating_sub(fee);
+        ask.remaining_quantity -= qty;
+        remaining -= qty;
+        filled_quantity = filled_quantity.saturating_add(qty);
+        total_gross_coins = total_gross_coins.saturating_add(gross);
+        total_fee_coins = total_fee_coins.saturating_add(fee);
+        fills.push(AutoCrossFill {
+            resting_order_id: ask.order_id.clone(),
+            counterparty_account_id: ask.account_id.clone(),
+            quantity: qty,
+            execution_unit_price_coins: ask.unit_price_coins,
+            gross_coins: gross,
+            fee_coins: fee,
+            seller_net_coins: seller_net,
+        });
+    }
+
+    AutoCrossOutcome {
+        fills,
+        filled_quantity,
+        remaining_quantity: remaining,
+        total_gross_coins,
+        total_fee_coins,
+    }
 }
 
 #[cfg(test)]
@@ -681,7 +917,7 @@ mod wire_tests {
         assert!(!is_deep_cut_eligible(2016, 2026, Some(5)));
         assert!(!is_deep_cut_eligible(2023, 2026, None));
 
-        // 3+2+2 (7-slot) quarterly ballot allocation coin-budgeted by 1/m.
+        // 2+2+1 (5-slot) quarterly ballot + 2-set Automatic Crucible block (24% Crucible / 76% voted).
         let winners = vec![
             QuarterlyBallotWinner {
                 set_code: "fdn".into(),
@@ -694,13 +930,6 @@ mod wire_tests {
                 set_code: "dsk".into(),
                 slot_kind: QuarterlyBallotSlotKind::Premier,
                 approval_votes: 300,
-                modifier_numerator: 1,
-                modifier_denominator: 1,
-            },
-            QuarterlyBallotWinner {
-                set_code: "blb".into(),
-                slot_kind: QuarterlyBallotSlotKind::Premier,
-                approval_votes: 200,
                 modifier_numerator: 1,
                 modifier_denominator: 1,
             },
@@ -726,9 +955,16 @@ mod wire_tests {
                 modifier_denominator: 1,
             },
             QuarterlyBallotWinner {
-                set_code: "kld".into(),
-                slot_kind: QuarterlyBallotSlotKind::DeepCut,
-                approval_votes: 250,
+                set_code: "akh".into(),
+                slot_kind: QuarterlyBallotSlotKind::Crucible,
+                approval_votes: 0,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "hou".into(),
+                slot_kind: QuarterlyBallotSlotKind::Crucible,
+                approval_votes: 0,
                 modifier_numerator: 1,
                 modifier_denominator: 1,
             },
@@ -737,12 +973,137 @@ mod wire_tests {
             compute_quarterly_allocations(&winners, 1000, DEFAULT_SUPPLY_COEFFICIENT_C).unwrap();
         assert_eq!(allocs.len(), 7);
         assert_eq!(allocs.iter().map(|a| a.share_bps).sum::<u32>(), 10_000);
+        // 2-set Crucible block gets exactly 2 * 1,200 = 2,400 bps (1,200 each), 50/75/100 waves.
+        assert_eq!(allocs[5].share_bps, 1_200);
+        assert_eq!(allocs[6].share_bps, 1_200);
+        assert_eq!(
+            allocs[5].wave_unlocks[0],
+            allocs[5].pack_quantity.div_ceil(2)
+        );
+        assert_eq!(
+            allocs[5].wave_unlocks[1],
+            (allocs[5].pack_quantity * 3).div_ceil(4)
+        );
+        assert_eq!(allocs[5].wave_unlocks[2], allocs[5].pack_quantity);
+        // Voted sets receive the remaining 7,600 bps and standard ceil(33/67/100) waves.
+        let voted_bps: u32 = allocs[0..5].iter().map(|a| a.share_bps).sum();
+        assert_eq!(voted_bps, 7_600);
+        assert_eq!(
+            allocs[0].wave_unlocks[0],
+            allocs[0].pack_quantity.div_ceil(3)
+        );
         // MH3 (m = 2) gets half as many raw packs per coin budget as a 1x set.
-        assert!(allocs[3].pack_quantity * 2 <= allocs[3].coin_budget / 1000 + 2);
+        assert!(allocs[2].pack_quantity * 2 <= allocs[2].coin_budget / 1000 + 2);
+
+        // 3-set Crucible block caps at 30% (3,000 bps = 1,000 bps each), leaving 70% for voted slots.
+        let three_set_crucible = vec![
+            QuarterlyBallotWinner {
+                set_code: "fdn".into(),
+                slot_kind: QuarterlyBallotSlotKind::Premier,
+                approval_votes: 100,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "ths".into(),
+                slot_kind: QuarterlyBallotSlotKind::Crucible,
+                approval_votes: 0,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "bng".into(),
+                slot_kind: QuarterlyBallotSlotKind::Crucible,
+                approval_votes: 0,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+            QuarterlyBallotWinner {
+                set_code: "jou".into(),
+                slot_kind: QuarterlyBallotSlotKind::Crucible,
+                approval_votes: 0,
+                modifier_numerator: 1,
+                modifier_denominator: 1,
+            },
+        ];
+        let capped =
+            compute_quarterly_allocations(&three_set_crucible, 1000, DEFAULT_SUPPLY_COEFFICIENT_C)
+                .unwrap();
+        assert_eq!(capped[0].share_bps, 7_000);
+        assert_eq!(capped[1].share_bps, 1_000);
+        assert_eq!(capped[2].share_bps, 1_000);
+        assert_eq!(capped[3].share_bps, 1_000);
 
         // Bounded +/-10% PID targets 72%..78%.
         assert_eq!(compute_pid_next_c(76, 7500), 76);
         assert_eq!(compute_pid_next_c(76, 9500), 84); // +10% cap
         assert_eq!(compute_pid_next_c(76, 5000), 68); // -10% cap
+    }
+
+    #[test]
+    fn autocross_sell_and_buy_give_maker_price_improvement_and_block_self_trades() {
+        // Incoming sell of 3 copies at 150 crosses a resting bid of 2 @ 165 (skips own bid @ 200),
+        // executes at 165 (price improvement for seller), burns 3% fee, and rests 1 copy.
+        let mut bids = vec![
+            RestingBookOrder {
+                order_id: "self-bid".into(),
+                account_id: "seller-a".into(),
+                remaining_quantity: 5,
+                unit_price_coins: 200,
+            },
+            RestingBookOrder {
+                order_id: "top-bid".into(),
+                account_id: "buyer-b".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 165,
+            },
+            RestingBookOrder {
+                order_id: "low-bid".into(),
+                account_id: "buyer-c".into(),
+                remaining_quantity: 4,
+                unit_price_coins: 120,
+            },
+        ];
+        let sell_out = cross_sell_against_bids("seller-a", 3, 150, &mut bids);
+        assert_eq!(sell_out.filled_quantity, 2);
+        assert_eq!(sell_out.remaining_quantity, 1);
+        assert_eq!(sell_out.fills.len(), 1);
+        assert_eq!(sell_out.fills[0].execution_unit_price_coins, 165);
+        assert_eq!(sell_out.total_gross_coins, 330);
+        assert_eq!(sell_out.total_fee_coins, 9); // floor(330 * 3 / 100)
+        assert_eq!(sell_out.fills[0].seller_net_coins, 321);
+        assert_eq!(bids[0].remaining_quantity, 5); // self-bid untouched
+        assert_eq!(bids[1].remaining_quantity, 0);
+
+        // Incoming buy of 3 copies at 140 crosses a resting ask of 2 @ 125 (skips own ask @ 100),
+        // executes at 125 (buyer saves 30 coins un-escrowed), and leaves 1 copy to escrow at 140.
+        let mut asks = vec![
+            RestingBookOrder {
+                order_id: "self-ask".into(),
+                account_id: "buyer-x".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 100,
+            },
+            RestingBookOrder {
+                order_id: "best-ask".into(),
+                account_id: "seller-y".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 125,
+            },
+            RestingBookOrder {
+                order_id: "high-ask".into(),
+                account_id: "seller-z".into(),
+                remaining_quantity: 2,
+                unit_price_coins: 175,
+            },
+        ];
+        let buy_out = cross_buy_against_asks("buyer-x", 3, 140, &mut asks);
+        assert_eq!(buy_out.filled_quantity, 2);
+        assert_eq!(buy_out.remaining_quantity, 1);
+        assert_eq!(buy_out.fills[0].execution_unit_price_coins, 125);
+        assert_eq!(buy_out.total_gross_coins, 250);
+        assert_eq!(buy_out.total_fee_coins, 7); // floor(250 * 3 / 100)
+        assert_eq!(asks[0].remaining_quantity, 2); // self-ask untouched
+        assert_eq!(asks[1].remaining_quantity, 0);
     }
 }

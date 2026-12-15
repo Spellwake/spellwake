@@ -1,43 +1,74 @@
-import type { ReactElement, RefObject } from "react";
 import {
-  parseAsBoolean,
+  Suspense,
+  lazy,
+  useCallback,
+  type ReactElement,
+  type RefObject,
+} from "react";
+import { atom, useAtom, useSetAtom } from "jotai";
+import { useNavigate } from "react-router-dom";
+import {
   parseAsString,
   parseAsStringLiteral,
   useQueryState,
 } from "nuqs";
 import { useAccount } from "../auth/AccountProvider";
-import type { ApplicationServices } from "../auth/services";
+import { endCurrentSession, type ApplicationServices } from "../auth/services";
 import type { SourceGap } from "../decks/deck-sources";
-import {
-  ACCOUNT_SECTIONS,
-  AccountSettingsDialog,
-  type AccountSection,
-} from "../routes/account/AccountSettingsDialog";
-import { PublicProfileDialog } from "../routes/profile/PublicProfileDialog";
+import type { AccountSection } from "../routes/account/AccountSettingsDialog";
 import {
   useConnectedAccountSettings,
   useConnectedPublicProfile,
   type RegisteredSession,
 } from "./connected-account";
-import { useDemoAccountSettings, useDemoPublicProfile } from "./demo-account";
+import { useConnectedCosmetics } from "../cosmetics/connected-cosmetics";
+import type { CosmeticView } from "../routes/cosmetics/CosmeticsDialog";
 import {
-  useConnectedCosmetics,
-  useConnectedDefaultSettings,
-} from "../cosmetics/connected-cosmetics";
-import {
-  useDemoCosmetics,
-  useDemoDefaultSettings,
-} from "../cosmetics/demo-cosmetics";
-import {
-  COSMETIC_VIEWS,
-  CosmeticsDialog,
-  type CosmeticView,
-} from "../routes/cosmetics/CosmeticsDialog";
-import { DefaultSettingsDialog } from "../routes/cosmetics/DefaultSettingsDialog";
-import {
+  DEFAULT_POLICY_SECTION,
   POLICY_SECTIONS,
-  PolicyCommitmentDialog,
-} from "../routes/policy/PolicyCommitmentDialog";
+} from "@spellwake/ui/policy/sections";
+import {
+  captureViewportScreenshot,
+  collectBugDiagnostics,
+  type BugAttachment,
+  type BugDiagnosticsSnapshot,
+} from "../lib/bug-diagnostics";
+
+// Lazy-load heavy account/cosmetics/profile/policy dialogs so AppShell never
+// bundles ~500 KB of 3D dice/sleeve/playmat code into initial startup routes.
+const LazyAccountSettingsDialog = lazy(() =>
+  import("../routes/account/AccountSettingsDialog").then((m) => ({
+    default: m.AccountSettingsDialog,
+  })),
+);
+const LazyPublicProfileDialog = lazy(() =>
+  import("../routes/profile/PublicProfileDialog").then((m) => ({
+    default: m.PublicProfileDialog,
+  })),
+);
+const LazyCosmeticsDialog = lazy(() =>
+  import("../routes/cosmetics/CosmeticsDialog").then((m) => ({
+    default: m.CosmeticsDialog,
+  })),
+);
+const LazyPolicyCommitmentDialog = lazy(() =>
+  import("../routes/policy/PolicyCommitmentDialog").then((m) => ({
+    default: m.PolicyCommitmentDialog,
+  })),
+);
+const LazyReportBugDialog = lazy(() =>
+  import("../routes/account/ReportBugDialog").then((m) => ({
+    default: m.ReportBugDialog,
+  })),
+);
+
+const ACCOUNT_SECTIONS: readonly AccountSection[] = [
+  "profile",
+  "patreon",
+  "billing",
+  "account",
+];
+const COSMETIC_VIEWS: readonly CosmeticView[] = ["owned", "all", "shop"];
 
 /**
  * Account settings and a player's profile open over whatever screen the
@@ -50,22 +81,41 @@ const section = parseAsStringLiteral(ACCOUNT_SECTIONS);
 const cosmeticView = parseAsStringLiteral(COSMETIC_VIEWS);
 const policySection = parseAsStringLiteral(POLICY_SECTIONS);
 
+const reportBugStateAtom = atom<{
+  open: boolean;
+  screenshot: BugAttachment | null;
+  diagnostics: BugDiagnosticsSnapshot | null;
+}>({ open: false, screenshot: null, diagnostics: null });
+
+/**
+ * Captures the current viewport screenshot and diagnostics snapshot the instant
+ * "Report bug" is clicked, then opens the ReportBugDialog.
+ */
+export function useOpenReportBug(): () => void {
+  const setReportBug = useSetAtom(reportBugStateAtom);
+  return useCallback(() => {
+    const diagnostics = collectBugDiagnostics();
+    void captureViewportScreenshot().then((screenshot) => {
+      setReportBug({ open: true, screenshot, diagnostics });
+    });
+  }, [setReportBug]);
+}
+
 /** Opens Policy & Commitment at Community agreement. `?policy=` names the section. */
 export function useOpenPolicy(): () => void {
   const [, setSection] = useQueryState("policy", policySection);
-  return () => void setSection("agreement");
+  return () => void setSection(DEFAULT_POLICY_SECTION);
 }
 
-/** Opens Cosmetics at Your cosmetics, and Default settings. */
+/** Opens Cosmetics on the Owned view (or pre-switched to All for shop links). */
 export function useOpenCosmetics(): {
   openCosmetics: () => void;
-  openDefaults: () => void;
+  openShop: () => void;
 } {
   const [, setView] = useQueryState("cosmetics", cosmeticView);
-  const [, setDefaults] = useQueryState("defaults", parseAsBoolean);
   return {
     openCosmetics: () => void setView("owned"),
-    openDefaults: () => void setDefaults(true),
+    openShop: () => void setView("all"),
   };
 }
 
@@ -73,23 +123,12 @@ type Closable = {
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
 };
-function PreviewDefaults(props: Closable): ReactElement {
-  return <DefaultSettingsDialog {...props} source={useDemoDefaultSettings()} />;
-}
-function AccountDefaults(props: Closable): ReactElement {
-  return (
-    <DefaultSettingsDialog {...props} source={useConnectedDefaultSettings()} />
-  );
-}
 type CosmeticsProps = Closable & {
   view: CosmeticView;
   onViewChange: (view: CosmeticView) => void;
 };
-function PreviewCosmetics(props: CosmeticsProps): ReactElement {
-  return <CosmeticsDialog {...props} source={useDemoCosmetics()} />;
-}
 function AccountCosmetics(props: CosmeticsProps): ReactElement {
-  return <CosmeticsDialog {...props} source={useConnectedCosmetics()} />;
+  return <LazyCosmeticsDialog {...props} source={useConnectedCosmetics()} />;
 }
 
 /** Opens Account settings at Profile, which is what View profile leads to. */
@@ -104,9 +143,6 @@ type SettingsProps = {
   onSectionChange: (section: AccountSection) => void;
   onClose: () => void;
 };
-function PreviewSettings(props: SettingsProps): ReactElement {
-  return <AccountSettingsDialog {...props} source={useDemoAccountSettings()} />;
-}
 function SignedInSettings({
   owner,
   services,
@@ -115,16 +151,22 @@ function SignedInSettings({
   owner: RegisteredSession;
   services: ApplicationServices;
 }): ReactElement {
+  const navigate = useNavigate();
   return (
-    <AccountSettingsDialog
+    <LazyAccountSettingsDialog
       {...props}
       source={useConnectedAccountSettings(owner, services)}
+      onSignOut={() => {
+        props.onClose();
+        void endCurrentSession(services).then((ok) => {
+          if (ok) void navigate("/sign-in", { replace: true });
+        });
+      }}
     />
   );
 }
 function AccountSettings(props: SettingsProps): ReactElement {
   const { state, services } = useAccount();
-  if (state.status === "unconfigured") return <PreviewSettings {...props} />;
   if (state.status === "ready" && state.session.accountId && services)
     return (
       <SignedInSettings {...props} owner={state.session} services={services} />
@@ -137,22 +179,7 @@ function AccountSettings(props: SettingsProps): ReactElement {
         : state.status === "ready"
           ? "unregistered"
           : "unavailable";
-  return <AccountSettingsDialog {...props} source={{ status: gap }} />;
-}
-
-function PreviewProfile({
-  playerId,
-  onClose,
-}: {
-  playerId: string;
-  onClose: () => void;
-}): ReactElement {
-  return (
-    <PublicProfileDialog
-      source={useDemoPublicProfile(playerId)}
-      onClose={onClose}
-    />
-  );
+  return <LazyAccountSettingsDialog {...props} source={{ status: gap }} />;
 }
 
 function ConnectedProfile({
@@ -167,7 +194,7 @@ function ConnectedProfile({
   onClose: () => void;
 }): ReactElement {
   return (
-    <PublicProfileDialog
+    <LazyPublicProfileDialog
       source={useConnectedPublicProfile(playerId, owner, services)}
       onClose={onClose}
     />
@@ -182,8 +209,6 @@ function AccountProfile({
   onClose: () => void;
 }): ReactElement {
   const { state, services } = useAccount();
-  if (state.status === "unconfigured")
-    return <PreviewProfile playerId={playerId} onClose={onClose} />;
   if (state.status === "ready" && state.session.accountId && services)
     return (
       <ConnectedProfile
@@ -194,7 +219,7 @@ function AccountProfile({
       />
     );
   return (
-    <PublicProfileDialog
+    <LazyPublicProfileDialog
       source={{
         status: state.status === "loading" ? "loading" : "unavailable",
       }}
@@ -213,63 +238,60 @@ export function AccountOverlays({
   const [open, setOpen] = useQueryState("account", section);
   const [player, setPlayer] = useQueryState("player", parseAsString);
   const [view, setView] = useQueryState("cosmetics", cosmeticView);
-  const [isDefaultsOpen, setDefaults] = useQueryState(
-    "defaults",
-    parseAsBoolean,
-  );
   const [policy, setPolicy] = useQueryState("policy", policySection);
-  const isPreview = useAccount().state.status === "unconfigured";
+  const [reportBug, setReportBug] = useAtom(reportBugStateAtom);
   return (
     <>
+      {reportBug.open && (
+        <Suspense fallback={null}>
+          <LazyReportBugDialog
+            open={reportBug.open}
+            initialScreenshot={reportBug.screenshot}
+            initialDiagnostics={reportBug.diagnostics}
+            returnFocusRef={accountButton}
+            onClose={() =>
+              setReportBug({ open: false, screenshot: null, diagnostics: null })
+            }
+          />
+        </Suspense>
+      )}
       {policy && (
-        <PolicyCommitmentDialog
-          returnFocusRef={accountButton}
-          section={policy}
-          onSectionChange={(next) => void setPolicy(next)}
-          onClose={() => void setPolicy(null)}
-        />
+        <Suspense fallback={null}>
+          <LazyPolicyCommitmentDialog
+            returnFocusRef={accountButton}
+            section={policy}
+            onSectionChange={(next) => void setPolicy(next)}
+            onClose={() => void setPolicy(null)}
+          />
+        </Suspense>
       )}
       {open && (
-        <AccountSettings
-          returnFocusRef={accountButton}
-          section={open}
-          onSectionChange={(next) => void setOpen(next)}
-          onClose={() => void setOpen(null)}
-        />
+        <Suspense fallback={null}>
+          <AccountSettings
+            returnFocusRef={accountButton}
+            section={open}
+            onSectionChange={(next) => void setOpen(next)}
+            onClose={() => void setOpen(null)}
+          />
+        </Suspense>
       )}
-      {isDefaultsOpen &&
-        (isPreview ? (
-          <PreviewDefaults
-            returnFocusRef={accountButton}
-            onClose={() => void setDefaults(null)}
-          />
-        ) : (
-          <AccountDefaults
-            returnFocusRef={accountButton}
-            onClose={() => void setDefaults(null)}
-          />
-        ))}
-      {view &&
-        (isPreview ? (
-          <PreviewCosmetics
-            returnFocusRef={accountButton}
-            view={view}
-            onViewChange={(next) => void setView(next)}
-            onClose={() => void setView(null)}
-          />
-        ) : (
+      {view && (
+        <Suspense fallback={null}>
           <AccountCosmetics
             returnFocusRef={accountButton}
             view={view}
             onViewChange={(next) => void setView(next)}
             onClose={() => void setView(null)}
           />
-        ))}
+        </Suspense>
+      )}
       {player && (
-        <AccountProfile
-          playerId={player}
-          onClose={() => void setPlayer(null)}
-        />
+        <Suspense fallback={null}>
+          <AccountProfile
+            playerId={player}
+            onClose={() => void setPlayer(null)}
+          />
+        </Suspense>
       )}
     </>
   );

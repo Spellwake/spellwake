@@ -8,35 +8,74 @@ impl EffectWindow {
         self.characteristics.city_blessing.contains(&player)
     }
 
+    /// Whether this player has earned an enduring story (Storied) in this game.
+    pub fn has_enduring_story(&self, player: SeatId) -> bool {
+        self.characteristics.has_enduring_story(player)
+    }
+
     pub(super) fn update_city_blessing(
         &mut self,
         current: &EvaluatedCharacteristics,
     ) -> Vec<SeatId> {
+        use crate::characteristics::{
+            StaticContinuousAbility, StaticModifierRule, ThresholdDesignation,
+        };
         let mut qualified = Vec::new();
         for &player in self.window.participants() {
-            if self.has_city_blessing(player) {
-                continue;
-            }
             let controlled = || {
                 current.objects.values().filter(|permanent| {
                     permanent.zone == ObjectZone::Battlefield
                         && permanent.controller == Some(player)
                 })
             };
-            if controlled().any(|permanent| {
-                permanent.has_battlefield_rule(|ability| {
-                    matches!(
-                        ability,
-                        crate::characteristics::StaticContinuousAbility::Modifier {
-                            rule: crate::characteristics::StaticModifierRule::Ascend,
-                            ..
-                        }
-                    )
+            if !self.has_city_blessing(player)
+                && controlled().any(|permanent| {
+                    permanent.has_battlefield_rule(|ability| {
+                        matches!(
+                            ability,
+                            StaticContinuousAbility::Modifier {
+                                rule: StaticModifierRule::ThresholdDesignation(
+                                    ThresholdDesignation::CitysBlessing
+                                ),
+                                ..
+                            }
+                        )
+                    })
                 })
-            }) && controlled().take(10).count() == 10
+                && controlled().take(10).count() == 10
             {
                 self.characteristics.city_blessing.insert(player);
                 qualified.push(player);
+            }
+            if !self.has_enduring_story(player)
+                && controlled().any(|permanent| {
+                    permanent.has_battlefield_rule(|ability| {
+                        matches!(
+                            ability,
+                            StaticContinuousAbility::Modifier {
+                                rule: StaticModifierRule::ThresholdDesignation(
+                                    ThresholdDesignation::EnduringStory
+                                ),
+                                ..
+                            }
+                        )
+                    })
+                })
+                && controlled()
+                    .filter(|permanent| {
+                        permanent.has_type(crate::program::CardType::Artifact)
+                            || permanent
+                                .current_supertypes
+                                .contains(&crate::program::Supertype::Legendary)
+                            || permanent
+                                .current_enchantment_subtypes
+                                .contains(&crate::program::EnchantmentSubtype::Saga)
+                    })
+                    .take(3)
+                    .count()
+                    == 3
+            {
+                self.characteristics.grant_enduring_story(player);
             }
         }
         qualified

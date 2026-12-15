@@ -22,6 +22,7 @@ fn mutating_cast_replays_top_or_bottom_and_projects_the_result_to_both_seats() {
         fixed_targets: vec![],
         chosen_x: None,
         permanent_targets: vec![],
+        slot_targets: vec![],
         target_division: vec![],
         modes: vec![],
         source: v.issue(NativeReference::Object(object(&state, 1))).unwrap(),
@@ -31,6 +32,8 @@ fn mutating_cast_replays_top_or_bottom_and_projects_the_result_to_both_seats() {
         use_alternative: true,
         payment: None,
         additional: vec![],
+        gift_recipient_seat_id: None,
+        sticker_kicker: false,
         resources: vec![],
     });
     let passed = bridged(&cast, viewer_a(), |_| PlayerAction::Pass {});

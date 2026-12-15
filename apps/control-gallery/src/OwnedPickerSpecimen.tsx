@@ -1,4 +1,4 @@
-import coin from "../../../assets/ui-study/coin.svg?inline";
+import coin from "../../play/public/coin.webp?inline";
 import { useState } from "react";
 import { OwnedItemPicker, type OwnedPickerItem } from "@spellwake/ui";
 import { references, type View } from "./references";

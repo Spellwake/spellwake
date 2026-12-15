@@ -7,6 +7,7 @@ use spellwake_engine::{
     characteristics::Color,
     occurrence::{RulesOccurrence, RulesRecord},
 };
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 #[derive(Serialize)]
@@ -21,7 +22,7 @@ pub(super) struct NativeCastActivity {
 pub(crate) struct NativeCastFact {
     pub(crate) event_index: Amount,
     pub(crate) account_id: Uuid,
-    pub(crate) kind: &'static str,
+    pub(crate) kind: Cow<'static, str>,
     pub(crate) revision: &'static str,
     pub(crate) value: Amount,
 }
@@ -34,7 +35,7 @@ impl NativeCastFact {
         value: &Amount,
     ) -> bool {
         self.account_id == account
-            && self.kind == kind
+            && self.kind.as_ref() == kind
             && self.revision == revision
             && &self.value == value
     }
@@ -113,14 +114,42 @@ impl NativeCastAccounts {
                     facts.push(NativeCastFact {
                         event_index: 0.into(),
                         account_id: *account_id,
-                        kind,
+                        kind: Cow::Borrowed(kind),
                         revision: "native-cast-colors-v1",
                         value: count.into(),
                     });
                 }
             }
         }
-        facts.sort_by_key(|fact| (fact.account_id, fact.kind));
+        for mfact in checkpoint.milestone_facts() {
+            if mfact.value == 0 || mfact.kind.len() > 128 {
+                continue;
+            }
+            let Some(seat_binding) = checkpoint
+                .roster
+                .iter()
+                .find(|seat| seat.native_seat == mfact.seat)
+            else {
+                continue;
+            };
+            let Some(Some(account_id)) = self.seats.get(&seat_binding.seat_id) else {
+                continue;
+            };
+            facts.push(NativeCastFact {
+                event_index: 0.into(),
+                account_id: *account_id,
+                kind: Cow::Owned(mfact.kind.clone()),
+                revision: "native-milestone-v1",
+                value: mfact.value.into(),
+            });
+        }
+        facts.sort_by(|a, b| {
+            (a.account_id, a.kind.as_ref(), a.revision).cmp(&(
+                b.account_id,
+                b.kind.as_ref(),
+                b.revision,
+            ))
+        });
         Ok(facts)
     }
 }

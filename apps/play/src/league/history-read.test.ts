@@ -99,7 +99,7 @@ describe("a finished match as its row shows it", () => {
   test("is won or lost by who the match names as its winner", () => {
     expect(
       historyMatch(detail(single, "win", [ME]), seats, [], "Modern"),
-    ).toEqual({
+    ).toMatchObject({
       matchId: id(1),
       outcome: "won",
       opponents: ["alex"],

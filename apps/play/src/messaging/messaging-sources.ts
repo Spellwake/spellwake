@@ -32,15 +32,28 @@ export type ThreadEvent =
   | {
       kind: "trade";
       id: string;
-      state: "open" | "declined" | "expired";
+      isMine?: boolean;
+      state: "open" | "completed" | "canceled" | "declined" | "expired";
       sentAt: string;
     }
   | {
       kind: "game";
       id: string;
-      /** "Modern · 2v2" */
+      /** Optional room identifier for joining the exact legacy lobby. */
+      roomId?: string;
+      /** Optional event identifier for joining a table lobby. */
+      eventId?: string;
+      isMine?: boolean;
+      /** Table title or mode detail, e.g. "Commander" or "Modern · 2v2". */
       detail: string;
-      state: "open" | "declined" | "expired";
+      state:
+        | "open"
+        | "joined"
+        | "full"
+        | "started"
+        | "canceled"
+        | "declined"
+        | "expired";
       sentAt: string;
     };
 

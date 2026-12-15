@@ -4,6 +4,7 @@ use crate::amount::Amount;
 use serde::{Deserialize, Deserializer, Serialize, de};
 use uuid::Uuid;
 pub mod import;
+pub mod link_import;
 pub mod reads;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +120,13 @@ pub struct DeckSettings {
         deserialize_with = "crate::identifiers::present_uuid"
     )]
     pub face_card_id: Option<Uuid>,
+    /// Optional specific printing of `face_card_id` shown on the deck box.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::identifiers::present_uuid"
+    )]
+    pub face_printing_id: Option<Uuid>,
     /// Custom card revision shown on an Open Play deck box; mutually exclusive with `face_card_id`.
     #[serde(
         default,
@@ -138,6 +146,7 @@ impl DeckSettings {
             || !(1..=120).contains(&self.name.trim().chars().count())
             || self.name.contains('\0')
             || (self.face_card_id.is_some() && self.face_custom_card_revision_id.is_some())
+            || (self.face_printing_id.is_some() && self.face_card_id.is_none())
         {
             return Err("invalid deck settings");
         }
@@ -170,6 +179,7 @@ impl ChangeDeckSettings {
         }
         // The face card is a preference outside the compared baseline.
         if self.expected.face_card_id.is_some()
+            || self.expected.face_printing_id.is_some()
             || self.expected.face_custom_card_revision_id.is_some()
         {
             return Err("invalid deck settings");

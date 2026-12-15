@@ -3,8 +3,12 @@
   "id": "triggers-and-timing/once-each-turn-limits-birgi-apnap-intervening-vs-trailing-if-and-cat-reflex",
   "title": "Once-each-turn trigger vs action limits (Welcoming Vampire/Pantlaza/Fractured Realm/Terrasymbiosis/Cloudshift), Birgi non-mana cast trigger APNAP vs Rhystic Study, intervening-if (The Gaffer/Gyre Sage) vs trailing-if (Haliya/Selvala), and Ajani reflexive trigger with Anointed Procession vs Divine Visitation",
   "category": "triggers-and-timing",
-  "execution_status": "pending-engine",
-  "execution_receipt": null,
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",

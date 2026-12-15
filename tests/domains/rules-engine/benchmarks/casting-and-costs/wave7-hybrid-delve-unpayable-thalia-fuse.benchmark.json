@@ -1,0 +1,780 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/wave7-hybrid-delve-unpayable-thalia-fuse",
+  "title": "Wave 7 Casting: Delve under Trinisphere, Unpayable As Foretold, Sacrificing Thalia in 601.2h, Omniscience Fuse, Chromatic Sphere Lab Maniac, Hybrid Reduction",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "MTG Comprehensive Rules (2026-09-25)",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "118.6",
+        "summary": "An object with no mana cost has an unpayable mana cost."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost including Trinisphere locks in before CR 601.2h payments like Delve or sacrifices."
+      },
+      {
+        "rule": "605.3b",
+        "summary": "Mana abilities resolve immediately during casting without passing priority."
+      },
+      {
+        "rule": "702.102a",
+        "summary": "Fuse allows casting both halves of a split card from hand."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 7 Judge Nightmare benchmark suite derived from MTG Comprehensive Rules edge cases (Judging FtW / Cranial Insertion / Judge Academy / unread AST field audit).",
+    "scope_notes": "Covers the specified initial states and checkpoints for delve-treasure-cruise-under-trinisphere, as-foretold-casts-ancestral-vision-for-zero, sacrificing-thalia-to-bone-splinters-still-pays-tax, omniscience-fuses-wear-tear-from-hand, chromatic-sphere-empty-library-lab-maniac-wins, spectral-procession-hybrid-helm-of-awakening."
+  },
+  "required_capabilities": [
+    "casting.alternative-cost",
+    "casting.cost-lock-in",
+    "casting.delve",
+    "casting.split-fuse",
+    "casting.trinisphere"
+  ],
+  "cards": {
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "cruise": {
+      "name": "Treasure Cruise",
+      "oracle_id": "5b6bdf5a-2742-4851-92cd-a857a3852836",
+      "mana_cost": "{7}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Delve (Each card you exile from your graveyard while casting this spell pays for {1}.)\nDraw three cards."
+    },
+    "vision": {
+      "name": "Ancestral Vision",
+      "oracle_id": "9728dec9-d482-4c7a-8cdc-44d010dc878d",
+      "mana_cost": "",
+      "type_line": "Sorcery",
+      "oracle_text": "Suspend 4—{U} (Rather than cast this card from your hand, pay {U} and exile it with four time counters on it. At the beginning of your upkeep, remove a time counter. When the last is removed, you may cast it without paying its mana cost.)\nTarget player draws three cards."
+    },
+    "as_foretold": {
+      "name": "As Foretold",
+      "oracle_id": "e4b3e0af-5caa-47c1-b5be-c56a875cbb15",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, put a time counter on this enchantment.\nOnce each turn, you may pay {0} rather than pay the mana cost for a spell you cast with mana value X or less, where X is the number of time counters on this enchantment."
+    },
+    "thalia": {
+      "name": "Thalia, Guardian of Thraben",
+      "oracle_id": "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "First strike\nNoncreature spells cost {1} more to cast.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "bone_splinters": {
+      "name": "Bone Splinters",
+      "oracle_id": "0c936582-d4c0-4da8-bc7e-49da5a433939",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nDestroy target creature."
+    },
+    "bear": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "omniscience": {
+      "name": "Omniscience",
+      "oracle_id": "730e39e6-c61d-48b5-8827-bfd952bf1be7",
+      "mana_cost": "{7}{U}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast spells from your hand without paying their mana costs."
+    },
+    "wear_tear": {
+      "name": "Wear // Tear",
+      "oracle_id": "9842734c-1eac-4509-a731-4c22017ae586",
+      "mana_cost": "{1}{R} // {W}",
+      "type_line": "Instant // Instant",
+      "oracle_text": "Destroy target artifact.\nFuse (You may cast one or both halves of this card from your hand.)\n//\nDestroy target enchantment.\nFuse (You may cast one or both halves of this card from your hand.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "holy_strength": {
+      "name": "Holy Strength",
+      "oracle_id": "9357de36-f8be-4f49-b2c8-9fe9eaf82b07",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature gets +1/+2."
+    },
+    "sphere": {
+      "name": "Chromatic Sphere",
+      "oracle_id": "2e03e44a-9fff-4490-859f-b42e89e8563a",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{1}, {T}, Sacrifice this artifact: Add one mana of any color. Draw a card. (Activate only as an instant.)"
+    },
+    "lab_man": {
+      "name": "Laboratory Maniac",
+      "oracle_id": "aa286dd5-aa19-446d-9003-684d81eb57ca",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "If you would draw a card while your library has no cards in it, you win the game instead.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "spectral": {
+      "name": "Spectral Procession",
+      "oracle_id": "376271a6-80f0-47a6-990a-5ec5517aae42",
+      "mana_cost": "{2/W}{2/W}{2/W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create three 1/1 white Spirit creature tokens with flying."
+    },
+    "helm": {
+      "name": "Helm of Awakening",
+      "oracle_id": "f2fcef65-4873-4b1f-a257-b8648097c990",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Spells cost {1} less to cast."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "delve-treasure-cruise-under-trinisphere",
+      "name": "Treasure Cruise casts for {U} + 7 Delve cards under Trinisphere",
+      "summary": "Trinisphere checks total cost ({7}{U}, MV 8 >= 3) in CR 601.2f before Delve pays {7} in CR 601.2h.",
+      "rules": [
+        "601.2f",
+        "601.2h",
+        "702.66a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "trini",
+            "card": "trinisphere",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cruise",
+            "card": "cruise",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "g1",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g3",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g4",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g5",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g6",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "g7",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "cruise",
+            "description": "P1 casts Treasure Cruise under Trinisphere by delving 7 cards and paying {U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Treasure Cruise resolves and draws 3 cards."
+          },
+          "checkpoint": {
+            "id": "cruise-resolved-drew-3",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "delve-treasure-cruise-under-trinisphere",
+          "rules": [
+            "601.2f",
+            "601.2h",
+            "702.66a"
+          ],
+          "description": "Trinisphere checks total cost ({7}{U}, MV 8 >= 3) in CR 601.2f before Delve pays {7} in CR 601.2h."
+        }
+      ]
+    },
+    {
+      "id": "as-foretold-casts-ancestral-vision-for-zero",
+      "name": "As Foretold lets P1 cast no-mana-cost Ancestral Vision for {0}",
+      "summary": "Although Ancestral Vision has an unpayable mana cost (CR 118.6), As Foretold supplies a payable {0} alternative cost.",
+      "rules": [
+        "118.6",
+        "118.9"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "af",
+            "card": "as_foretold",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "time": 1
+            }
+          },
+          {
+            "alias": "vision",
+            "card": "vision",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "vision",
+            "target": "p1",
+            "description": "P1 casts Ancestral Vision using As Foretolds {0} alternative cost targeting P1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Ancestral Vision resolves and P1 draws 3 cards."
+          },
+          "checkpoint": {
+            "id": "vision-drew-3",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "p1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "as-foretold-casts-ancestral-vision-for-zero",
+          "rules": [
+            "118.6",
+            "118.9"
+          ],
+          "description": "Although Ancestral Vision has an unpayable mana cost (CR 118.6), As Foretold supplies a payable {0} alternative cost."
+        }
+      ]
+    },
+    {
+      "id": "sacrificing-thalia-to-bone-splinters-still-pays-tax",
+      "name": "Sacrificing Thalia to Bone Splinters still requires paying Thalias {1} tax",
+      "summary": "Total cost locks in at CR 601.2f ({1}{B}) while Thalia is still on the battlefield before CR 601.2h sacrifices her.",
+      "rules": [
+        "601.2f",
+        "601.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thalia",
+            "card": "thalia",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "splinters",
+            "card": "bone_splinters",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "p1",
+            "source": "splinters",
+            "target": "bear",
+            "sacrifice": "thalia",
+            "description": "P1 attempts to cast Bone Splinters for only {B} sacrificing Thalia."
+          },
+          "checkpoint": {
+            "id": "bone-splinters-rejected-needs-tax",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "thalia",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sacrificing-thalia-to-bone-splinters-still-pays-tax",
+          "rules": [
+            "601.2f",
+            "601.2h"
+          ],
+          "description": "Total cost locks in at CR 601.2f ({1}{B}) while Thalia is still on the battlefield before CR 601.2h sacrifices her."
+        }
+      ]
+    },
+    {
+      "id": "omniscience-fuses-wear-tear-from-hand",
+      "name": "Omniscience allows casting Wear // Tear fused from hand for {0}",
+      "summary": "Fuse allows casting both halves from hand, and Omnisciences {0} alternative cost covers the combined fused mana cost.",
+      "rules": [
+        "118.9",
+        "702.102a",
+        "709.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "omni",
+            "card": "omniscience",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "bear",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "aura",
+            "card": "holy_strength",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bear"
+          },
+          {
+            "alias": "wt",
+            "card": "wear_tear",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "wt",
+            "targets": [
+              "ring",
+              "aura"
+            ],
+            "description": "P1 casts fused Wear // Tear via Omniscience targeting Sol Ring and Holy Strength."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Fused Wear // Tear resolves."
+          },
+          "checkpoint": {
+            "id": "both-artifact-and-enchantment-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "aura",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "omniscience-fuses-wear-tear-from-hand",
+          "rules": [
+            "118.9",
+            "702.102a",
+            "709.3a"
+          ],
+          "description": "Fuse allows casting both halves from hand, and Omnisciences {0} alternative cost covers the combined fused mana cost."
+        }
+      ]
+    },
+    {
+      "id": "chromatic-sphere-empty-library-lab-maniac-wins",
+      "name": "Chromatic Sphere uses the stack under CR 2026-09-25 605.1a and wins via Laboratory Maniac on resolution",
+      "summary": "Under CR 2026-09-25 605.1a, Chromatic Sphere's activated ability moves a card from a library (Draw a card), so it is NOT a mana ability and uses the stack; once it resolves, Laboratory Maniac replaces the empty-library draw with winning the game.",
+      "rules": [
+        "605.1a",
+        "614.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "labman",
+            "card": "lab_man",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sphere",
+            "card": "sphere",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shock",
+            "card": "shock",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "p2lib",
+            "card": "forest",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "sphere",
+            "description": "P1 activates Chromatic Sphere (uses the stack under CR 2026-09-25 605.1a because its effect draws a card)."
+          },
+          "checkpoint": {
+            "id": "sphere-on-stack-under-605-1a",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "sphere"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Both players pass priority; Chromatic Sphere resolves, adding mana and drawing from an empty library with Laboratory Maniac.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "p1-wins-via-lab-maniac",
+            "assertions": [
+              {
+                "kind": "game-result",
+                "result": "p1-wins"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chromatic-sphere-empty-library-lab-maniac-wins",
+          "rules": [
+            "605.1a",
+            "614.1a"
+          ],
+          "description": "Under CR 2026-09-25 605.1a, Chromatic Sphere's activated ability moves a card from a library (Draw a card), so it is NOT a mana ability and uses the stack; once it resolves, Laboratory Maniac replaces the empty-library draw with winning the game."
+        }
+      ]
+    },
+    {
+      "id": "spectral-procession-hybrid-helm-of-awakening",
+      "name": "Spectral Procession chooses {2}{W}{W} in 601.2b and Helm of Awakening reduces {2} to {1}",
+      "summary": "Monocolored hybrid choices happen in CR 601.2b before generic cost reductions in CR 601.2f.",
+      "rules": [
+        "107.4e",
+        "601.2b",
+        "601.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "helm",
+            "card": "helm",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spec",
+            "card": "spectral",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "spec",
+            "description": "P1 casts Spectral Procession choosing {2}{W}{W} reduced by Helm of Awakening to {1}{W}{W}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "p1",
+            "description": "Spectral Procession resolves creating three 1/1 Spirits."
+          },
+          "checkpoint": {
+            "id": "three-spirits-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "p1",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spectral-procession-hybrid-helm-of-awakening",
+          "rules": [
+            "107.4e",
+            "601.2b",
+            "601.2f"
+          ],
+          "description": "Monocolored hybrid choices happen in CR 601.2b before generic cost reductions in CR 601.2f."
+        }
+      ]
+    }
+  ]
+}

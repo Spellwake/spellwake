@@ -7,25 +7,37 @@ import {
 import {
   ballotPageSchema,
   type BallotPage,
-  type EconomyCommand,
+
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer, useAccountSummary } from "../data/account";
+import { journalIntentSchema, type JournalIntent } from "../data/economy-journal";
 import { useEconomyCommand } from "../data/economy-commands";
 import type { EconomyJournal } from "../data/economy-recovery";
 import {
   usePackProducts,
   usePackQuote,
-  usePackQuotes,
 } from "../data/economy-queries";
+import { useScryfallSets } from "../data/scryfall-sets";
+import { useCrucibleManifest } from "../data/crucible-manifest";
+import { stripLeadingSetName } from "../data/sealed-product-name";
+import type {
+  SealedProductLine,
+  SealedProductModelKind,
+} from "@spellwake/sealed-products";
 import {
   READ_ATTEMPTS,
   useInventoryGap,
 } from "../collection/connected-inventory";
+import { seasonCodeOf } from "../league/league-sources";
 import {
-  ballotDates,
+  classifyBallotBucket,
+  findCrucibleAutoDropForDate,
+  isCollectibleSupplySet,
+  isUpcomingBallotSeason,
   shortDate,
   type Ballot,
+  type BallotResult,
   type BallotSave,
   type Completed,
   type Purchase,
@@ -50,6 +62,7 @@ const exact = (amount: string | null): number | null => {
 type WireQuote = {
   quantity: string;
   remaining: string;
+  availableNow?: string | undefined;
   total: string | null;
   policyId: string;
   revision: string;
@@ -58,9 +71,12 @@ const termsOf = (quote: WireQuote): QuoteTerms | null => {
   const remaining = exact(quote.remaining);
   const quantity = exact(quote.quantity);
   if (remaining === null || quantity === null) return null;
+  const availableNow =
+    quote.availableNow !== undefined ? exact(quote.availableNow) : null;
   return {
     quantity,
     remaining,
+    ...(availableNow !== null ? { availableNow } : {}),
     total: exact(quote.total),
     policyId: quote.policyId,
     revision: quote.revision,
@@ -81,19 +97,19 @@ function rejection(journal: EconomyJournal): string {
 function unresolvedPurchases(
   origin: string,
   accountId: string,
-): EconomyCommand[] {
-  const prefix = `spellwake.economy-command.v1:${origin}:${accountId}:pack_buy:`;
-  const found: EconomyCommand[] = [];
+): JournalIntent[] {
+  const prefix = `spellwake.economy-command.v1:${origin}:${accountId}:`;
+  const found: JournalIntent[] = [];
   try {
     for (let index = 0; index < window.localStorage.length; index += 1) {
       const key = window.localStorage.key(index);
-      if (!key?.startsWith(prefix)) continue;
+      if (!key?.startsWith(prefix + "pack_buy:") && !key?.startsWith(prefix + "sealed_buy:")) continue;
       const value = JSON.parse(window.localStorage.getItem(key) ?? "null") as {
         state?: string;
-        command?: { intent?: EconomyCommand };
+        command?: { intent?: unknown };
       } | null;
-      if (value?.state === "unresolved" && value.command?.intent)
-        found.push(value.command.intent);
+      const intent = journalIntentSchema.safeParse(value?.command?.intent);
+      if (value?.state === "unresolved" && intent.success) found.push(intent.data);
     }
   } catch {
     // Unreadable storage restores nothing; the journal still guards any new send.
@@ -102,7 +118,7 @@ function unresolvedPurchases(
 }
 
 /** Every published set, read in full so search covers the whole catalogue. */
-function useAllSets() {
+export function useAllSets() {
   const { state, services } = useAccount();
   const owner =
     state.status === "ready" && state.session.state !== "needs_registration"
@@ -112,6 +128,8 @@ function useAllSets() {
     queryKey: ["supply-sets", owner?.accountId, owner?.sessionId],
     enabled: !!owner && !!services,
     initialPageParam: null as string | null,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({ pageParam, signal }) => {
       if (!owner || !services) throw new Error("Sign in to see sets.");
@@ -171,43 +189,139 @@ export function useConnectedSupply(): SupplySource {
     () => (products.data?.pages ?? []).flatMap((page) => page.items),
     [products.data],
   );
-  const quotes = usePackQuotes(productList.map((item) => item.id));
-  const quoteKey = quotes
-    .map((quote) => `${quote.status}:${quote.dataUpdatedAt}`)
-    .join("|");
+  const supplyShop = useQuery({
+    queryKey: ["set-supply-shop", session?.accountId, session?.sessionId],
+    enabled: Boolean(session && services),
+    staleTime: 60_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!session || !services) throw new Error(LOAD_FAILED);
+      const result = await services.api.supplyShop(
+        await ownerBearer(services, session),
+        undefined,
+        signal,
+      );
+      if (result.status !== "success") throw new Error(LOAD_FAILED);
+      return result.data.pools;
+    },
+  });
+
+  const scryfallSets = useScryfallSets();
+  const scryfallByCode = useMemo(
+    () => new Map(scryfallSets.map((entry) => [entry.code, entry] as const)),
+    [scryfallSets],
+  );
+
   const tiles = useMemo((): SupplyTile[] => {
     const setList = (sets.data?.pages ?? []).flatMap((page) => page.items);
-    const offered = new Set(productList.map((item) => item.setId));
-    const productTiles = productList.map((item, index): SupplyTile => {
-      const set = setList.find((entry) => entry.id === item.setId);
-      const read = quotes[index];
-      const terms = read?.data ? termsOf(read.data.quote) : null;
-      return {
-        kind: "product",
-        id: item.id,
-        setId: item.setId,
-        setName: item.setName,
-        setCode: item.setCode?.toUpperCase() ?? set?.code?.toUpperCase() ?? null,
-        keyArtUrl: item.keyArtUrl ?? set?.keyArtUrl ?? null,
-        product: item.name.startsWith(item.setName)
-          ? item.name.slice(item.setName.length).trim() || item.name
-          : item.name,
-        fullName: item.name,
-        quote: terms,
-        quoteState: terms ? "ready" : read?.isError ? "failed" : "checking",
-      };
-    });
+    const setByCode = new Map(
+      setList
+        .filter((entry) => Boolean(entry.code))
+        .map((entry) => [entry.code!.toUpperCase(), entry]),
+    );
+
+    const pools = supplyShop.data ?? [];
+    const offeredCodes = new Set<string>();
+    const productTiles: SupplyTile[] = [];
+
+    for (const pool of pools) {
+      const code = pool.setCode.toUpperCase();
+      if (offeredCodes.has(code)) continue;
+      offeredCodes.add(code);
+      const set = setByCode.get(code);
+      const setName = pool.setName ?? set?.name ?? code;
+      const setId = set?.id ?? pool.poolId;
+      const keyArtUrl = pool.keyArtUrl ?? set?.keyArtUrl ?? null;
+
+      for (const sku of pool.products) {
+        const productLine = sku.productLine as SealedProductLine;
+        const physicalModelKind =
+          sku.physicalModelKind as SealedProductModelKind;
+        const unitPrice = exact(sku.unitQuoteCoins) ?? exact(sku.basePriceCoins);
+        const packEquiv = Math.max(1, sku.packEquivalentUnits);
+        const totalCap = Math.max(
+          0,
+          Math.floor(pool.startingPackUnits / packEquiv),
+        );
+        // `unlockedPackUnits` tracks remaining unlocked units (decremented on each sale),
+        // so cumulative wave capacity is `sold + unlocked`, capped at `startingPackUnits`.
+        const soldUnits = Math.max(
+          0,
+          pool.startingPackUnits - pool.remainingPackUnits,
+        );
+        const cumulativeWaveUnits = Math.min(
+          pool.startingPackUnits,
+          soldUnits + pool.unlockedPackUnits,
+        );
+        const waveCap = Math.max(
+          0,
+          Math.floor(cumulativeWaveUnits / packEquiv),
+        );
+        const quarterRem = Math.max(
+          0,
+          Math.floor(pool.remainingPackUnits / packEquiv),
+        );
+        const availableNow = Math.max(0, sku.availableQuantity);
+        // For wave-gated sets (cumulative wave cap < starting), show the current wave
+        // capacity so Day-1 untouched supply shows 100% full AND partial sales decrement
+        // accurately (e.g. 200 / 500 rather than 200 / 200).
+        const displayTotal =
+          cumulativeWaveUnits < pool.startingPackUnits
+            ? Math.max(availableNow, waveCap)
+            : totalCap;
+        const label = stripLeadingSetName(setName, sku.title);
+
+        productTiles.push({
+          kind: "product",
+          id: sku.id,
+          recipeId: null,
+          setId,
+          setName,
+          setCode: code,
+          releasedAt:
+            set?.releasedAt ?? scryfallByCode.get(code)?.releasedAt ?? null,
+          keyArtUrl,
+          product: label,
+          fullName: sku.title,
+          productLine,
+          physicalModelKind,
+          packEquivalentUnits: sku.packEquivalentUnits,
+          quote: {
+            quantity: 1,
+            remaining: quarterRem,
+            totalCapacity: displayTotal,
+            availableNow,
+            total: unitPrice,
+            policyId: pool.poolId,
+            revision: "0",
+            totalText: sku.unitQuoteCoins ?? sku.basePriceCoins,
+          },
+          quoteState: "ready",
+        });
+      }
+    }
+
     const bare = setList
-      .filter((set) => !offered.has(set.id))
-      .map((set): SupplyTile => ({
-        kind: "set",
-        id: set.id,
-        setName: set.name,
-        setCode: set.code?.toUpperCase() ?? null,
-      }));
+      .filter(
+        (set) =>
+          isCollectibleSupplySet(set) &&
+          (!set.code || !offeredCodes.has(set.code.toUpperCase())),
+      )
+      .map((set): SupplyTile => {
+        const code = set.code?.toUpperCase() ?? null;
+        return {
+          kind: "set",
+          id: set.id,
+          setName: set.name,
+          setCode: code,
+          releasedAt:
+            set.releasedAt ??
+            (code ? (scryfallByCode.get(code)?.releasedAt ?? null) : null),
+          keyArtUrl: set.keyArtUrl ?? null,
+        };
+      });
     return [...productTiles, ...bare];
-    // Quotes are compared by their read state, as the list of queries is rebuilt each render.
-  }, [sets.data, productList, quoteKey]);
+  }, [sets.data, supplyShop.data, scryfallByCode]);
 
   // The open dialog's quote, for its product and quantity.
   const [target, setTarget] = useState<{
@@ -225,22 +339,72 @@ export function useConnectedSupply(): SupplySource {
       ),
     [],
   );
-  const dialogQuote = usePackQuote(
-    target?.tileId ?? null,
-    String(target?.quantity ?? 1),
-    target !== null,
+  const targetTile = useMemo(
+    () =>
+      target
+        ? (tiles.find(
+            (entry): entry is Extract<SupplyTile, { kind: "product" }> =>
+              entry.kind === "product" && entry.id === target.tileId,
+          ) ?? null)
+        : null,
+    [target, tiles],
   );
+  const isDirectPackTarget = Boolean(targetTile?.recipeId);
+  const dialogQuote = usePackQuote(
+    isDirectPackTarget ? (target?.tileId ?? null) : null,
+    String(target?.quantity ?? 1),
+    target !== null && isDirectPackTarget,
+  );
+  const sealedQuote = useQuery({
+    queryKey: [
+      "sealed-product-quote",
+      session?.accountId,
+      services?.api.origin,
+      targetTile?.quote?.policyId ?? null,
+      target?.tileId ?? null,
+      target?.quantity ?? 1,
+    ],
+    enabled: Boolean(
+      session &&
+        services &&
+        target !== null &&
+        targetTile &&
+        !isDirectPackTarget &&
+        targetTile.quote?.policyId,
+    ),
+    staleTime: 15_000,
+    retry: READ_ATTEMPTS - 1,
+    queryFn: async ({ signal }) => {
+      if (!session || !services || !target || !targetTile?.quote?.policyId) {
+        throw new Error(LOAD_FAILED);
+      }
+      const res = await services.api.supplyShopQuote(
+        await ownerBearer(services, session),
+        targetTile.quote.policyId,
+        target.tileId,
+        target.quantity,
+        signal,
+      );
+      if (res.status !== "success") throw new Error(LOAD_FAILED);
+      return res.data;
+    },
+  });
 
   // One purchase at a time, held open until its outcome is known.
-  const [purchase, setPurchase] = useState<Purchase | null>(null);
-  const [wantsSubmit, setWantsSubmit] = useState<EconomyCommand | null>(null);
+  const [purchase, setPurchase] = useState<
+    (Purchase & { setName?: string | undefined }) | null
+  >(null);
+  const [wantsSubmit, setWantsSubmit] = useState<JournalIntent | null>(null);
   const [completed, setCompleted] = useState<Completed | null>(null);
   const [isFailureDismissed, setIsFailureDismissed] = useState(false);
   const command = useEconomyCommand(
-    purchase ? { kind: "pack_buy", targetId: purchase.tileId } : null,
+    purchase ? { kind: purchase.kind ?? "pack_buy", targetId: purchase.tileId } : null,
   );
   const { journal, run } = command;
-  const withStage = (current: Purchase, stage: PurchaseStage): Purchase => ({
+  const withStage = (
+    current: Purchase & { setName?: string | undefined },
+    stage: PurchaseStage,
+  ): Purchase & { setName?: string | undefined } => ({
     ...current,
     stage,
   });
@@ -249,10 +413,15 @@ export function useConnectedSupply(): SupplySource {
       setPurchase((current) => {
         if (!current) return current;
         if (result?.state === "accepted") {
-          const item = productList.find((entry) => entry.id === current.tileId);
+          const item = tiles.find((entry) => entry.kind === "product" && entry.id === current.tileId);
           setCompleted({
             kind: "bought",
-            setName: item?.setName ?? "sealed",
+            setName:
+              current.setName ??
+              (item?.kind === "product"
+                ? item.setName
+                : (productList.find((entry) => entry.id === current.tileId)
+                    ?.setName ?? "")),
             quantity: current.quantity,
           });
           return null;
@@ -264,7 +433,7 @@ export function useConnectedSupply(): SupplySource {
           });
         return withStage(current, { kind: "unconfirmed", isChecking: false });
       }),
-    [productList],
+    [tiles, productList],
   );
   useEffect(() => {
     if (!wantsSubmit || !purchase) return;
@@ -294,6 +463,13 @@ export function useConnectedSupply(): SupplySource {
   useEffect(() => {
     if (!origin || !accountId || purchase) return;
     for (const intent of unresolvedPurchases(origin, accountId)) {
+      if (intent.kind === "sealed_buy") {
+        const { sealedProductId, quantity, maxTotalCoins, poolId } = intent.command;
+        setPurchase({ kind: "sealed_buy", tileId: sealedProductId, quantity,
+          terms: { quantity, total: exact(maxTotalCoins), totalText: maxTotalCoins, policyId: poolId, remaining: quantity, revision: "" },
+          stage: { kind: "unconfirmed", isChecking: false } });
+        return;
+      }
       if (intent.kind !== "pack_buy") continue;
       const {
         recipeId,
@@ -329,80 +505,366 @@ export function useConnectedSupply(): SupplySource {
   const ballotQuery = useQuery({
     queryKey: ["supply-ballot", session?.accountId, session?.sessionId],
     enabled: !!session && !!services,
+    staleTime: 60_000,
     retry: READ_ATTEMPTS - 1,
     queryFn: async ({
       signal,
     }): Promise<{
       seasonId: string;
+      seasonStartAt: string | null;
       page: BallotPage;
     } | null> => {
       if (!session || !services) return null;
       const bearer = await ownerBearer(services, session);
-      const seasonsRes = await services.api.seasons(bearer, null, 20, signal);
-      if (seasonsRes.status !== "success") return null;
-      const rawItems = Array.isArray(seasonsRes.data["items"])
-        ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
-        : [];
-      const active =
-        rawItems.find((s) => s["state"] === "active") ?? rawItems[0];
-      const seasonId =
-        active && typeof active["id"] === "string" ? active["id"] : null;
-      if (!seasonId) return null;
-      const ballotRes = await services.api.seasonBallot(
-        bearer,
-        seasonId,
-        signal,
-      );
-      if (ballotRes.status !== "success") return null;
-      const parsed = ballotPageSchema.safeParse(ballotRes.data);
-      return parsed.success ? { seasonId, page: parsed.data } : null;
+      const rawItems: Array<Record<string, unknown>> = [];
+      let seasonCursor: string | null = null;
+      for (let pageIndex = 0; pageIndex < 20; pageIndex++) {
+        const seasonsRes = await services.api.seasons(
+          bearer,
+          seasonCursor,
+          100,
+          signal,
+        );
+        if (seasonsRes.status !== "success") {
+          if (pageIndex === 0) return null;
+          throw new Error("seasons_page_read_failed");
+        }
+        const batch = Array.isArray(seasonsRes.data["items"])
+          ? (seasonsRes.data["items"] as Array<Record<string, unknown>>)
+          : [];
+        rawItems.push(...batch);
+        seasonCursor =
+          typeof seasonsRes.data["nextCursor"] === "string"
+            ? seasonsRes.data["nextCursor"]
+            : null;
+        if (!seasonCursor) break;
+      }
+
+      // Only show upcoming seasons whose drop hasn't landed yet; once a quarter starts,
+      // the banner disappears cleanly during the 1-week breather until the next ballot opens.
+      const nowMs = Date.now();
+      const candidates = rawItems
+        .filter(
+          (s) =>
+            typeof s["id"] === "string" &&
+            isUpcomingBallotSeason(
+              typeof s["startAt"] === "string" ? s["startAt"] : null,
+              nowMs,
+            ),
+        )
+        .sort((a, b) => {
+          const aStart = typeof a["startAt"] === "string" ? a["startAt"] : "";
+          const bStart = typeof b["startAt"] === "string" ? b["startAt"] : "";
+          return aStart.localeCompare(bStart);
+        });
+
+      for (const entry of candidates) {
+        const seasonId = entry["id"] as string;
+        const seasonStartAt =
+          typeof entry["startAt"] === "string" ? entry["startAt"] : null;
+        const firstRes = await services.api.seasonBallot(
+          bearer,
+          seasonId,
+          signal,
+          null,
+          100,
+        );
+        if (firstRes.status !== "success") continue;
+        const firstParsed = ballotPageSchema.safeParse(firstRes.data);
+        if (!firstParsed.success) continue;
+        const allItems = [...firstParsed.data.items];
+        let cursor = firstParsed.data.nextCursor;
+        while (cursor) {
+          const nextRes = await services.api.seasonBallot(
+            bearer,
+            seasonId,
+            signal,
+            cursor,
+            100,
+          );
+          if (nextRes.status !== "success") {
+            throw new Error("ballot_page_read_failed");
+          }
+          const nextParsed = ballotPageSchema.safeParse(nextRes.data);
+          if (!nextParsed.success) {
+            throw new Error("ballot_page_parse_failed");
+          }
+          allItems.push(...nextParsed.data.items);
+          cursor = nextParsed.data.nextCursor;
+        }
+        return {
+          seasonId,
+          seasonStartAt,
+          page: { ...firstParsed.data, items: allItems, nextCursor: null },
+        };
+      }
+      return null;
     },
   });
 
-  const setCodes = useMemo(
-    () =>
-      new Map(
-        (sets.data?.pages ?? []).flatMap((page) =>
-          page.items.map(
-            (set) => [set.id, set.code?.toUpperCase() ?? null] as const,
-          ),
-        ),
-      ),
-    [sets.data],
-  );
+  const { setMetaById, setMetaByCode } = useMemo(() => {
+    const byId = new Map<
+      string,
+      {
+        id: string;
+        code: string | null;
+        setType: string | null;
+        releasedAt: string | null;
+        keyArtUrl: string | null;
+      }
+    >();
+    const byCode = new Map<
+      string,
+      {
+        id: string;
+        code: string;
+        setType: string | null;
+        releasedAt: string | null;
+        keyArtUrl: string | null;
+      }
+    >();
+    for (const page of sets.data?.pages ?? []) {
+      for (const set of page.items) {
+        const code = set.code?.toUpperCase() ?? null;
+        const entry = {
+          id: set.id,
+          code,
+          setType: set.setType ?? null,
+          releasedAt: set.releasedAt ?? null,
+          keyArtUrl: set.keyArtUrl ?? null,
+        };
+        byId.set(set.id, entry);
+        if (code) {
+          byCode.set(code, { ...entry, code });
+        }
+      }
+    }
+    return { setMetaById: byId, setMetaByCode: byCode };
+  }, [sets.data]);
+
+  const { manifest: crucibleManifest } = useCrucibleManifest();
 
   const ballot: Ballot | null = useMemo(() => {
+    // Wait for `/v1/sets` pagination to finish before classifying candidate buckets and
+    // filtering revealed Crucible sets so page-2..N candidates never misclassify as Premier,
+    // while avoiding an infinite spinner if a subsequent page fetch errors out.
+    if (
+      ballotQuery.isPending ||
+      (ballotQuery.data &&
+        (sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError)))
+    ) {
+      return { status: "loading" };
+    }
     if (!ballotQuery.data) return null;
-    const { page } = ballotQuery.data;
-    const dates = ballotDates(new Date(page.cutoff));
-    const closes = shortDate(new Date(page.cutoff));
-    const nextDrop = shortDate(dates.nextDrop);
+    if (sets.isError && !sets.data) return { status: "unavailable" };
+    const { page, seasonStartAt } = ballotQuery.data;
+    const cutoffDate = new Date(page.cutoff);
+    const openedDate = new Date(page.openedAt);
+    const nextDropDate =
+      seasonStartAt && Number.isFinite(Date.parse(seasonStartAt))
+        ? new Date(seasonStartAt)
+        : new Date(cutoffDate.getTime() + 168 * 3_600_000);
+    const closes = shortDate(cutoffDate);
+    const nextDrop = shortDate(nextDropDate);
+    const seasonLabel = seasonCodeOf(nextDropDate);
+    const crucibleAutoDrop = findCrucibleAutoDropForDate(
+      crucibleManifest.rotationQueue,
+      nextDropDate,
+    );
+    const revealedCrucibleCodes = new Set(
+      crucibleAutoDrop
+        ? crucibleAutoDrop.sets.map((s) => s.code.toUpperCase())
+        : [],
+    );
     const winners = page.items.filter((c) => c.winner === true);
+
+    const mappedCandidates = page.items
+      .map((item) => {
+        const localMeta = setMetaById.get(item.setId);
+        const code = localMeta?.code ?? null;
+        const sf = code ? scryfallByCode.get(code) : undefined;
+        // Preserve explicit DB null `setType`/`releasedAt` when `localMeta` is present
+        // so client bucket classification matches SQL `sweep_quarterly_seasons_and_supply`.
+        const setType = localMeta ? localMeta.setType : (sf?.setType ?? null);
+        const releasedAt = localMeta
+          ? localMeta.releasedAt
+          : (sf?.releasedAt ?? null);
+        const releaseYear =
+          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
+        return {
+          setId: item.setId,
+          name: item.name,
+          code,
+          bucket:
+            item.slotKind ?? classifyBallotBucket(setType, releasedAt, openedDate),
+          releaseYear,
+          artUrl: localMeta?.keyArtUrl ?? null,
+        };
+      })
+      .filter(
+        (candidate) =>
+          !page.isOpen ||
+          !candidate.code ||
+          !revealedCrucibleCodes.has(candidate.code.toUpperCase()),
+      );
+
+    let results: BallotResult[] | null = null;
+    if (page.publication !== null) {
+      const winnerCodes = new Set<string>();
+      results = winners.map((w) => {
+        const localMeta = setMetaById.get(w.setId);
+        const code = localMeta?.code?.toUpperCase() ?? null;
+        if (code) winnerCodes.add(code);
+        const sf = code ? scryfallByCode.get(code) : undefined;
+        const setType = localMeta?.setType ?? sf?.setType ?? null;
+        const releasedAt = localMeta?.releasedAt ?? sf?.releasedAt ?? null;
+        const releaseYear =
+          releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null;
+        const isCrucibleAuto = Boolean(code && revealedCrucibleCodes.has(code));
+        const votes =
+          !isCrucibleAuto &&
+          w.finalApprovals != null &&
+          Number.isFinite(Number(w.finalApprovals))
+            ? Number(w.finalApprovals)
+            : null;
+        const packs =
+          w.dropQuantity != null && Number.isFinite(Number(w.dropQuantity))
+            ? Number(w.dropQuantity)
+            : null;
+        return {
+          setId: w.setId,
+          name: w.name,
+          code,
+          bucket:
+            w.slotKind ?? classifyBallotBucket(setType, releasedAt, openedDate),
+          releaseYear,
+          artUrl: localMeta?.keyArtUrl ?? null,
+          votes,
+          packs,
+          isCrucibleAuto,
+        };
+      });
+
+      const authoritativeCrucibleWinners = page.publication.crucibleWinners;
+      if (authoritativeCrucibleWinners !== undefined) {
+        const manifestByCode = new Map(
+          (crucibleAutoDrop?.sets ?? []).map((s) => [s.code.toUpperCase(), s]),
+        );
+        const existingWinnerIds = new Set(
+          results.map((row) => row.setId).filter((id): id is string => id !== null),
+        );
+        for (const cw of authoritativeCrucibleWinners) {
+          if (existingWinnerIds.has(cw.setId)) continue;
+          const upperCode = cw.setCode.toUpperCase();
+          const meta = setMetaById.get(cw.setId) ?? setMetaByCode.get(upperCode);
+          const sf = scryfallByCode.get(upperCode);
+          const releasedAt = meta?.releasedAt ?? sf?.releasedAt ?? null;
+          const manifestEntry = manifestByCode.get(upperCode);
+          const releaseYear =
+            manifestEntry?.releaseYear ??
+            (releasedAt && releasedAt.length >= 4 ? releasedAt.slice(0, 4) : null);
+          const packs = Number.isFinite(Number(cw.dropQuantity))
+            ? Number(cw.dropQuantity)
+            : null;
+          results.push({
+            setId: cw.setId,
+            name: cw.name,
+            code: upperCode,
+            releaseYear,
+            artUrl: meta?.keyArtUrl ?? null,
+            votes: null,
+            packs,
+            isCrucibleAuto: true,
+          });
+        }
+      } else if (crucibleAutoDrop) {
+        const missingAutoSets = crucibleAutoDrop.sets.filter((autoSet) => {
+          const upper = autoSet.code.toUpperCase();
+          if (winnerCodes.has(upper)) return false;
+          // When DB set metadata is loaded, only include Crucible sets that exist in the catalogue.
+          return setMetaByCode.size === 0 || setMetaByCode.has(upper);
+        });
+        const totalQty = Number(page.publication.quantity);
+        const presentPacksSum = results.reduce(
+          (acc, row) => acc + (row.packs ?? 0),
+          0,
+        );
+        const unallocatedPacks =
+          Number.isFinite(totalQty) && totalQty >= presentPacksSum
+            ? totalQty - presentPacksSum
+            : null;
+
+        const includeExcludedCrucible =
+          missingAutoSets.length > 0 &&
+          (unallocatedPacks !== null
+            ? unallocatedPacks > 0 || (totalQty === 0 && winners.length >= 5)
+            : false);
+
+        if (includeExcludedCrucible) {
+          const count = missingAutoSets.length;
+          const leftover =
+            unallocatedPacks !== null ? unallocatedPacks % count : 0;
+          missingAutoSets.forEach((autoSet, idx) => {
+            const upperCode = autoSet.code.toUpperCase();
+            const meta = setMetaByCode.get(upperCode);
+            const estPacks =
+              unallocatedPacks !== null
+                ? Math.floor(unallocatedPacks / count) +
+                  (idx < leftover ? 1 : 0)
+                : null;
+            results!.push({
+              setId: meta?.id ?? null,
+              name: autoSet.name,
+              code: upperCode,
+              releaseYear: autoSet.releaseYear,
+              artUrl: meta?.keyArtUrl ?? null,
+              votes: null,
+              packs: estPacks,
+              isCrucibleAuto: true,
+            });
+          });
+        }
+      }
+    }
+
+    // Filter saved picks against currently eligible candidates so SupplyPage banner copy
+    // and VoteDialog stay consistent if a mid-ballot Crucible reveal removes a prior pick.
+    const candidateIdSet = new Set(mappedCandidates.map((c) => c.setId));
+    const eligibleSaved =
+      candidateIdSet.size > 0
+        ? page.approvedSetIds.filter((id) => candidateIdSet.has(id))
+        : page.approvedSetIds;
+
     return {
       status: "ready",
       closes,
       nextDrop,
+      seasonLabel,
       isOpen: page.isOpen,
       canVote: page.canVote,
       qualifies: page.qualifies,
-      candidates: page.items.map((item) => ({
-        setId: item.setId,
-        name: item.name,
-        code: setCodes.get(item.setId) ?? null,
-      })),
-      saved: page.approvedSetIds,
-      results:
-        page.publication !== null
-          ? winners.map((w) => ({
-              name: w.name,
-              votes: Number(w.finalApprovals ?? 0),
-              packs: Number(w.dropQuantity ?? 0),
-            }))
-          : null,
+      candidates: mappedCandidates,
+      saved: eligibleSaved,
+      crucibleAutoDrop,
+      results,
       readFailed: ballotQuery.isError,
       save: ballotSave,
     };
-  }, [ballotQuery.data, ballotQuery.isError, setCodes, ballotSave]);
+  }, [
+    ballotQuery.isPending,
+    ballotQuery.data,
+    ballotQuery.isError,
+    sets.isPending,
+    sets.hasNextPage,
+    sets.isFetchNextPageError,
+    sets.isError,
+    sets.data,
+    crucibleManifest.rotationQueue,
+    setMetaById,
+    setMetaByCode,
+    scryfallByCode,
+    ballotSave,
+  ]);
 
   const saveBallot = useCallback(
     async (setIds: readonly string[]) => {
@@ -445,16 +907,24 @@ export function useConnectedSupply(): SupplySource {
   }, [ballotQuery]);
 
   if (gap) return { status: gap };
-  if (sets.isPending && products.isPending) return { status: "loading" };
+  const hasInitialSets = Boolean(sets.data?.pages.length);
+  const setsLoading =
+    !hasInitialSets &&
+    (sets.isPending || (sets.hasNextPage && !sets.isFetchNextPageError));
+  if (setsLoading || supplyShop.isPending) {
+    return { status: "loading" };
+  }
   const readFailed =
-    (sets.isError && !sets.data) || (products.isError && !products.data);
+    (sets.isError && !sets.data) || (supplyShop.isError && !supplyShop.data);
   const balance = Number(summary.data?.wallet.available);
-  const dialogTerms = dialogQuote.data ? termsOf(dialogQuote.data.quote) : null;
+  const activeQuoteQuery = isDirectPackTarget ? dialogQuote : sealedQuote;
+  const dialogTerms = activeQuoteQuery.data
+    ? termsOf(activeQuoteQuery.data.quote)
+    : null;
   return {
     status: "ready",
     tiles,
-    isAppending:
-      sets.hasNextPage || products.hasNextPage || sets.isFetchingNextPage,
+    isAppending: sets.hasNextPage || sets.isFetchingNextPage,
     isUnread: readFailed && tiles.length === 0,
     failure: readFailed && !isFailureDismissed ? LOAD_FAILED : null,
     dismissFailure: () => setIsFailureDismissed(true),
@@ -463,7 +933,7 @@ export function useConnectedSupply(): SupplySource {
     quote: target
       ? {
           ...target,
-          state: dialogQuote.isError
+          state: activeQuoteQuery.isError
             ? "failed"
             : dialogTerms
               ? "ready"
@@ -476,7 +946,20 @@ export function useConnectedSupply(): SupplySource {
     buy: (tileId, quantity, terms) => {
       if (terms.total === null || terms.totalText === null) return;
       if (purchase && purchase.stage.kind !== "rejected") return;
-      setPurchase({ tileId, quantity, terms, stage: { kind: "pending" } });
+      const tile = tiles.find(
+        (entry): entry is Extract<SupplyTile, { kind: "product" }> =>
+          entry.kind === "product" && entry.id === tileId,
+      );
+      if (!tile) return;
+      if (tile.recipeId === null) {
+        setPurchase({ kind: "sealed_buy", tileId, setName: tile.setName, quantity, terms, stage: { kind: "pending" } });
+        setWantsSubmit({ kind: "sealed_buy", command: {
+          requestId: crypto.randomUUID(), poolId: terms.policyId, sealedProductId: tileId, quantity,
+          maxTotalCoins: terms.totalText,
+        } });
+        return;
+      }
+      setPurchase({ tileId, setName: tile.setName, quantity, terms, stage: { kind: "pending" } });
       setWantsSubmit({
         kind: "pack_buy",
         command: {

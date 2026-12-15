@@ -1,135 +1,147 @@
-import type { ReactElement } from "react";
+import { Suspense, lazy, useSyncExternalStore, type ReactElement } from "react";
 import {
   createBrowserRouter,
   Navigate,
   RouterProvider,
-  type RouteObject,
 } from "react-router-dom";
 import { NuqsAdapter } from "nuqs/adapters/react-router/v7";
+import { Toaster } from "@spellwake/ui";
 import { AppShell } from "../components/shell/AppShell";
+import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { DeletionRecovery } from "../account/DeletionRecovery";
 import { AccountProvider } from "../auth/AccountProvider";
-import { CardsRoute, PacksRoute } from "../collection/CollectionRoutes";
+import { KofiClaimRoute } from "./cosmetics/KofiClaimRoute";
 import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
-import {
-  HistoryRoute,
-  ReplayRoute,
-  SeasonRoute,
-  StandingsRoute,
-} from "../league/LeagueRoutes";
-import { LobbyRoute } from "../lobby/LobbyRoutes";
-import {
-  ListingsRoute,
-  PredictionsRoute,
-  SupplyRoute,
-} from "../market/MarketRoutes";
-import { MatchRoute } from "../match/MatchRoutes";
-import { TradeRoute } from "../trade/TradeRoutes";
 import {
   AccountGate,
   AuthCallbackRoute,
   EntryRoute,
-  UsernameRoute,
 } from "./entry/EntryRoutes";
 import type { FrameHandle } from "./frame-mode";
-import { PatreonReturnRoute } from "./patreon/PatreonReturnRoute";
-import { CustomCardsStudioRoute } from "./custom-cards/CustomCardsStudioRoute";
+import { RouteErrorBoundary } from "./RouteErrorBoundary";
+import { routeLoaders } from "./route-preload";
+
+const CardsRoute = lazy(() =>
+  routeLoaders.collection().then((m) => ({ default: m.CardsRoute })),
+);
+const PacksRoute = lazy(() =>
+  routeLoaders.collection().then((m) => ({ default: m.PacksRoute })),
+);
+const ListingsRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.ListingsRoute })),
+);
+const MyMarketRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.MyMarketRoute })),
+);
+const PredictionsRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.PredictionsRoute })),
+);
+const SupplyRoute = lazy(() =>
+  routeLoaders.market().then((m) => ({ default: m.SupplyRoute })),
+);
+const EventsRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.EventsRoute })),
+);
+const HistoryRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.HistoryRoute })),
+);
+const ReplayRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.ReplayRoute })),
+);
+const SeasonRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.SeasonRoute })),
+);
+const StandingsRoute = lazy(() =>
+  routeLoaders.league().then((m) => ({ default: m.StandingsRoute })),
+);
+const MilestonesPage = lazy(() =>
+  routeLoaders.milestones().then((m) => ({ default: m.MilestonesPage })),
+);
+const CubeShelfRoute = lazy(() =>
+  routeLoaders.cubesShelf().then((m) => ({ default: m.CubeShelfRoute })),
+);
+const CubeBuilderRoute = lazy(() =>
+  routeLoaders.cubesBuilder().then((m) => ({ default: m.CubeBuilderRoute })),
+);
+const CustomCardsStudioRoute = lazy(() =>
+  routeLoaders.customCards().then((m) => ({ default: m.CustomCardsStudioRoute })),
+);
+const CustomCardBuilderRoute = lazy(() =>
+  routeLoaders.customCards().then((m) => ({ default: m.CustomCardBuilderRoute })),
+);
+const LobbyRoute = lazy(() =>
+  routeLoaders.lobby().then((m) => ({ default: m.LobbyRoute })),
+);
+const UnifiedEventLobbyRoute = lazy(() =>
+  routeLoaders.eventsLobby().then((m) => ({ default: m.UnifiedEventLobbyRoute })),
+);
+const EventDraftPage = lazy(() =>
+  routeLoaders.eventsDraft().then((m) => ({ default: m.EventDraftPage })),
+);
+const EventDeckbuildPage = lazy(() =>
+  routeLoaders.eventsDeckbuild().then((m) => ({ default: m.EventDeckbuildPage })),
+);
+const TournamentHubPage = lazy(() =>
+  routeLoaders.eventsHub().then((m) => ({ default: m.TournamentHubPage })),
+);
+const TradeRoute = lazy(() =>
+  routeLoaders.trade().then((m) => ({ default: m.TradeRoute })),
+);
+const MatchRoute = lazy(() =>
+  routeLoaders.match().then((m) => ({ default: m.MatchRoute })),
+);
+const SpectatorRoute = lazy(() =>
+  routeLoaders.spectator().then((m) => ({ default: m.SpectatorRoute })),
+);
+const OnboardingRoute = lazy(() =>
+  routeLoaders.onboarding().then((m) => ({ default: m.OnboardingRoute })),
+);
+const PatreonReturnRoute = lazy(() =>
+  routeLoaders.patreonReturn().then((m) => ({ default: m.PatreonReturnRoute })),
+);
+const ModerationPage = lazy(() =>
+  routeLoaders.moderation().then((m) => ({ default: m.ModerationPage })),
+);
+const CrucibleFormatPage = lazy(() =>
+  routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
+);
+const PolicyPage = lazy(() =>
+  routeLoaders.policy().then((m) => ({ default: m.PolicyPage })),
+);
+
+/** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
+const lazyRoute = (element: ReactElement): ReactElement => (
+  <Suspense
+    fallback={
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <EmblemLoader label="Loading screen" tone="brand" />
+      </div>
+    }
+  >
+    {element}
+  </Suspense>
+);
 
 /** A screen of the signed-in app. In a configured build it waits behind account entry. */
 const gated = (element: ReactElement): ReactElement => (
-  <AccountGate>{element}</AccountGate>
+  <AccountGate>{lazyRoute(element)}</AccountGate>
 );
 const entry = { frame: "focus" } satisfies FrameHandle;
 const immersive = { frame: "immersive" } satisfies FrameHandle;
-
-/**
- * Development-only probes for stressing individual layouts. A production build drops them.
- */
-const probes: RouteObject[] = import.meta.env.DEV
-  ? [
-      {
-        path: "probe/match",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/MatchProbe")).MatchProbe,
-        }),
-      },
-      {
-        path: "probe/table",
-        handle: immersive,
-        lazy: async () => ({
-          Component: (await import("./probes/MatchTableProbe")).MatchTableProbe,
-        }),
-      },
-      {
-        path: "probe/entry",
-        handle: entry,
-        lazy: async () => ({
-          Component: (await import("./probes/EntryProbe")).EntryProbe,
-        }),
-      },
-      {
-        path: "probe/messages",
-        lazy: async () => ({
-          Component: (await import("./probes/MessagesProbe")).MessagesProbe,
-        }),
-      },
-      {
-        path: "probe/lobby",
-        lazy: async () => ({
-          Component: (await import("./probes/LobbyProbe")).LobbyProbe,
-        }),
-      },
-      {
-        path: "probe/market",
-        lazy: async () => ({
-          Component: (await import("./probes/MarketProbe")).MarketProbe,
-        }),
-      },
-      {
-        path: "probe/league",
-        lazy: async () => ({
-          Component: (await import("./probes/LeagueProbe")).LeagueProbe,
-        }),
-      },
-      {
-        path: "probe/predictions",
-        lazy: async () => ({
-          Component: (await import("./probes/PredictionsProbe"))
-            .PredictionsProbe,
-        }),
-      },
-      {
-        path: "probe/supply",
-        lazy: async () => ({
-          Component: (await import("./probes/SupplyProbe")).SupplyProbe,
-        }),
-      },
-      {
-        path: "probe/trade",
-        lazy: async () => ({
-          Component: (await import("./probes/TradeProbe")).TradeProbe,
-        }),
-      },
-      {
-        path: "probe/collection",
-        lazy: async () => ({
-          Component: (await import("./probes/CollectionProbe")).CollectionProbe,
-        }),
-      },
-      {
-        path: "probe/account",
-        lazy: async () => ({
-          Component: (await import("./probes/AccountProbe")).AccountProbe,
-        }),
-      },
-    ]
-  : [];
 
 const router = createBrowserRouter(
   [
     {
       element: <AppShell />,
+      errorElement: <RouteErrorBoundary />,
       children: [
         { index: true, element: <Navigate to="/collection/decks" replace /> },
         {
@@ -141,13 +153,82 @@ const router = createBrowserRouter(
           element: gated(<DeckShelfRoute mode="open" />),
         },
         {
+          path: "open-play/cubes",
+          element: gated(<CubeShelfRoute key="cubes-open" mode="open" />),
+        },
+        {
           path: "open-play/custom-cards",
           element: gated(<CustomCardsStudioRoute />),
         },
-        { path: "open-play/lobby", element: gated(<LobbyRoute mode="open" />) },
+        {
+          path: "open-play/custom-cards/new",
+          element: gated(<CustomCardBuilderRoute />),
+          handle: { frame: "focus" },
+        },
+        {
+          path: "open-play/custom-cards/:cardId",
+          element: gated(<CustomCardBuilderRoute />),
+          handle: { frame: "focus" },
+        },
+        {
+          path: "open-play/tables",
+          element: gated(
+            <UnifiedEventLobbyRoute key="tables-open" mode="open" />,
+          ),
+        },
+        {
+          path: "collection/cubes",
+          element: gated(
+            <CubeShelfRoute key="cubes-collection" mode="collection" />,
+          ),
+        },
+        {
+          path: "collection/tables",
+          element: gated(
+            <UnifiedEventLobbyRoute
+              key="tables-collection"
+              mode="collection"
+            />,
+          ),
+        },
+        {
+          path: "cubes",
+          element: <Navigate to="/collection/cubes" replace />,
+        },
+        {
+          path: "cubes/:cubeId",
+          handle: entry,
+          element: gated(<CubeBuilderRoute />),
+        },
+        {
+          path: "events/:eventId",
+          handle: entry,
+          element: gated(<UnifiedEventLobbyRoute />),
+        },
+        {
+          path: "events/:eventId/draft",
+          handle: entry,
+          element: gated(<EventDraftPage />),
+        },
+        {
+          path: "events/:eventId/deckbuild",
+          handle: entry,
+          element: gated(<EventDeckbuildPage />),
+        },
+        {
+          path: "events/:eventId/hub",
+          handle: entry,
+          element: gated(<TournamentHubPage />),
+        },
+        {
+          path: "open-play/lobby",
+          element: gated(<LobbyRoute key="lobby-open" mode="open" />),
+        },
         {
           path: "collection/lobby",
-          element: gated(<LobbyRoute mode="collection" />),
+          element: gated(
+            <LobbyRoute key="lobby-collection" mode="collection" />,
+          ),
         },
         {
           path: "collection",
@@ -159,13 +240,25 @@ const router = createBrowserRouter(
         },
         { path: "collection/cards", element: gated(<CardsRoute />) },
         { path: "collection/packs", element: gated(<PacksRoute />) },
-        { path: "collection/trade/:personId", element: gated(<TradeRoute />) },
+        {
+          path: "collection/trade/:personId",
+          handle: entry,
+          element: gated(<TradeRoute />),
+        },
         { path: "market/listings", element: gated(<ListingsRoute />) },
         { path: "market/predictions", element: gated(<PredictionsRoute />) },
         { path: "market/supply", element: gated(<SupplyRoute />) },
-        { path: "league/season", element: gated(<SeasonRoute />) },
+        { path: "market/my-market", element: gated(<MyMarketRoute />) },
+        { path: "league/events", element: gated(<EventsRoute />) },
+        { path: "league/milestones", element: gated(<MilestonesPage />) },
+        { path: "league/ranking", element: gated(<SeasonRoute />) },
+        {
+          path: "league/season",
+          element: <Navigate to="/league/ranking" replace />,
+        },
         { path: "league/standings", element: gated(<StandingsRoute />) },
         { path: "league/history", element: gated(<HistoryRoute />) },
+        { path: "moderation", element: gated(<ModerationPage />) },
         {
           path: "league/history/:matchId",
           handle: immersive,
@@ -181,26 +274,70 @@ const router = createBrowserRouter(
           element: gated(<DeckBuilderRoute />),
         },
         {
+          path: "crucible",
+          handle: immersive,
+          element: lazyRoute(<CrucibleFormatPage />),
+        },
+        {
+          path: "agreement",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="agreement" />),
+        },
+        {
+          path: "privacy",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="privacy" />),
+        },
+        {
+          path: "privacy/index.html",
+          handle: entry,
+          element: <Navigate to="/privacy" replace />,
+        },
+        {
+          path: "terms",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="terms" />),
+        },
+        {
+          path: "policy",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="agreement" />),
+        },
+        {
           path: "sign-in",
           handle: entry,
-          element: <EntryRoute mode="sign-in" />,
+          element: <EntryRoute key="sign-in" mode="sign-in" />,
         },
         {
           path: "sign-up",
           handle: entry,
-          element: <EntryRoute mode="sign-up" />,
+          element: <EntryRoute key="sign-up" mode="sign-up" />,
         },
         {
           path: "auth/callback",
           handle: entry,
           element: <AuthCallbackRoute />,
         },
-        { path: "username", handle: entry, element: <UsernameRoute /> },
+        {
+          path: "username",
+          handle: entry,
+          element: lazyRoute(<OnboardingRoute />),
+        },
+        {
+          path: "onboarding",
+          handle: entry,
+          element: lazyRoute(<OnboardingRoute />),
+        },
+        {
+          path: "claim/kofi",
+          handle: entry,
+          element: <KofiClaimRoute />,
+        },
         // Where Patreon returns a person. It only reopens Account settings.
         {
           path: "patreon/return",
           handle: entry,
-          element: <PatreonReturnRoute />,
+          element: lazyRoute(<PatreonReturnRoute />),
         },
         { path: "lobby", element: <Navigate to="/open-play/lobby" replace /> },
         { path: "match", handle: immersive, element: gated(<MatchRoute />) },
@@ -208,6 +345,16 @@ const router = createBrowserRouter(
           path: "match/:gameId",
           handle: immersive,
           element: gated(<MatchRoute />),
+        },
+        {
+          path: "spectate",
+          handle: immersive,
+          element: gated(<SpectatorRoute />),
+        },
+        {
+          path: "spectate/:matchId",
+          handle: immersive,
+          element: gated(<SpectatorRoute />),
         },
         // View profile and Account settings are one dialog, opened over a screen.
         {
@@ -220,13 +367,12 @@ const router = createBrowserRouter(
         },
         {
           path: "default-settings",
-          element: <Navigate to="/collection/decks?defaults=true" replace />,
+          element: <Navigate to="/collection/decks?cosmetics=owned" replace />,
         },
         {
           path: "account",
           element: <Navigate to="/collection/decks?account=profile" replace />,
         },
-        ...probes,
         { path: "*", element: <Navigate to="/collection/decks" replace /> },
       ],
     },
@@ -238,13 +384,22 @@ const router = createBrowserRouter(
  * Routes for the shared browser and Tauri application. The account provider
  * owns the one query cache, so a change of sign-in clears every owner's data.
  */
+function inTable() {
+  return /^\/(match|spectate|probe\/table)(\/|$)/.test(router.state.location.pathname);
+}
+
 export function Application(): ReactElement {
+  const table = useSyncExternalStore(router.subscribe, inTable);
   return (
     <AccountProvider>
       <DeletionRecovery />
       <NuqsAdapter>
         <RouterProvider router={router} />
       </NuqsAdapter>
+      <Toaster
+        position={table ? "top-center" : "bottom-right"}
+        {...(table && { offset: { top: 96 }, mobileOffset: { top: 144 } })}
+      />
     </AccountProvider>
   );
 }

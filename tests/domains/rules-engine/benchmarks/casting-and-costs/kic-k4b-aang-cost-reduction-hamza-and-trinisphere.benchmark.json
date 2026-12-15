@@ -1,0 +1,1791 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k4b-aang-cost-reduction-hamza-and-trinisphere",
+  "title": "Aang Master of Elements Cost Reduction (Fist of Suns, Searing Touch Buyback vs Omniscience, Colored/Colorless Spillover), Hamza Self-Reduction, Gathering Stone + Changeling Kindred, and Trinisphere vs Force of Will & Convoke",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6b",
+        "summary": "An ability that states which zones it functions in or modifies how a spell is cast (such as Hamza's self-cost reduction) functions on the stack while casting that spell."
+      },
+      {
+        "rule": "118.7a",
+        "summary": "Effects that reduce a cost by an amount of generic mana affect only the generic mana component of that cost and never reduce colored mana symbols."
+      },
+      {
+        "rule": "118.7b",
+        "summary": "If a cost is reduced by an amount of colored mana that exceeds its mana component of that color, the excess reduces the spell's generic mana component instead, never another color or explicit {C}."
+      },
+      {
+        "rule": "118.7c",
+        "summary": "Colored mana cost reductions never reduce explicit colorless mana ({C}) requirements."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "When casting a spell via an alternative cost, additional costs, cost increases, and cost reductions (including Trinisphere's minimum) still apply to that alternative cost."
+      },
+      {
+        "rule": "308.2",
+        "summary": "Kindred cards share the creature subtype list and carry creature subtypes in all zones even though they are not creatures."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost is determined by starting with the mana cost or alternative cost, adding additional costs and cost increases, subtracting cost reductions, and applying effects like Trinisphere last."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays the locked-in total cost; payment methods like Convoke apply during payment after total cost determination."
+      },
+      {
+        "rule": "604.3",
+        "summary": "Characteristic-defining abilities such as Changeling function in all zones, including the library and the stack."
+      },
+      {
+        "rule": "702.27a",
+        "summary": "Buyback is an optional additional cost paid as the spell is cast; if paid, the card returns to its owner's hand as it resolves."
+      },
+      {
+        "rule": "702.51a",
+        "summary": "Convoke allows tapping untapped creatures you control during CR 601.2h cost payment to pay generic or matching colored mana."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling is a characteristic-defining ability meaning the object is every creature type in all zones."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player attempts to cast a spell whose total cost cannot be paid, the illegal action is reversed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (WpsnbKP24X4-01, WpsnbKP24X4-02, 1V61CdhYfuQ-01, ewA7lrc4J28-01, XW7E3EWhZe0-01, 47XkQyxlcsc-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Aang, Master of Elements WUBRG reduction with Fist of Suns, Buyback Searing Touch vs Omniscience, CR 118.7b/c repeated-pip and explicit-{C} limits, Hamza self-reduction and creature-count discounting, Gathering Stone recognizing Changeling Kindred Artifact Firdoch Core, and Trinisphere applying after Force of Will's alternative cost but before Chord of Calling's Convoke payment."
+  },
+  "required_capabilities": [
+    "casting.changeling-kindred-subtype-in-library-and-stack-702-73a",
+    "casting.colored-reduction-generic-spillover-not-colorless-118-7b",
+    "casting.self-reduction-and-counter-creature-discount-113-6b",
+    "casting.trinisphere-after-alt-cost-before-convoke-601-2f",
+    "casting.wubrg-reduction-alternative-and-buyback-costs-118-9d"
+  ],
+  "cards": {
+    "avatar_aang": {
+      "name": "Avatar Aang // Aang, Master of Elements",
+      "oracle_id": "b4872bac-5822-4c35-9b73-38c4e3ffa477",
+      "mana_cost": "{R}{G}{W}{U}",
+      "type_line": "Legendary Creature — Human Avatar Ally // Legendary Creature — Avatar Ally",
+      "oracle_text": "Flying, firebending 2\nWhenever you waterbend, earthbend, firebend, or airbend, draw a card. Then if you've done all four this turn, transform Avatar Aang.\n//\nFlying\nSpells you cast cost {W}{U}{B}{R}{G} less to cast. (This can reduce generic costs.)\nAt the beginning of each upkeep, you may transform Aang, Master of Elements. If you do, you gain 4 life, draw four cards, put four +1/+1 counters on him, and he deals 4 damage to each opponent.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "moonmist": {
+      "name": "Moonmist",
+      "oracle_id": "2c306e87-e3c8-4066-9be5-570e2f2d6bad",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Transform all Humans. Prevent all combat damage that would be dealt this turn by creatures other than Werewolves and Wolves. (Only double-faced cards can be transformed.)"
+    },
+    "fist_of_suns": {
+      "name": "Fist of Suns",
+      "oracle_id": "6fd5e591-fae8-4128-a4d3-a848c8a8ffda",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "You may pay {W}{U}{B}{R}{G} rather than pay the mana cost for spells you cast."
+    },
+    "gigantosaurus": {
+      "name": "Gigantosaurus",
+      "oracle_id": "e666bae7-dd51-4921-8b89-7e8d423caba0",
+      "mana_cost": "{G}{G}{G}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "",
+      "power": "10",
+      "toughness": "10"
+    },
+    "searing_touch": {
+      "name": "Searing Touch",
+      "oracle_id": "1cd9a3ba-a115-4e59-983d-605e4435f3a8",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Buyback {4} (You may pay an additional {4} as you cast this spell. If you do, put this card into your hand as it resolves.)\nSearing Touch deals 1 damage to any target."
+    },
+    "omniscience": {
+      "name": "Omniscience",
+      "oracle_id": "730e39e6-c61d-48b5-8827-bfd952bf1be7",
+      "mana_cost": "{7}{U}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast spells from your hand without paying their mana costs."
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "reality_smasher": {
+      "name": "Reality Smasher",
+      "oracle_id": "17c651c7-da4e-45e9-9a64-fad3e873123d",
+      "mana_cost": "{4}{C}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "({C} represents colorless mana.)\nTrample, haste\nWhenever this creature becomes the target of a spell an opponent controls, counter that spell unless its controller discards a card.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "wastes": {
+      "name": "Wastes",
+      "oracle_id": "05d24b0c-904a-46b6-b42a-96a4d91a0dd4",
+      "mana_cost": "",
+      "type_line": "Basic Land",
+      "oracle_text": "{T}: Add {C}."
+    },
+    "hamza": {
+      "name": "Hamza, Guardian of Arashin",
+      "oracle_id": "0cde6a29-d597-4feb-8b2b-528d2d57a1f3",
+      "mana_cost": "{4}{G}{W}",
+      "type_line": "Legendary Creature — Elephant Warrior",
+      "oracle_text": "This spell costs {1} less to cast for each creature you control with a +1/+1 counter on it.\nCreature spells you cast cost {1} less to cast for each creature you control with a +1/+1 counter on it.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "runeclaw_bear": {
+      "name": "Runeclaw Bear",
+      "oracle_id": "ec49dfcf-d16d-4621-af4b-4a6f09043221",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "gathering_stone": {
+      "name": "Gathering Stone",
+      "oracle_id": "9f6d6e90-7462-46e5-bf2f-725b4badc394",
+      "mana_cost": "{4}",
+      "type_line": "Artifact",
+      "oracle_text": "As this artifact enters, choose a creature type.\nSpells you cast of the chosen type cost {1} less to cast.\nWhen this artifact enters and at the beginning of your upkeep, look at the top card of your library. If it's a card of the chosen type, you may reveal it and put it into your hand. If you don't put the card into your hand, you may put it into your graveyard."
+    },
+    "firdoch_core": {
+      "name": "Firdoch Core",
+      "oracle_id": "126c75c0-414b-4e55-8747-2b5566ce716f",
+      "mana_cost": "{3}",
+      "type_line": "Kindred Artifact — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\n{T}: Add one mana of any color.\n{4}: This artifact becomes a 4/4 artifact creature until end of turn."
+    },
+    "arcane_signet": {
+      "name": "Arcane Signet",
+      "oracle_id": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add one mana of any color in your commander's color identity."
+    },
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "chord_of_calling": {
+      "name": "Chord of Calling",
+      "oracle_id": "6789a170-f2c5-4fc0-8a45-2b2361e67410",
+      "mana_cost": "{X}{G}{G}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nSearch your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle."
+    },
+    "force_of_will": {
+      "name": "Force of Will",
+      "oracle_id": "956381ba-6d37-4a8a-846c-bad79222dbee",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost.\nCounter target spell."
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "elvish_mystic": {
+      "name": "Elvish Mystic",
+      "oracle_id": "3f3b2c10-21f8-4e13-be83-4ef3fa36e123",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "fyndhorn_elves": {
+      "name": "Fyndhorn Elves",
+      "oracle_id": "df317532-7d36-40fd-938f-e972749c8792",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "aang-fist-of-suns-alternative-cost-reduced-to-zero",
+      "name": "Aang, Master of Elements reduces Fist of Suns's {W}{U}{B}{R}{G} alternative cost on Gigantosaurus to {0}, while normal casting still owes {G}{G}{G}{G}",
+      "summary": "After Moonmist transforms Human Avatar Aang into Aang, Master of Elements, casting Gigantosaurus ({G}{G}{G}{G}{G}) via Fist of Suns's {W}{U}{B}{R}{G} alternative cost is reduced by Aang's {W}{U}{B}{R}{G} cost reduction to {0} under CR 118.9d and 601.2f. Attempting to cast a second Gigantosaurus normally without Fist of Suns with 0 mana is rejected because Aang reduces only one {G} pip, leaving {G}{G}{G}{G} unpaid.",
+      "rules": [
+        "118.7b",
+        "118.9d",
+        "601.2f",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aang",
+            "card": "avatar_aang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fist",
+            "card": "fist_of_suns",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moonmist",
+            "card": "moonmist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gigantosaurus_1",
+            "card": "gigantosaurus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "gigantosaurus_2",
+            "card": "gigantosaurus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "moonmist",
+            "description": "Player A casts Moonmist ({1}{G}) to transform Human Avatar Aang."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Moonmist resolves, transforming Avatar Aang into Aang, Master of Elements."
+          },
+          "checkpoint": {
+            "id": "aang-transformed-with-empty-pool",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "aang",
+                "name": "Aang, Master of Elements"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gigantosaurus_1",
+            "alternative_cost": "fist-of-suns",
+            "description": "Player A chooses Fist of Suns's {W}{U}{B}{R}{G} alternative cost for Gigantosaurus; Aang reduces it to {0}."
+          },
+          "checkpoint": {
+            "id": "fist-of-suns-cost-reduced-to-zero",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "gigantosaurus_1"
+                ]
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "gigantosaurus_1",
+                "cost": "{0}"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Gigantosaurus resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "gigantosaurus-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gigantosaurus_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "gigantosaurus_1",
+                "power": 10,
+                "toughness": 10
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gigantosaurus_2",
+            "description": "Player A attempts to cast a second Gigantosaurus for its normal {G}{G}{G}{G}{G} mana cost with 0 mana; Aang reduces only one {G}, leaving {G}{G}{G}{G} unpayable."
+          },
+          "checkpoint": {
+            "id": "normal-gigantosaurus-rejected-without-four-green",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "insufficient-mana-for-four-remaining-green"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gigantosaurus_2",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cost-reduction-applies-to-fist-of-suns-alternative-cost",
+          "rules": [
+            "118.9d",
+            "601.2f"
+          ],
+          "description": "Aang, Master of Elements's {W}{U}{B}{R}{G} cost reduction applies after selecting Fist of Suns's {W}{U}{B}{R}{G} alternative cost, reducing the total cost to {0}."
+        }
+      ]
+    },
+    {
+      "id": "aang-reduces-searing-touch-buyback-vs-omniscience",
+      "name": "Aang, Master of Elements reduces Searing Touch plus Buyback {4} to {0} for repeated casting, whereas Omniscience still requires paying Buyback {4}",
+      "summary": "Under CR 601.2f, 702.27a, and 118.7b, Searing Touch ({R}) with Buyback {4} has a combined cost of {4}{R}; Aang, Master of Elements reduces {R} by {R} and the remaining {4} generic by the unused {W}{U}{B}{G} symbols to {0}, allowing repeated casts back to hand. By contrast, Player B's Omniscience only replaces the mana cost {R} with {0} (CR 118.9d), leaving the {4} Buyback additional cost due.",
+      "rules": [
+        "118.7b",
+        "118.9d",
+        "601.2f",
+        "702.27a",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aang",
+            "card": "avatar_aang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "moonmist",
+            "card": "moonmist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "searing_touch_a",
+            "card": "searing_touch",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "omniscience",
+            "card": "omniscience",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_island",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "searing_touch_b",
+            "card": "searing_touch",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "moonmist",
+            "description": "Player A casts Moonmist ({1}{G}) to transform Avatar Aang."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Avatar Aang transforms into Aang, Master of Elements."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "searing_touch_a",
+            "target": "B",
+            "buyback": true,
+            "description": "Player A casts Searing Touch targeting Player B with Buyback {4}; Aang reduces {4}{R} to {0}."
+          },
+          "checkpoint": {
+            "id": "aang-buyback-costs-zero",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "searing_touch_a",
+                "cost": "{0}"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "searing_touch_a"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Searing Touch deals 1 damage to Player B and returns to Player A's hand via Buyback."
+          },
+          "checkpoint": {
+            "id": "first-buyback-returned-to-hand",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "searing_touch_a",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "searing_touch_a",
+            "target": "B",
+            "buyback": true,
+            "description": "Player A immediately casts Searing Touch with Buyback again for {0}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second Searing Touch resolves for another 1 damage and returns to hand."
+          },
+          "checkpoint": {
+            "id": "repeat-buyback-cast-succeeded",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              },
+              {
+                "kind": "object-zone",
+                "object": "searing_touch_a",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "searing_touch_b",
+            "target": "A",
+            "alternative_cost": "omniscience",
+            "buyback": true,
+            "description": "Player B attempts to cast Searing Touch with Buyback via Omniscience while holding only {C}{C}{C} and declining mana abilities."
+          },
+          "checkpoint": {
+            "id": "omniscience-still-requires-buyback-four",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "omniscience-does-not-cover-buyback-additional-cost"
+              },
+              {
+                "kind": "object-zone",
+                "object": "searing_touch_b",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island",
+            "ability": "Add {U}",
+            "description": "Player B taps Island for {U}, reaching 4 total mana."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "searing_touch_b",
+            "target": "A",
+            "alternative_cost": "omniscience",
+            "buyback": true,
+            "description": "Player B casts Searing Touch via Omniscience and pays {4} for Buyback."
+          },
+          "checkpoint": {
+            "id": "omniscience-plus-buyback-costs-four",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "searing_touch_b",
+                "cost": "{4}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "C": 0,
+                  "U": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B's Searing Touch deals 1 damage to Player A and returns to Player B's hand."
+          },
+          "checkpoint": {
+            "id": "b-searing-touch-resolved-to-hand",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "searing_touch_b",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reduction-covers-buyback-while-omniscience-does-not",
+          "rules": [
+            "118.7b",
+            "118.9d",
+            "601.2f",
+            "702.27a"
+          ],
+          "description": "Cost reductions apply after adding Buyback additional costs (allowing Aang to reduce {4}{R} to {0}), whereas Omniscience's alternative cost replaces only the mana cost and leaves Buyback {4} payable."
+        }
+      ]
+    },
+    {
+      "id": "aang-colored-reduction-generic-repeated-pips-and-colorless",
+      "name": "Aang's {W}{U}{B}{R}{G} reduction spills unused colors into generic mana, leaves repeated colored pips unpaid, and never reduces explicit {C}",
+      "summary": "With Aang, Master of Elements on the battlefield, Hill Giant ({3}{R}) costs {0} because unused {W}{U}{B}{G} reduce {3} generic mana (CR 118.7b). However, Counterspell ({U}{U}) still costs {U} (only one {U} is reduced; unused colors cannot pay the second {U}), and Reality Smasher ({4}{C}) still costs {C} because colored reductions never reduce explicit colorless mana {C} (CR 118.7b, 118.7c).",
+      "rules": [
+        "118.7b",
+        "118.7c",
+        "601.2f",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aang",
+            "card": "avatar_aang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "a_wastes",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "moonmist",
+            "card": "moonmist",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hill_giant",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "reality_smasher",
+            "card": "reality_smasher",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "moonmist",
+            "description": "Player A casts Moonmist ({1}{G}) to transform Avatar Aang."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Avatar Aang transforms into Aang, Master of Elements."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hill_giant",
+            "description": "Player A casts Hill Giant ({3}{R}) for {0} as unused {W}{U}{B}{G} reduce {3} generic mana."
+          },
+          "checkpoint": {
+            "id": "hill-giant-reduced-to-zero",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "hill_giant",
+                "cost": "{0}"
+              },
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "hill_giant"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "counterspell",
+            "target": "hill_giant",
+            "description": "With 0 floating mana, Player A attempts to cast Counterspell ({U}{U}); Aang reduces only one {U}, leaving {U} unpaid."
+          },
+          "checkpoint": {
+            "id": "second-blue-pip-cannot-be-reduced",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "repeated-colored-pip-remains-due"
+              },
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_island",
+            "ability": "Add {U}",
+            "description": "Player A taps Island for {U}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "counterspell",
+            "target": "hill_giant",
+            "description": "Player A casts Counterspell paying the remaining {U}."
+          },
+          "checkpoint": {
+            "id": "counterspell-costs-single-u",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "counterspell",
+                "cost": "{U}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Counterspell counters Hill Giant."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "reality_smasher",
+            "description": "With 0 floating mana, Player A attempts to cast Reality Smasher ({4}{C}); colored reduction cancels {4} generic but cannot reduce explicit {C}."
+          },
+          "checkpoint": {
+            "id": "explicit-colorless-pip-cannot-be-reduced",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "explicit-colorless-mana-not-reduced-by-colored-reduction"
+              },
+              {
+                "kind": "object-zone",
+                "object": "reality_smasher",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_wastes",
+            "ability": "Add {C}",
+            "description": "Player A taps Wastes for {C}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reality_smasher",
+            "description": "Player A casts Reality Smasher paying {C}."
+          },
+          "checkpoint": {
+            "id": "reality-smasher-costs-c",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "reality_smasher",
+                "cost": "{C}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reality Smasher enters the battlefield."
+          },
+          "checkpoint": {
+            "id": "reality-smasher-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "reality_smasher",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "colored-reduction-spills-only-to-generic-not-other-colors-or-c",
+          "rules": [
+            "118.7b",
+            "118.7c"
+          ],
+          "description": "Unmatched colored symbols in Aang's cost reduction reduce generic mana only, leaving repeated colored symbols and explicit {C} requirements intact."
+        }
+      ]
+    },
+    {
+      "id": "hamza-stack-self-reduction-and-battlefield-creature-discount",
+      "name": "Hamza counts creatures with +1/+1 counters (not total counters) to discount its own generic cost and later creature spells only",
+      "summary": "Player A controls two creatures with +1/+1 counters (3 counters on Grizzly Bears and 1 counter on Runeclaw Bear, totaling 4 counters across 2 creatures). Under CR 113.6b, 118.7a, and 601.2f, Hamza, Guardian of Arashin ({4}{G}{W}) reduces its own generic cost by {2} (not {4}) to {2}{G}{W}. Once Hamza enters, Hill Giant ({3}{R}) is discounted by {2} to {1}{R}, while noncreature Divination ({2}{U}) receives no discount.",
+      "rules": [
+        "113.6b",
+        "118.7a",
+        "601.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1,
+              "R": 1,
+              "U": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "bears_2",
+            "card": "runeclaw_bear",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "hamza",
+            "card": "hamza",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hill_giant",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "divination",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hamza",
+            "description": "Player A casts Hamza, Guardian of Arashin ({4}{G}{W}), discounted by {2} for the two creatures with +1/+1 counters."
+          },
+          "checkpoint": {
+            "id": "hamza-costs-2gw",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "hamza",
+                "cost": "{2}{G}{W}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 0,
+                  "W": 0,
+                  "R": 1,
+                  "U": 1,
+                  "C": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Hamza resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "hamza-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hamza",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hill_giant",
+            "description": "Player A casts Hill Giant ({3}{R}), discounted by {2} via Hamza to {1}{R}."
+          },
+          "checkpoint": {
+            "id": "hill-giant-discounted-to-1r",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "hill_giant",
+                "cost": "{1}{R}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0,
+                  "U": 1,
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Hill Giant enters the battlefield."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "divination",
+            "description": "Player A casts noncreature Divination ({2}{U}), which receives no discount from Hamza."
+          },
+          "checkpoint": {
+            "id": "divination-undiscounted-at-2u",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "divination",
+                "cost": "{2}{U}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Divination resolves and draws two cards."
+          },
+          "checkpoint": {
+            "id": "divination-drew-two",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hamza-counts-creatures-not-counters-and-discounts-creatures-only",
+          "rules": [
+            "113.6b",
+            "118.7a",
+            "601.2f"
+          ],
+          "description": "Hamza's cost reduction counts distinct creatures with at least one +1/+1 counter on them, applies to Hamza's own cast on the stack, and discounts subsequent creature spells without affecting noncreature spells."
+        }
+      ]
+    },
+    {
+      "id": "gathering-stone-angel-counts-changeling-kindred-firdoch-core",
+      "name": "Gathering Stone (Angel chosen) puts Changeling Kindred Artifact Firdoch Core into hand from library and discounts casting it by {1}",
+      "summary": "Under CR 308.2, 604.3, and 702.73a, Firdoch Core (Kindred Artifact — Shapeshifter with Changeling) is every creature type—including Angel—in all zones. When Gathering Stone enters naming Angel, its ETB trigger lets Player A reveal Firdoch Core from the top of the library and put it into hand, and its static ability discounts Firdoch Core from {3} to {2} while leaving non-Angel Arcane Signet at {2}.",
+      "rules": [
+        "308.2",
+        "601.2f",
+        "604.3",
+        "702.73a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gathering_stone",
+            "card": "gathering_stone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "arcane_signet",
+            "card": "arcane_signet",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "firdoch_core",
+            "card": "firdoch_core",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gathering_stone",
+            "description": "Player A casts Gathering Stone for {4}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_type": "Angel",
+            "description": "Gathering Stone enters choosing Angel and triggers its ETB library-look ability."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "hand",
+            "description": "Gathering Stone's ETB looks at Firdoch Core on top of library; because Changeling makes it an Angel card in library, Player A reveals and puts it into hand."
+          },
+          "checkpoint": {
+            "id": "firdoch-core-revealed-into-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "firdoch_core",
+                "zone": "HAND"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 4
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "firdoch_core",
+            "description": "Player A casts Firdoch Core ({3}), discounted by {1} to {2} as an Angel spell."
+          },
+          "checkpoint": {
+            "id": "firdoch-core-discounted-to-2",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "firdoch_core",
+                "cost": "{2}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Firdoch Core resolves onto the battlefield."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "arcane_signet",
+            "description": "Player A casts non-Angel Arcane Signet ({2}) with no discount."
+          },
+          "checkpoint": {
+            "id": "arcane-signet-not-discounted",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "arcane_signet",
+                "cost": "{2}"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Arcane Signet resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "both-mana-rocks-on-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "firdoch_core",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "arcane_signet",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "changeling-kindred-artifact-qualifies-as-chosen-creature-type",
+          "rules": [
+            "308.2",
+            "601.2f",
+            "604.3",
+            "702.73a"
+          ],
+          "description": "A Kindred Artifact with Changeling carries every creature subtype in all zones, qualifying for both Gathering Stone's reveal-to-hand trigger and its {1} spell cost reduction."
+        }
+      ]
+    },
+    {
+      "id": "trinisphere-force-of-will-alt-cost-vs-chord-convoke",
+      "name": "Trinisphere applies after Force of Will's pitch alternative cost ({3} due) but before Chord of Calling's Convoke payment (0 mana spent)",
+      "summary": "Under CR 601.2f and 118.9d, Trinisphere checks the total mana cost after alternative costs are chosen and before payment methods in CR 601.2h. Player A casts Chord of Calling with X=0 ({G}{G}{G}, 3 mana >= 3) and pays all {G}{G}{G} via Convoke (CR 702.51a) by tapping three green creatures with 0 mana spent. Player B attempting to pitch Opt and pay 1 life for Force of Will with 0 mana is rejected because Trinisphere raises Force of Will's {0} alternative mana cost to {3}; floating {C}{C}{U} pays the {3} and counters Chord of Calling.",
+      "rules": [
+        "118.9d",
+        "601.2f",
+        "601.2h",
+        "702.51a",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "trinisphere",
+            "card": "trinisphere",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "elf_1",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "elf_2",
+            "card": "elvish_mystic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "elf_3",
+            "card": "fyndhorn_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "chord",
+            "card": "chord_of_calling",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "memnite",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_sol_ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "b_island",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "force_of_will",
+            "card": "force_of_will",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_opt",
+            "card": "opt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "chord",
+            "x_value": 0,
+            "description": "Player A casts Chord of Calling with X=0 ({G}{G}{G}, meeting Trinisphere's 3-mana floor in CR 601.2f) and pays {G}{G}{G} in CR 601.2h by tapping all three green creatures via Convoke."
+          },
+          "checkpoint": {
+            "id": "chord-convoked-with-zero-mana-under-trinisphere",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "objects": [
+                  "chord"
+                ]
+              },
+              {
+                "kind": "spell-total-cost",
+                "object": "chord",
+                "cost": "{G}{G}{G}"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elf_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elf_2",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "elf_3",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "force_of_will",
+            "target": "chord",
+            "alternative_cost": "pitch",
+            "choice": "b_opt",
+            "description": "Player B attempts to cast Force of Will by paying 1 life and exiling Opt with 0 floating mana; Trinisphere raises its {0} mana cost to {3} in CR 601.2f."
+          },
+          "checkpoint": {
+            "id": "pitched-force-of-will-rejected-without-three-mana",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "trinisphere-requires-three-mana-for-pitched-force-of-will"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "force_of_will",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_opt",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_sol_ring",
+            "ability": "Add {C}{C}",
+            "description": "Player B taps Sol Ring for {C}{C}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_island",
+            "ability": "Add {U}",
+            "description": "Player B taps Island for {U}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "force_of_will",
+            "target": "chord",
+            "alternative_cost": "pitch",
+            "choice": "b_opt",
+            "description": "Player B casts Force of Will via its alternative cost, paying {3} (from Trinisphere), 1 life, and exiling Opt."
+          },
+          "checkpoint": {
+            "id": "pitched-force-of-will-paid-three-mana",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "force_of_will",
+                "cost": "{3}"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_opt",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "C": 0,
+                  "U": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Force of Will counters Chord of Calling."
+          },
+          "checkpoint": {
+            "id": "chord-countered-by-force-of-will",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "chord",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "memnite",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "trinisphere-applies-after-alt-cost-and-before-convoke-payment",
+          "rules": [
+            "118.9d",
+            "601.2f",
+            "601.2h",
+            "702.51a"
+          ],
+          "description": "Trinisphere raises a pitched Force of Will to {3} in CR 601.2f, while Convoke satisfies a 3-mana total cost by tapping creatures during CR 601.2h without spending mana."
+        }
+      ]
+    }
+  ]
+}

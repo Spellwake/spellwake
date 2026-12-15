@@ -249,6 +249,24 @@ impl<'a> TokenStream<'a> {
         }
     }
 
+    pub fn eat_percent(&mut self) -> bool {
+        if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::Percent)) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn eat_blank_line(&mut self) -> bool {
+        if matches!(self.peek().map(|t| &t.kind), Some(TokenKind::BlankLine)) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+
     /// Consume a single mana symbol token.
     pub fn next_mana(&mut self) -> Option<ManaSymbol> {
         if let Some(Token {
@@ -310,6 +328,17 @@ impl<'a> TokenStream<'a> {
             let pair = (*p, *t);
             self.pos += 1;
             Some(pair)
+        } else {
+            None
+        }
+    }
+
+    /// Consume a half-integer literal (`½` -> `1`, `2½` -> `5`, `3½` -> `7`).
+    pub fn next_half_number(&mut self) -> Option<i32> {
+        if let Some(TokenKind::HalfNumber(h)) = self.peek().map(|t| &t.kind) {
+            let v = *h;
+            self.pos += 1;
+            Some(v)
         } else {
             None
         }
@@ -463,23 +492,35 @@ impl<'a> TokenStream<'a> {
         &self,
         quoted: &str,
     ) -> Result<crate::v2::ir::CompiledFaceV2, ParseError> {
+        // Preserve `Exile ~` -> `Exile granting source` in activation cost prefix (CR 201.5b).
+        let normalized_quoted = quoted.find(':').and_then(|colon_idx| {
+            let (cost_part, rest) = quoted.split_at(colon_idx);
+            if cost_part.contains("Exile ~") || cost_part.contains("exile ~") {
+                let rewritten_cost = cost_part
+                    .replace("Exile ~", "Exile granting source")
+                    .replace("exile ~", "exile granting source");
+                Some(format!("{rewritten_cost}{rest}"))
+            } else {
+                None
+            }
+        });
+        let primary_text = normalized_quoted.as_deref().unwrap_or(quoted);
         let compiled = crate::v2::card::compile_face_v2(
             crate::FaceInput {
                 name: "~",
                 type_line: "Permanent",
-                oracle_text: quoted,
+                oracle_text: primary_text,
             },
             self.vocab,
         );
         if compiled.is_ok() {
-            Ok(compiled)
-        } else {
-            Err(compiled
-                .errors
-                .into_iter()
-                .next()
-                .unwrap_or_else(|| self.err("failed to compile quoted ability text")))
+            return Ok(compiled);
         }
+        Err(compiled
+            .errors
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| self.err("failed to compile quoted ability text")))
     }
 }
 

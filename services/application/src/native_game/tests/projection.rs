@@ -157,6 +157,69 @@ fn metadata() -> NativeProjectionMetadata {
     }
 }
 #[test]
+#[ignore = "requires genuine vocabulary for the spectator disclosure projection"]
+fn spectator_seat_has_no_private_knowledge_or_commands() {
+    use crate::native_game::projection::SpectatorHands;
+    let land = || Program::land(BTreeSet::from([LandType::Island]), vec![]);
+    let source = main_state(vec![
+        card(1, A, ObjectDestination::Hand, land()),
+        card(2, B, ObjectDestination::Hand, land()),
+        card(3, A, ObjectDestination::LibraryBottom, land()),
+        card(4, B, ObjectDestination::LibraryBottom, land()),
+        card(
+            5,
+            A,
+            ObjectDestination::Battlefield { controller: A },
+            land(),
+        ),
+    ]);
+    for seat in [viewer_a(), viewer_b()] {
+        for (hands, visible) in [(SpectatorHands::Hidden, 1), (SpectatorHands::Revealed, 3)] {
+            let display = Display::default();
+            let snapshot = scope(&source, seat)
+                .project_spectator(Amount::from(0u64), &display, hands)
+                .unwrap();
+            assert_eq!(snapshot.visible_objects.len(), visible);
+            assert_eq!(display.seen.borrow().len(), visible);
+            assert!(snapshot.decisions.is_empty());
+            assert!(snapshot.cast_offers.is_none() && snapshot.land_play_offers.is_none());
+            assert_eq!(
+                snapshot
+                    .zones
+                    .iter()
+                    .filter(|zone| matches!(
+                        zone,
+                        PlayerZone::Hidden {
+                            zone_type: PlayerZoneKind::Hand,
+                            ..
+                        }
+                    ))
+                    .count(),
+                if hands == SpectatorHands::Hidden {
+                    2
+                } else {
+                    0
+                }
+            );
+            assert_eq!(
+                snapshot
+                    .zones
+                    .iter()
+                    .filter(|zone| matches!(
+                        zone,
+                        PlayerZone::Hidden {
+                            zone_type: PlayerZoneKind::Library,
+                            ..
+                        }
+                    ))
+                    .count(),
+                2
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires genuine vocabulary; independent projection metadata, not source/card qualification"]
 fn projection_keeps_actual_facts_separate_from_candidate_values() {
     let source = main_state(vec![card(
@@ -777,6 +840,11 @@ fn normalize_view(snapshot: &PlayerSnapshot, scope: &NativeScope<'_>) -> serde_j
                 ObjectZone::Stack => "stack".into(),
                 ObjectZone::Exile => "exile".into(),
                 ObjectZone::Command => "command".into(),
+                ObjectZone::OutsideTheGame(seat) => format!("outside-the-game-{}", seat.0),
+                ObjectZone::Ante => "ante".into(),
+                ObjectZone::AbsolutelyRemovedFromTheFreakingGameForever => {
+                    "absolutely-removed-from-the-freaking-game-forever".into()
+                }
             },
             NativeReference::ManaAbility { source, ability } => format!(
                 "visible-mana-{}-{ability:?}",
@@ -933,7 +1001,7 @@ fn stack_targets_leave_anonymous_occurrence_counts_without_incarnation_rebinding
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -1414,7 +1482,7 @@ fn projected_current_control_counters_damage_tap_and_copy_use_actual_native_owne
                         amount: spellwake_engine::program::DamageAmountSpec::Expr(
                             spellwake_engine::program::ValueExpr::literal(1),
                         ),
-                        exile_if_dies: false,
+                        exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                     },
                 ))],
             ),
@@ -1793,6 +1861,7 @@ fn typecycling_private_search_and_public_reveal_replay_through_player_inputs() {
         PlayerAction::Cycle {
             source: hand.handle.clone(),
             ability: ability.handle.clone(),
+            chosen_x: None,
             payment: None,
         },
     );
@@ -1885,6 +1954,8 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
         mana: ManaCost::free(),
         exile: 2,
         entry_counters: 0,
+        extra_costs: Vec::new(),
+        min_card_types: 0,
     });
     let resource = Program::artifact(None, vec![]);
     let state = main_state(vec![
@@ -1913,6 +1984,7 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
             fixed_targets: vec![],
             chosen_x: None,
             permanent_targets: vec![],
+            slot_targets: vec![],
             target_division: vec![],
             modes: vec![],
             source,
@@ -1921,6 +1993,8 @@ fn cast_escape_from_graveyard_replays_the_alternative_and_exact_object_payment()
             use_alternative: true,
             resources,
             additional: vec![],
+            gift_recipient_seat_id: None,
+            sticker_kicker: false,
         },
     );
     let proposed = view.propose(&request).unwrap();
@@ -2152,7 +2226,11 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
     use spellwake_engine::program::{CardType, ConditionalCastCost};
     let mut bestow = Program::creature(Some(ManaCost::free()), 2.into(), 3.into(), BTreeSet::new());
     bestow.card_types.insert(CardType::Enchantment);
-    bestow.conditional_cost = Some(ConditionalCastCost::Bestow(ManaCost::free()));
+    bestow.conditional_cost = Some(ConditionalCastCost::Bestow {
+        mana: ManaCost::free(),
+        x_symbols: 0,
+        extra_costs: Vec::new(),
+    });
     let host = Program::creature(None, 3.into(), 3.into(), BTreeSet::new());
     let state = main_state(vec![
         card(1, A, ObjectDestination::Hand, bestow),
@@ -2165,6 +2243,7 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
         fixed_targets: vec![],
         chosen_x: None,
         permanent_targets: vec![],
+        slot_targets: vec![],
         target_division: vec![],
         modes: vec![],
         source: view
@@ -2178,6 +2257,8 @@ fn cast_bestowed_replays_its_target_and_projects_the_aura_to_both_seats() {
         use_alternative: true,
         payment: None,
         additional: vec![],
+        gift_recipient_seat_id: None,
+        sticker_kicker: false,
         resources: vec![],
     });
     let first = bridged(&cast, viewer_a(), |_| PlayerAction::Pass {});
@@ -2384,6 +2465,12 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     let source = main_state(vec![
         card(1, A, ObjectDestination::Hand, burn),
         card(
+            3,
+            A,
+            ObjectDestination::Hand,
+            Program::land(BTreeSet::from([LandType::Mountain]), vec![]),
+        ),
+        card(
             2,
             A,
             ObjectDestination::Battlefield { controller: A },
@@ -2408,6 +2495,10 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     let land_handle = view_a
         .issue(NativeReference::Object(object(&source, 2)))
         .unwrap();
+    let playable_land = view_a
+        .issue(NativeReference::Object(object(&source, 3)))
+        .unwrap();
+    assert!(snap_a.land_play_offers == Some(vec![playable_land]));
     let offers = snap_a
         .cast_offers
         .as_ref()
@@ -2415,7 +2506,11 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
     assert_eq!(offers.len(), 1);
     assert!(offers[0].source == spell_handle);
     assert_eq!(offers[0].cost, "{R}");
+    assert!(offers[0].taps.len() == 1 && offers[0].taps[0].source == land_handle);
     assert!(offers[0].pay_sources == vec![land_handle]);
+    let mut bad_tap = snap_a.clone();
+    bad_tap.cast_offers.as_mut().unwrap()[0].taps[0].ability = spell_handle.clone();
+    assert!(bad_tap.validate(&facts_a).is_err());
     assert!(offers[0].payment.is_some());
     assert!(
         offers[0]
@@ -2431,6 +2526,13 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
         .project(&metadata(), &display)
         .unwrap();
     assert!(snap_b.cast_offers.is_none());
+    assert!(snap_b.land_play_offers.is_none());
+
+    let mut bad_land = snap_a.clone();
+    bad_land.land_play_offers = Some(vec![
+        PlayerHandle::try_from("unknown-land".to_owned()).unwrap(),
+    ]);
+    assert!(bad_land.validate(&facts_a).is_err());
 
     // Snapshot validation rejects forged/invalid cast offers.
     let mut dup = snap_a.clone();
@@ -2452,4 +2554,320 @@ fn live_priority_holder_projects_authoritative_cast_offers_and_validates_invaria
         handle: PlayerHandle::try_from("unknown-target".to_owned()).unwrap(),
     }]);
     assert!(bad_target.validate(&facts_a).is_err());
+}
+
+#[test]
+fn phase4_dredge_draw_replacement_projects_and_roundtrips() {
+    let gain_one = || {
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ))],
+        )
+    };
+    let mut dredger = Program::sorcery(ManaCost::free(), gain_one());
+    dredger.dredge = Some(2);
+    let draw_spell = Program::sorcery(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::DrawCards(Box::new(
+                spellwake_engine::toolbox::DrawCardsSpec::simple(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ))],
+        ),
+    );
+    let state = main_state(vec![
+        card(1, A, ObjectDestination::Hand, draw_spell),
+        card(2, A, ObjectDestination::Graveyard, dredger),
+        card(
+            3,
+            A,
+            ObjectDestination::LibraryTop,
+            Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        ),
+        card(
+            4,
+            A,
+            ObjectDestination::LibraryTop,
+            Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        ),
+        card(
+            5,
+            A,
+            ObjectDestination::LibraryTop,
+            Program::land(BTreeSet::from([LandType::Forest]), vec![]),
+        ),
+    ]);
+    let cast = bridged(&state, viewer_a(), |v| PlayerAction::CastUntargeted {
+        source: v.issue(NativeReference::Object(object(&state, 1))).unwrap(),
+        payment: None,
+    });
+    let pass_a = bridged(&cast, viewer_a(), |_| PlayerAction::Pass {});
+    let waiting = bridged(&pass_a, viewer_b(), |_| PlayerAction::Pass {});
+
+    // Previously crashed with InvalidReference on DrawLandKind(None) for Dredge.
+    let mut view = scope(&waiting, viewer_a());
+    let projected = view
+        .project_with_facts(&metadata(), &Display::default())
+        .unwrap();
+    let facts = projected
+        .facts(waiting.execution().creature_vocabulary())
+        .unwrap();
+    let snap = projected.snapshot();
+    snap.validate(&facts).unwrap();
+    let [decision] = snap.decisions.as_slice() else {
+        panic!("expected one dredge decision");
+    };
+    let PlayerDomain::Options { options, .. } = &decision.domain else {
+        panic!("expected Options domain for Dredge");
+    };
+    assert_eq!(options.len(), 2, "expected Draw normally + Dredge option");
+
+    // 1. Decline dredging ("Draw normally") and verify input_codec roundtrip.
+    let draw_opt = options
+        .iter()
+        .find(|o| o.label.contains("Draw"))
+        .expect("Draw normally option");
+    let decline_cmd = command(
+        &view,
+        PlayerAction::Choose {
+            decision: decision.decision.clone(),
+            response: PlayerChoice::Option {
+                option: draw_opt.handle.clone(),
+            },
+        },
+    );
+    let declined = view.propose(&decline_cmd).unwrap();
+    super::input_codec::verify(&view, &declined);
+    assert_eq!(
+        declined
+            .candidate()
+            .state()
+            .execution()
+            .window()
+            .cards()
+            .get(object(declined.candidate().state(), 2))
+            .unwrap()
+            .zone(),
+        ObjectZone::Graveyard(A)
+    );
+
+    // 2. Accept dredging and verify input_codec roundtrip.
+    let dredge_opt = options
+        .iter()
+        .find(|o| o.label.contains("Dredge"))
+        .expect("Dredge option");
+    let dredge_cmd = command(
+        &view,
+        PlayerAction::Choose {
+            decision: decision.decision.clone(),
+            response: PlayerChoice::Option {
+                option: dredge_opt.handle.clone(),
+            },
+        },
+    );
+    let dredged = view.propose(&dredge_cmd).unwrap();
+    super::input_codec::verify(&view, &dredged);
+    assert_eq!(
+        dredged
+            .candidate()
+            .state()
+            .execution()
+            .window()
+            .cards()
+            .get(object(dredged.candidate().state(), 2))
+            .unwrap()
+            .zone(),
+        ObjectZone::Hand(A)
+    );
+}
+
+#[test]
+fn phase4_cycle_with_x_translates_and_roundtrips() {
+    let ab_id = spellwake_engine::activated::ActivatedAbilityId(1);
+    let mut cycler = Program::sorcery(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ))],
+        ),
+    );
+    cycler
+        .activated
+        .push(spellwake_engine::activated::ActivatedAbility::cycling(
+            ab_id,
+            ManaCost::free(),
+        ));
+    cycler.activation_tables.x_mana_symbols.insert(ab_id, 1);
+
+    let seed = spellwake_engine::setup::GameSeed::with_uniform_life(
+        vec![A, B],
+        A,
+        vec![
+            card(1, A, ObjectDestination::Hand, cycler),
+            card(
+                2,
+                A,
+                ObjectDestination::LibraryTop,
+                Program::land(BTreeSet::from([LandType::Island]), vec![]),
+            ),
+        ],
+        vec![],
+        vec![spellwake_engine::mana::FloatingMana {
+            player: A,
+            mana_type: ManaType::Blue,
+            amount: 2.into(),
+        }],
+        20.into(),
+        spellwake_engine::combat::CombatRules::UnrestrictedFreeForAll,
+        fixture::vocabulary(),
+        std::sync::Arc::new(spellwake_contracts::names::NameRules::literal_names()),
+    );
+    let state = GameState::initialize_scheduled(
+        spellwake_engine::game::GameId(91),
+        fixture::context(&seed.creature_vocabulary),
+        seed,
+        spellwake_engine::turn::TurnStart {
+            number: 1,
+            step: spellwake_engine::turn::Step::PrecombatMain,
+        },
+    )
+    .unwrap()
+    .into_state();
+
+    let mut caller = scope(&state, viewer_a());
+    let snap = caller.project(&metadata(), &Display::default()).unwrap();
+    let hand = snap
+        .visible_objects
+        .iter()
+        .find(|o| !o.abilities.is_empty())
+        .expect("cycler in hand");
+    let ability = hand
+        .abilities
+        .iter()
+        .find(|a| a.kind == PlayerAbilityKind::Cycling)
+        .expect("cycling ability");
+
+    let req = command(
+        &caller,
+        PlayerAction::Cycle {
+            source: hand.handle.clone(),
+            ability: ability.handle.clone(),
+            chosen_x: Some(crate::player_wire::RulesCount::try_from("2".to_owned()).unwrap()),
+            payment: Some(PlayerPayment {
+                spend: vec![crate::player_wire::ManaSpend {
+                    color: crate::player_wire::ManaColor::Blue,
+                    amount: crate::player_wire::RulesCount::try_from("2".to_owned()).unwrap(),
+                }],
+                from_lots: std::collections::BTreeMap::new(),
+                restricted_mana: Vec::new(),
+                exile_cast_type: None,
+                graveyard_permission: None,
+                alternative_cost_source: None,
+                use_granted_flashback: false,
+            }),
+        },
+    );
+    let proposed = caller.propose(&req).unwrap();
+    super::input_codec::verify(&caller, &proposed);
+    let next = proposed.candidate().state();
+    assert_eq!(
+        next.execution()
+            .window()
+            .cards()
+            .get(object(next, 1))
+            .unwrap()
+            .zone(),
+        ObjectZone::Graveyard(A)
+    );
+}
+
+#[test]
+fn phase4_gift_cast_with_resources_translates_gift_recipient() {
+    let mut gift_spell = Program::sorcery(
+        ManaCost::free(),
+        ExecutableBody::new(
+            BodyTarget::None,
+            vec![Instruction::AdjustLife(Box::new(
+                spellwake_engine::toolbox::AdjustLifeSpec::gain(
+                    spellwake_engine::toolbox::PlayerSelector::Resolving(
+                        spellwake_engine::program::ResolvingPlayer::Controller,
+                    ),
+                    spellwake_engine::program::ValueExpr::literal(1),
+                ),
+            ))],
+        ),
+    );
+    gift_spell.gift = Some(spellwake_engine::program::GiftKind::Card);
+
+    let state = main_state(vec![
+        card(1, A, ObjectDestination::Hand, gift_spell),
+        card(
+            2,
+            B,
+            ObjectDestination::LibraryTop,
+            Program::land(BTreeSet::from([LandType::Plains]), vec![]),
+        ),
+    ]);
+    let mut caller = scope(&state, viewer_a());
+    let source = caller
+        .issue(NativeReference::Object(object(&state, 1)))
+        .unwrap();
+    let req = command(
+        &caller,
+        PlayerAction::CastWithResources {
+            adventure: false,
+            face: None,
+            hybrid_choices: Vec::new(),
+            fixed_targets: Vec::new(),
+            permanent_targets: Vec::new(),
+            slot_targets: Vec::new(),
+            target_division: Vec::new(),
+            chosen_x: None,
+            modes: Vec::new(),
+            use_alternative: false,
+            additional: Vec::new(),
+            gift_recipient_seat_id: Some(viewer_b()),
+            sticker_kicker: false,
+            source,
+            target: None,
+            payment: None,
+            resources: Vec::new(),
+        },
+    );
+    let proposed = caller.propose(&req).unwrap();
+    super::input_codec::verify(&caller, &proposed);
+    let after_a = bridged(proposed.candidate().state(), viewer_a(), |_| {
+        PlayerAction::Pass {}
+    });
+    let resolved = bridged(&after_a, viewer_b(), |_| PlayerAction::Pass {});
+    // Opponent B drew a card from the promised Gift of a card.
+    assert_eq!(
+        resolved
+            .execution()
+            .window()
+            .cards()
+            .get(object(&resolved, 2))
+            .unwrap()
+            .zone(),
+        ObjectZone::Hand(B)
+    );
 }

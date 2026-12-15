@@ -39,6 +39,13 @@ pub(super) async fn room_with_capacity(
 ) -> FixtureResult<Room> {
     let mut f =
         admission_integrity::fixture_with_capacity(c, "collection", true, 0, capacity).await?;
+    // Retire the unused dummy match created by admission_integrity::fixture_with_capacity
+    // so the fixture actor is not blocked by the single-active-match invariant.
+    c.execute(
+        "UPDATE app.match SET state = 'failed' WHERE id = $1",
+        &[&f.match_id],
+    )
+    .await?;
     let meta = c
         .query_one(
             "SELECT format_id,legality_revision_id FROM app.match WHERE id=$1",
@@ -325,8 +332,10 @@ pub(super) async fn bootstrap_ai(
     );
     Ok(grant)
 }
-/// Deliver and confirm the newly adopted grants. The old room grants are revoked.
+/// Complete the client loads and deliver the newly adopted AI grants.
 pub(super) async fn confirm_adopted_ai(c: &Client, m: Uuid) -> FixtureResult<()> {
+    c.query_one("SELECT test_fixture.load_table($1)", &[&m])
+        .await?;
     let sources=c.query("SELECT g.id,b.binding_epoch::text,s.deck_revision_id,r.configuration_id,b.id FROM app.controller_grant g JOIN app.ai_runner_binding b ON b.id=g.binding_id JOIN app.room_slot s ON s.id=b.room_slot_id JOIN app.room r ON r.id=s.room_id JOIN app.match_seat seat ON seat.id=b.match_seat_id WHERE seat.match_id=$1 AND g.state='active' AND g.binding_epoch=b.binding_epoch AND g.delivery_state='pending'", &[&m]).await?;
     for row in sources {
         let grant: Uuid = row.get(0);
@@ -537,6 +546,58 @@ async fn host_can_start_with_valid_unready_humans_but_configuration_cancels_and_
     );
     Ok(())
 }
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn concurrent_last_loads_start_one_opening_with_fresh_choice_time() -> TestResult {
+    let c = connection().await?;
+    let peer = connection().await?;
+    let f = room(&c, true).await?;
+    ready(&c, &f, f.source.actor, f.source.revision, true).await?;
+    ready(&c, &f, f.other, f.other_revision, true).await?;
+    c.execute(
+        "UPDATE app.room SET countdown_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+        &[&f.id],
+    )
+    .await?;
+    let accepted = start(&c, &f, Uuid::new_v4()).await?;
+    let matched = resource(&accepted);
+    let game: Uuid = accepted["data"]["gameId"].as_str().unwrap().parse()?;
+    for (client, player) in [(&c, f.source.actor), (&peer, f.other)] {
+        client
+            .query_one(
+                "SELECT set_config('request.jwt.claims',test_fixture.claims_for_subject(auth_subject)::text,false)
+                 FROM app.account WHERE id=$1",
+                &[&player],
+            )
+            .await?;
+    }
+    let report = async |client: &Client| {
+        client
+            .query_one("SELECT app.opening_load_status($1,100)", &[&game])
+            .await
+    };
+    let (first, second) = tokio::try_join!(report(&c), report(&peer))?;
+    let first: Value = first.get(0);
+    let second: Value = second.get(0);
+    assert_ne!(first["viewer"], second["viewer"]);
+    let mut counts = [first, second].map(|r| r["progress"].as_object().unwrap().len());
+    counts.sort();
+    assert_eq!(counts, [1, 2]);
+    let row = c
+        .query_one(
+            "SELECT o.first_id IS NULL AND o.choice_expires_at >= w.released_at + interval '120 seconds',
+                    (SELECT count(*) FROM app.match_clock k JOIN app.match_seat s ON s.id=k.match_seat_id
+                     WHERE s.match_id=$2 AND k.paused)
+             FROM app.opening_wait w JOIN app.native_opening_selection o USING(game_id)
+             WHERE w.game_id=$1 AND w.released_at < w.deadline_at",
+            &[&game, &matched],
+        )
+        .await?;
+    assert!(row.get::<_, bool>(0));
+    assert_eq!(row.get::<_, i64>(1), 2);
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "requires isolated migrated Postgres"]
 async fn room_start_never_skips_the_countdown_then_reserves_one_match_game_and_handoff_atomically()

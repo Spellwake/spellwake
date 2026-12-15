@@ -9,10 +9,15 @@ pub mod codex_vision;
 pub mod compact;
 pub mod driver;
 pub mod knowledge;
+pub mod langfuse;
 pub mod lifecycle;
+pub mod limited_driver;
+mod opening;
 pub mod provider;
 pub mod quota;
 pub mod scheduler;
+pub mod screenshot;
+pub mod worker_provider;
 
 pub use affordances::{
     CastableSpell, ManaSourceInfo, ParsedManaCost, PriorityAffordances, auto_tap_plan,
@@ -20,22 +25,40 @@ pub use affordances::{
 };
 pub use codex_app_server::{CodexAppServerConfig, CodexAppServerProvider, HOSTED_CODEX_EXECUTABLE};
 pub use codex_vision::{
-    CodexVisionClient, CodexVisionConfig, VisionArtCropBox, VisionExtractedCard,
-    VisionExtractedFace, VisionImportError,
+    CodexVisionClient, CodexVisionConfig, TerraStandardizeResult, TerraStandardizeStatus,
+    VisionArtCropBox, VisionExtractedCard, VisionExtractedFace, VisionImportError,
+    merge_set_rules_plugin,
 };
 pub use driver::{AiRuntimeConfig, AiRuntimeService};
 pub use knowledge::{
     HistoricalRevealView, KnowledgeSource, KnownOpponentHandCard, RevealStatusView,
     SeatKnowledgeLedger, SeatKnowledgeView, VisibleLibraryCard, VisibleLibraryPosition,
 };
+pub use langfuse::{
+    AiFallbackRecord, AiGenerationRecord, LangfuseConfig, LangfuseLevel, LangfuseRecorder,
+};
 pub use lifecycle::AiControllerRegistry;
+pub use limited_driver::{
+    AiBetweenGameWorkItem, AiDeckbuildWorkItem, AiDraftPackCard, AiDraftWorkItem, AiPoolCard,
+    DeckAllocationEntry, ValidatedDraftPick, ValidatedLimitedDeck, ValidatedSideboardPlan,
+    build_draft_pick_request, build_limited_deckbuild_request, build_sideboard_request,
+    decide_draft_pick, decide_limited_deckbuild, decide_sideboarding,
+};
 pub use provider::{
-    AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiTierCatalog,
-    AiTierModelConfig, AiUsage, CodexCliProvider, OpenAiResponsesProvider, ReasoningEffort,
-    StaticScriptedProvider, provider_from_env,
+    AiDecisionProvider, AiModelRequest, AiModelResponse, AiProviderError, AiProviderKind,
+    AiTierCatalog, AiTierModelConfig, AiUsage, CodexCliProvider, OpenAiResponsesProvider,
+    ReasoningEffort, StaticScriptedProvider, provider_from_env,
 };
 pub use quota::{AiQuotaStatus, AiTier, SetAiTierRequest};
 pub use scheduler::{AiScheduler, PassGrant, ScheduleDecision, WakeCondition, WakeReason};
+pub use worker_provider::{
+    AI_WORKER_DECIDE_PATH, AI_WORKER_GAME_SEAT_HEADER, AI_WORKER_PROBE_PATH,
+    AI_WORKER_PROTOCOL_HEADER, AI_WORKER_PROTOCOL_VERSION, AI_WORKER_SCREENSHOT_PATH,
+    AiWorkerBoundary, AiWorkerDecisionContext, AiWorkerDecisionRequest, AiWorkerDecisionResponse,
+    AiWorkerProbeRequest, AiWorkerProbeResponse, AiWorkerProbeResult, AiWorkerPrompt,
+    AiWorkerScheduling, AiWorkerScreenshotRequest, AiWorkerScreenshotResponse,
+    AiWorkerScreenshotView, AiWorkerTelemetry, WorkerDecisionProvider, WorkerProviderConfig,
+};
 
 #[cfg(test)]
 mod knowledge_tests;

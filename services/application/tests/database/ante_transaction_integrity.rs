@@ -30,6 +30,11 @@ async fn reserve_match_with_maturity(
         // and a hidden `system_pool` AI deck revision.
         let src =
             super::admission_integrity::fixture_with_capacity(c, "collection", true, 0, 2).await?;
+        c.execute(
+            "UPDATE app.match SET state = 'failed' WHERE id = $1",
+            &[&src.match_id],
+        )
+        .await?;
         let std_fmt: Uuid = c
             .query_one(
                 "INSERT INTO app.format(key, name) VALUES('standard', 'Standard') ON CONFLICT (key) DO UPDATE SET name = EXCLUDED.name RETURNING id",
@@ -630,36 +635,9 @@ async fn restricted_ante_compares_exact_pack_values_without_rounding_a_fractiona
     let commitment: Uuid = offered["data"]["resourceId"].as_str().unwrap().parse()?;
     let hash = offered["data"]["termsHash"].as_str().unwrap();
     accept(&c, commitment, a, "2", hash).await?;
-    // Tier 2 hardening: immature accounts are barred from Ante completely.
+    // New accounts can commit ante. The ledger still records the exact fractional value.
     assert_eq!(
-        accept(&c, commitment, b, "2", hash).await?["status"],
-        "fail"
-    );
-    assert_eq!(
-        c.query_one(
-            "SELECT cardinality(accepted_seat_ids) FROM app.ante_commitment WHERE id=$1",
-            &[&commitment]
-        )
-        .await?
-        .get::<_, i32>(0),
-        1
-    );
-    // Once both human accounts reach maturity, fractional card assessment (2000/3 -> 667) commits cleanly.
-    super::mature_account(&c, f.source.actor).await?;
-    super::mature_account(&c, f.other).await?;
-    let updated = offer(
-        &c,
-        m,
-        b,
-        "2",
-        json!([{"assetId":coin,"quantity":"513"}]),
-        None,
-    )
-    .await?;
-    let hash = updated["data"]["termsHash"].as_str().unwrap();
-    accept(&c, commitment, a, "3", hash).await?;
-    assert_eq!(
-        accept(&c, commitment, b, "3", hash).await?["data"]["state"],
+        accept(&c, commitment, b, "2", hash).await?["data"]["state"],
         "committed"
     );
     let value=c.query_one("SELECT value_numerator::text,value_denominator::text,estimated_value_coins::text FROM app.ante_stake WHERE commitment_id=$1 AND match_seat_id=$2", &[&commitment,&a]).await?;

@@ -15,6 +15,8 @@ use uuid::Uuid;
 mod artifacts;
 mod cast_activity;
 pub(crate) use cast_activity::NativeCastFact;
+pub mod milestone_activity;
+pub use milestone_activity::{MilestoneFact, MilestoneGameTracker, WinnerTerminalContext};
 mod cast_batch;
 pub use cast_batch::{NativeCastBatchError, PreparedNativeCastBatch};
 mod checkpoint;
@@ -26,13 +28,15 @@ pub use events::PreparedNativeEvent;
 mod handles;
 mod initial_source;
 mod input_codec;
+pub mod legal_surface;
 pub mod preparation_source;
 mod projection;
 mod results;
 pub use results::{NativeTerminal, PreparedNativeResults};
 mod source_reader;
 pub(crate) use source_reader::{
-    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead,
+    NativeHistoryRead, NativeReadOutcome, NativeReadRefusal, NativeReplayRead, OpenGameOutcome,
+    open_commander_game_with_runtime, open_qualified_game_with_runtime,
 };
 mod translate;
 
@@ -151,8 +155,7 @@ impl From<crate::player_wire::PlayerCounterKind> for spellwake_engine::effects::
             Wire::Shield => Self::Shield,
             Wire::Finality => Self::Finality,
             Wire::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
-            Wire::Custom(label) => spellwake_engine::effects::CustomCounterKey::from_label(&label)
-                .map_or(Self::Charge, Self::Custom),
+            Wire::Custom(label) => Self::from_oracle_label(&label).unwrap_or(Self::Charge),
         }
     }
 }
@@ -263,16 +266,31 @@ impl TryFrom<spellwake_engine::effects::CounterKind> for crate::player_wire::Pla
             Native::Deathtouch => Self::Deathtouch,
             Native::Haste => Self::Haste,
             Native::Hexproof => Self::Hexproof,
+            Native::HexproofFromWhite => Self::Custom("hexproof from white".to_owned()),
+            Native::HexproofFromBlue => Self::Custom("hexproof from blue".to_owned()),
+            Native::HexproofFromBlack => Self::Custom("hexproof from black".to_owned()),
+            Native::HexproofFromRed => Self::Custom("hexproof from red".to_owned()),
+            Native::HexproofFromGreen => Self::Custom("hexproof from green".to_owned()),
             Native::Lifelink => Self::Lifelink,
             Native::Menace => Self::Menace,
             Native::Reach => Self::Reach,
             Native::Shadow => Self::Shadow,
             Native::Trample => Self::Trample,
+            Native::TrampleOverPlaneswalkers => {
+                Self::Custom("trample over planeswalkers".to_owned())
+            }
             Native::Vigilance => Self::Vigilance,
             Native::Stun => Self::Stun,
             Native::Shield => Self::Shield,
             Native::Finality => Self::Finality,
+            Native::Decayed => Self::Custom("decayed".to_owned()),
+            Native::Defender => Self::Custom("defender".to_owned()),
+            Native::Shroud => Self::Custom("shroud".to_owned()),
+            Native::Flash => Self::Custom("flash".to_owned()),
             Native::PtDelta { power, toughness } => Self::PtDelta { power, toughness },
+            Native::BasePower(value) => Self::Custom(format!("base-power-{value}")),
+            Native::BaseToughness(value) => Self::Custom(format!("base-toughness-{value}")),
+            Native::Acorn => Self::Custom("acorn".to_owned()),
             Native::Custom(key) => Self::Custom(key.as_str().to_owned()),
             Native::Poison | Native::Experience | Native::Energy | Native::Rad => {
                 return Err(NativeBridgeError::WrongReferenceKind);
@@ -301,7 +319,8 @@ pub use initial_source::{
     prepare_selected_initial, restore_initial,
 };
 pub use initial_source::{
-    inspect_constructed_room, inspect_limited_deck, inspect_release_candidate,
+    export_local_standard_admission, inspect_constructed_room, inspect_limited_deck,
+    inspect_release_candidate,
 };
 pub use input_codec::{NativeCodecError, PreparedNativeEntropy, restore_entropy, restore_input};
 pub use input_codec::{
@@ -314,16 +333,16 @@ pub use projection::{
 };
 pub use source_reader::{
     CommanderWorker, IssuedNativeCursor, IssuedNativeHumanView, IssuedNativePlayerView,
-    NativeActivityFactSource, NativeArchiveScan, NativeControllerAccess,
+    NativeActingSeat, NativeActivityFactSource, NativeArchiveScan, NativeControllerAccess,
     NativeControllerAccessOutcome, NativeControllerSnapshot, NativeControllerViewOutcome,
     NativeGameRuntime, NativeGameSource, NativeHistoricalObservation, NativeHistoryEvidence,
     NativeHostInputKind, NativeHostOriginalFields, NativeHostOwner, NativeHumanAccess,
     NativeHumanAccessOutcome, NativeHumanCommit, NativeHumanHistory, NativeHumanPresentation,
     NativeOpeningArtifacts, NativeOpeningOriginalFields, NativeOpeningSource,
-    NativePresentationOutcome, NativeSourceError, NativeSourceRepository, NativeSystemAck,
-    NativeSystemDisposition, NativeSystemOriginal, NativeTransitionSources, NativeViewOutcome,
-    RecoveredNativeGame, ReleaseOpeningWorker, open_commander_game_from_env,
-    open_qualified_game_from_env,
+    NativePresentationOutcome, NativeProbeOutcome, NativeScreenshotViewOutcome, NativeSourceError,
+    NativeSourceRepository, NativeSystemAck, NativeSystemDisposition, NativeSystemOriginal,
+    NativeTransitionSources, NativeViewOutcome, RecoveredNativeGame, ReleaseOpeningWorker,
+    open_commander_game_from_env, open_qualified_game_from_env, probe_candidates_on_scope,
 };
 
 /// One accepted application seat mapped to its actual local native participant.

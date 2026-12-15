@@ -1,5 +1,6 @@
 import {
-  useEffect,
+  lazy,
+  Suspense,
   useLayoutEffect,
   useRef,
   useState,
@@ -9,23 +10,61 @@ import {
 } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAtom } from "jotai";
-import { AudioLines, Droplet, Music, Volume2, X } from "lucide-react";
 import {
-  ChatComposer,
-  ChatMessage,
+  Activity,
+  AudioLines,
+  Camera,
+  LogOut,
+  Droplet,
+  Pause,
+  Eye,
+  Globe,
+  Monitor,
+  Music,
+  Volume2,
+  X,
+  Zap,
+} from "@spellwake/ui/icons";
+import {
+  CAMERA_ANGLE_OPTIONS,
+  GRAPHICS_QUALITY_OPTIONS,
+  parseCameraAngleMode,
+  parseGraphicsQuality,
+  type RoomCatalogEntry,
+} from "@spellwake/game-scene";
+import {
+  ActionMenu,
   ConfirmationDialog,
   Dialog,
+  EmptyState,
+  TabBar,
   RangeSlider,
+  SelectMenu,
+  isLongOptionList,
   SettingSwitch,
+  toast,
 } from "@spellwake/ui";
-import type { MatchChatEntry } from "../../match/match-sources";
+import { ReportPlayerDialog } from "../moderation/ReportPlayerDialog";
+import {
+  MessageConversation,
+  type ConversationMessage,
+} from "../messages/MessageThread";
+import { TableSeatAvatar } from "../events/TableAvatar";
+import { useToastFeedback } from "../../lib/use-toast-feedback";
+import type { MatchChatEntry, ReadyMatch } from "../../match/match-sources";
 import {
   CHAT_LIMIT,
+  devSceneOptionsAtom,
+  isDeveloperToolsEnabled,
   matchPreferences,
   readPreferences,
   settleDraft,
+  type DevSceneOptions,
   type MatchPreferences,
 } from "../../match/table-panels";
+import { MatchControlsPanel } from "./MatchControlsPanel";
+import * as account from "../account/account-modal.css";
+import * as inbox from "../messages/messages.css";
 import * as s from "./match.css";
 
 /** How close to the end of the history counts as reading the newest message. */
@@ -38,6 +77,9 @@ const AT_END = 24;
  */
 export function TableChat({
   open,
+  fastMode = false,
+  matchId = null,
+  humanOpponents = [],
   messages,
   send,
   watching,
@@ -47,6 +89,9 @@ export function TableChat({
   onClose,
 }: {
   open: boolean;
+  fastMode?: boolean;
+  matchId?: string | null;
+  humanOpponents?: ReadonlyArray<{ accountId: string; username: string }> | undefined;
   messages: readonly MatchChatEntry[];
   /** Null where this table cannot send. */
   send: ((body: string) => Promise<boolean>) | null;
@@ -58,35 +103,56 @@ export function TableChat({
   onSeen: (id: string) => void;
   onClose: () => void;
 }): ReactElement {
-  const reduced = useReducedMotion();
+  const reduced = useReducedMotion() || fastMode;
   const log = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const [sending, setSending] = useState(false);
-  const [refused, setRefused] = useState(false);
+  const [reportTarget, setReportTarget] = useState<{
+    accountId: string;
+    username: string;
+    surface: "table_chat" | "game_seat";
+  } | null>(null);
   const newest = messages.at(-1);
 
-  // New messages follow only a reader who is already at the newest one.
+  const chatSenderIds = new Set(
+    messages.filter((m) => !m.isMine && Boolean(m.senderId)).map((m) => m.senderId),
+  );
+  const reportableSenders = Array.from(
+    (() => {
+      const acc = new Map<string, string>();
+      for (const m of messages) {
+        if (!m.isMine && m.senderId && !acc.has(m.senderId)) {
+          acc.set(m.senderId, m.senderName || "Player");
+        }
+      }
+      for (const opp of humanOpponents) {
+        if (opp.accountId && !acc.has(opp.accountId)) {
+          acc.set(opp.accountId, opp.username || "Player");
+        }
+      }
+      return acc;
+    })().entries(),
+  );
+
   useLayoutEffect(() => {
     const node = log.current;
-    if (!open || !node) return;
+    if (!open || !node) {
+      atEnd.current = true;
+      return;
+    }
     if (atEnd.current || newest?.isMine) {
       node.scrollTop = node.scrollHeight;
       atEnd.current = true;
     }
     if (atEnd.current && newest) onSeen(newest.id);
   }, [open, newest, onSeen]);
-  useEffect(() => {
-    if (open) atEnd.current = true;
-  }, [open]);
 
   const submit = async (text: string) => {
     if (!send || sending) return;
     setSending(true);
-    setRefused(false);
     const accepted = await send(text).catch(() => false);
     setSending(false);
-    setRefused(!accepted);
-    // Only the exact text that was sent is cleared.
+    if (!accepted) toast.error("Couldn’t send message.");
     setDraft((current) => settleDraft(current, text, accepted));
   };
 
@@ -94,12 +160,12 @@ export function TableChat({
     <AnimatePresence>
       {open && (
         <motion.section
-          className={s.chatPanel}
+          className={`${inbox.panel} ${s.chatPanel}`}
           aria-label="Table chat"
           data-table-chat={watching ? "watching" : "open"}
-          initial={reduced ? false : { opacity: 0, y: -8 }}
+          initial={reduced ? false : { opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
+          exit={reduced ? { opacity: 0 } : { opacity: 0, y: 6 }}
           transition={{
             duration: reduced ? 0 : 0.24,
             ease: [0.22, 1, 0.36, 1],
@@ -110,22 +176,50 @@ export function TableChat({
             onClose();
           }}
         >
-          <header className={s.panelHeader}>
-            Table chat
+          <header className={inbox.head}>
+            <div className={inbox.headText}>
+              <h2 className={inbox.title}>Table chat</h2>
+            </div>
+            {reportableSenders.length > 0 && (
+              <ActionMenu
+                label="Report player"
+                commands={reportableSenders.map(([accountId, username]) => ({
+                  id: accountId,
+                  label: `Report ${username}`,
+                }))}
+                onCommand={(id) => {
+                  const found = reportableSenders.find(([aid]) => aid === id);
+                  if (found) {
+                    setReportTarget({
+                      accountId: found[0],
+                      username: found[1],
+                      surface: chatSenderIds.has(found[0]) ? "table_chat" : "game_seat",
+                    });
+                  }
+                }}
+                trigger={
+                  <button
+                    type="button"
+                    className={inbox.clearButton}
+                    aria-label="Report player from table chat"
+                  >
+                    Report
+                  </button>
+                }
+              />
+            )}
             <button
               type="button"
-              className={s.panelClose}
+              className={inbox.iconButton}
               aria-label="Close table chat"
               onClick={onClose}
             >
               <X aria-hidden="true" />
             </button>
           </header>
-          <div
-            ref={log}
-            className={s.chatLog}
-            role="log"
-            aria-label="Table messages"
+          <MessageConversation
+            scrollRef={log}
+            ariaLabel="Table messages"
             tabIndex={0}
             onScroll={(event) => {
               const node = event.currentTarget;
@@ -133,43 +227,72 @@ export function TableChat({
                 node.scrollHeight - node.scrollTop - node.clientHeight < AT_END;
               if (atEnd.current && newest) onSeen(newest.id);
             }}
-          >
-            {messages.length === 0 ? (
-              <p className={s.chatQuiet}>No messages yet.</p>
-            ) : (
-              messages.map((message) => (
-                <ChatMessage
-                  key={message.id}
-                  surface="table"
-                  author={message.isMine ? "You" : message.senderName}
-                  body={message.body}
+            messages={messages.map((message): ConversationMessage => ({
+              id: message.id,
+              body: message.body,
+              createdAt: message.sentAt,
+              senderKey: message.senderId,
+              senderName: message.senderName,
+              isMine: message.isMine,
+            }))}
+            empty={
+              <div className={inbox.empty}>
+                <EmptyState
+                  title={
+                    watching || !send
+                      ? "No messages yet"
+                      : "Start a conversation"
+                  }
+                  illustration="conversation"
                 />
-              ))
+              </div>
+            }
+            renderAvatar={(msg) => (
+              <TableSeatAvatar
+                accountId={msg.senderKey || null}
+                isBot={false}
+                diameter={30}
+              />
             )}
-          </div>
-          {refused && (
-            <p className={s.chatRefused} role="status">
-              Couldn’t send message.
-            </p>
-          )}
-          {watching || !send ? (
-            <ChatComposer mode="watching" />
-          ) : (
-            <ChatComposer
-              mode="editable"
-              surface="table"
-              maxCharacters={CHAT_LIMIT}
-              pending={sending}
-              value={draft}
-              placeholder="Message the table…"
-              onChange={(text) => {
-                setDraft(text);
-                if (refused) setRefused(false);
-              }}
-              onSend={(text) => void submit(text)}
-            />
-          )}
+            composer={
+              watching || !send
+                ? null
+                : {
+                    label: "Message the table",
+                    placeholder: "Message the table…",
+                    value: draft,
+                    maxLength: CHAT_LIMIT,
+                    canSubmit: draft.trim().length > 0,
+                    isSending: sending,
+                    onChange: setDraft,
+                    onSend: () => void submit(draft.trim()),
+                  }
+            }
+            footer={
+              watching || !send ? (
+                <p className={s.chatQuiet}>Chat is read-only.</p>
+              ) : undefined
+            }
+          />
         </motion.section>
+      )}
+      {reportTarget && (
+        <ReportPlayerDialog
+          open
+          reportedAccountId={reportTarget.accountId}
+          reportedUsername={reportTarget.username}
+          sourceSurface={reportTarget.surface}
+          matchId={matchId}
+          selectableMessages={messages
+            .filter((m) => !m.isMine && m.senderId === reportTarget.accountId)
+            .slice(-15)
+            .map((m) => ({
+              id: m.id,
+              body: m.body,
+              sentAt: m.sentAt,
+            }))}
+          onClose={() => setReportTarget(null)}
+        />
       )}
     </AnimatePresence>
   );
@@ -181,61 +304,264 @@ const CHANNELS = [
   { key: "effects", name: "Sound effects", Icon: AudioLines },
 ] as const;
 
-/**
- * Match settings, as approved (CM-06, CM-07, CM-10A): three volumes and
- * Auto-tap mana, each kept as it is changed, with Concede beneath them for a
- * player still in the game.
- */
+const DeveloperGameTools = import.meta.env.DEV
+  ? lazy(() => import("./DeveloperGameTools"))
+  : null;
+
+/** Players control audio and gameplay. Scene overrides belong to developer tools. */
 export function MatchSettings({
   open,
   onClose,
   onConcede,
+  fullControl,
+  developerSource,
+  rooms = [],
+  roomChoice,
+  onRoomChange,
 }: {
   open: boolean;
   onClose: () => void;
+  fullControl?: { enabled: boolean; shortcut: string; toggle: () => void } | undefined;
   /** Absent for a player who is watching. */
   onConcede?: (() => void) | undefined;
+  /** Available 3D room scenes from the configured room catalog. */
+  rooms?: readonly RoomCatalogEntry[];
+  roomChoice?: string;
+  onRoomChange?: ((id: string) => void) | undefined;
+  developerSource?: ReadyMatch | undefined;
 }): ReactElement {
   const [stored, store] = useAtom(matchPreferences);
+  const [devOptions, setDevOptions] = useAtom(devSceneOptionsAtom);
   const preferences = readPreferences(stored);
   const change = (next: Partial<MatchPreferences>) =>
     store({ ...preferences, ...next });
+  const changeDev = (next: Partial<DevSceneOptions>) =>
+    setDevOptions((current) => ({ ...current, ...next }));
+
+  const devEnabled = import.meta.env.DEV && isDeveloperToolsEnabled();
+  const [section, setSection] = useState("game");
+  const tabs = [
+    { value: "game", label: "Game" },
+    { value: "controls", label: "Controls" },
+    ...(devEnabled ? [{ value: "developer", label: "Developer" }] : []),
+  ];
+  const roomSelectOptions = [
+    {
+      value: "auto",
+      label: "Automatic",
+    },
+    ...rooms.map((room) => ({ value: room.id, label: room.name })),
+  ];
+
   return (
-    <Dialog open={open} title="Settings" size="compact" onClose={onClose}>
-      <div className={s.settings}>
-        {CHANNELS.map(({ key, name, Icon }) => (
-          <div key={key} className={s.setting}>
-            <span className={s.settingName}>
-              <Icon aria-hidden="true" />
-              {name}
-            </span>
-            <span className={s.settingControl}>
-              <RangeSlider
-                label={name}
-                value={preferences[key]}
-                min={0}
-                max={100}
-                step={1}
-                valueText={`${preferences[key]}%`}
-                onValueChange={(value) => change({ [key]: value })}
+    <Dialog
+      open={open}
+      title="Settings"
+      size="standard"
+      chrome="bare"
+      className={`${account.modalShell} ${s.settingsShell}`}
+      onClose={onClose}
+    >
+      <div className={`${account.rightPane} ${s.settings}`}>
+        <header className={account.viewHeader}>
+          <h2 className={account.viewTitle}>Settings</h2>
+        </header>
+        <TabBar
+          label="Settings"
+          tabs={tabs}
+          value={section}
+          onValueChange={setSection}
+          layout="stretch"
+        />
+        {section === "game" && (
+          <div className={s.settingGroup} role="tabpanel" aria-label="Game">
+            {CHANNELS.map(({ key, name, Icon }) => (
+              <div key={key} className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Icon aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>{name}</span>
+                </span>
+                <span className={s.settingControl}>
+                  <RangeSlider
+                    label={name}
+                    value={preferences[key]}
+                    min={0}
+                    max={100}
+                    step={1}
+                    valueText={`${preferences[key]}%`}
+                    onValueChange={(value) => change({ [key]: value })}
+                  />
+                </span>
+              </div>
+            ))}
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Droplet aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Auto-tap mana</span>
+              </span>
+              <SettingSwitch
+                label="Auto-tap mana"
+                checked={preferences.autoTap}
+                onCheckedChange={(autoTap) => change({ autoTap })}
               />
-            </span>
+            </div>
+            {fullControl && (
+              <div className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Pause aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>Full control</span>
+                </span>
+                <span>{fullControl.shortcut}</span>
+                <SettingSwitch
+                  label="Full control"
+                  checked={fullControl.enabled}
+                  onCheckedChange={fullControl.toggle}
+                />
+              </div>
+            )}
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Zap aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Fast animations</span>
+              </span>
+              <SettingSwitch
+                label="Fast animations"
+                checked={preferences.spikeFastMode}
+                onCheckedChange={(spikeFastMode) => change({ spikeFastMode })}
+              />
+            </div>
           </div>
-        ))}
-        <div className={`${s.setting} ${s.settingRule}`}>
-          <span className={s.settingName}>
-            <Droplet aria-hidden="true" />
-            Auto-tap mana
-          </span>
-          <SettingSwitch
-            label="Auto-tap mana"
-            checked={preferences.autoTap}
-            onCheckedChange={(autoTap) => change({ autoTap })}
-          />
-        </div>
+        )}
+        {section === "controls" && (
+          <MatchControlsPanel active={open && section === "controls"} />
+        )}
+        {devEnabled && section === "developer" && (
+          <div
+            className={s.settingGroup}
+            role="tabpanel"
+            aria-label="Developer"
+          >
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Monitor aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Quality</span>
+              </span>
+              <span className={s.settingControl}>
+                <SelectMenu
+                  label="Graphics quality"
+                  value={preferences.graphicsQuality}
+                  options={GRAPHICS_QUALITY_OPTIONS.map((option) =>
+                    option.value === "potato"
+                      ? { ...option, label: "Low power" }
+                      : option,
+                  )}
+                  onValueChange={(value) =>
+                    change({ graphicsQuality: parseGraphicsQuality(value) })
+                  }
+                />
+              </span>
+            </div>
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Camera aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Camera angle</span>
+              </span>
+              <span className={s.settingControl}>
+                <SelectMenu
+                  label="Camera angle"
+                  value={preferences.cameraAngle}
+                  options={CAMERA_ANGLE_OPTIONS}
+                  onValueChange={(value) =>
+                    change({ cameraAngle: parseCameraAngleMode(value) })
+                  }
+                />
+              </span>
+            </div>
+            {onRoomChange && roomChoice && rooms.length > 1 && (
+              <div className={account.staticRow}>
+                <span className={account.rowLeft}>
+                  <span className={account.rowIcon}>
+                    <Globe aria-hidden="true" size={20} strokeWidth={1.7} />
+                  </span>
+                  <span className={account.rowTitle}>Match room</span>
+                </span>
+                <span className={s.settingControl}>
+                  <SelectMenu
+                    label="Match room"
+                    searchable={isLongOptionList(rooms.length)}
+                    value={roomChoice}
+                    options={roomSelectOptions}
+                    onValueChange={onRoomChange}
+                  />
+                </span>
+              </div>
+            )}
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Eye aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Free-Look camera</span>
+              </span>
+              <SettingSwitch
+                label="Free-Look camera"
+                checked={devOptions.freeLook}
+                onCheckedChange={(freeLook) => changeDev({ freeLook })}
+              />
+            </div>
+            <div className={account.staticRow}>
+              <span className={account.rowLeft}>
+                <span className={account.rowIcon}>
+                  <Activity aria-hidden="true" size={20} strokeWidth={1.7} />
+                </span>
+                <span className={account.rowTitle}>Performance HUD</span>
+              </span>
+              <SettingSwitch
+                label="Performance HUD"
+                checked={devOptions.showPerfHud}
+                onCheckedChange={(showPerfHud) => changeDev({ showPerfHud })}
+              />
+            </div>
+            {open && DeveloperGameTools && developerSource?.developerCards && (
+              <Suspense fallback={null}>
+                <DeveloperGameTools
+                  key={developerSource.gameId}
+                  source={developerSource}
+                />
+              </Suspense>
+            )}
+          </div>
+        )}
+
         {onConcede && (
-          <button type="button" className={s.concedeEntry} onClick={onConcede}>
-            Concede
+          <button
+            type="button"
+            className={`${account.interactiveRow} ${account.dangerRow}`}
+            onClick={onConcede}
+          >
+            <span className={account.rowLeft}>
+              <span
+                className={`${account.rowIcon} ${account.dangerIcon}`}
+                aria-hidden="true"
+              >
+                <LogOut size={20} strokeWidth={1.7} />
+              </span>
+              <span className={`${account.rowTitle} ${account.dangerRowTitle}`}>
+                Concede
+              </span>
+            </span>
           </button>
         )}
       </div>
@@ -261,6 +587,11 @@ export function ConcedeConfirmation({
   onCancel: () => void;
   onConfirm: () => void;
 }): ReactElement {
+  useToastFeedback(
+    open && failed
+      ? [{ id: "concede-failed", tone: "error", text: "Couldn’t concede." }]
+      : [],
+  );
   return (
     <ConfirmationDialog
       open={open}
@@ -274,12 +605,6 @@ export function ConcedeConfirmation({
       dismissOnBackdrop
       onCancel={onCancel}
       onConfirm={onConfirm}
-    >
-      {failed && (
-        <p className={s.concedeFailed} role="alert">
-          Couldn’t concede.
-        </p>
-      )}
-    </ConfirmationDialog>
+    />
   );
 }

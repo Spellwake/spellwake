@@ -59,7 +59,7 @@ describe("swiss-standings", () => {
     expect(rows[1]?.statusLabel).toBe("Dropped");
   });
 
-  it("describes Limited and Weekly Swiss entry schedules matching locked burn specs", () => {
+  it("describes Limited and Weekly Swiss entry schedules with bonus copy", () => {
     expect(describeEventEntry("open_free").maturityRequired).toBe(false);
     expect(describeEventEntry("new_player_phantom_draft").maturityRequired).toBe(
       false,
@@ -69,13 +69,13 @@ describe("swiss-standings", () => {
     );
     expect(describeEventEntry("collection_keeper_draft").keepsCards).toBe(true);
     expect(describeEventEntry("collection_keeper_draft").sinkLabel).toBe(
-      "200 coin burn",
+      "+200 bonus / player",
     );
     expect(describeEventEntry("collection_keeper_sealed").sinkLabel).toBe(
-      "200 coin burn",
+      "+250 bonus / player",
     );
-    expect(describeEventEntry("weekly_swiss_collection").sinkLabel).toContain(
-      "75",
+    expect(describeEventEntry("weekly_swiss_collection").sinkLabel).toBe(
+      "+150 bonus / player",
     );
     expect(describeTrophyKind("weekly_swiss")).toBe("Weekly Swiss Winner");
   });

@@ -6,6 +6,9 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tower::ServiceExt;
 
+#[path = "api_tests/event_bots.rs"]
+mod event_bots;
+
 #[path = "api_tests/query_rejection.rs"]
 mod query_rejection;
 
@@ -1085,7 +1088,7 @@ async fn account_summary_and_library_preserve_caller_scope_and_reject_bad_balanc
     }
     backend.finish();
 }
-fn config(base: &str) -> ApiConfig {
+pub(super) fn config(base: &str) -> ApiConfig {
     ApiConfig::new(
         base.into(),
         KEY.into(),
@@ -1532,6 +1535,9 @@ async fn cancellation_retains_permit_until_blocking_work_really_finishes() {
         config: Arc::new(config("http://127.0.0.1:1/")),
         permits: Arc::new(Semaphore::new(1)),
         stream_permits: Arc::new(Semaphore::new(1)),
+        account_streams: AccountStreamTracker::new(DEFAULT_MAX_STREAMS_PER_ACCOUNT),
+        chat_limiter: TableChatLimiter::new(),
+        sealed_stills: SealedStillCache::new(32),
     };
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
     let (finish_tx, finish_rx) = std::sync::mpsc::channel();

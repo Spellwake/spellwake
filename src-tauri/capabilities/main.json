@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The bundled main window may read its version, receive native Auth return events, open hosted Stripe checkout in the default browser, and save a text file to a place the player picks in the system save dialog.",
+  "description": "The main window may read its version, receive auth callbacks, open Stripe, Patreon and the Discord invite in the default browser, and save files selected by the player.",
   "windows": ["main"],
   "permissions": [
     "core:app:allow-version",
@@ -15,7 +15,9 @@
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://checkout.stripe.com/*" },
-        { "url": "https://www.patreon.com/*" }
+        { "url": "https://www.patreon.com/*" },
+        { "url": "https://patreon.spellwake.com/membership" },
+        { "url": "https://discord.gg/KBquKDGFuA" }
       ]
     }
   ]

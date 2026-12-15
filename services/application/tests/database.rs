@@ -7,7 +7,8 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 145;
+const APPLICATION_TABLE_COUNT: i64 = 207;
+const APPLICATION_VIEW_COUNT: i64 = 12;
 
 #[path = "database/game_scope.rs"]
 mod game_scope;
@@ -195,6 +196,18 @@ mod exchange_reads;
 
 #[path = "database/zero_upkeep_automation.rs"]
 mod zero_upkeep_automation;
+
+#[path = "database/event_lifecycle_integrity.rs"]
+mod event_lifecycle_integrity;
+
+#[path = "database/unified_supply_integrity.rs"]
+mod unified_supply_integrity;
+
+#[path = "database/cube_integrity.rs"]
+mod cube_integrity;
+
+#[path = "database/unified_event_integrity.rs"]
+mod unified_event_integrity;
 
 async fn connection() -> Result<Client, Box<dyn Error + Send + Sync>> {
     let address = std::env::var("SPELLWAKE_TEST_DATABASE_URL")?;
@@ -688,11 +701,21 @@ async fn fixture(client: &Client) -> Result<(Uuid, Uuid, Uuid), Box<dyn Error + 
 
 #[tokio::test]
 #[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn discord_announcement_access_visibility_and_delivery_receipts() -> TestResult {
+    let client = connection().await?;
+    client
+        .batch_execute(include_str!("../supabase/tests/discord_announcements.sql"))
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
 async fn schema_permissions_and_exact_owned_quantities() -> TestResult {
     let client = connection().await?;
     let counts = client.query_one("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='app')::bigint,(SELECT count(*) FROM pg_views WHERE schemaname='app')::bigint", &[]).await?;
     assert_eq!(counts.get::<_, i64>(0), APPLICATION_TABLE_COUNT);
-    assert_eq!(counts.get::<_, i64>(1), 12);
+    assert_eq!(counts.get::<_, i64>(1), APPLICATION_VIEW_COUNT);
     let (owner, subject, asset) = fixture(&client).await?;
     let (_, other_subject) = account(&client).await?;
     client.batch_execute("SET ROLE authenticated").await?;
@@ -911,7 +934,7 @@ async fn registration_is_source_unique_and_grants_no_starter_assets() -> TestRes
     let holdings = client.query("SELECT d.kind,i.owned_quantity::text FROM app.inventory_asset i JOIN app.asset_owner o ON o.id=i.owner_id JOIN app.asset_definition d ON d.id=i.asset_definition_id WHERE o.account_id=$1", &[&id]).await?;
     assert_eq!(holdings.len(), 1);
     assert_eq!(holdings[0].get::<_, String>(0), "coin");
-    assert_eq!(holdings[0].get::<_, String>(1), "14500");
+    assert_eq!(holdings[0].get::<_, String>(1), "4500");
     assert_eq!(client.query_one("SELECT count(*) FROM app.ledger_operation WHERE source_scope='signup' AND source_ref=$1", &[&id.to_string()]).await?.get::<_,i64>(0),1);
     // Assert this pre-existing catalogue snapshot, not fixtures other parallel tests add later.
     let known_free = vec![back, sleeve, dice, extra_back, extra_sleeve];

@@ -1,4 +1,4 @@
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft } from "../icons";
 import { motion } from "motion/react";
 import { useId } from "react";
 import { ActionButton } from "../button/ActionButton";

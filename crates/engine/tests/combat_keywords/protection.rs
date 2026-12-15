@@ -59,6 +59,7 @@ fn protection_competes_with_shields_and_multipliers_and_prevents_every_damage_re
                         one_shot: true,
                         as_emblem: None,
                         emblem_label: None,
+                        record_chosen_player: None,
                     },
                 )),
             ),
@@ -185,7 +186,7 @@ fn body() -> ExecutableBody {
                     amount: spellwake_engine::program::DamageAmountSpec::Expr(
                         spellwake_engine::program::ValueExpr::Literal(3.into()),
                     ),
-                    exile_if_dies: false,
+                    exile_if_dies: spellwake_engine::toolbox::ExileIfDiesMode::None,
                 },
             )),
         ],

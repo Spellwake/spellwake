@@ -1,135 +1,118 @@
-import { style } from "@vanilla-extract/css";
+import { globalStyle, keyframes, style } from "@vanilla-extract/css";
 import { controlTokens as t } from "@spellwake/ui/tokens";
+import { standardMotion } from "@spellwake/ui/motion";
+import * as progress from "./match-progress.css";
 
-const portraitPhone =
-  ':root[data-shell="compact"][data-orientation="portrait"] &';
-const landscapePhone =
-  ':root[data-shell="compact"][data-orientation="landscape"] &';
-// Only a win is gold. Every other ending reads in the table's plain ink.
-const notWon = '&:not([data-outcome="won"])';
-
-/** The result where the turn's actions were, once the band has been lifted. */
 export const panel = style({
-  alignSelf: "stretch",
-  boxSizing: "border-box",
-  padding: "16px 18px",
-  borderRadius: t.size.radius,
-  border: `1px solid ${t.color.goldEdge}`,
-  background: `color-mix(in srgb, ${t.color.menu} 94%, transparent)`,
-  display: "flex",
-  flexDirection: "column",
-  gap: "10px",
+  display: "grid",
+  gap: t.space.md,
+  padding: t.space.lg,
   textAlign: "center",
-  color: t.color.gold,
-  selectors: {
-    [notWon]: { borderColor: t.color.fieldEdge, color: t.color.ink },
-    // It takes the keyboard so the result is read out; it is not a control.
-    "&:focus": { outline: "none" },
-  },
+  background: t.glass.panel,
+  border: `1px solid ${t.glass.border}`,
+  borderRadius: t.radius.lg,
+  color: t.ink.ivory,
 });
 export const panelTitle = style({
   margin: 0,
-  fontSize: "34px",
-  lineHeight: 1.1,
-  selectors: { [landscapePhone]: { fontSize: "26px" } },
+  font: `500 ${t.type.xl}/1.2 ${t.font.display}`,
 });
-export const reason = style({
-  margin: 0,
-  fontSize: t.font.hint,
-  lineHeight: 1.25,
-  color: t.color.muted,
+export const nextTime = style({
+  fontVariantNumeric: "tabular-nums",
+  fontSize: t.type.lg,
+  color: t.ink.secondary,
 });
 
-/** The game's place in its match: "Game 1 · You lead 1–0". */
-export const series = style({
-  margin: 0,
-  fontSize: t.font.hint,
-  lineHeight: 1.25,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  color: t.color.muted,
-});
-/** What the next game waits on. */
-export const next = style({
-  margin: 0,
-  fontSize: t.font.small,
-  lineHeight: 1.25,
-  color: t.color.ink,
-});
-/** The time left keeps its width as it counts. */
-export const nextTime = style({ fontVariantNumeric: "tabular-nums" });
-
-/** The table dims behind the band so the result reads first. */
+const settle = keyframes({ from: { opacity: 0 }, to: { opacity: 1 } });
 export const scrim = style({
-  position: "absolute",
+  position: "fixed",
+  pointerEvents: "auto",
   inset: 0,
-  zIndex: 1,
-  background: "#06080bb8",
-});
-/** A band across the middle of the table. */
-export const band = style({
-  position: "absolute",
-  zIndex: 1,
-  insetInline: 0,
-  top: "50%",
-  transform: "translateY(-50%)",
+  padding: 0,
+  margin: 0,
+  width: "100%",
+  maxWidth: "none",
+  maxHeight: "none",
+  height: "100dvh",
   boxSizing: "border-box",
-  padding: "34px 24px 30px",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  gap: "12px",
-  textAlign: "center",
-  color: t.color.gold,
+  border: 0,
+  color: t.ink.ivory,
+  background: `linear-gradient(${t.glass.panel}, ${t.glass.recessed}, ${t.glass.panel}), ${t.glass.recessed}`,
+  overflow: "auto",
   selectors: {
-    [notWon]: { color: t.color.ink },
+    "&[open]": { display: "grid", alignItems: "center" },
+    "&[open][data-builder]": { alignItems: "stretch", gridTemplateRows: "minmax(0, 1fr)", backgroundColor: t.glass.elevated, backdropFilter: t.glass.blurPanel },
     "&:focus": { outline: "none" },
-    [portraitPhone]: { top: "38%", padding: "26px 16px 22px" },
-    [landscapePhone]: { padding: "16px 16px 14px", gap: "8px" },
+    "&::backdrop": { background: "transparent" },
   },
+  "@media": { [standardMotion]: { animation: `${settle} 180ms ease-out` } },
 });
-/** The band's own surface. It opens from the middle; what it holds does not stretch with it. */
-export const bandSurface = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: -1,
-  borderBlock: `1px solid ${t.color.goldEdge}`,
-  background: "linear-gradient(180deg, #171a20fa, #101319fc)",
-  boxShadow: "0 18px 46px #000a",
+
+export const band = style({
+  display: "grid",
+  justifyItems: "center",
+  textAlign: "center",
+  gap: "1.5dvh",
+  padding: "5dvh 2vw 7dvh",
+  background: `linear-gradient(90deg, transparent, ${t.glass.panel} 28% 72%, transparent)`,
   selectors: {
-    [`${band}:not([data-outcome="won"]) &`]: {
-      borderBlockColor: t.color.fieldEdge,
+    '&[data-outcome="won"]': { color: t.ink.goldBright },
+    '&[data-outcome="lost"]': { color: t.status.dangerInk },
+    '&[data-outcome="draw"]': { color: t.status.infoInk },
+    '&[data-outcome="no-result"]': { color: t.ink.secondary },
+  },
+  overflowWrap: "anywhere",
+});
+export const crest = style({
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  width: "min(76vw, 580PX)",
+  gap: t.space.lg,
+  "::before": { content: '""', flex: 1, height: "1px", background: "linear-gradient(to right, transparent, currentColor)" },
+  "::after": { content: '""', flex: 1, height: "1px", background: "linear-gradient(to left, transparent, currentColor)" },
+});
+export const mark = style({
+  width: "min(14vw, 10dvh, 92PX)",
+  aspectRatio: "1",
+  // Shift the original gold ribbons together, preserving their shading.
+  filter: `drop-shadow(0 0 22px ${t.chrome.selectedBorder})`,
+  selectors: {
+    [`${band}[data-outcome="lost"] &`]: {
+      filter: `hue-rotate(-42deg) saturate(1.5) drop-shadow(0 0 22px ${t.status.dangerInk})`,
+    },
+    [`${band}[data-outcome="draw"] &`]: {
+      filter: `hue-rotate(178deg) saturate(1.4) drop-shadow(0 0 22px ${t.status.infoInk})`,
+    },
+    [`${band}[data-outcome="no-result"] &`]: {
+      filter: "grayscale(1) brightness(1.55)",
     },
   },
 });
 export const bandTitle = style({
   margin: 0,
-  fontSize: "76px",
-  lineHeight: 1,
-  fontWeight: 400,
-  letterSpacing: "0.04em",
-  // Wide letters as it arrives must not wrap or push the band's edges.
-  whiteSpace: "nowrap",
-  selectors: {
-    [`${band}[data-outcome="won"] &`]: { textShadow: "0 2px 14px #f3e2b733" },
-    [portraitPhone]: { fontSize: "48px" },
-    [landscapePhone]: { fontSize: "38px" },
-  },
+  font: `500 min(10vw, 9.2dvh, calc(${t.type.hero} * 3.2))/1.12 ${t.font.display}`,
+  letterSpacing: "-0.025em",
 });
-export const bandRule = style({
-  width: "min(360px, 60%)",
-  height: "1px",
-  background: `linear-gradient(90deg, transparent, ${t.color.goldEdge}, transparent)`,
-  selectors: {
-    [`${band}:not([data-outcome="won"]) &`]: {
-      background: `linear-gradient(90deg, transparent, ${t.color.fieldEdge}, transparent)`,
-    },
-  },
+export const series = style({
+  color: t.ink.ivory,
+  margin: 0,
+  font: `500 clamp(${t.type.lg}, 2.8dvh, ${t.type.hero})/1.4 ${t.font.face}`,
+  fontVariantNumeric: "tabular-nums",
 });
-export const bandActions = style({
-  display: "flex",
-  flexWrap: "wrap",
-  justifyContent: "center",
-  gap: "12px",
-  marginTop: "8px",
+export const reason = style({
+  margin: 0,
+  font: `500 ${t.type.lg}/1.25 ${t.font.face}`,
+  color: t.ink.secondary,
+});
+export const bandActions = style([progress.actions, { marginTop: "2.25dvh" }]);
+
+// The full builder lives inside the result dialog instead of the application shell.
+globalStyle(`${scrim}[data-builder] [data-frame="task-header"]`, {
+  "@media": { "(max-width: 760px)": { flexWrap: "wrap", rowGap: t.space.sm } },
+});
+globalStyle(`${scrim}[data-builder] [data-frame="task-header"] > div:last-child`, {
+  "@media": { "(max-width: 760px)": {
+    width: "100%", justifyContent: "flex-end", flexWrap: "wrap", gap: t.space.sm,
+  } },
 });

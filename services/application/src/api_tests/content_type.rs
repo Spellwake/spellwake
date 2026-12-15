@@ -5,6 +5,7 @@ use super::*;
 pub(super) const JSON_POST_ROUTES: &[&str] = &[
     "/v1/games/{game}/receipts",
     "/v1/games/{game}/view",
+    "/v1/games/{game}/choices",
     "/v1/matches/{match}/ante",
     "/v1/seasons/{season}/ballot",
     "/v1/rooms/{room}/ai",

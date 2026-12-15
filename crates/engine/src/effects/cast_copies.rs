@@ -32,15 +32,37 @@ pub(crate) struct CastCopySource {
     target_division: BTreeMap<TargetId, u16>,
     sacrificed_permanent_mana_value: Option<RulesInteger>,
     revealed_cost_card: Option<RevealedCostCard>,
+    discarded_cost_card: Option<(
+        RulesInteger,
+        Box<crate::characteristics::ObjectCharacteristics>,
+    )>,
     body: Option<ExecutableBody>,
     permanent: Option<Box<Program>>,
+    permanent_split_half: Option<crate::program::SplitHalf>,
+    permanent_prototype: bool,
+    permanent_bestowed: bool,
     target_controllers: BTreeMap<TargetId, SeatId>,
     splice_target_bodies: BTreeMap<TargetId, ExecutableBody>,
     modes: Vec<modes::SelectedMode>,
+    slot_bindings: Vec<(TargetClauseId, crate::toolbox::BindingId)>,
+    slot_clauses: Vec<multi_target::ExpandedSlotClause>,
+    slot_target_lki: BTreeMap<TargetId, multi_target::SlotTargetLki>,
     traits: CopiableSpellTraits,
+    pub(crate) copy_exceptions: Option<Box<crate::program::CopyExceptions>>,
     pub(crate) prior_spells: RulesInteger,
+    /// Distinct mana values among other spells and lands played by the caster earlier this turn.
+    pub(crate) prior_distinct_mana_values: RulesInteger,
+    /// Captured activated/triggered ability payload when copying a stack ability with
+    /// interactive retargeting (CR 707.10c, e.g. Rings of Brighthearth).
+    pub(crate) ability_copy: Option<Box<CapturedAbilityCopy>>,
 }
 impl CastCopySource {
+    pub(crate) fn entry(&self) -> &StackEntry {
+        &self.entry
+    }
+    pub(crate) fn body(&self) -> Option<&ExecutableBody> {
+        self.body.as_ref()
+    }
     pub(crate) fn replicated(&self, index: usize) -> RulesInteger {
         self.entry
             .replicate_choices()
@@ -56,6 +78,7 @@ pub(super) struct CopyRun {
     choices: Vec<Vec<TargetChoice>>,
     creature_targets: Option<BTreeMap<ObjectId, Vec<TargetChoice>>>,
     other_players: Option<OtherCopyPlayers>,
+    controller_override: Option<SeatId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,7 +206,7 @@ impl EffectWindow {
         self.validate_dependent_retarget(&source.entry, Some(&source.payload.body), changes)
     }
 
-    fn ability_copy_target_legal(
+    pub(super) fn ability_copy_target_legal(
         &self,
         entry: &StackEntry,
         payload: &InstructionPayload,
@@ -211,7 +234,7 @@ impl EffectWindow {
             .flat_map(|mode| mode.targets())
             .find(|(id, _)| *id == choice.id)
         {
-            return self.legal_target_kind_in(domain, target, entry.controller(), current);
+            return self.legal_target_kind_in(&domain, target, entry.controller(), current);
         }
         if matches!(payload.body.target, BodyTarget::Object { zone: crate::program::TargetZone::Battlefield, filter } if filter.excludes_ability_source())
             && matches!((target,entry.kind()),(TargetRef::Object(id),StackKind::ActivatedAbility {source}|StackKind::TriggeredAbility {source}) if source.id()==id)
@@ -228,12 +251,19 @@ impl EffectWindow {
     }
 
     pub(super) fn entry_spell_mana_value(&self, id: StackEntryId) -> Option<RulesInteger> {
-        let entry = self
+        let Some(entry) = self
             .window
             .entries()
             .iter()
             .chain(self.window.resolving())
-            .find(|entry| entry.id() == id)?;
+            .find(|entry| entry.id() == id)
+        else {
+            return self.resolution_cursor().and_then(|cursor| {
+                (cursor.results.counter_target_entry == Some(id))
+                    .then(|| cursor.results.counter_target_mana_value.clone())
+                    .flatten()
+            });
+        };
         if let Some(object) = self.window.spell_object(entry) {
             return self.stack_spell_mana_value(object).ok();
         }
@@ -260,17 +290,90 @@ impl EffectWindow {
             .find(|s| s.id() == original)
             .ok_or(EffectError::InconsistentProgram)?
             .clone();
+        if !matches!(
+            entry.kind(),
+            StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+        ) {
+            let evaluated = self.evaluated_characteristics()?;
+            let cap = self.capture_ability(original, &evaluated)?;
+            let body = Some(cap.payload.body.clone());
+            return Ok(CastCopySource {
+                mana_value: 0.into(),
+                sacrificed_permanent_mana_value: None,
+                sacrificed_creature_power: None,
+                sacrificed_creature_toughness: None,
+                exiled_cost_creature: None,
+                exiled_cost_mana_value: None,
+                sacrificed_creature_subtypes: BTreeSet::new(),
+                sacrificed_lki: None,
+                paid_creature_taps: 0,
+                target_division: BTreeMap::new(),
+                revealed_cost_card: None,
+                discarded_cost_card: None,
+                modes: cap.payload.modes.clone(),
+                slot_bindings: cap.payload.slot_bindings.clone(),
+                slot_clauses: cap.payload.slot_clauses.clone(),
+                slot_target_lki: cap.payload.slot_target_lki.clone(),
+                entry,
+                body,
+                permanent: None,
+                permanent_split_half: None,
+                permanent_prototype: false,
+                permanent_bestowed: false,
+                splice_target_bodies: BTreeMap::new(),
+                target_controllers: cap.payload.target_controllers.clone(),
+                traits: CopiableSpellTraits {
+                    cannot_be_countered: false,
+                    cannot_be_countered_if: None,
+                    colors: BTreeSet::new(),
+                    keywords: BTreeSet::new(),
+                    card_types: BTreeSet::new(),
+                    creature_subtypes: BTreeSet::new(),
+                    spell_subtypes: BTreeSet::new(),
+                    artifact_subtypes: BTreeSet::new(),
+                    enchantment_subtypes: BTreeSet::new(),
+                    names: spellwake_contracts::names::ObjectNames::nameless(),
+                    supertypes: BTreeSet::new(),
+                    mana_value: 0.into(),
+                    triggered: Vec::new(),
+                    gift: None,
+                },
+                copy_exceptions: None,
+                prior_spells,
+                prior_distinct_mana_values: 0.into(),
+                ability_copy: Some(Box::new(cap)),
+            });
+        }
         let body = self.stack_body(original).cloned();
+        let mut permanent_split_half = None;
+        let mut permanent_prototype = false;
+        let mut permanent_bestowed = false;
         let permanent = if matches!(self.payloads.get(&original), Some(StackPayload::Permanent)) {
             let object = self
                 .window
                 .spell_object(&entry)
                 .ok_or(EffectError::InconsistentProgram)?;
-            Some(Box::new(
+            let obj = self
+                .window
+                .cards()
+                .get(object)
+                .ok_or(EffectError::InconsistentProgram)?;
+            permanent_split_half = obj.split_half();
+            permanent_prototype = obj.prototype();
+            permanent_bestowed = self.characteristics.bestowed_spells.contains(&object);
+            let def = if permanent_split_half.is_some() {
+                // CR 709.5e: Preserve the full dual-door Room definition on the permanent spell copy
+                // while carrying `split_half` so the cast door unlocks on entry.
+                obj.front_program(&self.programs)
+                    .cloned()
+                    .or_else(|| self.copiable_program(object).cloned())
+                    .ok_or(EffectError::InconsistentProgram)?
+            } else {
                 self.copiable_program(object)
                     .cloned()
-                    .ok_or(EffectError::InconsistentProgram)?,
-            ))
+                    .ok_or(EffectError::InconsistentProgram)?
+            };
+            Some(Box::new(def))
         } else {
             None
         };
@@ -285,12 +388,17 @@ impl EffectWindow {
             .ok_or(EffectError::InconsistentProgram)?;
         let traits = CopiableSpellTraits {
             cannot_be_countered: traits.cannot_be_countered,
+            cannot_be_countered_if: traits.cannot_be_countered_if.cloned().map(Box::new),
             colors: if let Some(program) = permanent.as_ref() {
                 CopiableSpellTraits::from_program(program).colors
+            } else if let Some(colors) = self.stack_copy_colors(original) {
+                colors.clone()
+            } else if let Some(spell_obj) = self.window.spell_object(&entry)
+                && let Some(program) = self.copiable_program(spell_obj)
+            {
+                CopiableSpellTraits::from_program(program).colors
             } else {
-                self.stack_copy_colors(original)
-                    .cloned()
-                    .ok_or(EffectError::InconsistentProgram)?
+                return Err(EffectError::InconsistentProgram);
             },
             keywords: traits.keywords.clone(),
             names: traits.names.clone(),
@@ -302,11 +410,17 @@ impl EffectWindow {
             artifact_subtypes: traits.artifact_subtypes.clone(),
             enchantment_subtypes: traits.enchantment_subtypes.clone(),
             triggered: traits.triggered.to_vec(),
+            gift: traits.gift,
         };
         let payload = match self.payloads.get(&original) {
             Some(StackPayload::Instructions(p)) => Some(p),
             _ => None,
         };
+        let prior_distinct_mana_values = self
+            .cast_history
+            .as_ref()
+            .and_then(|h| h.played_mana_values.get(&entry.controller()))
+            .map_or_else(|| 0.into(), |s| RulesInteger::from(s.len() as i64));
         Ok(CastCopySource {
             mana_value: copy_mv,
             sacrificed_permanent_mana_value: payload
@@ -325,10 +439,19 @@ impl EffectWindow {
                 .map(|payload| payload.target_division.clone())
                 .unwrap_or_default(),
             revealed_cost_card: payload.and_then(|p| p.revealed_cost_card.clone()),
+            discarded_cost_card: payload.and_then(|p| p.discarded_cost_card.clone()),
             modes: self.stack_modes(original).to_vec(),
+            slot_bindings: payload.map(|p| p.slot_bindings.clone()).unwrap_or_default(),
+            slot_clauses: payload.map(|p| p.slot_clauses.clone()).unwrap_or_default(),
+            slot_target_lki: payload
+                .map(|p| p.slot_target_lki.clone())
+                .unwrap_or_default(),
             entry,
             body,
             permanent,
+            permanent_split_half,
+            permanent_prototype,
+            permanent_bestowed,
             splice_target_bodies: payload
                 .map(|p| p.splice_target_bodies.clone())
                 .unwrap_or_default(),
@@ -336,7 +459,10 @@ impl EffectWindow {
                 .map(|p| p.target_controllers.clone())
                 .unwrap_or_default(),
             traits,
+            copy_exceptions: None,
             prior_spells,
+            prior_distinct_mana_values,
+            ability_copy: None,
         })
     }
     /// Collect each printed target occurrence in order. The final target plan is
@@ -348,6 +474,9 @@ impl EffectWindow {
         actor: SeatId,
         choice: CopyTargetChoice,
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
+        if let Some(ref cap) = source.ability_copy {
+            return self.collect_delayed_target(resolving, cap, choice);
+        }
         let targets = source.entry.targets().targets();
         let original = self.next_target_occurrence(resolving, &source.entry)?;
         let replacement = match choice {
@@ -386,7 +515,7 @@ impl EffectWindow {
                             actor,
                             &evaluated,
                         ),
-                    Some((_, kind)) => self.legal_target_kind_in(kind, target, actor, &evaluated),
+                    Some((_, kind)) => self.legal_target_kind_in(&kind, target, actor, &evaluated),
                     None => {
                         if let Some(body) = source.body.as_ref() {
                             self.legal_body_target_in(body, target, actor, &evaluated)
@@ -436,9 +565,14 @@ impl EffectWindow {
             .ok_or(EffectError::UnexpectedCopyChoice)
     }
 
-    pub(super) fn can_change_only_target(&self, entry: &StackEntry) -> Result<bool, EffectError> {
+    pub(super) fn can_change_only_target(
+        &self,
+        entry: &StackEntry,
+        required_filter: Option<crate::program::ObjectFilter>,
+        controller: SeatId,
+    ) -> Result<bool, EffectError> {
         let [bound] = entry.targets().targets() else {
-            return Err(EffectError::InconsistentProgram);
+            return Ok(false);
         };
         let original = bound.choice();
         let current = self.evaluated_characteristics()?;
@@ -463,18 +597,133 @@ impl EffectWindow {
                     .map(|entry| TargetRef::Stack(entry.id())),
             );
         for target in domain {
-            if target != original.target
-                && self.existing_entry_target_legal(
-                    entry,
-                    TargetChoice { target, ..original },
-                    &current,
-                    &source,
-                )?
-            {
+            if target == original.target {
+                continue;
+            }
+            if let Some(filter) = required_filter {
+                let matches_filter = match target {
+                    TargetRef::Object(id) => current.get(id).is_some_and(|obj| {
+                        self.matches_object_filter(
+                            filter,
+                            obj,
+                            controller,
+                            None,
+                            &BTreeSet::new(),
+                            &current,
+                        )
+                    }),
+                    _ => false,
+                };
+                if !matches_filter {
+                    continue;
+                }
+            }
+            if self.existing_entry_target_legal(
+                entry,
+                TargetChoice { target, ..original },
+                &current,
+                &source,
+            )? {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// Deterministically change a target of `original` on the stack to the concrete object
+    /// resolved by `new_target_query` (or fallback player resolved by `fallback_player`),
+    /// respecting CR 115.7a/d (no-op if no legal replacement).
+    pub(super) fn resolve_fixed_retarget(
+        &self,
+        resolving: &StackEntry,
+        original: StackEntryId,
+        single_target_only: bool,
+        new_target_query: Option<&crate::toolbox::ObjectQuery>,
+        fallback_player: Option<&crate::toolbox::PlayerSelector>,
+    ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
+        let Some(target_entry) = self.window.entries().iter().find(|s| s.id() == original) else {
+            return Ok(None);
+        };
+        let bound_targets = target_entry.targets().targets();
+        if bound_targets.is_empty() || (single_target_only && bound_targets.len() != 1) {
+            return Ok(None);
+        }
+        let mut new_ref: Option<TargetRef> = None;
+        if let Some(query) = new_target_query {
+            let candidates = self.eval_object_query_at(
+                resolving.controller(),
+                Some(resolving),
+                query,
+                self.resolution_cursor(),
+            )?;
+            if let Some(&new_obj_id) = candidates.first() {
+                new_ref = Some(TargetRef::Object(new_obj_id));
+            }
+        }
+        if new_ref.is_none()
+            && let Some(player_sel) = fallback_player
+        {
+            let players = self.eval_player_selector_at(
+                resolving.controller(),
+                Some(resolving),
+                player_sel,
+                self.resolution_cursor(),
+            )?;
+            if let Some(&seat) = players.first() {
+                new_ref = Some(TargetRef::Player(seat));
+            }
+        }
+        let Some(new_ref) = new_ref else {
+            return Ok(None);
+        };
+        let evaluated = self.evaluated_characteristics()?;
+        let source = self.spell_or_ability_source(target_entry, &evaluated);
+
+        let mut chosen_slot: Option<(usize, TargetChoice)> = None;
+        for (slot_idx, bound) in bound_targets.iter().enumerate() {
+            let current = bound.choice();
+            if current.target == new_ref {
+                continue;
+            }
+            let proposed = TargetChoice {
+                target: new_ref,
+                ..current
+            };
+            let primary = if current.clause == TargetClauseId(1)
+                && self
+                    .stack_body(target_entry.id())
+                    .and_then(ExecutableBody::dependent_targets)
+                    .is_some()
+            {
+                bound_targets.first().map(|b| b.choice().target)
+            } else {
+                None
+            };
+            if self.existing_entry_target_legal_with_primary(
+                target_entry,
+                proposed,
+                &evaluated,
+                &source,
+                primary,
+            )? {
+                chosen_slot = Some((slot_idx, proposed));
+                break;
+            }
+        }
+        let Some((slot_idx, proposed)) = chosen_slot else {
+            return Ok(None);
+        };
+        let mut changes: Vec<TargetChoice> = bound_targets.iter().map(|b| b.choice()).collect();
+        changes[slot_idx] = proposed;
+        match self.validate_dependent_retarget(
+            target_entry,
+            self.stack_body(target_entry.id()),
+            Some(changes),
+        ) {
+            Ok(Some(valid_changes)) => Ok(Some(valid_changes)),
+            Ok(None) | Err(EffectError::IllegalTarget) => Ok(None),
+            Err(err) => Err(err),
+        }
     }
 
     pub(super) fn collect_existing_target(
@@ -483,7 +732,14 @@ impl EffectWindow {
         original: StackEntryId,
         choice: CopyTargetChoice,
         mandatory: bool,
+        required_filter: Option<crate::program::ObjectFilter>,
+        player_only: bool,
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
+        let resolving_controller = self
+            .window
+            .resolving()
+            .filter(|e| e.id() == resolving)
+            .map(StackEntry::controller);
         let entry = self
             .window
             .entries()
@@ -500,6 +756,28 @@ impl EffectWindow {
                 }
                 let proposed = TargetChoice { target, ..current };
                 let evaluated = self.evaluated_characteristics()?;
+                if let Some(filter) = required_filter {
+                    let controller = resolving_controller.unwrap_or_else(|| entry.controller());
+                    let matches_filter = match target {
+                        TargetRef::Object(id) => evaluated.get(id).is_some_and(|obj| {
+                            self.matches_object_filter(
+                                filter,
+                                obj,
+                                controller,
+                                None,
+                                &BTreeSet::new(),
+                                &evaluated,
+                            )
+                        }),
+                        _ => false,
+                    };
+                    if !matches_filter {
+                        return Err(EffectError::IllegalTarget);
+                    }
+                }
+                if player_only && !matches!(target, TargetRef::Player(_)) {
+                    return Err(EffectError::IllegalTarget);
+                }
                 let source = self.spell_or_ability_source(entry, &evaluated);
                 let primary = if current.clause == TargetClauseId(1)
                     && self
@@ -678,10 +956,37 @@ impl EffectWindow {
             .iter()
             .map(|t| t.choice())
             .collect();
-        let traits = &source.traits;
+        let mut traits = source.traits.clone();
+        if let Some(exceptions) = source.copy_exceptions.as_deref() {
+            if let Some(colors) = &exceptions.override_colors {
+                traits.colors = colors.clone();
+            }
+            if exceptions.nonlegendary {
+                traits
+                    .supertypes
+                    .remove(&crate::program::Supertype::Legendary);
+            }
+        }
         let mut payload = if let Some(definition) = source.permanent.as_ref() {
-            self.window
-                .give_copy_permanent_definition(id, definition.as_ref().clone())?;
+            let mut perm_def = definition.as_ref().clone();
+            if let Some(exceptions) = source.copy_exceptions.as_deref() {
+                let resolving = self.window.resolving().cloned();
+                self.apply_copy_exceptions_with_entry(
+                    &mut perm_def,
+                    exceptions,
+                    None,
+                    resolving.as_ref(),
+                );
+            }
+            let copy_obj_id = self.window.give_copy_permanent_definition(
+                id,
+                perm_def,
+                source.permanent_split_half,
+                source.permanent_prototype,
+            )?;
+            if source.permanent_bestowed {
+                self.characteristics.bestowed_spells.insert(copy_obj_id);
+            }
             StackPayload::Permanent
         } else {
             StackPayload::from_body(
@@ -694,6 +999,9 @@ impl EffectWindow {
         };
         if let StackPayload::Instructions(p) = &mut payload {
             p.modes.clone_from(&source.modes);
+            p.slot_bindings.clone_from(&source.slot_bindings);
+            p.slot_clauses.clone_from(&source.slot_clauses);
+            p.slot_target_lki.clone_from(&source.slot_target_lki);
             p.splice_target_bodies
                 .clone_from(&source.splice_target_bodies);
             p.target_controllers.clone_from(&source.target_controllers);
@@ -714,6 +1022,8 @@ impl EffectWindow {
             p.paid_creature_taps = source.paid_creature_taps;
             p.target_division.clone_from(&source.target_division);
             p.revealed_cost_card.clone_from(&source.revealed_cost_card);
+            p.discarded_cost_card
+                .clone_from(&source.discarded_cost_card);
         }
         self.payloads.insert(id, payload);
         Ok(RulesOccurrence::CopyCreated {
@@ -758,22 +1068,32 @@ impl EffectWindow {
         source: CastCopySource,
         total: usize,
     ) -> Result<(), EffectError> {
+        self.start_copy_run_for_controller(entry, source, total, None)
+    }
+
+    pub(in crate::effects) fn start_copy_run_for_controller(
+        &mut self,
+        entry: StackEntryId,
+        source: CastCopySource,
+        total: usize,
+        controller_override: Option<SeatId>,
+    ) -> Result<(), EffectError> {
         *self.run_slot(entry)? = Some(CopyRun {
             source,
             total,
             choices: Vec::new(),
             creature_targets: None,
             other_players: None,
+            controller_override,
         });
         Ok(())
     }
     pub(super) fn copy_chooser(&self, entry: StackEntryId) -> Option<SeatId> {
-        self.copy_run(entry)?
-            .other_players
-            .as_ref()?
-            .remaining
-            .front()
-            .copied()
+        let run = self.copy_run(entry)?;
+        if let Some(players) = run.other_players.as_ref() {
+            return players.remaining.front().copied();
+        }
+        run.controller_override
     }
 
     pub(super) fn accept_copy_offer(
@@ -896,11 +1216,12 @@ impl EffectWindow {
                 .as_deref()
                 .ok_or(EffectError::InconsistentProgram)?;
             let count = match kind {
-                CastCopyKeyword::CopyThisPermanentSpell | CastCopyKeyword::CopyObservedSpell => {
-                    1.into()
-                }
+                CastCopyKeyword::CopyThisPermanentSpell
+                | CastCopyKeyword::CopyObservedSpell
+                | CastCopyKeyword::Casualty => 1.into(),
                 CastCopyKeyword::OfferCopyToOtherPlayers => 0.into(),
                 CastCopyKeyword::Storm => captured.prior_spells.clone(),
+                CastCopyKeyword::Coststorm => captured.prior_distinct_mana_values.clone(),
                 CastCopyKeyword::Gravestorm => self
                     .cast_history
                     .as_ref()
@@ -914,11 +1235,31 @@ impl EffectWindow {
             } else {
                 count.to_usize().ok_or(EffectError::InconsistentProgram)?
             };
-            let source = if self.window.entries().iter().any(|s| s.id() == cast.entry()) {
+            let mut source = if self.window.entries().iter().any(|s| s.id() == cast.entry()) {
                 self.capture_copy_source(cast.entry(), captured.prior_spells.clone())?
             } else {
                 captured.clone()
             };
+            if kind == CastCopyKeyword::Casualty
+                && let StackKind::CardSpell(spell_obj) = source.entry.kind()
+                && let Some(spec) = self.copiable_program(*spell_obj).and_then(|p| p.casualty)
+                && (spec.copy_nonlegendary || spec.copy_starting_loyalty_from_x)
+            {
+                let mut exceptions = crate::program::CopyExceptions {
+                    nonlegendary: spec.copy_nonlegendary,
+                    ..Default::default()
+                };
+                if spec.copy_starting_loyalty_from_x {
+                    let casualty_x =
+                        self.state_tracks
+                            .int_or_zero(&crate::toolbox::StateTrackKey::Object(
+                                *spell_obj,
+                                "casualty_x".to_owned(),
+                            ));
+                    exceptions.override_starting_loyalty = Some(casualty_x);
+                }
+                source.copy_exceptions = Some(Box::new(exceptions));
+            }
             let other_players = if kind == CastCopyKeyword::OfferCopyToOtherPlayers {
                 Some(OtherCopyPlayers {
                     remaining: self
@@ -938,6 +1279,7 @@ impl EffectWindow {
                 choices: Vec::new(),
                 creature_targets: None,
                 other_players,
+                controller_override: None,
             });
         }
         if let Some(players) = self
@@ -1002,9 +1344,11 @@ impl EffectWindow {
             .run_slot(entry.id())?
             .take()
             .ok_or(EffectError::InconsistentProgram)?;
+        let copy_seat = run
+            .controller_override
+            .unwrap_or_else(|| entry.controller());
         let mut decisions = run.choices.into_iter();
-        let requests =
-            (0..run.total).map(|_| (entry.controller(), decisions.next().unwrap_or_default()));
+        let requests = (0..run.total).map(|_| (copy_seat, decisions.next().unwrap_or_default()));
         self.finish_copies(entry, index, &run.source, requests, append)?;
         Ok(false)
     }
@@ -1027,7 +1371,16 @@ impl EffectWindow {
             .map_err(|_| EffectError::InconsistentProgram)?;
         let before = self.rules_snapshot(None)?;
         for (controller, changes) in requests {
-            events.push(self.create_copy(source, controller, changes)?);
+            if let Some(ref cap) = source.ability_copy {
+                events.push(self.create_ability_copy(
+                    &cap.entry,
+                    StackPayload::Instructions(cap.payload.clone()),
+                    controller,
+                    changes,
+                )?);
+            } else {
+                events.push(self.create_copy(source, controller, changes)?);
+            }
         }
         self.emit_from(
             EventCause::Instruction {

@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ActionButton, PanelTabs, TextField } from "@spellwake/ui";
+import { ActionButton, TextField } from "@spellwake/ui";
 import { ChevronDown, X } from "lucide-react";
 import { findScreen } from "../catalogue";
 import type { ScreenProps } from "../../review-types";
@@ -219,13 +219,18 @@ export function Tabs({
   change: (v: string) => void;
 }) {
   return (
-    <div className="cs-tabs">
-      <PanelTabs
-        label="Panels"
-        value={value}
-        onValueChange={change}
-        tabs={labels.map((label) => ({ value: label, label, content: null }))}
-      />
+    <div className="cs-tabs" role="tablist" aria-label="Panels">
+      {labels.map((label) => (
+        <button
+          key={label}
+          type="button"
+          role="tab"
+          aria-selected={value === label}
+          onClick={() => change(label)}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

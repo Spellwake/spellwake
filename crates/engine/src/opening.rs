@@ -7,6 +7,9 @@ pub const HAND_SIZE: usize = 7;
 pub enum MulliganChoice {
     Keep,
     Mulligan,
+    /// Exile all cards from hand and draw that many cards using an opening-hand card with
+    /// `Program::mulligan_exile_hand_draw` (Serum Powder).
+    ExileHandAndDraw,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpeningDecision {
@@ -24,19 +27,30 @@ pub enum OpeningDecision {
         player: SeatId,
         eligible: Vec<ObjectId>,
     },
+    PregameExile {
+        player: SeatId,
+        count: usize,
+        hand: Vec<ObjectId>,
+    },
 }
 impl OpeningDecision {
     pub fn chooser(&self) -> SeatId {
         match self {
             Self::Declare { player, .. }
             | Self::Bottom { player, .. }
-            | Self::PregameBattlefield { player, .. } => *player,
+            | Self::PregameBattlefield { player, .. }
+            | Self::PregameExile { player, .. } => *player,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OpeningStage {
     Declare {
+        cursor: usize,
+        requested: Vec<SeatId>,
+    },
+    ExileHandDraw {
+        player: SeatId,
         cursor: usize,
         requested: Vec<SeatId>,
     },
@@ -48,6 +62,12 @@ pub(crate) enum OpeningStage {
     PregameBattlefield {
         cursor: usize,
         pending: Option<(SeatId, Vec<ObjectId>)>,
+    },
+    PregameExile {
+        cursor: usize,
+        player: SeatId,
+        count: usize,
+        pending: Option<Vec<ObjectId>>,
     },
     Complete,
 }
@@ -95,6 +115,30 @@ impl OpeningState {
                 }
                 requested.retain(|seat| *seat != player);
             }
+            OpeningStage::ExileHandDraw {
+                player: actor,
+                cursor,
+                requested,
+            } => {
+                if *actor == player {
+                    let mut next_requested = requested.clone();
+                    next_requested.retain(|seat| *seat != player);
+                    let next_cursor = if order_index < *cursor {
+                        *cursor - 1
+                    } else {
+                        *cursor
+                    };
+                    self.stage = OpeningStage::Declare {
+                        cursor: next_cursor,
+                        requested: next_requested,
+                    };
+                } else {
+                    if order_index < *cursor {
+                        *cursor -= 1;
+                    }
+                    requested.retain(|seat| *seat != player);
+                }
+            }
             OpeningStage::Bottom {
                 cohort,
                 cursor,
@@ -114,6 +158,21 @@ impl OpeningState {
                 }
                 if pending.as_ref().is_some_and(|(seat, _)| *seat == player) {
                     *pending = None;
+                }
+            }
+            OpeningStage::PregameExile {
+                cursor,
+                player: seat,
+                ..
+            } => {
+                if *seat == player {
+                    let next_cursor = *cursor;
+                    self.stage = OpeningStage::PregameBattlefield {
+                        cursor: next_cursor,
+                        pending: None,
+                    };
+                } else if order_index < *cursor {
+                    *cursor -= 1;
                 }
             }
             OpeningStage::Complete => return Err(OpeningError::WrongStage),

@@ -1,9 +1,16 @@
+import { identifierSchema } from "@spellwake/application-contracts";
 import type { ApplicationServices } from "./services";
 
 export type SignInProvider = "google" | "apple" | "discord";
 export const NATIVE_AUTH_CALLBACK = "com.spellwake.client://auth/callback";
-const destinations = ["/collection", "/cosmetics"];
+const destinations = ["/collection", "/cosmetics", "/claim/kofi"];
+const matchPrefix = "/match?match=";
 export function authDestination(value: string | null): string {
+  if (
+    value?.startsWith(matchPrefix) &&
+    identifierSchema.safeParse(value.slice(matchPrefix.length)).success
+  )
+    return value;
   return value && destinations.includes(value) ? value : "/collection";
 }
 export function browserAuthCallback(origin: string, base: string): string {

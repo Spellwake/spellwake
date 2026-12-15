@@ -18,7 +18,10 @@ fn setup_hidden() -> GameState {
         .face_up_abilities
         .push(FaceUpAbility::Morph(ManaCost::generic(0.into())));
     let mut second = printed.clone();
-    second.exile_action = Some(ExileAction::Foretell(ManaCost::generic(1.into())));
+    second.exile_action = Some(ExileAction::Foretell {
+        price: ManaCost::generic(1.into()),
+        x_symbols: 0,
+    });
     let mut setup = seed(vec![
         card(1, A, ObjectDestination::Hand, printed),
         card(2, A, ObjectDestination::Hand, second),
@@ -92,7 +95,20 @@ fn morph_and_foretell_disclose_only_authorized_faces_through_resolution_and_conc
         appearance: PlayerFaceDownKind::Morph,
         payment: spend(3),
     });
+    let spectator = scope(&game, viewer_a())
+        .project_spectator(
+            Amount::from(0u64),
+            &Display::default(),
+            crate::native_game::projection::SpectatorHands::Revealed,
+        )
+        .unwrap();
+    assert_eq!(spectator.visible_objects.len(), 2);
+    assert!(spectator.visible_objects.iter().all(|obj| matches!(
+        obj.identity,
+        PlayerObjectIdentity::Concealed {}
+    ) && obj.face_up_options.is_empty()));
     let (other, display) = view(&game, viewer_b());
+    assert_eq!(spectator.stack[0].label, "Face-down creature spell");
     assert_eq!(other.stack[0].label, "Face-down creature spell");
     assert!(display.calls.borrow().is_empty());
     assert_eq!(other.visible_objects.len(), 2);
@@ -131,6 +147,7 @@ fn morph_and_foretell_disclose_only_authorized_faces_through_resolution_and_conc
         source: v.issue(NativeReference::Object(object(&game, 1))).unwrap(),
         ability: 0,
         payment: spend(0),
+        selected_objects: Vec::new(),
     });
     let (other, display) = view(&game, viewer_b());
     assert!(display.seen.borrow().contains(&Some(CardId(1))));

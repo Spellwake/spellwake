@@ -29,6 +29,7 @@ export {
   compileMtgjsonSetToSealedProducts,
   generateCatalogSqlSeed,
   inferLegalityScope,
+  isFreeLobbyModeOversizedCard,
   loadLiveMtgjsonSetCatalog,
   resolveMtgjsonCardFinish,
   slugifySkuSegment,
@@ -89,6 +90,7 @@ export {
   SEALED_MODEL_CATALOG,
   DEFAULT_PRODUCT_SKIN,
   productLineToModelKind,
+  resolveSealedModelKind,
   defaultFinishForProductLine,
   defaultPackThicknessForProductLine,
   type SealedProductLine,
@@ -99,14 +101,20 @@ export {
   type SealedModelMetadata,
 } from "./product-spec";
 export {
+  replaceWithCosmeticD20,
+  type AttachedCosmeticD20,
+} from "./d20-attachment";
+export {
   buildSealedProductModel,
   type DisposableSealedProductModel,
 } from "./product-geometry";
 export {
   configureProductStudioLights,
   renderSealedProductStill,
+  type RenderSealedProductStillOptions,
 } from "./product-studio";
 export {
   SealedProduct3D,
   type SealedProduct3DProps,
 } from "./SealedProduct3D";
+export { openingMotion } from "./product-opening";

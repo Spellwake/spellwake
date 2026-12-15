@@ -524,16 +524,53 @@ impl AiDecisionProvider for StaticScriptedProvider {
     }
 }
 
+/// Supported runtime AI decision provider kinds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiProviderKind {
+    ChatGpt,
+    OpenAi,
+    Codex,
+    CloudflareWorker,
+}
+
+impl AiProviderKind {
+    /// Canonical lowercase configuration label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ChatGpt => "chatgpt",
+            Self::OpenAi => "openai",
+            Self::Codex => "codex",
+            Self::CloudflareWorker => "cloudflare-worker",
+        }
+    }
+
+    /// Parse a `SPELLWAKE_AI_PROVIDER` value.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "chatgpt" | "codex-app-server" => Some(Self::ChatGpt),
+            "openai" => Some(Self::OpenAi),
+            "codex" => Some(Self::Codex),
+            "cloudflare-worker" | "worker" => Some(Self::CloudflareWorker),
+            _ => None,
+        }
+    }
+}
+
 /// Construct the configured runtime provider from environment variables.
 ///
 /// Supported `SPELLWAKE_AI_PROVIDER` values:
-/// - `"chatgpt"` / `"codex-app-server"` (default): persistent ChatGPT-login
-///   `codex app-server --listen stdio://` with per-seat thread prompt caching
+/// - `"chatgpt"` / `"codex-app-server"` (default when `SPELLWAKE_AI_ENABLED=true`):
+///   persistent ChatGPT-login `codex app-server --listen stdio://` with per-seat
+///   thread prompt caching
+/// - `"cloudflare-worker"` / `"worker"` (also auto-selected when `SPELLWAKE_AI_WORKER_URL`
+///   is set and `SPELLWAKE_AI_PROVIDER` is unset): Cloudflare Dynamic Workers HTTP
+///   provider speaking `ai-worker-v2`
 /// - `"codex"`: one-shot `codex exec` CLI adapter
 /// - `"openai"`: direct OpenAI Responses API using `OPENAI_API_KEY`
 ///
 /// Returns `Ok(None)` when `SPELLWAKE_AI_ENABLED` is explicitly false or when
-/// neither `SPELLWAKE_AI_ENABLED` nor `SPELLWAKE_AI_PROVIDER` activates the runtime.
+/// neither `SPELLWAKE_AI_ENABLED`, `SPELLWAKE_AI_PROVIDER`, nor
+/// `SPELLWAKE_AI_WORKER_URL` activates the runtime.
 /// # Errors
 /// Returns `AiProviderError::Configuration` when enabled with invalid settings.
 pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvider>>, AiProviderError>
@@ -544,24 +581,39 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
     if matches!(enabled_var.as_deref(), Some("0" | "false" | "no" | "off")) {
         return Ok(None);
     }
-    let explicit = std::env::var("SPELLWAKE_AI_PROVIDER").ok();
+    let explicit = std::env::var("SPELLWAKE_AI_PROVIDER")
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| !v.is_empty());
+    let worker_url_set = std::env::var("SPELLWAKE_AI_WORKER_URL")
+        .ok()
+        .is_some_and(|v| !v.trim().is_empty());
     let enabled = matches!(enabled_var.as_deref(), Some("1" | "true" | "yes" | "on"));
-    if explicit.is_none() && !enabled {
+    if explicit.is_none() && !enabled && !worker_url_set {
         return Ok(None);
     }
     let catalog = AiTierCatalog::from_env();
-    let mode = explicit
-        .unwrap_or_else(|| "chatgpt".to_owned())
-        .trim()
-        .to_ascii_lowercase();
-    match mode.as_str() {
-        "chatgpt" | "codex-app-server" => {
+    let kind = match explicit {
+        Some(raw) => AiProviderKind::parse(&raw).ok_or(AiProviderError::Configuration(
+            "SPELLWAKE_AI_PROVIDER must be 'chatgpt', 'codex', 'openai', or 'cloudflare-worker'",
+        ))?,
+        None if worker_url_set => AiProviderKind::CloudflareWorker,
+        None => AiProviderKind::ChatGpt,
+    };
+    match kind {
+        AiProviderKind::ChatGpt => {
             let cfg = super::codex_app_server::CodexAppServerConfig::from_env(catalog)?;
             Ok(Some(std::sync::Arc::new(
                 super::codex_app_server::CodexAppServerProvider::new(cfg)?,
             )))
         }
-        "openai" => {
+        AiProviderKind::CloudflareWorker => {
+            let cfg = super::worker_provider::WorkerProviderConfig::from_env()?;
+            Ok(Some(std::sync::Arc::new(
+                super::worker_provider::WorkerDecisionProvider::new(cfg)?,
+            )))
+        }
+        AiProviderKind::OpenAi => {
             let api_key = std::env::var("SPELLWAKE_AI_OPENAI_API_KEY")
                 .or_else(|_| std::env::var("OPENAI_API_KEY"))
                 .map_err(|_| {
@@ -574,7 +626,7 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
                 api_key, base_url, catalog,
             )?)))
         }
-        "codex" => {
+        AiProviderKind::Codex => {
             let cli_path = std::env::var("SPELLWAKE_AI_CODEX_CLI").map_err(|_| {
                 AiProviderError::Configuration("SPELLWAKE_AI_CODEX_CLI required for codex provider")
             })?;
@@ -583,9 +635,6 @@ pub fn provider_from_env() -> Result<Option<std::sync::Arc<dyn AiDecisionProvide
                 catalog,
             )?)))
         }
-        _ => Err(AiProviderError::Configuration(
-            "SPELLWAKE_AI_PROVIDER must be 'chatgpt', 'codex', or 'openai'",
-        )),
     }
 }
 
@@ -641,5 +690,35 @@ mod tests {
         assert_eq!(defaults.normal.effort, ReasoningEffort::Medium);
         assert_eq!(defaults.advanced.model, "gpt-6.2-astra");
         assert_eq!(defaults.advanced.effort, ReasoningEffort::XHigh);
+    }
+
+    #[test]
+    fn parses_all_provider_kinds_including_cloudflare_worker() {
+        assert_eq!(
+            AiProviderKind::parse("chatgpt"),
+            Some(AiProviderKind::ChatGpt)
+        );
+        assert_eq!(
+            AiProviderKind::parse("codex-app-server"),
+            Some(AiProviderKind::ChatGpt)
+        );
+        assert_eq!(
+            AiProviderKind::parse("openai"),
+            Some(AiProviderKind::OpenAi)
+        );
+        assert_eq!(AiProviderKind::parse("codex"), Some(AiProviderKind::Codex));
+        assert_eq!(
+            AiProviderKind::parse("cloudflare-worker"),
+            Some(AiProviderKind::CloudflareWorker)
+        );
+        assert_eq!(
+            AiProviderKind::parse("worker"),
+            Some(AiProviderKind::CloudflareWorker)
+        );
+        assert_eq!(
+            AiProviderKind::CloudflareWorker.as_str(),
+            "cloudflare-worker"
+        );
+        assert!(AiProviderKind::parse("unknown").is_none());
     }
 }

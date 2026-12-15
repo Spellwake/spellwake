@@ -1,0 +1,1005 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/kic-k2b-damage-protection-octavia-and-platinum-sba",
+  "title": "Spider-Punk redirection vs prevention, Darksteel Mutation + Protection combat SBA, Octavia shrinking opposing attackers, Platinum Angel simultaneous draw, and Reverse the Sands + Erebos",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:10Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "101.2",
+        "summary": "When a rule or effect allows or directs something to happen and another effect states that it can't happen, the 'can't' effect takes precedence."
+      },
+      {
+        "rule": "104.3h",
+        "summary": "An effect may state that a player can't lose the game or that opponents can't win the game, overriding win/loss events."
+      },
+      {
+        "rule": "104.4a",
+        "summary": "If all the players remaining in a game lose simultaneously, the game is a draw."
+      },
+      {
+        "rule": "119.5",
+        "summary": "If an effect sets a player's life total to a higher number, that player gains the difference in life."
+      },
+      {
+        "rule": "119.7",
+        "summary": "If an effect says a player can't gain life, that player can't receive a higher life total from an effect that redistributes life totals."
+      },
+      {
+        "rule": "303.4f",
+        "summary": "If an Aura enters the battlefield without being cast, its controller chooses what it enchants without targeting, bypassing hexproof."
+      },
+      {
+        "rule": "509.1b",
+        "summary": "Blocking restrictions (including protection) are checked only when blockers are declared; gaining protection afterward does not remove a blocker from combat."
+      },
+      {
+        "rule": "608.2d",
+        "summary": "When resolving an effect that offers choices, a player cannot choose an option that is illegal or impossible."
+      },
+      {
+        "rule": "613.4b",
+        "summary": "Layer 7b applies effects that set power and/or toughness to specific values, including Octavia's Magecraft setting an opposing attacker to 8/8."
+      },
+      {
+        "rule": "614.9",
+        "summary": "Damage redirection effects ('all damage that would be dealt to you is dealt to enchanted creature instead') are replacement effects, not prevention effects."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Effects that use the word 'prevent' are prevention effects."
+      },
+      {
+        "rule": "615.12",
+        "summary": "Effects stating damage can't be prevented disable prevention effects such as Anti-Venom's without stopping CR 614.9 damage redirection."
+      },
+      {
+        "rule": "702.15a",
+        "summary": "Damage dealt by a source with lifelink causes its controller to gain that much life simultaneously, even when redirected to another recipient."
+      },
+      {
+        "rule": "702.16c",
+        "summary": "A permanent with protection from a quality cannot be enchanted by Auras with that quality; attached Auras of that quality fall off via SBA."
+      },
+      {
+        "rule": "702.16e",
+        "summary": "Any damage that would be dealt by sources with the specified quality to a permanent with protection from that quality is prevented."
+      },
+      {
+        "rule": "704.3",
+        "summary": "All applicable state-based actions are performed simultaneously as a single event."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "If a player has 0 or less life when state-based actions are checked, that player loses the game."
+      },
+      {
+        "rule": "704.5g",
+        "summary": "A creature with lethal damage marked on it is destroyed as a state-based action."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "An Aura attached to an illegal object is put into its owner's graveyard as a state-based action."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Zu4FBpdI3KI-01, tJqtxMRQjcI-01, G5vCdfVfGco-01, 9ayydcekJdY-01, tmfYYkIznG0-01) verified independently against 2026-09-25 CR (including CR 119.7 / 608.2d override on Reverse the Sands + Erebos).",
+    "scope_notes": "Declarative rules benchmark covering CR 614.9 redirection vs CR 615.12 unpreventable damage and lifelink (Spider-Punk + With Great Power + Anti-Venom + Morlun), non-targeted Aura entry followed by protection detaching the Aura while preserving a block, Octavia shrinking an opposing attacker in Layer 7b, Platinum Angel blocking wins and simultaneous 0-life draw SBAs, and Reverse the Sands + Erebos illegal higher life-total assignment."
+  },
+  "required_capabilities": [
+    "damage.redirection-bypasses-unpreventable-while-prevention-fails-614-9",
+    "layers.octavia-layer7b-shrinks-opposing-attacker-613-4b",
+    "life.redistribution-cannot-raise-prohibited-player-119-7",
+    "protection.detaches-aura-preserves-block-and-prevents-damage-702-16c",
+    "sba.platinum-angel-blocks-win-and-simultaneous-zero-life-draws-104-4a"
+  ],
+  "cards": {
+    "spider_punk": {
+      "name": "Spider-Punk",
+      "oracle_id": "03bf7a90-78c1-4e83-8553-e22d85e49876",
+      "mana_cost": "{1}{R}",
+      "type_line": "Legendary Creature — Spider Human Hero",
+      "oracle_text": "Riot (This creature enters with your choice of a +1/+1 counter or haste.)\nOther Spiders you control have riot.\nSpells and abilities can't be countered.\nDamage can't be prevented.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "anti_venom": {
+      "name": "Anti-Venom, Horrifying Healer",
+      "oracle_id": "3c7bafe9-80cd-48d0-bcae-e7910c9fb83b",
+      "mana_cost": "{W}{W}{W}{W}{W}",
+      "type_line": "Legendary Creature — Symbiote Hero",
+      "oracle_text": "When Anti-Venom enters, if he was cast, return target creature card from your graveyard to the battlefield.\nIf damage would be dealt to Anti-Venom, prevent that damage and put that many +1/+1 counters on him.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "with_great_power": {
+      "name": "With Great Power . . .",
+      "oracle_id": "dfedb968-f27c-4117-aff6-da707dd43e82",
+      "mana_cost": "{3}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature you control\nEnchanted creature gets +2/+2 for each Aura and Equipment attached to it.\nAll damage that would be dealt to you is dealt to enchanted creature instead."
+    },
+    "morlun": {
+      "name": "Morlun, Devourer of Spiders",
+      "oracle_id": "273ad15c-366a-4691-978b-d6028b57005a",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Legendary Creature — Vampire Villain",
+      "oracle_text": "Lifelink\nMorlun enters with X +1/+1 counters on him.\nWhen Morlun enters, he deals X damage to target opponent.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "sun_titan": {
+      "name": "Sun Titan",
+      "oracle_id": "b2e950fb-cb7e-40a0-a311-5bbdd0477b29",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "darksteel_mutation": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "bogle": {
+      "name": "Slippery Bogle",
+      "oracle_id": "f64878c1-1fba-44f7-a24f-d24bef2e03ae",
+      "mana_cost": "{G/U}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "Hexproof (This creature can't be the target of spells or abilities your opponents control.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "gods_willing": {
+      "name": "Gods Willing",
+      "oracle_id": "48e603a2-b965-4fbc-ad57-4388bce5ac8b",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature you control gains protection from the color of your choice until end of turn. (It can't be blocked, targeted, dealt damage, enchanted, or equipped by anything of that color.)\nScry 1."
+    },
+    "octavia": {
+      "name": "Octavia, Living Thesis",
+      "oracle_id": "65681a2a-8395-4390-845f-9be974994dcb",
+      "mana_cost": "{8}{U}{U}",
+      "type_line": "Legendary Creature — Elemental Octopus",
+      "oracle_text": "This spell costs {8} less to cast if you have eight or more instant and/or sorcery cards in your graveyard.\nWard {8}\nMagecraft — Whenever you cast or copy an instant or sorcery spell, target creature has base power and toughness 8/8 until end of turn.",
+      "power": "8",
+      "toughness": "8"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "ghalta": {
+      "name": "Ghalta, Primal Hunger",
+      "oracle_id": "b0b6be0c-41cf-4757-9f0e-87227b6ba6b3",
+      "mana_cost": "{10}{G}{G}",
+      "type_line": "Legendary Creature — Elder Dinosaur",
+      "oracle_text": "This spell costs {X} less to cast, where X is the total power of creatures you control.\nTrample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "12",
+      "toughness": "12"
+    },
+    "platinum_angel": {
+      "name": "Platinum Angel",
+      "oracle_id": "b148578c-c0bf-4785-b97c-4b6f83028008",
+      "mana_cost": "{7}",
+      "type_line": "Artifact Creature — Angel",
+      "oracle_text": "Flying\nYou can't lose the game and your opponents can't win the game.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "thassas_oracle": {
+      "name": "Thassa's Oracle",
+      "oracle_id": "1de1b591-a73f-4974-b507-8c63e07a0868",
+      "mana_cost": "{U}{U}",
+      "type_line": "Creature — Merfolk Wizard",
+      "oracle_text": "When this creature enters, look at the top X cards of your library, where X is your devotion to blue. Put up to one of them on top of your library and the rest on the bottom of your library in a random order. If X is greater than or equal to the number of cards in your library, you win the game. (Each {U} in the mana costs of permanents you control counts toward your devotion to blue.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "wrath": {
+      "name": "Wrath of God",
+      "oracle_id": "34515b16-c9a4-4f98-8c77-416a7a523407",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures. They can't be regenerated."
+    },
+    "reverse_sands": {
+      "name": "Reverse the Sands",
+      "oracle_id": "b353f0ab-266c-4448-b93b-fafb68b03765",
+      "mana_cost": "{6}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Redistribute any number of players' life totals. (Each of those players gets one life total back.)"
+    },
+    "erebos": {
+      "name": "Erebos, God of the Dead",
+      "oracle_id": "1cfc7b12-a595-492d-81ee-bd100ba7de6a",
+      "mana_cost": "{3}{B}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to black is less than five, Erebos isn't a creature. (Each {B} in the mana costs of permanents you control counts toward your devotion to black.)\nYour opponents can't gain life.\n{1}{B}, Pay 2 life: Draw a card.",
+      "power": "5",
+      "toughness": "7"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "spider-punk-allows-with-great-power-redirection-blocks-anti-venom-prevention",
+      "name": "Spider-Punk lets With Great Power redirect Morlun's 10 damage to Anti-Venom, disables Anti-Venom's prevention killing it, and Morlun's lifelink still gains 10",
+      "summary": "With Great Power . . . is a CR 614.9 damage redirection replacement effect rather than a prevention effect, so Spider-Punk's 'Damage can't be prevented' (CR 615.12) does not stop it from redirecting Morlun's 10 ETB damage from Player B to Anti-Venom. Spider-Punk does disable Anti-Venom's CR 615.1 prevention ability, so Anti-Venom gets no +1/+1 counters and dies at 7/7 to 10 lethal damage while Morlun's lifelink (CR 702.15a) gains Player A 10 life.",
+      "rules": [
+        "614.9",
+        "615.1",
+        "615.12",
+        "702.15a",
+        "704.5g",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "spider_punk",
+            "card": "spider_punk",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "morlun",
+            "card": "morlun",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "anti_venom",
+            "card": "anti_venom",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "with_great_power",
+            "card": "with_great_power",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "anti_venom"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "morlun",
+            "x_value": 10,
+            "description": "Player A casts Morlun, Devourer of Spiders with X=10."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "description": "Morlun enters with ten +1/+1 counters and its ETB targets Player B for 10 damage; With Great Power redirects all 10 to Anti-Venom (CR 614.9), Spider-Punk disables Anti-Venom's prevention (CR 615.12), Anti-Venom dies as a 7/7 with 10 damage, and Morlun's lifelink gains Player A 10 life."
+          },
+          "checkpoint": {
+            "id": "redirection-kills-anti-venom-and-gains-lifelink",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 30
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "anti_venom",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "with_great_power",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "morlun",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "morlun",
+                "power": 12,
+                "toughness": 11
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "redirection-not-stopped-by-unpreventable",
+          "rules": [
+            "614.9",
+            "615.1",
+            "615.12",
+            "702.15a"
+          ],
+          "description": "Damage redirection replacement effects still apply when damage can't be prevented, while prevention effects do nothing and lifelink still gains life for the dealt damage."
+        }
+      ]
+    },
+    {
+      "id": "sun-titan-darksteel-mutation-block-then-protection-detaches-aura-keeps-block",
+      "name": "Sun Titan attaches Darksteel Mutation onto Hexproof Slippery Bogle; after blocking, Gods Willing naming white detaches the Aura, preserves the block, and prevents damage",
+      "summary": "Sun Titan's attack trigger returns Darksteel Mutation directly onto Hexproof Slippery Bogle without targeting (CR 303.4f). After Bogle blocks Sun Titan, Gods Willing grants protection from white: CR 702.16c and 704.5m detach Darksteel Mutation restoring Bogle to 1/1, CR 509.1b keeps Sun Titan blocked, and CR 702.16e prevents Sun Titan's 6 white combat damage to Bogle.",
+      "rules": [
+        "303.4f",
+        "509.1b",
+        "702.16c",
+        "702.16e",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "sun_titan",
+            "card": "sun_titan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mutation",
+            "card": "darksteel_mutation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bogle",
+            "card": "bogle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gods_willing",
+            "card": "gods_willing",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "sun_titan",
+            "target": "B",
+            "description": "Player A attacks Player B with Sun Titan, targeting Darksteel Mutation in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "bogle",
+            "description": "Sun Titan's attack trigger returns Darksteel Mutation to the battlefield attached to Slippery Bogle without targeting (CR 303.4f)."
+          },
+          "checkpoint": {
+            "id": "mutation-attached-to-hexproof-bogle",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mutation",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "mutation",
+                "attached_to": "bogle"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bogle",
+                "power": 0,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "sun_titan",
+            "targets": [
+              "bogle"
+            ],
+            "description": "Player B blocks Sun Titan with Slippery Bogle."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "gods_willing",
+            "target": "bogle",
+            "description": "Player B casts Gods Willing targeting Slippery Bogle."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "chosen_color": "white",
+            "description": "Gods Willing grants Slippery Bogle protection from white; CR 702.16c and 704.5m put Darksteel Mutation into the graveyard while Sun Titan remains blocked."
+          },
+          "checkpoint": {
+            "id": "protection-detaches-mutation-and-keeps-block",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mutation",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bogle",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "combat-blocked-status",
+                "object": "sun_titan",
+                "blocked": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat damage resolves: protection from white prevents Sun Titan's 6 damage to Slippery Bogle, Bogle deals 1 to Sun Titan, and Player B takes 0."
+          },
+          "checkpoint": {
+            "id": "bogle-survives-and-player-b-takes-zero",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bogle",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sun_titan",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bogle",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "sun_titan",
+                "damage": 1
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "protection-after-block-detaches-aura-without-unblocking",
+          "rules": [
+            "303.4f",
+            "509.1b",
+            "702.16c",
+            "702.16e",
+            "704.5m"
+          ],
+          "description": "Gaining protection from white after blocking detaches white Auras via SBA, preserves the existing block, and prevents white combat damage."
+        }
+      ]
+    },
+    {
+      "id": "octavia-magecraft-shrinks-opposing-attacker-base-pt-to-8-8",
+      "name": "Octavia, Living Thesis's Magecraft targets an opposing 12/12 Ghalta attacker during combat to set its base P/T to 8/8",
+      "summary": "Octavia, Living Thesis's Magecraft ability targets any creature rather than only creatures you control. Casting Opt during Player B's declare blockers step triggers Octavia targeting Player B's unblocked 12/12 Ghalta, setting its base P/T to 8/8 in Layer 7b (CR 613.4b) so Player A takes 8 damage and survives at 2 life.",
+      "rules": [
+        "613.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 10,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "octavia",
+            "card": "octavia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ghalta",
+            "card": "ghalta",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "ghalta",
+            "target": "A",
+            "description": "Player B attacks Player A with 12/12 Ghalta, Primal Hunger."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers; no blockers are declared."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt during combat, triggering Octavia's Magecraft targeting Player B's attacking Ghalta."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "ghalta",
+            "description": "Octavia's Magecraft sets Ghalta's base P/T to 8/8 until end of turn, and Opt scries and draws a card."
+          },
+          "checkpoint": {
+            "id": "ghalta-shrunk-to-8-8",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "ghalta",
+                "power": 8,
+                "toughness": 8
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "POSTCOMBAT_MAIN",
+            "description": "Combat damage resolves; Ghalta deals 8 damage instead of 12, leaving Player A alive at 2 life."
+          },
+          "checkpoint": {
+            "id": "player-a-survives-at-two-life",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 2
+              },
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "octavia-magecraft-can-target-opposing-attacker",
+          "rules": [
+            "613.4b"
+          ],
+          "description": "Octavia, Living Thesis's Magecraft can target an opponent's attacking creature to overwrite its base P/T to 8/8 in Layer 7b before combat damage."
+        }
+      ]
+    },
+    {
+      "id": "platinum-angel-blocks-win-and-simultaneous-zero-life-wipe-draws-game",
+      "name": "Platinum Angel blocks Thassa's Oracle win and 0-life loss, and destroying both players' Platinum Angels at 0 life draws the game",
+      "summary": "With both Player A and Player B at 0 life and each controlling a Platinum Angel, neither loses to CR 704.5a and Player B's Thassa's Oracle with an empty library cannot win (CR 101.2, 104.3h). When Wrath of God destroys both Platinum Angels simultaneously, the next SBA check causes both remaining players to lose at the same time (CR 704.3, 704.5a), resulting in a draw under CR 104.4a.",
+      "rules": [
+        "101.2",
+        "104.3h",
+        "104.4a",
+        "704.3",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 0
+          },
+          {
+            "id": "B",
+            "life": 0,
+            "mana_pool": {
+              "U": 2,
+              "W": 2,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "angel_a",
+            "card": "platinum_angel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "angel_b",
+            "card": "platinum_angel",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "oracle",
+            "card": "thassas_oracle",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "wrath",
+            "card": "wrath",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "oracle",
+            "description": "Player B casts Thassa's Oracle with an empty library."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Thassa's Oracle enters and its ETB resolves; Player A's Platinum Angel prevents Player B from winning, and both players survive at 0 life."
+          },
+          "checkpoint": {
+            "id": "platinum-angel-prevents-win-and-zero-life-loss",
+            "assertions": [
+              {
+                "kind": "player-alive",
+                "player": "A",
+                "alive": true
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": true
+              },
+              {
+                "kind": "game-result",
+                "result": "ongoing"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "wrath",
+            "description": "Player B casts Wrath of God destroying both Platinum Angels simultaneously."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wrath of God destroys both Platinum Angels; the next SBA pass causes both 0-life players to lose simultaneously, drawing the game (CR 104.4a)."
+          },
+          "checkpoint": {
+            "id": "simultaneous-zero-life-loss-is-a-draw",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "angel_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "angel_b",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "game-result",
+                "result": "draw"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "platinum-angel-blocks-win-and-simultaneous-loss-draws",
+          "rules": [
+            "101.2",
+            "104.3h",
+            "104.4a",
+            "704.3",
+            "704.5a"
+          ],
+          "description": "Platinum Angel prevents both its controller losing and opponents winning; removing protection from all doomed players simultaneously causes a draw."
+        }
+      ]
+    },
+    {
+      "id": "reverse-the-sands-with-erebos-prohibits-illegal-higher-life-assignment",
+      "name": "Reverse the Sands with Erebos, God of the Dead cannot legally assign a higher life total to the prohibited opponent (CR 119.7, 608.2d)",
+      "summary": "Player A (30 life) controls Erebos, God of the Dead ('Your opponents can't gain life') and Player B is at 10 life. Under CR 119.5, 119.7, and 608.2d, Reverse the Sands cannot legally assign 30 to Player B, so the only legal redistribution of {30, 10} leaves Player A at 30 and Player B at 10 rather than dropping Player A to 10.",
+      "rules": [
+        "101.2",
+        "119.5",
+        "119.7",
+        "608.2d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 30,
+            "mana_pool": {
+              "W": 2,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 10
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "erebos",
+            "card": "erebos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "reverse_sands",
+            "card": "reverse_sands",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reverse_sands",
+            "description": "Player A casts Reverse the Sands while controlling Erebos, God of the Dead."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Reverse the Sands resolves; because CR 119.7 and 608.2d forbid legally assigning 30 to Player B, Player A remains at 30 life and Player B remains at 10 life."
+          },
+          "checkpoint": {
+            "id": "illegal-higher-redistribution-leaves-totals-unchanged",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 30
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 10
+              },
+              {
+                "kind": "object-zone",
+                "object": "reverse_sands",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "redistribution-cannot-choose-illegal-life-gain",
+          "rules": [
+            "119.5",
+            "119.7",
+            "608.2d"
+          ],
+          "description": "Under CR 119.7 and 608.2d, Reverse the Sands cannot legally assign a higher life total to a player prohibited from gaining life, leaving both totals unchanged in a two-player redistribution."
+        }
+      ]
+    }
+  ]
+}

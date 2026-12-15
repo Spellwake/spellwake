@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "slug": "economy-loop",
+  "label": "Journey 3: Economy Loop",
+  "summary": "Real Postgres 17 Stripe checkout/webhook/settlement/reversal/restoration + Booster pack supply quote/buy/open (+replay) + Marketplace fair-market/lowest-ask/cancel/3%-fee/buy + Direct P2P Trade (anti-RMT & balanced swap) + Prediction market matching/price-improvement/cancel/YES-NO-VOID resolution + Stripe SDK vectors & frontend economy contracts.",
+  "liveOnly": false,
+  "hostedCredentials": [],
+  "steps": [
+    {
+      "kind": "postgres_sql",
+      "label": "Live Postgres 17 E2E: Stripe settlement, pack buy/open, marketplace, P2P trade, and prediction resolution",
+      "path": "tests/journeys/economy-loop/journey.sql",
+      "expectedMinPasses": 6
+    },
+    {
+      "kind": "cargo",
+      "label": "Rust contracts: Stripe official SDK webhook vectors",
+      "args": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "services/application/Cargo.toml",
+        "--test",
+        "stripe_webhooks"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 8
+    },
+    {
+      "kind": "cargo",
+      "label": "Rust contracts: Stripe, pack supply, exchange, policy, and prediction unit tests",
+      "args": [
+        "cargo",
+        "test",
+        "--locked",
+        "--manifest-path",
+        "services/application/Cargo.toml",
+        "--lib",
+        "--",
+        "stripe",
+        "pack_shop",
+        "supply_source",
+        "exchange",
+        "prediction",
+        "policy"
+      ],
+      "cwd": ".",
+      "expectedMinPasses": 50
+    },
+    {
+      "kind": "bun",
+      "label": "Frontend contracts: Stripe billing, marketplace, trades, economy, and predictions",
+      "args": [
+        "bun",
+        "test",
+        "src/data/stripe-billing-api.test.ts",
+        "src/data/checkout-intent.test.ts",
+        "src/data/purchase-rows.test.ts",
+        "src/data/market-rules.test.ts",
+        "src/data/trade-rules.test.ts",
+        "src/data/pack-shop-api.test.ts",
+        "src/data/supply-rules.test.ts",
+        "src/data/prediction-api.test.ts",
+        "src/data/prediction-rules.test.ts",
+        "src/data/prediction-publication-api.test.ts",
+        "src/data/prediction-reads-api.test.ts",
+        "src/data/economy-api.test.ts",
+        "src/data/economy-journal.test.ts",
+        "src/data/economy-queries.test.ts",
+        "src/data/exchange-api.test.ts"
+      ],
+      "cwd": "apps/play",
+      "expectedMinPasses": 65
+    }
+  ]
+}

@@ -1,0 +1,930 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k1a-token-doublers-damage-doubling-and-redirection",
+  "title": "Token doublers with Field of the Dead, damage doubling with double-strike trample vs indestructible, and combat damage redirection vs prevention for Tifa",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:04Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "120.2a",
+        "summary": "Damage may be dealt as a result of combat; combat damage retains its source and combat-damage status when redirected by a replacement effect."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "Combat damage assignment uses the attacking creature's power and existing marked damage, without accounting for replacement effects that will double damage dealt."
+      },
+      {
+        "rule": "603.2c",
+        "summary": "An ability triggers once for each occurrence of its trigger event, so four simultaneously entering lands produce four separate Field of the Dead triggers."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects using 'instead' replace events such as creating tokens or dealing damage; multiple doublers apply multiplicatively."
+      },
+      {
+        "rule": "614.9",
+        "summary": "Damage redirection replacement effects change only what the damage is dealt to, preserving the original source and combat-damage nature."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Prevention effects stop damage from being dealt; if a prevention effect then causes the spell itself to deal damage, that damage is noncombat damage from a new source."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "Double strike causes a creature to deal combat damage in both the first-strike and regular combat damage steps of a single combat phase."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "Indestructible prevents destruction from lethal damage while allowing damage to remain marked on the permanent."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "A creature with trample must assign lethal damage to blockers based on toughness minus already-marked damage before assigning excess damage to the defending player."
+      },
+      {
+        "rule": "702.133a",
+        "summary": "Jump-start allows casting a card from the graveyard by discarding a card as an additional cost, exiling it if it would leave the stack."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (kBppM01Foq4-01, HbVTTAbx6t8-01, nMfiWVIwLJI-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering multiplicative token doublers on simultaneous Dryad Arbor copies and Field of the Dead triggers, Dictate of the Twin Gods with double-strike trample vs indestructible Darksteel Myr, and Captain's Maneuver redirection vs Deflecting Palm prevention for Tifa, Martial Artist extra-combat triggers."
+  },
+  "required_capabilities": [
+    "combat.double-strike-trample-indestructible-with-damage-doubler-702-19b",
+    "replacement.damage-redirection-preserves-combat-source-614-9",
+    "replacement.multiplicative-token-doublers-simultaneous-land-etb-614-1a",
+    "replacement.prevention-plus-new-source-not-combat-damage-615-1"
+  ],
+  "cards": {
+    "field_of_the_dead": {
+      "name": "Field of the Dead",
+      "oracle_id": "aa959340-c869-4caa-92c7-572bd8d23eef",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "This land enters tapped.\n{T}: Add {C}.\nWhenever this land or another land you control enters, if you control seven or more lands with different names, create a 2/2 black Zombie creature token."
+    },
+    "dryad_arbor": {
+      "name": "Dryad Arbor",
+      "oracle_id": "e996cd67-739c-40f4-b276-0042acf26c71",
+      "mana_cost": "",
+      "type_line": "Land Creature — Forest Dryad",
+      "oracle_text": "(This land isn't a spell, it's affected by summoning sickness, and it has \"{T}: Add {G}.\")",
+      "power": "1",
+      "toughness": "1"
+    },
+    "quasiduplicate": {
+      "name": "Quasiduplicate",
+      "oracle_id": "76b709ae-5765-4b7a-99c9-89eade7c8cb8",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nJump-start (You may cast this card from your graveyard by discarding a card in addition to paying its other costs. Then exile this card.)"
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "parallel_lives": {
+      "name": "Parallel Lives",
+      "oracle_id": "84dc94b2-95fb-4d53-aaa2-191cb645639f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead."
+    },
+    "baloth": {
+      "name": "Rumbling Baloth",
+      "oracle_id": "3191c6ca-4d25-4ba3-bfe1-4aeab1295573",
+      "mana_cost": "{2}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "",
+      "power": "4",
+      "toughness": "4"
+    },
+    "battle_rage": {
+      "name": "Temur Battle Rage",
+      "oracle_id": "2fdc0d17-b683-4263-949e-4f74ec76badf",
+      "mana_cost": "{1}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Target creature gains double strike until end of turn.\nFerocious — That creature also gains trample until end of turn if you control a creature with power 4 or greater."
+    },
+    "dictate": {
+      "name": "Dictate of the Twin Gods",
+      "oracle_id": "3d960d33-623a-4415-ae00-f8cffbc15f5a",
+      "mana_cost": "{3}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Flash\nIf a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
+    },
+    "darksteel_myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "tifa": {
+      "name": "Tifa, Martial Artist",
+      "oracle_id": "0836c8d1-c453-4a3a-a52a-eb66839b8542",
+      "mana_cost": "{1}{R}{G}{W}",
+      "type_line": "Legendary Creature — Human Monk",
+      "oracle_text": "Melee (Whenever this creature attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.)\nWhenever one or more creatures you control with power 7 or greater deal combat damage to a player, untap all creatures you control. If it's the first combat phase of your turn, there is an additional combat phase after this phase.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "captains_maneuver": {
+      "name": "Captain's Maneuver",
+      "oracle_id": "a8b93d4d-bb67-4063-ac6d-7775be1b1f10",
+      "mana_cost": "{X}{R}{W}",
+      "type_line": "Instant",
+      "oracle_text": "The next X damage that would be dealt to target creature, planeswalker, or player this turn is dealt to another target creature, planeswalker, or player instead."
+    },
+    "deflecting_palm": {
+      "name": "Deflecting Palm",
+      "oracle_id": "dc5dffc8-fac5-4956-bac4-1ad2cc16f6be",
+      "mana_cost": "{R}{W}",
+      "type_line": "Instant",
+      "oracle_text": "The next time a source of your choice would deal damage to you this turn, prevent that damage. If damage is prevented this way, Deflecting Palm deals that much damage to that source's controller."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "wastes": {
+      "name": "Wastes",
+      "oracle_id": "05d24b0c-904a-46b6-b42a-96a4d91a0dd4",
+      "mana_cost": "",
+      "type_line": "Basic Land",
+      "oracle_text": "{T}: Add {C}."
+    }
+  },
+  "cases": [
+    {
+      "id": "field-of-the-dead-jump-start-quasiduplicate-dryad-arbor-with-two-doublers",
+      "name": "Jump-started Quasiduplicate on Dryad Arbor with two token doublers creates four Dryad Arbors, four Field triggers, and sixteen Zombies",
+      "summary": "With seven differently named lands including Field of the Dead and Dryad Arbor plus Doubling Season and Parallel Lives, jump-starting Quasiduplicate creates 1 x 2 x 2 = 4 Dryad Arbor land creature tokens simultaneously. Under CR 603.2c all four trigger Field of the Dead separately, and each trigger creates 1 x 2 x 2 = 4 Zombies for 16 total.",
+      "rules": [
+        "603.2c",
+        "614.1a",
+        "702.133a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "field",
+            "card": "field_of_the_dead",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "arbor",
+            "card": "dryad_arbor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_swamp",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_wastes",
+            "card": "wastes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "doubling_season",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "parallel_lives",
+            "card": "parallel_lives",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "quasiduplicate",
+            "card": "quasiduplicate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "discard_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "quasiduplicate",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "jump-start",
+            "discard": "discard_forest",
+            "target": "arbor",
+            "description": "Player A casts Quasiduplicate via jump-start discarding Forest, targeting Dryad Arbor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Quasiduplicate creates four Dryad Arbor tokens (1 x 2 x 2), exiles itself, and puts four Field of the Dead triggers on the stack."
+          },
+          "checkpoint": {
+            "id": "four-arbor-tokens-and-four-field-triggers",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "quasiduplicate",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "discard_forest",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Dryad Arbor",
+                "count": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "field",
+                "count": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All four Field of the Dead triggers resolve, each creating four 2/2 Zombies."
+          },
+          "checkpoint": {
+            "id": "sixteen-zombie-tokens-created",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Zombie",
+                "count": 16
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Zombie",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "field-of-the-dead-jump-start-quasiduplicate-dryad-arbor-with-two-doublers",
+          "rules": [
+            "603.2c",
+            "614.1a",
+            "702.133a"
+          ],
+          "description": "With seven differently named lands including Field of the Dead and Dryad Arbor plus Doubling Season and Parallel Lives, jump-starting Quasiduplicate creates 1 x 2 x 2 = 4 Dryad Arbor land creature tokens simultaneously. Under CR 603.2c all four trigger Field of the Dead separately, and each trigger creates 1 x 2 x 2 = 4 Zombies for 16 total."
+        }
+      ]
+    },
+    {
+      "id": "double-strike-trample-baloth-vs-indestructible-myr-under-dictate",
+      "name": "4/4 Double Strike Trample Rumbling Baloth blocked by Darksteel Myr under Dictate of the Twin Gods deals 6 then 8 (14 total) to player",
+      "summary": "Damage assignment uses raw 4 power before Dictate of the Twin Gods doubles damage dealt (CR 510.1c, 702.19b). First-strike damage assigns 1 to 0/1 indestructible Darksteel Myr (doubled to 2 marked) and 3 to Player B (doubled to 6, life 14). Because Myr already has lethal damage marked, regular damage assigns all 4 to Player B (doubled to 8, life 6).",
+      "rules": [
+        "510.1c",
+        "614.1a",
+        "702.4b",
+        "702.12b",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "baloth",
+            "card": "baloth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "dictate",
+            "card": "dictate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "battle_rage",
+            "card": "battle_rage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "myr",
+            "card": "darksteel_myr",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "baloth"
+            ],
+            "description": "Player A attacks with 4/4 Rumbling Baloth."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "myr",
+                "attacker": "baloth"
+              }
+            ],
+            "description": "Player B blocks Rumbling Baloth with 0/1 indestructible Darksteel Myr."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "battle_rage",
+            "target": "baloth",
+            "description": "Player A casts Temur Battle Rage on Rumbling Baloth (granting double strike and trample via Ferocious)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Temur Battle Rage resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "baloth",
+                "target": "myr",
+                "amount": 1
+              },
+              {
+                "source": "baloth",
+                "target": "B",
+                "amount": 3
+              }
+            ],
+            "description": "First-strike combat damage assigns 1 to Darksteel Myr (doubled to 2) and 3 to Player B (doubled to 6)."
+          },
+          "checkpoint": {
+            "id": "first-strike-doubled-damage-dealt",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "myr",
+                "damage": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "baloth",
+                "target": "B",
+                "amount": 4
+              }
+            ],
+            "description": "Regular combat damage assigns 0 to Myr (already has lethal 2 marked) and all 4 to Player B (doubled to 8)."
+          },
+          "checkpoint": {
+            "id": "regular-strike-all-four-tramples-doubled-to-eight",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "myr",
+                "damage": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "double-strike-trample-baloth-vs-indestructible-myr-under-dictate",
+          "rules": [
+            "510.1c",
+            "614.1a",
+            "702.4b",
+            "702.12b",
+            "702.19b"
+          ],
+          "description": "Damage assignment uses raw 4 power before Dictate of the Twin Gods doubles damage dealt (CR 510.1c, 702.19b). First-strike damage assigns 1 to 0/1 indestructible Darksteel Myr (doubled to 2 marked) and 3 to Player B (doubled to 6, life 14). Because Myr already has lethal damage marked, regular damage assigns all 4 to Player B (doubled to 8, life 6)."
+        }
+      ]
+    },
+    {
+      "id": "tifa-captains-maneuver-redirection-triggers-extra-combats-per-player-and-step",
+      "name": "Captain's Maneuver redirecting 1 combat damage from a 7/7 double-striker to its controller produces two Tifa triggers in first-strike and one more in regular damage",
+      "summary": "Under CR 614.9 and 120.2a, Captain's Maneuver redirecting 1 combat damage from Player B to Player A preserves both the 7/7 creature as the source and its combat-damage status. Because Tifa, Martial Artist triggers per player dealt combat damage by power 7+ creatures in each damage step of the first combat, first-strike triggers Tifa twice (Player B and Player A) and regular damage triggers Tifa a third time.",
+      "rules": [
+        "120.2a",
+        "614.9",
+        "702.4b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "tifa",
+            "card": "tifa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "battle_rage",
+            "card": "battle_rage",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "maneuver",
+            "card": "captains_maneuver",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "dreadmaw"
+            ],
+            "description": "Player A attacks Player B with 7/7 Colossal Dreadmaw (unblocked)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "battle_rage",
+            "target": "dreadmaw",
+            "description": "Player A casts Temur Battle Rage giving 7/7 Colossal Dreadmaw double strike."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "maneuver",
+            "x_value": 1,
+            "targets": [
+              "B",
+              "A"
+            ],
+            "description": "Player A casts Captain's Maneuver (X=1) to redirect the next 1 damage from Player B to Player A."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both Captain's Maneuver and Temur Battle Rage resolve."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "dreadmaw",
+                "target": "B",
+                "amount": 7
+              }
+            ],
+            "description": "First-strike combat damage: Captain's Maneuver redirects 1 combat damage to Player A while Player B takes 6, triggering Tifa twice."
+          },
+          "checkpoint": {
+            "id": "first-strike-triggers-tifa-twice",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 14
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "trigger-count",
+                "source": "tifa",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Both first-strike Tifa triggers resolve, untapping Player A's creatures and queuing two additional combat phases."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "dreadmaw",
+                "target": "B",
+                "amount": 7
+              }
+            ],
+            "description": "Regular combat damage deals 7 combat damage to Player B, triggering Tifa a third time."
+          },
+          "checkpoint": {
+            "id": "regular-strike-triggers-tifa-third-time",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 7
+              },
+              {
+                "kind": "trigger-count",
+                "source": "tifa",
+                "count": 3
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tifa-captains-maneuver-redirection-triggers-extra-combats-per-player-and-step",
+          "rules": [
+            "120.2a",
+            "614.9",
+            "702.4b"
+          ],
+          "description": "Under CR 614.9 and 120.2a, Captain's Maneuver redirecting 1 combat damage from Player B to Player A preserves both the 7/7 creature as the source and its combat-damage status. Because Tifa, Martial Artist triggers per player dealt combat damage by power 7+ creatures in each damage step of the first combat, first-strike triggers Tifa twice (Player B and Player A) and regular damage triggers Tifa a third time."
+        }
+      ]
+    },
+    {
+      "id": "tifa-deflecting-palm-prevention-new-source-produces-zero-triggers",
+      "name": "Deflecting Palm preventing a 7/7 attacker's combat damage and dealing 7 from a new source produces zero Tifa triggers",
+      "summary": "Unlike Captain's Maneuver's redirection, Deflecting Palm prevents the 7/7 creature's combat damage (CR 615.1) and then deals 7 noncombat damage itself as an instant spell. Because no creature with power 7 or greater dealt combat damage to any player, Tifa, Martial Artist does not trigger.",
+      "rules": [
+        "120.2a",
+        "615.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "tifa",
+            "card": "tifa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false,
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "palm",
+            "card": "deflecting_palm",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "dreadmaw"
+            ],
+            "description": "Player A attacks Player B with 7/7 Colossal Dreadmaw (unblocked)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "palm",
+            "description": "Player B casts Deflecting Palm."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "dreadmaw",
+            "description": "Deflecting Palm resolves, choosing Colossal Dreadmaw as the damage source."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "dreadmaw",
+                "target": "B",
+                "amount": 7
+              }
+            ],
+            "description": "Deflecting Palm prevents the 7 combat damage to Player B and deals 7 noncombat damage to Player A."
+          },
+          "checkpoint": {
+            "id": "deflecting-palm-deals-noncombat-damage-zero-tifa-triggers",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 13
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "tifa"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tifa-deflecting-palm-prevention-new-source-produces-zero-triggers",
+          "rules": [
+            "120.2a",
+            "615.1"
+          ],
+          "description": "Unlike Captain's Maneuver's redirection, Deflecting Palm prevents the 7/7 creature's combat damage (CR 615.1) and then deals 7 noncombat damage itself as an instant spell. Because no creature with power 7 or greater dealt combat damage to any player, Tifa, Martial Artist does not trigger."
+        }
+      ]
+    }
+  ]
+}

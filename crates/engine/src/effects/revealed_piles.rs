@@ -149,7 +149,7 @@ impl EffectWindow {
         let (controller_divides, target_opponent, chosen_dest, other_dest) = (
             *controller_divides,
             *target_opponent,
-            *chosen_dest,
+            chosen_dest.clone(),
             *other_dest,
         );
         let count_expr = count_expr.clone();
@@ -216,9 +216,7 @@ impl EffectWindow {
             Box::new(RevealedPiles::new(cards))
         };
 
-        let opponents = self
-            .combat_rules
-            .opponents(self.window.participants(), player)?;
+        let opponents = self.opponents_of(player)?;
         let opponent = if target_opponent {
             let Some(resolving) = self.window.resolving() else {
                 return Err(EffectError::WrongResolutionFrame);
@@ -551,9 +549,9 @@ impl EffectWindow {
                 continue;
             }
             let id = movement.after.id();
-            if let Some(choice) = work.entry_choice {
+            if let Some(ref choice) = work.entry_choice {
                 self.resolution_entry_choices
-                    .insert(movement.before.id(), choice);
+                    .insert(movement.before.id(), choice.clone());
             }
             self.stage_resolution_entry_choice(movement.before.id(), id)?;
             self.characteristics.register_battlefield_entry(id)?;
@@ -581,6 +579,7 @@ impl EffectWindow {
             }
             if let Some(host) = self.resolution_aura_choices.remove(&movement.before.id()) {
                 self.characteristics.attach(id, host, true)?;
+                self.queue_as_becomes_attached_choices_now(id);
             }
             let added =
                 self.apply_entry_counters(&before, id, PowerToughnessCounters::default(), 0)?;
@@ -609,7 +608,7 @@ impl EffectWindow {
             cast_only,
             any_color,
             duration,
-        } = chosen_dest
+        } = &chosen_dest
         {
             let link_to_source = matches!(
                 chosen_dest,
@@ -622,6 +621,8 @@ impl EffectWindow {
                     ..
                 }
             );
+            let (playable, free, cast_only, any_color, duration) =
+                (*playable, *free, *cast_only, *any_color, duration.clone());
             if link_to_source || playable {
                 let kept_before: BTreeSet<ObjectId> = work
                     .hand
@@ -645,16 +646,19 @@ impl EffectWindow {
                     | crate::characteristics::ResolvedDuration::UntilEndOfCombat => {
                         CardPlayDuration::ThroughTurn
                     }
-                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::UntilControllerNextTurn
-                    | crate::characteristics::ResolvedDuration::ThroughNextTurn { .. }
-                    | crate::characteristics::ResolvedDuration::UntilPlayerNextTurn { .. } => {
-                        if self.window.active_player() == chooser {
-                            CardPlayDuration::ThroughNextOwnTurnSkipCurrent(chooser)
-                        } else {
-                            CardPlayDuration::ThroughNextOwnTurn(chooser)
-                        }
+                    crate::characteristics::ResolvedDuration::ThroughControllerNextTurn => {
+                        CardPlayDuration::ThroughNextOwnTurn(chooser)
                     }
+                    crate::characteristics::ResolvedDuration::ThroughNextTurn {
+                        player, ..
+                    } => CardPlayDuration::ThroughNextOwnTurn(player),
+                    crate::characteristics::ResolvedDuration::UntilControllerNextTurn => {
+                        CardPlayDuration::UntilControllerNextTurn(chooser)
+                    }
+                    crate::characteristics::ResolvedDuration::UntilPlayerNextTurn {
+                        player,
+                        ..
+                    } => CardPlayDuration::UntilControllerNextTurn(player),
                     _ => CardPlayDuration::WhileInZone,
                 };
                 for movement in &movements {
@@ -671,16 +675,24 @@ impl EffectWindow {
                                 .entry(src_id)
                                 .or_default()
                                 .push(movement.after.id());
+                            self.characteristics
+                                .linked_exile_no_auto_return
+                                .insert(src_id);
                         }
                         if playable {
-                            self.card_play_permissions.insert(CardPlayPermission {
+                            self.grant_card_play_permission(CardPlayPermission {
                                 zone: CardPlayZone::Exile,
                                 object: movement.after.id(),
                                 player: chooser,
-                                duration: play_duration,
+                                duration: play_duration.clone(),
                                 any_color,
+                                any_type: false,
                                 free,
                                 cast_only,
+                                one_shot_group: None,
+                                alt_cost: None,
+                                exile_if_would_go_to_graveyard: false,
+                                cost_reduction: None,
                             });
                         }
                     }
@@ -759,7 +771,11 @@ impl EffectWindow {
                 if selected.iter().all(|id| domain.contains(id))
                     && selected.iter().collect::<BTreeSet<_>>().len() == selected.len() =>
             {
-                work.first = Some(selected)
+                work.first = Some(selected);
+                if let Some(resolving) = next.window.resolving() {
+                    next.characteristics
+                        .record_guess_or_pile_entry(resolving.id());
+                }
             }
             (PileChoice::Take { first, second }, DecisionReply::ChoosePile(index @ (1 | 2))) => {
                 work.hand = Some(if index == 1 { first } else { second }.clone())
@@ -797,7 +813,7 @@ impl EffectWindow {
         let DecisionReply::EntryChoice(choice) = reply else {
             return Err(EffectError::WrongDecisionKind);
         };
-        if frame.chooser() != actor || !self.valid_entry_choice(frame, choice) {
+        if frame.chooser() != actor || !self.valid_entry_choice(frame, choice.clone()) {
             return Err(EffectError::IllegalTarget);
         }
         let mut next = self.clone();

@@ -367,6 +367,8 @@ impl Joins {
                         | TriggerRelated::AttackGroup { .. }
                         | TriggerRelated::CardDrawn { .. }
                         | TriggerRelated::PlayerLost(_)
+                        | TriggerRelated::Planar { .. }
+                        | TriggerRelated::SchemeSetInMotion { .. }
                         | TriggerRelated::SagaChapter { .. }
                         | TriggerRelated::CounterSource(_)
                         | TriggerRelated::CounterDelta { .. }
@@ -400,6 +402,7 @@ impl Joins {
                         | TriggerRelated::FinalSagaChapter { .. }
                         | TriggerRelated::Step { .. }
                         | TriggerRelated::ReflexiveTrigger { .. }
+                        | TriggerRelated::DieRollResult(_)
                         | TriggerRelated::LifeChanged(_) => None,
                         TriggerRelated::MiracleRevealed(object)
                         | TriggerRelated::LeftGame(object) => Some(*object),

@@ -1,0 +1,1411 @@
+{
+  "schema_version": 1,
+  "id": "layers-and-sagas/wave9-kic-layers-reconfigure-stickers-and-hand-size",
+  "title": "Wave 9 KIC Layers: Titania's Song + Reconfigure & Lingering, Swift Reconfiguration + Devoted Druid, Chain Veil 611.2c, P/T Stickers 123.8, Mind Bend Layer 3, Hand Size Timestamps",
+  "category": "layers-and-sagas",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner passing_declarative_benchmarks_pass_live_engine",
+    "verified_at": "2026-12-14T22:11:55Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "123.5",
+        "summary": "Stickers remain on an object as it moves between public zones."
+      },
+      {
+        "rule": "123.8",
+        "summary": "A power and toughness sticker sets base P/T on a creature or on a creature card in any non-battlefield zone."
+      },
+      {
+        "rule": "301.5c",
+        "summary": "An Equipment that is also a creature cannot equip a creature; SBA 704.5n unattaches it."
+      },
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness applies only to creatures, not noncreature Vehicles."
+      },
+      {
+        "rule": "402.2",
+        "summary": "Maximum hand size modifying effects apply in timestamp order (CR 613.11)."
+      },
+      {
+        "rule": "611.2c",
+        "summary": "Continuous effects modifying the rules of the game (such as The Chain Veil) apply to newly entering objects."
+      },
+      {
+        "rule": "612.2",
+        "summary": "Layer 3 text-changing effects apply before Layer 4 type changes and Layer 6 ability grants."
+      },
+      {
+        "rule": "613.8a",
+        "summary": "Layer 4 dependency ensures Reconfigure removes Creature before Titania's Song animates noncreature artifacts."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "Zero-toughness SBA applies only to creatures, not noncreature permanents."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Wave 9 Keeping It Casual net-new CR suite (KIC #113 HdQpi7L-Sto-01, #133 GWhr9kiJA-s-02, #317 9Pwn2ZVOKGs-04, #318 bGYwVyvImMY-01, #205 93eUUrNdGXE-01, #195 yaiRPQ0xO7o-03, #488/#489 hdzleAf0ScM-01).",
+    "scope_notes": "Covers the specified initial states and checkpoints for titanias-song-detaches-reconfigured-rabbit-battery-and-lingers, swift-reconfiguration-devoted-druid-noncreature-vehicle-no-sickness-no-sba, the-chain-veil-611-2c-grants-extra-loyalty-activation-to-blinked-planeswalker, pt-sticker-persists-in-graveyard-123-8-reveillark-targets-itself, mind-bend-layer3-urborg-swamp-to-island-and-sword-protection-shift, max-hand-size-timestamps-reliquary-tower-vs-null-profusion-402-2-613-11."
+  },
+  "required_capabilities": [
+    "layers.chain-veil-611-2c-blinked-planeswalker",
+    "layers.hand-size-modifier-timestamps-402-2",
+    "layers.mind-bend-layer3-urborg-and-sword",
+    "layers.reconfigure-dependency-titanias-song-detach",
+    "layers.swift-reconfiguration-noncreature-vehicle",
+    "layers.titanias-song-lingers-until-eot",
+    "stickers.pt-sticker-persists-in-graveyard-123-8"
+  ],
+  "cards": {
+    "titanias_song": {
+      "name": "Titania's Song",
+      "oracle_id": "30ac0f06-3dd3-4827-8136-4cf8adbf9b12",
+      "mana_cost": "{3}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "Each noncreature artifact loses all abilities and becomes an artifact creature with power and toughness each equal to its mana value. If this enchantment leaves the battlefield, this effect continues until end of turn."
+    },
+    "rabbit_battery": {
+      "name": "Rabbit Battery",
+      "oracle_id": "c739e180-2f14-41ed-8e7e-50b7df985f35",
+      "mana_cost": "{R}",
+      "type_line": "Artifact Creature — Equipment Rabbit",
+      "oracle_text": "Haste\nEquipped creature gets +1/+1 and has haste.\nReconfigure {R} ({R}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "disenchant": {
+      "name": "Disenchant",
+      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "swift_reconfig": {
+      "name": "Swift Reconfiguration",
+      "oracle_id": "5d47e820-913f-441a-a6cc-37ab3181d79a",
+      "mana_cost": "{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Flash\nEnchant creature or Vehicle\nEnchanted permanent is a Vehicle artifact with crew 5 and it loses all other card types. (It's not a creature unless it's crewed.)"
+    },
+    "devoted_druid": {
+      "name": "Devoted Druid",
+      "oracle_id": "cb814e16-acf7-41d5-a357-1323dcc369f3",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.\nPut a -1/-1 counter on this creature: Untap this creature.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "chain_veil": {
+      "name": "The Chain Veil",
+      "oracle_id": "fb88fb3d-6a85-4bb1-b316-7f759b45a0fa",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact",
+      "oracle_text": "At the beginning of your end step, if you didn't activate a loyalty ability of a planeswalker this turn, you lose 2 life.\n{4}, {T}: For each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn."
+    },
+    "teferi_pw": {
+      "name": "Teferi, Temporal Archmage",
+      "oracle_id": "07d0b06b-80cb-4518-92c9-84ea87a7e08a",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Legendary Planeswalker — Teferi",
+      "oracle_text": "+1: Look at the top two cards of your library. Put one of them into your hand and the other on the bottom of your library.\n−1: Untap up to four target permanents.\n−10: You get an emblem with \"You may activate loyalty abilities of planeswalkers you control on any player's turn any time you could cast an instant.\"\nTeferi, Temporal Archmage can be your commander.",
+      "loyalty": "5"
+    },
+    "aminatou": {
+      "name": "Aminatou, the Fateshifter",
+      "oracle_id": "3a30089d-cd2d-49be-9b06-7a2454117692",
+      "mana_cost": "{W}{U}{B}",
+      "type_line": "Legendary Planeswalker — Aminatou",
+      "oracle_text": "+1: Draw a card, then put a card from your hand on top of your library.\n−1: Exile another target permanent you own, then return it to the battlefield under your control.\n−6: Choose left or right. Each player gains control of all nonland permanents other than Aminatou controlled by the next player in the chosen direction.\nAminatou, the Fateshifter can be your commander.",
+      "loyalty": "3"
+    },
+    "reveillark": {
+      "name": "Reveillark",
+      "oracle_id": "1be13ede-98f8-497e-800c-03e5802932b3",
+      "mana_cost": "{4}{W}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Flying\nWhen this creature leaves the battlefield, return up to two target creature cards with power 2 or less from your graveyard to the battlefield.\nEvoke {5}{W} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+      "power": "4",
+      "toughness": "3"
+    },
+    "bartolome": {
+      "name": "Bartolomé del Presidio",
+      "oracle_id": "f47e4c56-0a0b-422d-bf3d-7a20ee289f15",
+      "mana_cost": "{W}{B}",
+      "type_line": "Legendary Creature — Vampire Knight",
+      "oracle_text": "Sacrifice another creature or artifact: Put a +1/+1 counter on Bartolomé del Presidio.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "command_perf": {
+      "name": "Command Performance",
+      "oracle_id": "f6c079cd-69c2-4da4-ba41-91844a4d2f06",
+      "mana_cost": "{1}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Choose two —\n• Open an Attraction. (Put the top card of your Attraction deck onto the battlefield.)\n• Roll to visit your Attractions.\n• You get {TK}{TK}.\n• You may put a sticker on a nonland permanent you own."
+    },
+    "mind_bend": {
+      "name": "Mind Bend",
+      "oracle_id": "d8377869-f8f7-4b4b-93ad-3ad3c4826b1a",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Change the text of target permanent by replacing all instances of one color word with another or one basic land type with another. (For example, you may change \"nonblack creature\" to \"nongreen creature\" or \"forestwalk\" to \"islandwalk.\" This effect lasts indefinitely.)"
+    },
+    "urborg": {
+      "name": "Urborg, Tomb of Yawgmoth",
+      "oracle_id": "db6174d7-211d-4817-b8e4-8384594c83f9",
+      "mana_cost": "",
+      "type_line": "Legendary Land",
+      "oracle_text": "Each land is a Swamp in addition to its other land types."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "sword_ff": {
+      "name": "Sword of Feast and Famine",
+      "oracle_id": "d0901053-6de0-46d0-9ee3-8d40510236c1",
+      "mana_cost": "{3}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature gets +2/+2 and has protection from black and from green.\nWhenever equipped creature deals combat damage to a player, that player discards a card and you untap all lands you control.\nEquip {2}"
+    },
+    "pacifism": {
+      "name": "Pacifism",
+      "oracle_id": "5f5e0b10-c8cf-450c-bfd3-bcb0528ec330",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature can't attack or block."
+    },
+    "reliquary_tower": {
+      "name": "Reliquary Tower",
+      "oracle_id": "c23e5b80-08d2-4e24-9908-fe2aa4f30f6f",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "You have no maximum hand size.\n{T}: Add {C}."
+    },
+    "null_profusion": {
+      "name": "Null Profusion",
+      "oracle_id": "7077ee9a-59c6-4b8e-bf33-9b094412ad38",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Enchantment",
+      "oracle_text": "Skip your draw step.\nWhenever you play a card, draw a card.\nYour maximum hand size is two."
+    },
+    "mirage_mirror": {
+      "name": "Mirage Mirror",
+      "oracle_id": "6a84eda1-7e72-4b5a-849f-b6e177565aeb",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{2}: This artifact becomes a copy of target artifact, creature, enchantment, or land until end of turn."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "hot_dog_sheet": {
+      "name": "Ancestral Hot Dog Minotaur",
+      "oracle_id": "481c3bfe-2293-447d-aa03-3ea6ed9321aa",
+      "mana_cost": "",
+      "type_line": "Stickers",
+      "oracle_text": "{TK}{TK} — Afflict 2 (Whenever this creature becomes blocked, defending player loses 2 life.)\n{TK}{TK}{TK} — Flying\n{TK}{TK} — 1/4\n{TK}{TK}{TK}{TK}{TK} — 8/6"
+    }
+  },
+  "cases": [
+    {
+      "id": "titanias-song-detaches-reconfigured-rabbit-battery-and-lingers",
+      "name": "Titania's Song animates and detaches reconfigured Rabbit Battery via Layer 4 dependency, and lingers on Sol Ring until EOT",
+      "summary": "Reconfigure removes Creature in Layer 4, so Titania's Song depends on it, animates Rabbit Battery, strips abilities, SBA 704.5n detaches it, and unattached Rabbit Battery becomes a native creature again with abilities. Destroying Titania's Song leaves Sol Ring animated without abilities until EOT.",
+      "rules": [
+        "702.151b",
+        "613.8a",
+        "613.6",
+        "704.5n",
+        "301.5c",
+        "611.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 4,
+              "W": 2,
+              "C": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rabbit",
+            "card": "rabbit_battery",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears"
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "song",
+            "card": "titanias_song",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disenchant",
+            "card": "disenchant",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "thopter",
+            "card": "ornithopter",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "song",
+            "description": "P1 casts Titania's Song."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve song.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "rabbit-detached-and-ring-animated",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "song",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-attached-to",
+                "object": "rabbit",
+                "attached_to": null
+              },
+              {
+                "kind": "object-types",
+                "object": "rabbit",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "rabbit",
+                "abilities": [
+                  "haste"
+                ]
+              },
+              {
+                "kind": "object-types",
+                "object": "ring",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "ring",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "disenchant",
+            "description": "P1 casts Disenchant destroying Titania's Song.",
+            "targets": [
+              "song"
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve disenchant.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "song-lingers-on-sol-ring-until-eot",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "song",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-types",
+                "object": "ring",
+                "includes": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-stats",
+                "object": "ring",
+                "power": 1,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "p1",
+            "source": "ring",
+            "description": "Sol Ring still has no abilities until end of turn so tapping it for mana is rejected."
+          },
+          "checkpoint": {
+            "id": "ring-cannot-tap-for-mana-yet",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "titanias-song-detaches-reconfigured-rabbit-battery-and-lingers",
+          "rules": [
+            "702.151b",
+            "613.8a",
+            "613.6",
+            "704.5n",
+            "301.5c",
+            "611.2a"
+          ],
+          "description": "Reconfigure removes Creature in Layer 4, so Titania's Song depends on it, animates Rabbit Battery, strips abilities, SBA 704.5n detaches it, and unattached Rabbit Battery becomes a native creature again with abilities. Destroying Titania's Song leaves Sol Ring animated without abilities until EOT."
+        }
+      ]
+    },
+    {
+      "id": "swift-reconfiguration-devoted-druid-noncreature-vehicle-no-sickness-no-sba",
+      "name": "Swift Reconfiguration turns summoning-sick Devoted Druid into a noncreature Vehicle immune to sickness and 0-toughness SBA",
+      "summary": "In Layer 4 Devoted Druid loses Creature and becomes a Vehicle artifact while keeping its abilities, so it can tap for {G} on its entry turn and take three -1/-1 counters without dying to CR 704.5f.",
+      "rules": [
+        "302.6",
+        "613.1d",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 3,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "druid",
+            "card": "devoted_druid",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swift",
+            "card": "swift_reconfig",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "druid",
+            "description": "P1 casts Devoted Druid (enters with summoning sickness)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve druid.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "druid-entered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "swift",
+            "description": "P1 enchants Devoted Druid with Swift Reconfiguration.",
+            "targets": [
+              "druid"
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve swift.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "druid-is-noncreature-vehicle",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "druid",
+                "includes": [
+                  "Artifact"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "p1",
+            "source": "druid",
+            "description": "Noncreature Devoted Druid taps for {G} despite entering this turn."
+          },
+          "checkpoint": {
+            "id": "druid-tapped-for-green",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "druid",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "druid",
+            "description": "P1 puts a first -1/-1 counter on Devoted Druid to untap it.",
+            "ability": "Put a -1/-1 counter on this creature: Untap this creature."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve druid ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "druid-untapped-1-counter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "druid",
+                "tapped": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "druid",
+                "counters": {
+                  "-1/-1": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "p1",
+            "source": "druid",
+            "description": "P1 taps Devoted Druid for a second {G}."
+          },
+          "checkpoint": {
+            "id": "druid-tapped-2",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "druid",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "druid",
+            "description": "P1 puts a second -1/-1 counter on Devoted Druid (toughness would be 0 if it were a creature).",
+            "ability": "Put a -1/-1 counter on this creature: Untap this creature."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve druid ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "druid-survives-with-2-minus-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "druid",
+                "tapped": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "druid",
+                "counters": {
+                  "-1/-1": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "druid",
+            "description": "P1 puts a third -1/-1 counter on Devoted Druid; survives SBA 704.5f because it is not a creature.",
+            "ability": "Put a -1/-1 counter on this creature: Untap this creature."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve druid ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "druid-survives-with-3-minus-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "druid",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "druid",
+                "counters": {
+                  "-1/-1": 3
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "swift-reconfiguration-devoted-druid-noncreature-vehicle-no-sickness-no-sba",
+          "rules": [
+            "302.6",
+            "613.1d",
+            "704.5f"
+          ],
+          "description": "In Layer 4 Devoted Druid loses Creature and becomes a Vehicle artifact while keeping its abilities, so it can tap for {G} on its entry turn and take three -1/-1 counters without dying to CR 704.5f."
+        }
+      ]
+    },
+    {
+      "id": "the-chain-veil-611-2c-grants-extra-loyalty-activation-to-blinked-planeswalker",
+      "name": "The Chain Veil (CR 611.2c) grants an extra loyalty activation to a newly blinked planeswalker",
+      "summary": "The Chain Veil modifies the rules of the game for the rest of the turn rather than locking in objects at resolution, so after Aminatou blinks Teferi, Temporal Archmage, the returned Teferi can activate loyalty abilities twice.",
+      "rules": [
+        "400.7",
+        "606.3",
+        "611.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "C": 4
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "veil",
+            "card": "chain_veil",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "teferi",
+            "card": "teferi_pw",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 5
+            }
+          },
+          {
+            "alias": "aminatou",
+            "card": "aminatou",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "ring",
+            "card": "sol_ring",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "LIBRARY"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "veil",
+            "description": "P1 activates The Chain Veil."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve veil ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "veil-resolved",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "veil",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "aminatou",
+            "description": "P1 activates Aminatou's -1 to blink Teferi, Temporal Archmage as a new object.",
+            "ability": "-1: Exile another target permanent",
+            "target": "teferi"
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve aminatou ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "teferi-blinked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "teferi",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "teferi",
+                "counters": {
+                  "loyalty": 5
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "teferi",
+            "description": "P1 activates blinked Teferi's -1 a first time to untap Sol Ring.",
+            "ability": "-1: Untap",
+            "target": "ring"
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve teferi ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "teferi-first-activation",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "teferi",
+                "counters": {
+                  "loyalty": 4
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ring",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "teferi",
+            "description": "Under CR 611.2c, blinked Teferi also gets The Chain Veil's extra activation and activates -1 a second time to untap The Chain Veil.",
+            "ability": "-1: Untap",
+            "target": "veil"
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve teferi ability.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "teferi-second-activation-via-chain-veil",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "teferi",
+                "counters": {
+                  "loyalty": 3
+                }
+              },
+              {
+                "kind": "object-tapped",
+                "object": "veil",
+                "tapped": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "the-chain-veil-611-2c-grants-extra-loyalty-activation-to-blinked-planeswalker",
+          "rules": [
+            "400.7",
+            "606.3",
+            "611.2c"
+          ],
+          "description": "The Chain Veil modifies the rules of the game for the rest of the turn rather than locking in objects at resolution, so after Aminatou blinks Teferi, Temporal Archmage, the returned Teferi can activate loyalty abilities twice."
+        }
+      ]
+    },
+    {
+      "id": "pt-sticker-persists-in-graveyard-123-8-reveillark-targets-itself",
+      "name": "A 2/1 P/T sticker persists on Reveillark in the graveyard (CR 123.5/123.8) so its LTB trigger legally targets itself",
+      "summary": "Placing a 2/1 power/toughness sticker on Reveillark sets its base P/T to 2/1 both on the battlefield and in the graveyard (CR 123.8). When sacrificed to Bartolome del Presidio, Reveillark's LTB trigger sees power 2 in the graveyard and returns Reveillark to the battlefield.",
+      "rules": [
+        "123.5",
+        "123.8",
+        "400.7m",
+        "613.4b",
+        "603.3d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "lark",
+            "card": "reveillark",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bart",
+            "card": "bartolome",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "cmd_perf",
+            "card": "command_perf",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sheet1",
+            "card": "hot_dog_sheet",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "STICKER_DECK"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "cmd_perf",
+            "description": "P1 casts Command Performance choosing modes 3 (get two tickets) and 4 (put a 1/4 power/toughness sticker on Reveillark)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Command Performance: get 2 tickets and put a Power/Toughness sticker (1/4) on Reveillark.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "lark-has-1-4-pt-sticker",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lark",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "lark",
+                "power": 1,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "p1",
+            "source": "bart",
+            "description": "P1 activates Bartolome del Presidio sacrificing Reveillark; Reveillark LTB trigger targets Reveillark itself in the graveyard (power 1 via CR 123.8) and returns it to the battlefield."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Bartolome ability and Reveillark LTB trigger (which targets Reveillark itself in the graveyard) returning Reveillark to the battlefield.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "lark-returned-itself-from-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lark",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "lark",
+                "power": 1,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pt-sticker-persists-in-graveyard-123-8-reveillark-targets-itself",
+          "rules": [
+            "123.5",
+            "123.8",
+            "400.7m",
+            "613.4b",
+            "603.3d"
+          ],
+          "description": "Placing a 2/1 power/toughness sticker on Reveillark sets its base P/T to 2/1 both on the battlefield and in the graveyard (CR 123.8). When sacrificed to Bartolome del Presidio, Reveillark's LTB trigger sees power 2 in the graveyard and returns Reveillark to the battlefield."
+        }
+      ]
+    },
+    {
+      "id": "mind-bend-layer3-urborg-swamp-to-island-and-sword-protection-shift",
+      "name": "Mind Bend Layer 3 text change makes Urborg turn all lands into Islands and shifts Sword of Feast and Famine protection to white",
+      "summary": "Mind Bend changing Swamp to Island on Urborg applies in Layer 3 before Layer 4 so Plains becomes an Island; changing black to white on Sword of Feast and Famine gives equipped creature protection from white, detaching Pacifism via SBA 704.5m.",
+      "rules": [
+        "612.1",
+        "612.2",
+        "613.1c",
+        "613.1d",
+        "305.6",
+        "702.16c",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "urborg",
+            "card": "urborg",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "plains",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sword",
+            "card": "sword_ff",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears"
+          },
+          {
+            "alias": "pacifism",
+            "card": "pacifism",
+            "owner": "p2",
+            "controller": "p2",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears"
+          },
+          {
+            "alias": "mb1",
+            "card": "mind_bend",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mb2",
+            "card": "mind_bend",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "mb1",
+            "description": "P1 casts Mind Bend on Urborg, Tomb of Yawgmoth changing Swamp to Island.",
+            "targets": [
+              "urborg"
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Mind Bend on Urborg choosing basic land type: change Swamp to Island.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "plains-is-now-island",
+            "assertions": [
+              {
+                "kind": "object-subtypes",
+                "object": "plains",
+                "subtypes": [
+                  "Plains",
+                  "Island"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "p1",
+            "source": "mb2",
+            "description": "P1 casts Mind Bend on Sword of Feast and Famine changing black to white, detaching white Pacifism from Grizzly Bears.",
+            "targets": [
+              "sword"
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Resolve Mind Bend on Sword of Feast and Famine choosing color: change black to white.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "pacifism-detached-by-white-protection",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pacifism",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "mind-bend-layer3-urborg-swamp-to-island-and-sword-protection-shift",
+          "rules": [
+            "612.1",
+            "612.2",
+            "613.1c",
+            "613.1d",
+            "305.6",
+            "702.16c",
+            "704.5m"
+          ],
+          "description": "Mind Bend changing Swamp to Island on Urborg applies in Layer 3 before Layer 4 so Plains becomes an Island; changing black to white on Sword of Feast and Famine gives equipped creature protection from white, detaching Pacifism via SBA 704.5m."
+        }
+      ]
+    },
+    {
+      "id": "max-hand-size-timestamps-reliquary-tower-vs-null-profusion-402-2-613-11",
+      "name": "Maximum hand size modifiers apply in timestamp order (CR 402.2 / 613.11): Null Profusion beats older Reliquary Tower",
+      "summary": "When Null Profusion enters after Reliquary Tower, its newer timestamp sets maximum hand size to 2, forcing P1 to discard down to 2 cards at cleanup.",
+      "rules": [
+        "402.2",
+        "514.1",
+        "613.11"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "p1",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "p2",
+            "life": 20
+          }
+        ],
+        "active_player": "p1",
+        "turn_number": 5,
+        "phase": "POSTCOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tower",
+            "card": "reliquary_tower",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "profusion",
+            "card": "null_profusion",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirror",
+            "card": "mirage_mirror",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "h1",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h2",
+            "card": "forest",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h3",
+            "card": "island",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h4",
+            "card": "plains",
+            "owner": "p1",
+            "controller": "p1",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "phase": "CLEANUP",
+            "description": "Advance to cleanup without copying Reliquary Tower; Null Profusion has a newer timestamp than Reliquary Tower, forcing P1 to discard down to 2 cards.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "discarded-down-to-two-under-null-profusion",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "h1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h3",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "h4",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "max-hand-size-timestamps-reliquary-tower-vs-null-profusion-402-2-613-11",
+          "rules": [
+            "402.2",
+            "514.1",
+            "613.11"
+          ],
+          "description": "When Null Profusion enters after Reliquary Tower, its newer timestamp sets maximum hand size to 2, forcing P1 to discard down to 2 cards at cleanup."
+        }
+      ]
+    }
+  ]
+}

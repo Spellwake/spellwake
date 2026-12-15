@@ -19,6 +19,7 @@ md-5 = "=0.11.0"
 num-bigint = "0.5"
 num-traits = "0.2"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "query", "json", "rustls"] }
+rustrict = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 sha2 = "0.11"
@@ -50,3 +51,11 @@ sha2 = "0.11"
 
 [lints.clippy]
 all = "warn"
+
+# Fast local development profile: keeps debug_assertions (developer tools)
+# enabled while optimizing engine projection, card compilation, and JSON work.
+[profile.dev-fast]
+inherits = "dev"
+opt-level = 2
+debug = "line-tables-only"
+incremental = true

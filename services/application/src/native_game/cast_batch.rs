@@ -52,7 +52,41 @@ pub struct PreparedNativeCastBatch {
     records: Vec<Vec<u8>>,
     candidates: Vec<NativeCandidate>,
 }
+/// Only the verified batch can supply an input record for a later revision.
+#[derive(Clone, Copy)]
+pub(super) struct CastStep<'a> {
+    record: &'a [u8],
+    candidate: &'a NativeCandidate,
+    pub(super) last: bool,
+}
+impl CastStep<'_> {
+    /// Freshly issued views rotate opaque handles after each tap. Replay the
+    /// private, prevalidated locations on the current source instead of looking
+    /// up the previous view's tokens in the new registry.
+    pub(super) fn verify<'a>(
+        &'a self,
+        current: &NativeScope<'_>,
+        command: &PlayerCommand,
+    ) -> Result<(&'a [u8], &'a NativeCandidate), NativeCodecError> {
+        let restored = restore_input(current.source, current.binding.clone(), self.record)?;
+        if restored.original() != command || restored.candidate() != self.candidate {
+            return Err(NativeCodecError::WrongSource);
+        }
+        Ok((self.record, self.candidate))
+    }
+}
 impl PreparedNativeCastBatch {
+    pub(super) fn steps(&self) -> impl Iterator<Item = CastStep<'_>> {
+        self.records
+            .iter()
+            .zip(&self.candidates)
+            .enumerate()
+            .map(|(index, (record, candidate))| CastStep {
+                record,
+                candidate,
+                last: index + 1 == self.records.len(),
+            })
+    }
     /// Read the final uninstalled state to qualify the proposed sequence.
     pub fn state(&self) -> &GameState {
         &self.state
@@ -71,7 +105,8 @@ impl PreparedNativeCastBatch {
     }
 }
 impl NativeScope<'_> {
-    /// Stage zero to eight explicitly selected mana activations, then exactly one cast.
+    /// Stage zero to `MAX_CAST_BATCH_TAPS` (32) explicitly selected mana activations, then
+    /// exactly one cast or activation.
     /// All inputs must carry this original public basis and distinct request IDs. Only
     /// references already issued in this participant scope can be carried forward.
     /// Each step validates those references on its actual intermediate source and uses
@@ -85,7 +120,7 @@ impl NativeScope<'_> {
         &self,
         originals: &[PlayerCommand],
     ) -> Result<PreparedNativeCastBatch, NativeCastBatchError> {
-        if originals.is_empty() || originals.len() > 9 {
+        if originals.is_empty() || originals.len() > legal_surface::MAX_CAST_BATCH_TAPS + 1 {
             return Err(NativeCastBatchError::InvalidShape);
         }
         let mut requests = BTreeSet::new();
@@ -101,6 +136,8 @@ impl NativeScope<'_> {
                     original.action,
                     PlayerAction::CastUntargeted { .. }
                         | PlayerAction::CastTargeted { .. }
+                        | PlayerAction::CastWithResources { .. }
+                        | PlayerAction::CastFaceDown { .. }
                         | PlayerAction::ActivateAbility { .. }
                         | PlayerAction::ActivateUntargetedAbility { .. }
                 )
@@ -126,44 +163,8 @@ impl NativeScope<'_> {
             binding.public_basis.revision = state.basis().revision.into();
             let mut scope = NativeScope::new(&state, binding)
                 .map_err(|cause| NativeCastBatchError::Bridge { step, cause })?;
-            // Only the finite grammar's actual handles are carried. Preserve their
-            // original wire token after exact typed/current-reference validation.
-            let mut handles = Vec::new();
-            match &original.action {
-                PlayerAction::ActivateMana { source, ability } => handles.extend([source, ability]),
-                PlayerAction::CastUntargeted { source, .. } => handles.push(source),
-                PlayerAction::CastTargeted { source, target, .. } => {
-                    handles.push(source);
-                    match target {
-                        crate::player_wire::PlayerTarget::Object { handle }
-                        | crate::player_wire::PlayerTarget::Stack { handle } => {
-                            handles.push(handle)
-                        }
-                        crate::player_wire::PlayerTarget::Seat { .. } => {}
-                    }
-                }
-                PlayerAction::ActivateUntargetedAbility {
-                    source, ability, ..
-                } => {
-                    handles.extend([source, ability]);
-                }
-                PlayerAction::ActivateAbility {
-                    source,
-                    ability,
-                    target,
-                    ..
-                } => {
-                    handles.extend([source, ability]);
-                    match target {
-                        crate::player_wire::PlayerTarget::Object { handle }
-                        | crate::player_wire::PlayerTarget::Stack { handle } => {
-                            handles.push(handle)
-                        }
-                        crate::player_wire::PlayerTarget::Seat { .. } => {}
-                    }
-                }
-                _ => return Err(NativeCastBatchError::InvalidShape),
-            }
+            // Carry every handle referenced by the action after exact typed/current validation.
+            let handles = super::input_codec::action_handles(&original.action);
             for handle in handles {
                 let reference = self
                     .reference(handle)
@@ -215,7 +216,7 @@ impl NativeScope<'_> {
         taps: &[PlayerAction],
         candidates: &[PlayerAction],
     ) -> Vec<usize> {
-        if candidates.is_empty() || taps.len() > 8 {
+        if candidates.is_empty() || taps.len() > legal_surface::MAX_CAST_BATCH_TAPS {
             return Vec::new();
         }
         let mut state = self.source.clone();

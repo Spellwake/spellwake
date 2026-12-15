@@ -37,6 +37,7 @@ export function useAccountSummary() {
         throw new Error("Your account could not be loaded.");
       return result.data;
     },
+    staleTime: 15_000,
     refetchInterval: 30000,
     refetchOnWindowFocus: true,
   });
@@ -61,6 +62,7 @@ export function useOwnProfile() {
         throw new Error("Your profile could not be loaded.");
       return result.data;
     },
+    staleTime: 60_000,
     refetchOnWindowFocus: true,
   });
 }
@@ -72,6 +74,7 @@ export function useDeckLibrary() {
     queryKey: ["deck-library", owner?.accountId, owner?.sessionId],
     enabled: owner !== null && services !== null,
     initialPageParam: null as string | null,
+    staleTime: 60_000,
     queryFn: async ({ signal, pageParam }) => {
       if (!owner || !services) throw new Error("Sign in to load your decks.");
       const result = await services.api.decks(

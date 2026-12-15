@@ -1,7 +1,21 @@
 [
   {
+    "name": "abandon_milestone_questline",
+    "arguments": "p_actor uuid, p_milestone_id uuid, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "accept_native_opening",
     "arguments": "p_match uuid, p_basis numeric, p_game uuid, p_owner text, p_opening jsonb, p_native_epoch text, p_runtime_id text, p_program_source_id text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "ack_kofi_mail",
+    "arguments": "p_ref text",
     "roles": [
       "service_role"
     ]
@@ -21,6 +35,20 @@
     ]
   },
   {
+    "name": "acknowledge_system_announcement",
+    "arguments": "p_account uuid, p_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "acknowledge_system_announcement_batch",
+    "arguments": "p_account uuid, p_ids uuid[]",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "acquire_automation_sync_lease",
     "arguments": "p_domain text, p_owner text, p_lease_seconds integer",
     "roles": [
@@ -35,6 +63,13 @@
     ]
   },
   {
+    "name": "add_event_ai_bot_seat",
+    "arguments": "p_event_id uuid, p_ai_tier text, p_team_ref text, p_pool_id uuid, p_seat_index integer",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "add_room_ai_slot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
     "roles": [
@@ -42,8 +77,15 @@
     ]
   },
   {
-    "name": "adopt_native_response_wait",
-    "arguments": "p_game uuid, p_checkpoint uuid, p_state text, p_owner text, p_fence numeric, p_runtime text, p_programs text, p_kind text, p_seat uuid, p_remaining uuid[]",
+    "name": "advance_or_finalize_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "ai_pool_bracket_rules",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -53,6 +95,20 @@
     "arguments": "p_publication uuid, p_sequence integer, p_body text",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "apply_sealed_collation_augmentations",
+    "arguments": "p_sealed_product_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "archive_cube",
+    "arguments": "p_cube_id uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -84,14 +140,14 @@
     ]
   },
   {
-    "name": "begin_catalogue_publication",
-    "arguments": "p_terms jsonb",
+    "name": "attach_bug_report_github_issue",
+    "arguments": "p_bug_report_id uuid, p_issue_number integer, p_issue_url text",
     "roles": [
       "service_role"
     ]
   },
   {
-    "name": "begin_commander_pilot_catalogue",
+    "name": "begin_catalogue_publication",
     "arguments": "p_terms jsonb",
     "roles": [
       "service_role"
@@ -112,8 +168,22 @@
     ]
   },
   {
+    "name": "build_account_milestones_payload",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "buy_listing_partial",
     "arguments": "p_actor uuid, p_listing uuid, p_quantity text, p_revision text, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "buy_sealed_product",
+    "arguments": "p_actor uuid, p_pool_id uuid, p_sealed_product_id uuid, p_quantity integer, p_max_total_coins text, p_request uuid",
     "roles": [
       "service_role"
     ]
@@ -161,6 +231,13 @@
     ]
   },
   {
+    "name": "cancel_crucible_scheduled_release",
+    "arguments": "p_release_key text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "cancel_deletion_work",
     "arguments": "p_actor uuid, p_kind text, p_target uuid",
     "roles": [
@@ -175,6 +252,13 @@
     ]
   },
   {
+    "name": "cancel_event_lobby",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "cancel_matchmaking_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_entry uuid",
     "roles": [
@@ -186,6 +270,13 @@
     "arguments": "p_session uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "capture_kofi_order",
+    "arguments": "p_ref text, p_message text, p_paid timestamp with time zone, p_currency text, p_total bigint, p_items jsonb, p_email_hash text, p_claim_hash text",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -238,6 +329,34 @@
     ]
   },
   {
+    "name": "check_restricted_market_sell",
+    "arguments": "p_seller uuid, p_asset uuid, p_unit_price numeric, p_order_total numeric",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "check_restricted_sell_price",
+    "arguments": "p_asset uuid, p_unit_price numeric",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "claim_discord_announcement",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "claim_kofi_order",
+    "arguments": "p_hash text, p_confirm boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "claim_matchmaking",
     "arguments": "p_selection jsonb, p_request uuid",
     "roles": [
@@ -248,6 +367,14 @@
     "name": "claim_patreon_link",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_state_hash text, p_code_hash text, p_claim_hash text",
     "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "claim_starter_welcome_decks",
+    "arguments": "p_colors text[]",
+    "roles": [
+      "authenticated",
       "service_role"
     ]
   },
@@ -315,6 +442,13 @@
     ]
   },
   {
+    "name": "complete_event_payouts",
+    "arguments": "p_event_id uuid, p_rankings jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "complete_patreon_link",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_state_hash text, p_code_hash text, p_claim_hash text, p_proof jsonb",
     "roles": [
@@ -324,6 +458,13 @@
   {
     "name": "complete_stripe_notification",
     "arguments": "p_event uuid, p_observation uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "compute_lobby_disruption_summary",
+    "arguments": "p_event_id uuid, p_target_account_id uuid",
     "roles": [
       "service_role"
     ]
@@ -364,6 +505,13 @@
     ]
   },
   {
+    "name": "consume_milestone_game_activity",
+    "arguments": "p_game uuid, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "consume_quest_game_activity",
     "arguments": "p_game uuid, p_limit integer",
     "roles": [
@@ -378,6 +526,21 @@
     ]
   },
   {
+    "name": "create_bug_report",
+    "arguments": "p_account_id uuid, p_category text, p_description text, p_route text, p_diagnostics jsonb, p_attachments jsonb",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
+    "name": "create_cube",
+    "arguments": "p_mode text, p_name text, p_description text, p_is_commander_cube boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "create_custom_card_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_payload jsonb",
     "roles": [
@@ -387,6 +550,20 @@
   {
     "name": "create_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_name text, p_mode text, p_format uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "create_event_lobby",
+    "arguments": "p_params jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "create_listing",
+    "arguments": "p_actor uuid, p_asset uuid, p_quantity text, p_price text, p_request uuid",
     "roles": [
       "service_role"
     ]
@@ -427,10 +604,26 @@
     ]
   },
   {
+    "name": "deck_color_identity_json",
+    "arguments": "p_revision_id uuid",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
     "name": "deck_face_card_json",
-    "arguments": "p_revision uuid, p_face uuid, p_custom_face uuid",
+    "arguments": "p_revision uuid, p_face uuid, p_custom_face uuid, p_face_printing uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "deck_pet",
+    "arguments": "d app.deck",
+    "roles": [
+      "authenticated",
+      "service_role"
     ]
   },
   {
@@ -448,13 +641,6 @@
     ]
   },
   {
-    "name": "deliver_native_between_decision",
-    "arguments": "p_decision uuid, p_basis numeric, p_deadline numeric, p_request uuid, p_seconds integer, p_selected uuid, p_hash text, p_reply text, p_qualification text",
-    "roles": [
-      "service_role"
-    ]
-  },
-  {
     "name": "deliver_native_match_handoff",
     "arguments": "p_handoff uuid",
     "roles": [
@@ -462,8 +648,107 @@
     ]
   },
   {
+    "name": "dispatch_due_crucible_release_notifications",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "drain_actor_milestone_activity",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "drain_actor_quest_activity",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "drop_from_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "duplicate_cube",
+    "arguments": "p_cube_id uuid, p_name text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "duplicate_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_source_deck uuid, p_name text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "dynamic_commander_additions",
+    "arguments": "p_oracles uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "dynamic_commander_input_for_boot",
+    "arguments": "p_parent uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "economy_anomaly_coin_velocity",
+    "arguments": "p_days integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "economy_anomaly_prediction_funnels",
+    "arguments": "p_days integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "economy_anomaly_thin_market_drains",
+    "arguments": "p_days integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "economy_anomaly_trade_funnels",
+    "arguments": "p_days integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "effective_pool_pricing_remaining",
+    "arguments": "p_starting_pack_units bigint, p_remaining_pack_units bigint, p_reserved_pack_units bigint, p_priced_remaining_pack_units bigint, p_price_epoch_started_at timestamp with time zone, p_now timestamp with time zone",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
+    "name": "email_domain_is_disposable",
+    "arguments": "p_email text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "enqueue_daily_ops_digest",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -478,6 +763,27 @@
   {
     "name": "enroll_limited_event",
     "arguments": "p_actor uuid, p_event uuid, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "ensure_account_milestones",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "ensure_account_quests",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "ensure_sealed_product_asset",
+    "arguments": "p_sealed_product_id uuid",
     "roles": [
       "service_role"
     ]
@@ -518,6 +824,27 @@
     ]
   },
   {
+    "name": "finalize_commander_pods_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "finalize_event_pairing_match",
+    "arguments": "p_event_id uuid, p_match_id uuid, p_game_id uuid, p_pairing_id uuid, p_pod_number smallint",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "finalize_event_single_match",
+    "arguments": "p_event_id uuid, p_match_id uuid, p_game_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "finalize_unrecoverable_match",
     "arguments": "p_match uuid, p_expected numeric, p_availability numeric, p_incident uuid, p_failure_ref text",
     "roles": [
@@ -534,6 +861,13 @@
   {
     "name": "finish_catalogue_publication",
     "arguments": "p_publication uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "finish_discord_announcement",
+    "arguments": "p_claim uuid, p_status integer, p_retry_after integer",
     "roles": [
       "service_role"
     ]
@@ -560,6 +894,20 @@
     ]
   },
   {
+    "name": "generate_event_round_pairings",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "has_active_restriction",
+    "arguments": "p_account uuid, p_scope text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "human_ante_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_kind text, p_target uuid, p_expected numeric, p_lines jsonb, p_hash text",
     "roles": [
@@ -569,6 +917,20 @@
   {
     "name": "ignore_stripe_notification",
     "arguments": "p_event uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "import_ai_pool_deck",
+    "arguments": "p_candidate jsonb, p_release uuid, p_commander_legality uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "import_ai_pool_deck_v2",
+    "arguments": "p_candidate jsonb, p_release uuid, p_commander_legality uuid",
     "roles": [
       "service_role"
     ]
@@ -588,10 +950,46 @@
     ]
   },
   {
+    "name": "invite_event_friend",
+    "arguments": "p_event_id uuid, p_recipient_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "invite_room_player_by_username",
     "arguments": "p_room uuid, p_username text, p_request uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "is_active_moderator",
+    "arguments": "p_account uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "is_blind_event_draft",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "is_event_participant",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "is_excluded_non_product_set",
+    "arguments": "p_set_code text, p_set_name text",
+    "roles": [
+      "authenticated",
+      "service_role"
     ]
   },
   {
@@ -623,10 +1021,38 @@
     ]
   },
   {
+    "name": "join_event_lobby",
+    "arguments": "p_event_id uuid, p_team_ref text, p_deck_revision_id uuid, p_owned_packs_to_use smallint, p_pool_id uuid, p_invite_code text, p_owned_pack_mix jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "join_room_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_token_hash text",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "kick_event_participant",
+    "arguments": "p_event_id uuid, p_participant_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "latest_commander_legality_revision",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "leave_event_lobby",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -637,10 +1063,31 @@
     ]
   },
   {
+    "name": "list_crucible_scheduled_releases",
+    "arguments": "p_include_canceled boolean",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "list_friend_event_invitations",
+    "arguments": "p_friend_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "list_my_trade_sessions",
     "arguments": "p_state text, p_limit integer",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "list_uncollated_sealed_products",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -653,6 +1100,13 @@
   {
     "name": "manage_ai_slot_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_kind text, p_slot uuid, p_expected numeric, p_revision uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "mark_crucible_releases_legality_synced",
+    "arguments": "p_release_keys text[]",
     "roles": [
       "service_role"
     ]
@@ -672,11 +1126,116 @@
     ]
   },
   {
+    "name": "mark_ops_incident_emailed",
+    "arguments": "p_component_key text, p_emailed_kind text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "marketplace_fee_coins",
     "arguments": "p_unit_price numeric, p_order_total numeric",
     "roles": [
       "authenticated",
       "service_role"
+    ]
+  },
+  {
+    "name": "materialize_collection_calendar_horizon",
+    "arguments": "p_days integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "milestone_definition_on_cooldown",
+    "arguments": "p_actor uuid, p_definition_id uuid, p_now timestamp with time zone",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "milestone_weekly_cooldown_status",
+    "arguments": "p_actor uuid, p_now timestamp with time zone",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_add_case_note",
+    "arguments": "p_moderator uuid, p_report_id uuid, p_body text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_apply_decision",
+    "arguments": "p_moderator uuid, p_report_id uuid, p_outcome text, p_scope text, p_duration_minutes integer, p_reason text, p_resolution_note text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_assign_case",
+    "arguments": "p_moderator uuid, p_report_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_decide_appeal",
+    "arguments": "p_moderator uuid, p_appeal_id uuid, p_decision text, p_review_note text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_lift_restriction",
+    "arguments": "p_moderator uuid, p_restriction_id uuid, p_reason text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_list_appeals",
+    "arguments": "p_moderator uuid, p_status text, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_list_reports",
+    "arguments": "p_moderator uuid, p_status text, p_search text, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_read_audit",
+    "arguments": "p_moderator uuid, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "moderation_read_case_detail",
+    "arguments": "p_moderator uuid, p_report_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "my_account_trade_restricted",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "my_match_deck_name",
+    "arguments": "p_match uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -696,6 +1255,20 @@
   {
     "name": "native_opening_player_choice",
     "arguments": "p_subject uuid, p_session uuid, p_game uuid, p_play_first boolean, p_prior_chooser uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "normalize_card_lookup_name",
+    "arguments": "p_raw text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "normalize_email",
+    "arguments": "p_email text",
     "roles": [
       "service_role"
     ]
@@ -736,6 +1309,20 @@
     ]
   },
   {
+    "name": "opening_load_status",
+    "arguments": "p_game uuid, p_progress integer",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "opening_throw_status",
+    "arguments": "p_game uuid, p_throw boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "owns_asset_owner",
     "arguments": "p_owner uuid",
     "roles": [
@@ -764,8 +1351,8 @@
     ]
   },
   {
-    "name": "pause_native_host_exit",
-    "arguments": "p_instance uuid, p_incident_at timestamp with time zone, p_process integer, p_status text",
+    "name": "pick_daily_quest_definition",
+    "arguments": "p_actor uuid, p_exclude_ids uuid[]",
     "roles": [
       "service_role"
     ]
@@ -792,6 +1379,13 @@
     ]
   },
   {
+    "name": "prepare_match_sideboard",
+    "arguments": "p_decision uuid, p_expected uuid, p_entries jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "private_limited_format_visible",
     "arguments": "p_format uuid",
     "roles": [
@@ -806,6 +1400,27 @@
     ]
   },
   {
+    "name": "provision_event_backing_room",
+    "arguments": "p_event_id uuid, p_profile_id uuid, p_legality uuid, p_release uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "provision_event_pairing_room",
+    "arguments": "p_event_id uuid, p_pairing_id uuid, p_pod_number smallint, p_profile_id uuid, p_legality uuid, p_release uuid, p_structure text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "provision_scheduled_event_match_room",
+    "arguments": "p_event_id uuid, p_seat_participant_ids uuid[], p_structure text, p_profile_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "prune_illegal_ai_system_pool_decks",
     "arguments": "p_format_id uuid, p_legality_revision_id uuid",
     "roles": [
@@ -813,8 +1428,36 @@
     ]
   },
   {
+    "name": "publish_canlander_points_manifest",
+    "arguments": "p_source_url text, p_content_digest text, p_entries jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "publish_commander_bracket_manifest",
-    "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone",
+    "arguments": "p_source_digest text, p_mld text[], p_extra_turns text[], p_tutors text[], p_two_card_combos jsonb, p_game_changer_count integer, p_scryfall_updated_at timestamp with time zone, p_spellbook_updated_at timestamp with time zone, p_permanent_fast_mana text[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_crucible_legality",
+    "arguments": "p_source_ref text, p_set_codes text[], p_banned_names text[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_dynamic_card_legalities_chunk",
+    "arguments": "p_legality_revision_id uuid, p_source_ref text, p_format_keys text[], p_entries jsonb, p_finalize boolean",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_format_membership",
+    "arguments": "p_format text, p_members jsonb, p_exited text[], p_observed_at timestamp with time zone",
     "roles": [
       "service_role"
     ]
@@ -829,6 +1472,27 @@
   {
     "name": "publish_native_view_source",
     "arguments": "p_game uuid, p_context uuid, p_epoch text, p_revision text, p_viewer uuid, p_disclosure text, p_view_ref text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_set_supply_pool",
+    "arguments": "p_set_code text, p_starting_pack_units bigint, p_normal_pack_units bigint, p_ratio_bps integer, p_unlocked_pack_units bigint, p_origin text, p_release_ref text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "publish_system_announcement",
+    "arguments": "p_key text, p_title text, p_summary text, p_kind text, p_format text, p_publish_at timestamp with time zone, p_expires_at timestamp with time zone, p_printing_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "purge_expired_moderation_records",
+    "arguments": "p_unreported_activity_days integer",
     "roles": [
       "service_role"
     ]
@@ -883,6 +1547,14 @@
     ]
   },
   {
+    "name": "quote_set_pool_sku_coins",
+    "arguments": "p_base_price_coins numeric, p_pack_equivalent_units integer, p_quantity integer, p_starting_units bigint, p_remaining_units bigint, p_normal_units bigint, p_relative_supply_ratio_bps integer",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
     "name": "read_account_command",
     "arguments": "p_actor uuid, p_scope text, p_request uuid",
     "roles": [
@@ -891,6 +1563,13 @@
   },
   {
     "name": "read_account_deletion_status",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_account_restrictions_for_player",
     "arguments": "p_actor uuid",
     "roles": [
       "service_role"
@@ -948,6 +1627,13 @@
   {
     "name": "read_ai_stop_work_page",
     "arguments": "p_binding uuid, p_after uuid, p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_automation_sync_revision",
+    "arguments": "p_domain text",
     "roles": [
       "service_role"
     ]
@@ -1030,6 +1716,13 @@
     ]
   },
   {
+    "name": "read_custom_card_baked_face_for_owner",
+    "arguments": "p_actor uuid, p_revision_id uuid, p_face_index smallint",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_deck_bracket_badge",
     "arguments": "p_deck_revision uuid",
     "roles": [
@@ -1079,8 +1772,22 @@
     ]
   },
   {
+    "name": "read_due_validated_countdowns",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_economy_command",
     "arguments": "p_subject uuid, p_session uuid, p_input jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_economy_telemetry_report",
+    "arguments": "p_days integer",
     "roles": [
       "service_role"
     ]
@@ -1097,6 +1804,34 @@
     "arguments": "p_slot date",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "read_event_attendance_report",
+    "arguments": "p_days integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_event_invitation",
+    "arguments": "p_event_id uuid, p_invite_code text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_event_lent_decks_for_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_event_participant_handles",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -1170,7 +1905,21 @@
     ]
   },
   {
+    "name": "read_market_buy_orders",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_match_ante",
+    "arguments": "p_match uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_match_appearances",
     "arguments": "p_match uuid",
     "roles": [
       "authenticated"
@@ -1205,6 +1954,13 @@
     ]
   },
   {
+    "name": "read_match_sideboard",
+    "arguments": "p_decision uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_matchmaking_command",
     "arguments": "p_subject uuid, p_session uuid, p_kind text, p_request uuid, p_entry uuid, p_mode text, p_competitive boolean, p_alternatives jsonb",
     "roles": [
@@ -1213,6 +1969,13 @@
   },
   {
     "name": "read_my_account",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_active_session",
     "arguments": "",
     "roles": [
       "authenticated"
@@ -1249,6 +2012,13 @@
   {
     "name": "read_my_cosmetic_catalogue",
     "arguments": "p_after uuid, p_limit integer",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_cubes",
+    "arguments": "p_mode text",
     "roles": [
       "authenticated"
     ]
@@ -1352,6 +2122,14 @@
     ]
   },
   {
+    "name": "read_my_onboarding",
+    "arguments": "",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
     "name": "read_my_pack_open",
     "arguments": "p_open uuid",
     "roles": [
@@ -1377,6 +2155,13 @@
     "arguments": "",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "read_my_player_reports",
+    "arguments": "p_actor uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -1520,6 +2305,13 @@
     ]
   },
   {
+    "name": "read_my_system_announcements",
+    "arguments": "",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_my_trade",
     "arguments": "p_trade uuid",
     "roles": [
@@ -1555,6 +2347,13 @@
     ]
   },
   {
+    "name": "read_native_ai_between_game_work",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_native_ai_binding_work",
     "arguments": "p_after uuid, p_limit integer",
     "roles": [
@@ -1562,8 +2361,22 @@
     ]
   },
   {
+    "name": "read_native_ai_deckbuild_work",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_native_ai_default_deck",
     "arguments": "p_format_id uuid, p_mode text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_native_ai_draft_work",
+    "arguments": "p_limit integer",
     "roles": [
       "service_role"
     ]
@@ -1592,13 +2405,6 @@
   {
     "name": "read_native_controller_receipts",
     "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_query jsonb",
-    "roles": [
-      "service_role"
-    ]
-  },
-  {
-    "name": "read_native_countdown_work",
-    "arguments": "p_after uuid, p_limit integer",
     "roles": [
       "service_role"
     ]
@@ -1702,15 +2508,15 @@
     ]
   },
   {
-    "name": "read_native_restore_original",
-    "arguments": "p_game uuid, p_request uuid, p_terms jsonb",
+    "name": "read_native_room_source",
+    "arguments": "p_room uuid, p_basis numeric, p_release uuid, p_legality uuid",
     "roles": [
       "service_role"
     ]
   },
   {
-    "name": "read_native_room_source",
-    "arguments": "p_room uuid, p_basis numeric, p_release uuid, p_legality uuid",
+    "name": "read_native_spectator_access",
+    "arguments": "p_subject uuid, p_session uuid, p_game uuid, p_context uuid",
     "roles": [
       "service_role"
     ]
@@ -1746,6 +2552,20 @@
   {
     "name": "read_notifications_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_notifications uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_ops_health_snapshot",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_ops_log_feed",
+    "arguments": "p_hours integer, p_limit integer",
     "roles": [
       "service_role"
     ]
@@ -1788,6 +2608,34 @@
   {
     "name": "read_patreon_work",
     "arguments": "p_kind text, p_after uuid, p_limit integer, p_bucket text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_pending_event_pairings_to_launch",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_pending_native_handoffs",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_pending_native_openings",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_platform_activity_report",
+    "arguments": "p_days integer",
     "roles": [
       "service_role"
     ]
@@ -1863,6 +2711,13 @@
     ]
   },
   {
+    "name": "read_published_crucible_releases",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_qualified_between_game_command",
     "arguments": "p_subject uuid, p_session uuid, p_original jsonb",
     "roles": [
@@ -1895,6 +2750,13 @@
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_assignment uuid",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "read_ranked_queue_timing",
+    "arguments": "p_entry uuid",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -1954,10 +2816,38 @@
     ]
   },
   {
+    "name": "read_sealed_open_cube_custom_cards",
+    "arguments": "p_cube_revision_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "read_sealed_product_catalog",
     "arguments": "p_set_code text, p_product_line text",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "read_sealed_product_quote",
+    "arguments": "p_pool_id uuid, p_sealed_product_id uuid, p_quantity integer",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "read_sealed_product_still",
+    "arguments": "p_still_key text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_sealed_purchase_receipt",
+    "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_pool_id uuid, p_sealed_product_id uuid, p_quantity integer, p_max_total_coins text",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -1972,6 +2862,13 @@
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_slot uuid, p_expected numeric, p_tier text",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "read_set_supply_shop",
+    "arguments": "p_set_code text",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -2045,8 +2942,29 @@
     ]
   },
   {
+    "name": "read_tables_directory",
+    "arguments": "p_play_mode text, p_state text, p_limit integer",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "read_unready_room_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_unsupported_card_definitions",
+    "arguments": "p_limit integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "read_upcoming_crucible_events",
+    "arguments": "",
     "roles": [
       "service_role"
     ]
@@ -2073,6 +2991,13 @@
     ]
   },
   {
+    "name": "reconcile_ai_system_pool_legality",
+    "arguments": "p_commander_legality uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "record_account_stripe_customer",
     "arguments": "p_account uuid, p_customer_id text",
     "roles": [
@@ -2089,6 +3014,41 @@
   {
     "name": "record_canlander_sync_run",
     "arguments": "p_source_url text, p_content_digest text, p_entry_count integer, p_status text, p_legality_revision_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_commander_pod_result",
+    "arguments": "p_event_id uuid, p_pod_index integer, p_winner_participant_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_event_match_result",
+    "arguments": "p_match_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_live_scryfall_price_probe",
+    "arguments": "p_slot date, p_card jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_lobby_activity",
+    "arguments": "p_event_id uuid, p_action text, p_actor_account_id uuid, p_participant_id uuid, p_seat_index smallint, p_previous_state jsonb, p_resulting_state jsonb, p_countdown_id uuid, p_cause text, p_match_id uuid, p_dedup_key text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "record_ops_component_signal",
+    "arguments": "p_component_key text, p_ok boolean, p_severity text, p_title text, p_error text, p_min_failures integer, p_reminder_hours integer",
     "roles": [
       "service_role"
     ]
@@ -2136,8 +3096,8 @@
     ]
   },
   {
-    "name": "register_native_host_watch",
-    "arguments": "p_instance uuid, p_owner text",
+    "name": "register_dynamic_commander_release",
+    "arguments": "p_parent uuid, p_evidence text, p_kernel text, p_rules text, p_source text, p_manifest text",
     "roles": [
       "service_role"
     ]
@@ -2171,8 +3131,8 @@
     ]
   },
   {
-    "name": "reserve_native_entropy_seed",
-    "arguments": "p_game uuid, p_checkpoint uuid, p_owner text, p_fence numeric",
+    "name": "reseed_commander_pods_round",
+    "arguments": "p_event_id uuid",
     "roles": [
       "service_role"
     ]
@@ -2192,8 +3152,36 @@
     ]
   },
   {
+    "name": "resolve_bot_appearance",
+    "arguments": "p_seat_id uuid, p_free jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "resolve_event_pack_recipes",
+    "arguments": "p_event_id uuid, p_pack_count integer",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "resolve_or_ensure_card_asset",
+    "arguments": "p_external_printing_ref text, p_finish text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "resolve_prediction",
     "arguments": "p_market uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "resolve_printings_by_scryfall_ids",
+    "arguments": "p_scryfall_ids text[]",
     "roles": [
       "service_role"
     ]
@@ -2227,6 +3215,13 @@
     ]
   },
   {
+    "name": "reverse_kofi_order",
+    "arguments": "p_ref text, p_evidence text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "revoke_room_invitation_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_invitation uuid",
     "roles": [
@@ -2236,6 +3231,13 @@
   {
     "name": "room_visible",
     "arguments": "p_room uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "save_cube_revision",
+    "arguments": "p_cube_id uuid, p_entries jsonb, p_custom_entries jsonb, p_rules jsonb, p_face_definition_id uuid, p_face_printing_id uuid, p_face_custom_card_revision_id uuid, p_name text, p_description text, p_appearance jsonb",
     "roles": [
       "authenticated"
     ]
@@ -2251,6 +3253,14 @@
     "name": "save_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_deck uuid, p_expected_revision uuid, p_entries jsonb, p_custom_entries jsonb",
     "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "save_onboarding_referral",
+    "arguments": "p_how_heard text, p_detail text",
+    "roles": [
+      "authenticated",
       "service_role"
     ]
   },
@@ -2277,7 +3287,7 @@
   },
   {
     "name": "search_cards_rich",
-    "arguments": "p_query text, p_format uuid, p_rarity text, p_set_id uuid, p_after uuid, p_limit integer",
+    "arguments": "p_query text, p_format uuid, p_rarity text, p_set_id uuid, p_after uuid, p_limit integer, p_unique_cards boolean",
     "roles": [
       "authenticated"
     ]
@@ -2297,6 +3307,20 @@
     ]
   },
   {
+    "name": "select_ai_pool_deck",
+    "arguments": "p_query jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "select_event_deck",
+    "arguments": "p_event_id uuid, p_deck_revision_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "select_room_deck_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric, p_revision uuid",
     "roles": [
@@ -2306,6 +3330,14 @@
   {
     "name": "send_dm_attachment",
     "arguments": "p_conversation uuid, p_body text, p_attachment jsonb, p_request uuid",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
+    "name": "send_event_chat_message",
+    "arguments": "p_event_id uuid, p_body text",
     "roles": [
       "authenticated"
     ]
@@ -2332,6 +3364,34 @@
     ]
   },
   {
+    "name": "set_event_ai_bot_tier",
+    "arguments": "p_event_id uuid, p_participant_id uuid, p_ai_tier text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "set_event_lent_decks",
+    "arguments": "p_event_id uuid, p_participant_id uuid, p_deck_ids uuid[]",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "set_event_ready",
+    "arguments": "p_event_id uuid, p_ready boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "set_event_variant_options",
+    "arguments": "p_event_id uuid, p_conspiracy_enabled boolean, p_pack_mix jsonb, p_pack_mix_label text",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "set_my_profile_badge",
     "arguments": "p_badge text",
     "roles": [
@@ -2346,10 +3406,31 @@
     ]
   },
   {
+    "name": "start_event",
+    "arguments": "p_event_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "start_kofi_checkout",
+    "arguments": "p_listing uuid, p_cosmetic uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "start_limited_draft",
     "arguments": "p_room uuid, p_source uuid, p_request uuid",
     "roles": [
       "authenticated"
+    ]
+  },
+  {
+    "name": "start_milestone_questline",
+    "arguments": "p_actor uuid, p_offer_id uuid, p_request uuid",
+    "roles": [
+      "service_role"
     ]
   },
   {
@@ -2381,6 +3462,27 @@
     ]
   },
   {
+    "name": "submit_native_ai_between_game_reply",
+    "arguments": "p_decision_id uuid, p_expected numeric, p_keep_deck boolean, p_mainboard jsonb, p_sideboard jsonb, p_basics jsonb, p_request uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_native_ai_draft_pick",
+    "arguments": "p_event_id uuid, p_participant_id uuid, p_item_ids uuid[], p_burn_item_id uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_native_ai_limited_deck",
+    "arguments": "p_event_id uuid, p_participant_id uuid, p_mainboard jsonb, p_sideboard jsonb, p_basics jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "submit_native_controller_command",
     "arguments": "p_grant uuid, p_epoch numeric, p_secret_ref text, p_original jsonb, p_prepared jsonb",
     "roles": [
@@ -2390,6 +3492,85 @@
   {
     "name": "submit_native_human_command",
     "arguments": "p_subject uuid, p_session uuid, p_original jsonb, p_prepared jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_phantom_action",
+    "arguments": "p_event_id uuid, p_item_ids uuid[], p_basics jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "submit_player_report",
+    "arguments": "p_actor uuid, p_reported_account_id uuid, p_source_surface text, p_reason text, p_explanation text, p_event_id uuid, p_match_id uuid, p_conversation_id uuid, p_message_ids uuid[]",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_restriction_appeal",
+    "arguments": "p_actor uuid, p_restriction_id uuid, p_explanation text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "submit_tournament_deck",
+    "arguments": "p_event_id uuid, p_round integer, p_expected uuid, p_main uuid[], p_basics jsonb, p_side_basics jsonb",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "sweep_due_crucible_releases",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "sweep_scheduled_events_service",
+    "arguments": "p_commander_release uuid, p_commander_legality uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "sweep_tournament_lifecycle",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "switch_event_team",
+    "arguments": "p_event_id uuid, p_team_ref text, p_participant_id uuid",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
+    "name": "sync_and_read_my_milestones",
+    "arguments": "",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
+    "name": "sync_and_read_my_quests",
+    "arguments": "p_after uuid, p_limit integer",
+    "roles": [
+      "authenticated",
+      "service_role"
+    ]
+  },
+  {
+    "name": "sync_patreon_tier_cosmetics",
+    "arguments": "p_tier_id uuid",
     "roles": [
       "service_role"
     ]
@@ -2411,10 +3592,24 @@
     ]
   },
   {
+    "name": "trigger_event_countdown",
+    "arguments": "p_event_id uuid, p_cancel boolean",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "unready_room_command",
     "arguments": "p_subject uuid, p_session uuid, p_request uuid, p_room uuid, p_expected numeric",
     "roles": [
       "service_role"
+    ]
+  },
+  {
+    "name": "update_event_visibility",
+    "arguments": "p_event_id uuid, p_visibility text",
+    "roles": [
+      "authenticated"
     ]
   },
   {
@@ -2446,8 +3641,43 @@
     ]
   },
   {
+    "name": "upsert_crucible_scheduled_release",
+    "arguments": "p_release_key text, p_kind text, p_title text, p_summary text, p_printing_id uuid, p_publish_at timestamp with time zone, p_effective_at timestamp with time zone, p_payload jsonb, p_notify_players boolean",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_custom_card_baked_face_for_owner",
+    "arguments": "p_actor uuid, p_revision_id uuid, p_face_index smallint, p_mime_type text, p_image_base64 text, p_image_sha256 text, p_visual_signature text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "upsert_deck_bracket_assessment",
     "arguments": "p_deck_revision uuid, p_owner_account uuid, p_canonical_hash text, p_deterministic_floor smallint, p_assessed_bracket smallint, p_layer2_source text, p_game_changer_count integer, p_includes_ub boolean, p_public_tags text[], p_owner_explanation text, p_model_version text",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_dynamic_catalogue_cards",
+    "arguments": "p_definitions jsonb, p_printings jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_sealed_product_collation",
+    "arguments": "p_payload jsonb",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "upsert_sealed_product_still",
+    "arguments": "p_actor uuid, p_still_key text, p_mime_type text, p_image_base64 text, p_image_sha256 text",
     "roles": [
       "service_role"
     ]

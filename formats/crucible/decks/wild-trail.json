@@ -1,0 +1,28 @@
+{
+  "sourceDeckRef": "crucible:s1:wild-trail",
+  "name": "The Wild Trail",
+  "tier": "starter",
+  "archetypeTags": [
+    "ramp",
+    "beasts",
+    "welcome"
+  ],
+  "cards": [
+    {"name": "Llanowar Elves", "quantity": 3, "section": "main"},
+    {"name": "Sylvan Ranger", "quantity": 3, "section": "main"},
+    {"name": "Runeclaw Bear", "quantity": 3, "section": "main"},
+    {"name": "Sacred Wolf", "quantity": 3, "section": "main"},
+    {"name": "Canyon Minotaur", "quantity": 3, "section": "main"},
+    {"name": "Giant Spider", "quantity": 2, "section": "main"},
+    {"name": "Garruk's Packleader", "quantity": 2, "section": "main"},
+    {"name": "Greater Basilisk", "quantity": 3, "section": "main"},
+    {"name": "Yavimaya Wurm", "quantity": 2, "section": "main"},
+    {"name": "Cultivate", "quantity": 2, "section": "main"},
+    {"name": "Giant Growth", "quantity": 3, "section": "main"},
+    {"name": "Chandra's Outrage", "quantity": 3, "section": "main"},
+    {"name": "Fireball", "quantity": 2, "section": "main"},
+    {"name": "Forest", "quantity": 14, "section": "main"},
+    {"name": "Mountain", "quantity": 10, "section": "main"},
+    {"name": "Terramorphic Expanse", "quantity": 2, "section": "main"}
+  ]
+}

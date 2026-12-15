@@ -1,0 +1,1124 @@
+{
+  "schema_version": 1,
+  "id": "triggers-and-timing/kic-k1b-legends-prevention-and-special-actions",
+  "title": "Timing, prevention, and special actions: land plays cannot be responded to, Hallow converts Wheel of Misfortune damage to life gain, Relic of Legends + Traxos + Augusta full-team untap, and Primevals' Glorious Rebirth + Elena + Rhys persist",
+  "category": "triggers-and-timing",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:05Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "116.2a",
+        "summary": "Playing a land is a special action that does not use the stack and cannot be responded to."
+      },
+      {
+        "rule": "205.4e",
+        "summary": "A player may cast a legendary sorcery only if they control a legendary creature or planeswalker."
+      },
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness does not prevent tapping a newly entered creature to pay an ability cost that does not use the {T} symbol, such as Relic of Legends."
+      },
+      {
+        "rule": "506.4b",
+        "summary": "Untapping an attacking creature does not remove it from combat."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Abilities that trigger during resolution of a spell are placed onto the stack and choose targets only after that spell finishes resolving and leaves the stack."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "As the final step of resolving a sorcery, it is put into its owner's graveyard before waiting triggered abilities are placed onto the stack."
+      },
+      {
+        "rule": "615.1",
+        "summary": "Prevention effects replace damage that would be dealt with another event or no damage."
+      },
+      {
+        "rule": "615.6",
+        "summary": "When a prevention effect such as Hallow prevents damage from a targeted spell, its linked life-gain effect grants life equal to the damage actually prevented."
+      },
+      {
+        "rule": "700.6",
+        "summary": "Cards with the legendary supertype (including Legendary Sorceries), artifact card type, or Saga subtype are historic."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist returns a creature that died with no -1/-1 counters on it to the battlefield under its owner's control with a -1/-1 counter on it."
+      },
+      {
+        "rule": "712.8a",
+        "summary": "In any zone other than the battlefield or stack, a double-faced card has only the characteristics of its front face."
+      },
+      {
+        "rule": "712.11",
+        "summary": "A player casting a modal double-faced card may choose to cast its back face."
+      },
+      {
+        "rule": "712.14",
+        "summary": "A double-faced card put onto the battlefield from a zone other than the stack enters with its front face up."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (X5E9x89zUFA, TnDV-70Wb2Q, PwXWTdOBg9A) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering land-play special action with no stack response window, Hallow preventing Wheel of Misfortune damage for life gain, Relic of Legends tapping summoning-sick legends alongside Traxos and Augusta's full-team untap, and Primevals' Glorious Rebirth resolving into graveyard before Elena targets it plus Rhys persist mana sequencing."
+  },
+  "required_capabilities": [
+    "mana.tap-legendary-permanent",
+    "prevention.damage-to-life",
+    "priority.land-special-action",
+    "triggers.historic-cast"
+  ],
+  "cards": {
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "hallow": {
+      "name": "Hallow",
+      "oracle_id": "60b6a31f-043e-4de3-ad37-67eec02114f8",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Prevent all damage target spell would deal this turn. You gain life equal to the damage prevented this way."
+    },
+    "wheel_of_misfortune": {
+      "name": "Wheel of Misfortune",
+      "oracle_id": "10aff3f6-8347-4e1b-b8e7-c204c9e46657",
+      "mana_cost": "{2}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player secretly chooses a number 0 or greater, then all players reveal those numbers simultaneously and determine the highest and lowest numbers revealed this way. Wheel of Misfortune deals damage equal to the highest number to each player who chose that number. Each player who didn't choose the lowest number discards their hand, then draws seven cards."
+    },
+    "relic_of_legends": {
+      "name": "Relic of Legends",
+      "oracle_id": "4d9554de-c005-41ab-a941-39328ebff9de",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add one mana of any color.\nTap an untapped legendary creature you control: Add one mana of any color."
+    },
+    "shanid": {
+      "name": "Shanid, Sleepers' Scourge",
+      "oracle_id": "70e03c58-194f-443d-ab64-646dd14d2f53",
+      "mana_cost": "{1}{R}{W}{B}",
+      "type_line": "Legendary Creature — Human Knight",
+      "oracle_text": "Menace\nOther legendary creatures you control have menace.\nWhenever you play a legendary land or cast a legendary spell, you draw a card and you lose 1 life.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "traxos": {
+      "name": "Traxos, Scourge of Kroog",
+      "oracle_id": "c1c78144-b335-4d22-a668-9173ab6a0d04",
+      "mana_cost": "{4}",
+      "type_line": "Legendary Artifact Creature — Dragon Construct",
+      "oracle_text": "Trample\nTraxos enters tapped and doesn't untap during your untap step.\nWhenever you cast a historic spell, untap Traxos. (Artifacts, legendaries, and Sagas are historic.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "plargg_augusta": {
+      "name": "Plargg, Dean of Chaos // Augusta, Dean of Order",
+      "oracle_id": "a0e85762-e433-4a23-bbee-69daeebb5898",
+      "mana_cost": "{1}{R}",
+      "type_line": "Legendary Creature — Orc Shaman // Legendary Creature — Human Cleric",
+      "oracle_text": "{T}, Discard a card: Draw a card.\n{4}{R}, {T}: Reveal cards from the top of your library until you reveal a nonlegendary, nonland card with mana value 3 or less. You may cast that card without paying its mana cost. Put all revealed cards not cast this way on the bottom of your library in a random order.\n//\nOther tapped creatures you control get +1/+0.\nOther untapped creatures you control get +0/+1.\nWhenever you attack, untap each creature you control, then tap any number of creatures you control.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "bartolome": {
+      "name": "Bartolomé del Presidio",
+      "oracle_id": "f47e4c56-0a0b-422d-bf3d-7a20ee289f15",
+      "mana_cost": "{W}{B}",
+      "type_line": "Legendary Creature — Vampire Knight",
+      "oracle_text": "Sacrifice another creature or artifact: Put a +1/+1 counter on Bartolomé del Presidio.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "elas": {
+      "name": "Elas il-Kor, Sadistic Pilgrim",
+      "oracle_id": "a4d33e21-d3fe-4d5b-903c-b75e859d6f7f",
+      "mana_cost": "{W}{B}",
+      "type_line": "Legendary Creature — Phyrexian Kor Cleric",
+      "oracle_text": "Deathtouch\nWhenever another creature you control enters, you gain 1 life.\nWhenever another creature you control dies, each opponent loses 1 life.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "elena": {
+      "name": "Elena, Turk Recruit",
+      "oracle_id": "f5b6835b-7ebe-4855-8b3e-bffb74fd50ee",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Human Assassin",
+      "oracle_text": "When Elena enters, return target non-Assassin historic card from your graveyard to your hand. (Artifacts, legendaries, and Sagas are historic.)\nWhenever you cast a historic spell, put a +1/+1 counter on Elena.",
+      "power": "1",
+      "toughness": "4"
+    },
+    "rhys": {
+      "name": "Rhys, the Evermore",
+      "oracle_id": "9f013b5d-fff0-4c50-8621-158b6dc34834",
+      "mana_cost": "{1}{W}",
+      "type_line": "Legendary Creature — Elf Warrior",
+      "oracle_text": "Flash\nWhen Rhys enters, another target creature you control gains persist until end of turn. (When it dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)\n{W}, {T}: Remove any number of counters from target creature you control. Activate only as a sorcery.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "rebirth": {
+      "name": "Primevals' Glorious Rebirth",
+      "oracle_id": "8de8027b-072a-474b-b76b-dc49c417cc55",
+      "mana_cost": "{5}{W}{B}",
+      "type_line": "Legendary Sorcery",
+      "oracle_text": "(You may cast a legendary sorcery only if you control a legendary creature or planeswalker.)\nReturn all legendary permanent cards from your graveyard to the battlefield."
+    }
+  },
+  "cases": [
+    {
+      "id": "playing-a-land-special-action-does-not-use-stack-and-cannot-be-countered",
+      "name": "Playing a Mountain is a CR 116.2a special action that never uses the stack and cannot be countered",
+      "summary": "Player A plays Mountain in their precombat main phase. Under CR 116.2a, playing a land is a special action that places the land directly onto the battlefield without using the stack, leaving the stack empty so Player B cannot respond with Counterspell; Player A then taps Mountain for {R} and casts Lightning Bolt.",
+      "rules": [
+        "116.2a",
+        "117.3c",
+        "605.3a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 2,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "mountain",
+            "description": "Player A plays Mountain as a CR 116.2a special action."
+          },
+          "checkpoint": {
+            "id": "land-enters-immediately-with-empty-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mountain",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "mountain",
+            "description": "Player B attempts to cast Counterspell targeting Mountain in response to the land play."
+          },
+          "checkpoint": {
+            "id": "counterspell-on-land-play-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Playing a land does not use the stack and is not a spell targetable by Counterspell"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "mountain",
+            "description": "Player A taps Mountain for {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bolt",
+            "target": "B",
+            "description": "Player A casts Lightning Bolt targeting Player B."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt resolves for 3 damage."
+          },
+          "checkpoint": {
+            "id": "bolt-resolves-using-new-mountain",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mountain",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "land-play-is-stackless-special-action",
+          "rules": [
+            "116.2a",
+            "117.3c"
+          ],
+          "description": "Playing a land never uses the stack and cannot be responded to or targeted as a spell."
+        }
+      ]
+    },
+    {
+      "id": "hallow-prevents-wheel-of-misfortune-damage-and-gains-life",
+      "name": "Hallow prevents Wheel of Misfortune's winning-bid damage and converts it into life gain while the lowest bidder skips the wheel",
+      "summary": "Player A casts Wheel of Misfortune and responds with Hallow targeting it. When Wheel of Misfortune resolves with Player A choosing 100 and Player B choosing 0, Hallow prevents all 100 damage Wheel of Misfortune would deal to Player A and causes Player A to gain 100 life (20 to 120) under CR 615.1 and 615.6. Player A wheels (discarding and drawing 7), while Player B chose the lowest number and skips discarding and drawing.",
+      "rules": [
+        "615.1",
+        "615.6"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "R": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wheel",
+            "card": "wheel_of_misfortune",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hallow",
+            "card": "hallow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_hand_card",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hand_card",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_island_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_island_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_island_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_island_7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_island_8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "b_island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_island_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_island_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_island_4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_island_5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_island_6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_island_7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_island_8",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wheel",
+            "description": "Player A casts Wheel of Misfortune ({2}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hallow",
+            "target": "wheel",
+            "description": "Holding priority, Player A casts Hallow ({W}) targeting Wheel of Misfortune."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Hallow resolves, creating a damage-prevention and life-gain shield for Wheel of Misfortune."
+          },
+          "checkpoint": {
+            "id": "hallow-shield-installed-before-wheel-resolves",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hallow",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "wheel"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choices": [
+              "100",
+              "0"
+            ],
+            "description": "Wheel of Misfortune resolves with Player A choosing 100 and Player B choosing 0; Hallow prevents 100 damage and grants Player A 100 life while Player B skips the wheel."
+          },
+          "checkpoint": {
+            "id": "hallow-converts-100-damage-to-100-life-and-lowest-skips-wheel",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 120
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_hand_card",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_hand_card",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 7
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hallow-replaces-wheel-of-misfortune-damage-with-life-gain",
+          "rules": [
+            "615.1",
+            "615.6"
+          ],
+          "description": "Hallow prevents all damage Wheel of Misfortune would deal to the highest bidder and grants Hallow's controller that much life while lowest bidders skip the wheel."
+        }
+      ]
+    },
+    {
+      "id": "relic-of-legends-taps-summoning-sick-legends-traxos-and-augusta-untap-all",
+      "name": "Relic of Legends taps summoning-sick Augusta for mana, casting Augusta untaps Traxos, and Augusta's attack trigger untaps the entire team",
+      "summary": "Player A casts the back face Augusta, Dean of Order ({2}{W}, CR 712.11), a historic legendary spell (CR 700.6) that untaps Traxos, Scourge of Kroog and triggers Shanid, Sleepers' Scourge. Player A legally taps summoning-sick Augusta to pay Relic of Legends's mana ability (CR 302.6). When Traxos attacks, Augusta's attack trigger untaps every creature Player A controls (both attacking Traxos under CR 506.4b and non-attacking Augusta), boosting other untapped creatures by +0/+1.",
+      "rules": [
+        "302.6",
+        "506.4b",
+        "700.6",
+        "712.11"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "relic",
+            "card": "relic_of_legends",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shanid",
+            "card": "shanid",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "traxos",
+            "card": "traxos",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "plargg_augusta",
+            "card": "plargg_augusta",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_plains_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_plains_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "plargg_augusta",
+            "description": "Player A casts the back face Augusta, Dean of Order ({2}{W}), triggering Traxos's historic untap and Shanid's legendary draw-and-lose-1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Traxos untaps, Shanid draws 1 and costs 1 life, and Augusta, Dean of Order enters the battlefield."
+          },
+          "checkpoint": {
+            "id": "augusta-enters-and-traxos-untaps",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "plargg_augusta",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "traxos",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "relic",
+            "ability": "tap-legendary-creature",
+            "target": "plargg_augusta",
+            "chosen_color": "W",
+            "description": "Player A taps summoning-sick Augusta, Dean of Order to pay Relic of Legends's mana ability for {W} (CR 302.6)."
+          },
+          "checkpoint": {
+            "id": "summoning-sick-augusta-tapped-for-mana",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "plargg_augusta",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "traxos->B"
+            ],
+            "description": "Player A attacks Player B with Traxos, tapping it and triggering Augusta, Dean of Order."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": [],
+            "description": "Augusta's attack trigger resolves, untapping all creatures Player A controls (both attacking Traxos and non-attacking Augusta) and choosing to tap 0 creatures."
+          },
+          "checkpoint": {
+            "id": "augusta-untaps-attackers-and-non-attackers-alike",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "traxos",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "plargg_augusta",
+                "tapped": false
+              },
+              {
+                "kind": "object-stats",
+                "object": "traxos",
+                "power": 7,
+                "toughness": 8
+              },
+              {
+                "kind": "object-stats",
+                "object": "shanid",
+                "power": 2,
+                "toughness": 5
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "relic-ignores-summoning-sickness-and-augusta-untaps-full-team",
+          "rules": [
+            "302.6",
+            "506.4b",
+            "700.6",
+            "712.11"
+          ],
+          "description": "Relic of Legends can tap summoning-sick legends without {T}, historic casts untap Traxos, and Augusta's attack trigger untaps both attackers and non-attackers."
+        }
+      ]
+    },
+    {
+      "id": "primevals-glorious-rebirth-elena-retrieves-historic-sorcery-and-rhys-persist",
+      "name": "Primevals' Glorious Rebirth reaches the graveyard before Elena's ETB targets it, and Rhys grants Plargg persist for a second Relic of Legends tap",
+      "summary": "Controlling Bartolomé del Presidio (satisfying Legendary Sorcery requirement CR 205.4e), Elas il-Kor, and Relic of Legends, Player A casts Primevals' Glorious Rebirth returning Elena, Turk Recruit, Rhys, the Evermore, and Plargg (front face up per CR 712.14). Because Rebirth moves to the graveyard as the last step of resolution (CR 608.2n) before ETB triggers choose targets (CR 603.3), Elena legally targets historic non-Assassin Legendary Sorcery Rebirth (CR 700.6) to return it to hand. Rhys grants Plargg persist (CR 702.79a), letting Player A tap Plargg to Relic for {W}, sacrifice it to Bartolomé (draining Player B via Elas), return Plargg untapped with a -1/-1 counter, and tap it to Relic again for {B}.",
+      "rules": [
+        "205.4e",
+        "302.6",
+        "603.3",
+        "608.2n",
+        "700.6",
+        "702.79a",
+        "712.8a",
+        "712.14"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "relic",
+            "card": "relic_of_legends",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bartolome",
+            "card": "bartolome",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elas",
+            "card": "elas",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "elena",
+            "card": "elena",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "rhys",
+            "card": "rhys",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "plargg",
+            "card": "plargg_augusta",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "rebirth",
+            "card": "rebirth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rebirth",
+            "description": "Controlling legendary creatures, Player A casts Legendary Sorcery Primevals' Glorious Rebirth ({5}{W}{B})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "rebirth",
+              "plargg"
+            ],
+            "description": "Primevals' Glorious Rebirth returns Elena, Rhys, and front-face Plargg and moves to the graveyard (CR 608.2n); waiting ETB triggers stack with Elena targeting historic Legendary Sorcery Rebirth and Rhys targeting Plargg."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Elena returns Primevals' Glorious Rebirth to hand, Rhys gives Plargg persist until end of turn, and Elas il-Kor gains 3 life."
+          },
+          "checkpoint": {
+            "id": "elena-retrieves-rebirth-and-rhys-grants-persist",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rebirth",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "elena",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "rhys",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "plargg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 23
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "relic",
+            "ability": "tap-legendary-creature",
+            "target": "plargg",
+            "chosen_color": "W",
+            "description": "Player A taps summoning-sick Plargg to Relic of Legends for {W}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "bartolome",
+            "sacrifice": "plargg",
+            "description": "Player A sacrifices Plargg to Bartolomé del Presidio, triggering Plargg's persist and Elas il-Kor's dies drain."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Persist returns Plargg untapped with a -1/-1 counter (triggering Elas +1 life), Elas drains Player B for 1, and Bartolomé gets a +1/+1 counter."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "relic",
+            "ability": "tap-legendary-creature",
+            "target": "plargg",
+            "chosen_color": "B",
+            "description": "Player A taps returned Plargg to Relic of Legends a second time for {B}."
+          },
+          "checkpoint": {
+            "id": "persist-plargg-re-tapped-and-rebirth-in-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rebirth",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "plargg",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "plargg",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "plargg",
+                "counters": {
+                  "-1/-1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "plargg",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "object-counters",
+                "object": "bartolome",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 1,
+                  "B": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "resolving-sorcery-in-graveyard-before-etb-targets-and-persist-re-taps",
+          "rules": [
+            "603.3",
+            "608.2n",
+            "700.6",
+            "702.79a"
+          ],
+          "description": "Primevals' Glorious Rebirth finishes resolving into the graveyard before Elena chooses targets, allowing Elena to return the historic Legendary Sorcery to hand while Rhys's persist fuels a second Relic of Legends tap."
+        }
+      ]
+    }
+  ]
+}

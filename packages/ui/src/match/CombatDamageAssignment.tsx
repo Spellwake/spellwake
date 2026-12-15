@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { ChevronUp, ChevronDown, ChevronLeft } from "lucide-react";
+import { ChevronUp, ChevronDown, ChevronLeft } from "../icons";
 import { OriginalCardFace, type CardImage } from "../cards/OriginalCardFace";
 import { adjustDamageAllocation } from "./adjustDamageAllocation";
 import * as s from "./combatAssignment.css";

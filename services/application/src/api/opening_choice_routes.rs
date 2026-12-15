@@ -31,6 +31,52 @@ pub(super) async fn handle(
         })) {
             Ok(ApiResponse::Success { data }) if data.matches(intent.game_id) => {
                 if let Some(runtime) = &config.native_views {
+                    // Open the reserved game immediately so neither host nor guests wait for
+                    // an extra `/start` poll cycle or become stuck if the host disconnects.
+                    let opened = if let Some(commander) = &config.commander_admission {
+                        match crate::native_game::open_commander_game_with_runtime(
+                            backend.clone(),
+                            runtime,
+                            commander,
+                            intent.game_id,
+                        ) {
+                            Ok(outcome) => {
+                                tracing::info!(
+                                    game_id = %intent.game_id,
+                                    ?outcome,
+                                    "commander opening triggered from opening-choice"
+                                );
+                                true
+                            }
+                            Err(err) => {
+                                tracing::debug!(
+                                    game_id = %intent.game_id,
+                                    ?err,
+                                    "commander immediate opening skipped or deferred"
+                                );
+                                false
+                            }
+                        }
+                    } else {
+                        false
+                    };
+                    if !opened
+                        && let (Some(manifest), Some(owner)) =
+                            (&config.admission, &config.native_host_owner)
+                        && let Err(err) = crate::native_game::open_qualified_game_with_runtime(
+                            backend.clone(),
+                            runtime,
+                            manifest,
+                            owner,
+                            intent.game_id,
+                        )
+                    {
+                        tracing::warn!(
+                            game_id = %intent.game_id,
+                            ?err,
+                            "qualified immediate opening deferred"
+                        );
+                    }
                     runtime.notify_game(intent.game_id, 0);
                 }
                 native_delivery_routes::bounded_success(data)

@@ -1,14 +1,263 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { homedir } from "node:os";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
-import { designPixels } from "./scripts/design-pixels";
+import runtimeHashes from "./runtime-hashes.json" with { type: "json" };
+import { devMatchRooms } from "./scripts/dev-match-rooms.ts";
+import { DESCRIPTION, renderProductCopy } from "./scripts/product-copy.ts";
+import { defineConfig, type Plugin } from "vite";
+import { designPixels } from "./scripts/design-pixels.ts";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
 const mainEntry = fileURLToPath(new URL("./index.html", import.meta.url));
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const nodeRequire = createRequire(import.meta.url);
 
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), vanillaExtractPlugin()],
-  base: mode === "tauri" || mode === "web" ? "/" : "/play/",
+const devAppRuntimeDir =
+  process.env.SPELLWAKE_DEV_RUNTIME_ASSETS_DIR?.trim() ||
+  join(homedir(), ".cache", "sw-app-runtime");
+
+// Texture painters run synchronously. Feed them the two ribbons and their
+// highlights from the same private SVG that ships with this build.
+function emblemPaths(): string[] | null {
+  const release = process.env.SPELLWAKE_RELEASE_ASSETS === "true";
+  const dir = release ? resolve(repoRoot, ".release-assets/app") : devAppRuntimeDir;
+  const file = join(dir, "logo.svg");
+  // Source-only development and browser tests run without private artwork.
+  if (!release && !existsSync(file)) return null;
+  const svg = readFileSync(file, "utf8");
+  const paths = Array.from(
+    svg.matchAll(/<path\s[^>]*?fill-opacity="([^"]+)"[^>]*?\sd="([^"]+)"/g),
+  );
+  if (
+    !svg.includes('viewBox="0 0 60 70"') ||
+    paths.map((p) => p[1]).join() !== "1,0.55,1,0.55"
+  ) {
+    throw new Error("Expected two Spellwake ribbons with highlights in logo.svg");
+  }
+  return paths.map((p) => p[2]!.trim());
+}
+
+function resolveThreeDracoDir(): string {
+  const candidates = [
+    resolve(repoRoot, "packages/game-scene/node_modules/three/examples/jsm/libs/draco/gltf"),
+    resolve(repoRoot, "apps/play/node_modules/three/examples/jsm/libs/draco/gltf"),
+    resolve(repoRoot, "node_modules/three/examples/jsm/libs/draco/gltf"),
+  ];
+  try {
+    const threePkg = nodeRequire.resolve("three/package.json");
+    candidates.unshift(resolve(dirname(threePkg), "examples/jsm/libs/draco/gltf"));
+  } catch {
+    // Fall through to workspace candidates.
+  }
+  return candidates.find((dir) => existsSync(join(dir, "draco_wasm_wrapper.js"))) ?? candidates[0]!;
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  ".json": "application/json; charset=utf-8",
+  ".glb": "model/gltf-binary",
+  ".hdr": "application/octet-stream",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".js": "application/javascript; charset=utf-8",
+  ".wasm": "application/wasm",
+};
+
+/** Local match overrides use the same room pack as production. */
+function localSceneRoomsDevPlugin(): Plugin {
+  return {
+    name: "spellwake-local-scene-rooms-dev",
+    apply: "serve",
+    configureServer(server) {
+      const dracoDir = resolveThreeDracoDir();
+      const roomsDir = process.env.SPELLWAKE_LOCAL_ROOMS_DIR?.trim() ||
+        join(devAppRuntimeDir, "rooms");
+      const devRefsDir = process.env.SPELLWAKE_DEV_REFS_DIR?.trim() ||
+        join(homedir(), ".cache", "sw-ui-refs");
+      const matchRooms = devMatchRooms(
+        join(server.config.cacheDir, "match-rooms"),
+        () => server.ws.send({ type: "custom", event: "spellwake:room-change", data: null }),
+      );
+      server.middlewares.use("/__rooms", (req, res, next) => {
+        const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
+        const cleanPath = rawUrl.replace(/^\/+/, "");
+
+        if (cleanPath === "catalog.json") {
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          const catalog = join(roomsDir, "catalog.json");
+          if (!existsSync(catalog)) {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          matchRooms(req, res, JSON.parse(readFileSync(catalog, "utf8")));
+          return;
+        }
+        const serveSafeFile = (baseDir: string, rel: string): boolean => {
+          const full = resolve(baseDir, rel);
+          if (!full.startsWith(resolve(baseDir) + sep)) return false;
+          if (!existsSync(full) || !statSync(full).isFile()) return false;
+          const mime =
+            MIME_BY_EXT[extname(full).toLowerCase()] ??
+            "application/octet-stream";
+          res.setHeader("Content-Type", mime);
+          // Allow browser preload cache for static room geometry/textures while
+          // keeping catalog.json uncached above for live room switching.
+          res.setHeader(
+            "Cache-Control",
+            extname(full).toLowerCase() === ".json"
+              ? "no-store"
+              : "public, max-age=3600",
+          );
+          res.end(readFileSync(full));
+          return true;
+        };
+
+        if (cleanPath.startsWith("draco/")) {
+          if (serveSafeFile(dracoDir, cleanPath.slice("draco/".length))) return;
+        }
+
+        if (!serveSafeFile(roomsDir, cleanPath)) next();
+      });
+
+      server.middlewares.use("/__dev-refs", (req, res, next) => {
+        if (!existsSync(devRefsDir)) return next();
+        const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
+        const cleanPath = rawUrl.replace(/^\/+/, "");
+        if (!cleanPath) return next();
+        const full = resolve(devRefsDir, cleanPath);
+        if (!full.startsWith(resolve(devRefsDir) + sep)) return next();
+        if (!existsSync(full) || !statSync(full).isFile()) return next();
+        const mime =
+          MIME_BY_EXT[extname(full).toLowerCase()] ??
+          "application/octet-stream";
+        res.setHeader("Content-Type", mime);
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(readFileSync(full));
+      });
+
+      // Only the application runtime cache supplies private artwork in development.
+      server.middlewares.use((req, res, next) => {
+        if (!existsSync(devAppRuntimeDir)) return next();
+        const rawUrl = (req.url ?? "/").split("?")[0] ?? "/";
+        const stripped = rawUrl.replace(/^\/play\//, "/").replace(/^\/+/, "");
+        if (!Object.hasOwn(runtimeHashes, stripped) && !/^(?:card-frames|fonts\/cards|builder-preview)\//.test(stripped)) {
+          return next();
+        }
+        const full = resolve(devAppRuntimeDir, stripped);
+        if (!full.startsWith(resolve(devAppRuntimeDir) + sep)) return next();
+        if (!existsSync(full) || !statSync(full).isFile()) return next();
+        const mime =
+          MIME_BY_EXT[extname(full).toLowerCase()] ??
+          "application/octet-stream";
+        res.setHeader("Content-Type", mime);
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(readFileSync(full));
+      });
+    },
+  };
+}
+
+const SITE_WEBMANIFEST = JSON.stringify(
+  {
+    name: "Spellwake",
+    short_name: "Spellwake",
+    description: DESCRIPTION,
+    start_url: "/",
+    display: "standalone",
+    background_color: "#070d14",
+    theme_color: "#070d14",
+    icons: [
+      {
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any maskable",
+      },
+      {
+        src: "/icon-512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any maskable",
+      },
+      {
+        src: "/logo.svg",
+        sizes: "any",
+        type: "image/svg+xml",
+        purpose: "any",
+      },
+    ],
+  },
+  null,
+  2,
+);
+
+const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
+
+/**
+ * Serves and emits static web metadata files (`site.webmanifest` and
+ * `robots.txt`) that contain no private artwork and must always ship in web
+ * builds even when `apps/play/public/` is regenerated by `prepare-assets.ts`.
+ */
+function webSeoStaticPlugin(): Plugin {
+  return {
+    name: "spellwake-web-seo-static",
+    transformIndexHtml: renderProductCopy,
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const clean = (req.url ?? "/").split("?")[0] ?? "/";
+        if (clean === "/site.webmanifest" || clean === "/play/site.webmanifest") {
+          res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+          res.end(SITE_WEBMANIFEST);
+          return;
+        }
+        if (clean === "/robots.txt" || clean === "/play/robots.txt") {
+          res.setHeader("Content-Type", "text/plain; charset=utf-8");
+          res.end(ROBOTS_TXT);
+          return;
+        }
+        next();
+      });
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "site.webmanifest",
+        source: SITE_WEBMANIFEST,
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "robots.txt",
+        source: ROBOTS_TXT,
+      });
+    },
+  };
+}
+
+export default defineConfig(({ mode, isPreview }) => ({
+  define: isPreview ? {} : {
+    __SPELLWAKE_PATHS__: JSON.stringify(emblemPaths()),
+    // The card compositor typefaces are local study inputs only.
+    __SPELLWAKE_LOCAL_PRINT_FONTS__: process.env.SPELLWAKE_RELEASE_ASSETS !== "true" &&
+      ["beleren-sc", "beleren-bold", "mplantin-italic", "gotham-medium"].every((file) =>
+        existsSync(join(repoRoot, "apps/play/public/fonts/cards", file + ".woff2")),
+      ),
+  },
+  plugins: [
+    react(),
+    vanillaExtractPlugin(),
+    localSceneRoomsDevPlugin(),
+    webSeoStaticPlugin(),
+  ],
+  base: mode === "subpath" ? "/play/" : "/",
   clearScreen: false,
   css: { postcss: { plugins: [designPixels()] } },
   build: {
@@ -16,9 +265,6 @@ export default defineConfig(({ mode }) => ({
     rollupOptions: {
       input: {
         app: mainEntry,
-        privacy: fileURLToPath(
-          new URL("./privacy/index.html", import.meta.url),
-        ),
       },
     },
   },

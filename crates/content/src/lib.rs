@@ -1,6 +1,6 @@
 //! Dated Oracle-catalogue inventory, not card compilation or engine qualification.
 //! Additional provider fields are deliberately ignored; required identity/name/layout,
-//! the six core base formats, the eight extended Scryfall-native paper formats,
+//! the six core base formats, the nine extended Scryfall-native paper formats,
 //! the isolated `future` preview format, and `game_changer` are validated/normalized
 //! rather than inferred legal.
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,7 @@ use std::{
 pub mod creature_types;
 pub mod refresh;
 pub mod snapshot;
+pub use spellwake_contracts::catalogue_policy::{CardBucket, CataloguePolicy};
 
 /// Six ordinary base formats governing regular deck legality and required-card inventory.
 pub const FORMATS: [&str; 6] = [
@@ -23,8 +24,8 @@ pub const FORMATS: [&str; 6] = [
     "vintage",
 ];
 
-/// Eight additional Scryfall-native paper formats supported directly from Scryfall legalities.
-pub const EXTENDED_PAPER_FORMATS: [&str; 8] = [
+/// Nine additional Scryfall-native paper formats supported directly from Scryfall legalities.
+pub const EXTENDED_PAPER_FORMATS: [&str; 9] = [
     "pauper",
     "penny",
     "premodern",
@@ -33,10 +34,12 @@ pub const EXTENDED_PAPER_FORMATS: [&str; 8] = [
     "duel",
     "oldschool",
     "oathbreaker",
+    "tlr",
 ];
 
 /// Curated computed paper formats derived from all-printings set membership or points manifests.
-pub const COMPUTED_PAPER_FORMATS: [&str; 2] = ["pre-fire-modern", "canadian-highlander"];
+pub const COMPUTED_PAPER_FORMATS: [&str; 3] =
+    ["pre-fire-modern", "canadian-highlander", "crucible"];
 
 /// Digital-only formats explicitly excluded by Spellwake's Zero-Alchemy policy.
 pub const EXCLUDED_DIGITAL_FORMATS: [&str; 6] = [
@@ -123,6 +126,8 @@ pub struct BulkMetadata {
 #[derive(Debug, Deserialize)]
 struct RawFace {
     #[serde(default)]
+    oracle_id: Option<String>,
+    #[serde(default)]
     color_indicator: Option<Vec<String>>,
     name: String,
     #[serde(default)]
@@ -153,6 +158,8 @@ struct RawCard {
 
     #[serde(default)]
     color_identity: Option<Vec<String>>,
+    #[serde(default)]
+    color_indicator: Option<Vec<String>>,
     object: String,
     id: String,
     #[serde(default)]
@@ -177,6 +184,16 @@ struct RawCard {
     card_faces: Option<Vec<RawFace>>,
     #[serde(default)]
     game_changer: Option<bool>,
+    #[serde(default)]
+    set: Option<String>,
+    #[serde(default)]
+    set_name: Option<String>,
+    #[serde(default)]
+    set_type: Option<String>,
+    #[serde(default)]
+    digital: Option<bool>,
+    #[serde(default)]
+    games: Option<Vec<String>>,
     legalities: BTreeMap<String, String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +246,10 @@ pub struct CatalogFace {
     pub mana_cost: Option<String>,
     pub power: Option<String>,
     pub toughness: Option<String>,
+    /// Printed color indicator from Scryfall (`["W", "U", ...]`), omitted from the historical
+    /// published inventory projection just like `source_back_indicators`.
+    #[serde(skip)]
+    pub color_indicator: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -243,6 +264,16 @@ pub struct InventoryCard {
     pub required_by_base_formats: bool,
     pub program_evidence: &'static str,
 }
+/// Summary of canonical 3-bucket [`CataloguePolicy`] classifications across an [`Inventory`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PolicyBucketSummary {
+    pub collectible: usize,
+    pub in_game_only: usize,
+    pub excluded: usize,
+    pub engine_supported: usize,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Inventory {
@@ -273,6 +304,11 @@ pub struct Inventory {
     source_extended_by_oracle: BTreeMap<String, BTreeMap<String, Legality>>,
     #[serde(skip)]
     source_game_changers: BTreeSet<String>,
+    // Canonical 3-bucket catalogue policy classification aligned 1:1 with `self.cards`.
+    #[serde(skip)]
+    source_buckets: Vec<CardBucket>,
+    #[serde(skip)]
+    source_bucket_by_oracle: BTreeMap<String, CardBucket>,
     pub source: BulkMetadata,
     pub compressed_sha256: String,
     pub source_records: usize,
@@ -303,7 +339,7 @@ impl Inventory {
     /// altering or impersonating any dated official Scryfall bulk snapshot.
     #[must_use]
     pub fn single_custom(
-        card: InventoryCard,
+        mut card: InventoryCard,
         loyalties: Vec<Option<String>>,
         defenses: Vec<Option<String>>,
         back_color_indicator: Option<Vec<String>>,
@@ -314,8 +350,21 @@ impl Inventory {
         let mut source_loyalties = BTreeMap::new();
         let mut source_defenses = BTreeMap::new();
 
+        let effective_back_indicator = back_color_indicator.or_else(|| {
+            card.faces
+                .get(1)
+                .and_then(|f| f.color_indicator.clone())
+                .filter(|v| !v.is_empty())
+        });
+        if let Some(indicator) = effective_back_indicator.as_ref()
+            && let Some(back_face) = card.faces.get_mut(1)
+            && back_face.color_indicator.is_none()
+        {
+            back_face.color_indicator = Some(indicator.clone());
+        }
+
         if let Some(oracle_id) = card.oracle_id.as_ref() {
-            if let Some(indicator) = back_color_indicator {
+            if let Some(indicator) = effective_back_indicator {
                 source_back_indicators.insert(oracle_id.clone(), indicator);
             }
             source_color_identities.insert(oracle_id.clone(), color_identity);
@@ -336,6 +385,12 @@ impl Inventory {
             source_extended_legalities: vec![BTreeMap::new()],
             source_extended_by_oracle: BTreeMap::new(),
             source_game_changers: BTreeSet::new(),
+            source_buckets: vec![CardBucket::Collectible],
+            source_bucket_by_oracle: card
+                .oracle_id
+                .as_ref()
+                .map(|id| BTreeMap::from([(id.clone(), CardBucket::Collectible)]))
+                .unwrap_or_default(),
             source: BulkMetadata {
                 object: "custom_card".to_owned(),
                 id: "custom-card-single".to_owned(),
@@ -459,6 +514,44 @@ impl Inventory {
             .get(index)
             .is_some_and(|map| map.values().any(Legality::is_eligible))
     }
+    /// Canonical [`CardBucket`] classification for `self.cards[index]` under [`CataloguePolicy::canonical()`].
+    #[must_use]
+    pub fn bucket_at(&self, index: usize) -> Option<CardBucket> {
+        self.source_buckets.get(index).copied()
+    }
+    /// Canonical [`CardBucket`] classification for `oracle_id` under [`CataloguePolicy::canonical()`].
+    #[must_use]
+    pub fn bucket_for_oracle(&self, oracle_id: &str) -> Option<CardBucket> {
+        self.source_bucket_by_oracle.get(oracle_id).copied()
+    }
+    /// Returns `true` if `self.cards[index]` must be supported by the Oracle Parser and Rules Engine
+    /// (`Collectible` or `InGameOnly`) under [`CataloguePolicy::canonical()`].
+    #[must_use]
+    pub fn is_engine_supported_at(&self, index: usize) -> bool {
+        self.bucket_at(index)
+            .is_some_and(CardBucket::is_engine_supported)
+    }
+    /// Summarize canonical 3-bucket counts across all records in this inventory.
+    #[must_use]
+    pub fn policy_bucket_summary(&self) -> PolicyBucketSummary {
+        let mut summary = PolicyBucketSummary::default();
+        for &bucket in &self.source_buckets {
+            match bucket {
+                CardBucket::Collectible => {
+                    summary.collectible += 1;
+                    summary.engine_supported += 1;
+                }
+                CardBucket::InGameOnly => {
+                    summary.in_game_only += 1;
+                    summary.engine_supported += 1;
+                }
+                CardBucket::Excluded => {
+                    summary.excluded += 1;
+                }
+            }
+        }
+        summary
+    }
     /// Summarize isolated preview-format eligibility without mutating or mixing into ordinary
     /// base-format legality counts.
     #[must_use]
@@ -571,6 +664,9 @@ pub fn inventory(
     let mut source_extended_legalities = Vec::new();
     let mut source_extended_by_oracle = BTreeMap::new();
     let mut source_game_changers = BTreeSet::new();
+    let mut source_buckets = Vec::new();
+    let mut source_bucket_by_oracle = BTreeMap::new();
+    let policy = CataloguePolicy::canonical();
     let mut record_ids = BTreeSet::new();
     let mut oracle_ids = BTreeSet::new();
     let mut duplicates = BTreeSet::new();
@@ -689,15 +785,24 @@ pub fn inventory(
                 );
             }
         }
-        if raw.layout == "transform"
-            && let Some(oracle) = &raw.oracle_id
+        let effective_oracle_id = raw.oracle_id.clone().or_else(|| {
+            raw.card_faces
+                .as_ref()
+                .and_then(|fs| fs.first())
+                .and_then(|f| f.oracle_id.clone())
+        });
+        if matches!(
+            raw.layout.as_str(),
+            "transform" | "modal_dfc" | "double_faced_token"
+        ) && let Some(oracle) = &effective_oracle_id
             && let Some(faces) = &raw.card_faces
             && let [_, back] = faces.as_slice()
             && let Some(indicator) = &back.color_indicator
+            && !indicator.is_empty()
         {
             source_back_indicators.insert(oracle.clone(), indicator.clone());
         }
-        if let Some(oracle) = &raw.oracle_id {
+        if let Some(oracle) = &effective_oracle_id {
             let defenses: Vec<_> = match &raw.card_faces {
                 Some(faces) if !faces.is_empty() => {
                     faces.iter().map(|face| face.defense.clone()).collect()
@@ -725,6 +830,7 @@ pub fn inventory(
                     mana_cost: face.mana_cost,
                     power: face.power,
                     toughness: face.toughness,
+                    color_indicator: face.color_indicator.filter(|v| !v.is_empty()),
                 })
                 .collect(),
             _ => vec![CatalogFace {
@@ -734,6 +840,7 @@ pub fn inventory(
                 mana_cost: raw.mana_cost,
                 power: raw.power,
                 toughness: raw.toughness,
+                color_indicator: raw.color_indicator.filter(|v| !v.is_empty()),
             }],
         };
         if faces.iter().any(|face| face.name.trim().is_empty()) {
@@ -753,18 +860,34 @@ pub fn inventory(
         if let (Some(id), Some(colors)) = (&raw.oracle_id, raw.color_identity) {
             source_color_identities.insert(id.clone(), colors);
         }
-        if let Some(id) = &raw.oracle_id {
+        let has_paper = raw
+            .games
+            .as_ref()
+            .is_none_or(|games| games.iter().any(|g| g.eq_ignore_ascii_case("paper")));
+        let bucket = policy.classify_printing_full(
+            raw.set.as_deref().unwrap_or(""),
+            raw.set_name.as_deref().unwrap_or(""),
+            raw.set_type.as_deref(),
+            raw.digital.unwrap_or(false),
+            has_paper,
+            &raw.layout,
+            &raw.name,
+            faces.first().and_then(|f| f.type_line.as_deref()),
+        );
+        if let Some(id) = &effective_oracle_id {
             source_preview_by_oracle.insert(id.clone(), preview_legalities.clone());
             source_extended_by_oracle.insert(id.clone(), extended_legalities.clone());
+            source_bucket_by_oracle.insert(id.clone(), bucket);
             if raw.game_changer.unwrap_or(false) {
                 source_game_changers.insert(id.clone());
             }
         }
         source_preview_legalities.push(preview_legalities);
         source_extended_legalities.push(extended_legalities);
+        source_buckets.push(bucket);
         cards.push(InventoryCard {
             scryfall_id: raw.id,
-            oracle_id: raw.oracle_id,
+            oracle_id: effective_oracle_id,
             name: raw.name,
             layout: raw.layout,
             faces,
@@ -788,6 +911,8 @@ pub fn inventory(
         source_extended_legalities,
         source_extended_by_oracle,
         source_game_changers,
+        source_buckets,
+        source_bucket_by_oracle,
         source,
         compressed_sha256,
         source_records: cards.len(),
@@ -992,6 +1117,7 @@ mod tests {
         card["legalities"]["duel"] = serde_json::json!("banned");
         card["legalities"]["oldschool"] = serde_json::json!("not_legal");
         card["legalities"]["oathbreaker"] = serde_json::json!("legal");
+        card["legalities"]["tlr"] = serde_json::json!("legal");
         card["legalities"]["alchemy"] = serde_json::json!("legal");
 
         let report = run(card.to_string()).unwrap();
@@ -1007,6 +1133,7 @@ mod tests {
             report.extended_legality("gc-1", "oathbreaker"),
             Legality::Legal
         );
+        assert_eq!(report.extended_legality("gc-1", "tlr"), Legality::Legal);
         // Zero-Alchemy policy: digital formats never resolve through extended_legality.
         assert_eq!(
             report.extended_legality("gc-1", "alchemy"),
@@ -1018,5 +1145,152 @@ mod tests {
                 .unwrap()
                 .contains_key("alchemy")
         );
+    }
+
+    #[test]
+    fn canonical_catalogue_policy_classifies_inventory_records_into_three_buckets() {
+        let mut collectible_bb = raw("bb-1");
+        collectible_bb["set"] = serde_json::json!("lea");
+        collectible_bb["set_name"] = serde_json::json!("Limited Edition Alpha");
+        collectible_bb["set_type"] = serde_json::json!("core");
+        collectible_bb["digital"] = serde_json::json!(false);
+        collectible_bb["games"] = serde_json::json!(["paper", "mtgo"]);
+
+        let mut collectible_un = raw("un-1");
+        collectible_un["set"] = serde_json::json!("unf");
+        collectible_un["set_name"] = serde_json::json!("Unfinity");
+        collectible_un["set_type"] = serde_json::json!("funny");
+        collectible_un["digital"] = serde_json::json!(false);
+        collectible_un["games"] = serde_json::json!(["paper"]);
+
+        let mut in_game_token = raw("tok-1");
+        in_game_token["layout"] = serde_json::json!("token");
+        in_game_token["set"] = serde_json::json!("tneo");
+        in_game_token["set_name"] = serde_json::json!("Kamigawa: Neon Dynasty Tokens");
+        in_game_token["set_type"] = serde_json::json!("token");
+        in_game_token["digital"] = serde_json::json!(false);
+        in_game_token["games"] = serde_json::json!(["paper"]);
+
+        let mut in_game_plane = raw("pln-1");
+        in_game_plane["layout"] = serde_json::json!("planar");
+        in_game_plane["set"] = serde_json::json!("ohop");
+        in_game_plane["set_name"] = serde_json::json!("Planechase Planes");
+        in_game_plane["set_type"] = serde_json::json!("planechase");
+        in_game_plane["digital"] = serde_json::json!(false);
+        in_game_plane["games"] = serde_json::json!(["paper"]);
+
+        let mut excluded_digital = raw("dig-1");
+        excluded_digital["set"] = serde_json::json!("ymkm");
+        excluded_digital["set_name"] = serde_json::json!("Alchemy: Murders at Karlov Manor");
+        excluded_digital["set_type"] = serde_json::json!("alchemy");
+        excluded_digital["digital"] = serde_json::json!(true);
+        excluded_digital["games"] = serde_json::json!(["arena"]);
+
+        let mut excluded_art = raw("art-1");
+        excluded_art["layout"] = serde_json::json!("art_series");
+        excluded_art["set"] = serde_json::json!("aneo");
+        excluded_art["set_name"] = serde_json::json!("Neon Dynasty Art Series");
+        excluded_art["set_type"] = serde_json::json!("memorabilia");
+        excluded_art["digital"] = serde_json::json!(false);
+        excluded_art["games"] = serde_json::json!(["paper"]);
+
+        let input = [
+            collectible_bb,
+            collectible_un,
+            in_game_token,
+            in_game_plane,
+            excluded_digital,
+            excluded_art,
+        ]
+        .into_iter()
+        .map(|v| v.to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+
+        let report = run(input).unwrap();
+        assert_eq!(report.bucket_at(0), Some(CardBucket::Collectible));
+        assert_eq!(report.bucket_at(1), Some(CardBucket::Collectible));
+        assert_eq!(report.bucket_at(2), Some(CardBucket::InGameOnly));
+        assert_eq!(report.bucket_at(3), Some(CardBucket::InGameOnly));
+        assert_eq!(report.bucket_at(4), Some(CardBucket::Excluded));
+        assert_eq!(report.bucket_at(5), Some(CardBucket::Excluded));
+
+        assert_eq!(
+            report.bucket_for_oracle("un-1"),
+            Some(CardBucket::Collectible)
+        );
+        assert_eq!(
+            report.bucket_for_oracle("pln-1"),
+            Some(CardBucket::InGameOnly)
+        );
+        assert_eq!(
+            report.bucket_for_oracle("dig-1"),
+            Some(CardBucket::Excluded)
+        );
+        assert!(report.is_engine_supported_at(0));
+        assert!(report.is_engine_supported_at(2));
+        assert!(!report.is_engine_supported_at(4));
+
+        assert_eq!(
+            report.policy_bucket_summary(),
+            PolicyBucketSummary {
+                collectible: 2,
+                in_game_only: 2,
+                excluded: 2,
+                engine_supported: 4,
+            }
+        );
+    }
+
+    #[test]
+    fn scryfall_color_indicators_populate_catalog_faces_without_changing_serialized_contract() {
+        let mut dfc = raw("dfc-1");
+        dfc["name"] = serde_json::json!("Ambitious Farmhand // Seasoned Cathar");
+        dfc["layout"] = serde_json::json!("transform");
+        dfc["card_faces"] = serde_json::json!([
+            {
+                "name": "Ambitious Farmhand",
+                "mana_cost": "{1}{W}",
+                "type_line": "Creature — Human Peasant",
+                "oracle_text": "When this creature enters, you may search your library for a basic Plains card.",
+                "power": "1",
+                "toughness": "1"
+            },
+            {
+                "name": "Seasoned Cathar",
+                "mana_cost": "",
+                "type_line": "Creature — Human Knight",
+                "oracle_text": "Lifelink",
+                "power": "3",
+                "toughness": "3",
+                "color_indicator": ["W"]
+            }
+        ]);
+
+        let mut dryad = raw("single-1");
+        dryad["name"] = serde_json::json!("Dryad Arbor");
+        dryad["type_line"] = serde_json::json!("Land Creature — Forest Dryad");
+        dryad["power"] = serde_json::json!("1");
+        dryad["toughness"] = serde_json::json!("1");
+        dryad["color_indicator"] = serde_json::json!(["G"]);
+
+        let report = run(format!("{dfc}\n{dryad}")).unwrap();
+        assert_eq!(
+            report.back_color_indicator("dfc-1"),
+            Some(&["W".to_owned()][..])
+        );
+        assert_eq!(report.cards[0].faces[0].color_indicator, None);
+        assert_eq!(
+            report.cards[0].faces[1].color_indicator,
+            Some(vec!["W".to_owned()])
+        );
+        assert_eq!(
+            report.cards[1].faces[0].color_indicator,
+            Some(vec!["G".to_owned()])
+        );
+
+        // Historical serialized CatalogFace contract omits color_indicator.
+        let serialized = serde_json::to_value(&report.cards[0].faces[1]).unwrap();
+        assert!(serialized.get("color_indicator").is_none());
     }
 }

@@ -1,4 +1,23 @@
+import { createContext, useContext, useLayoutEffect } from "react";
 import { useMatches } from "react-router-dom";
+
+/** A task that takes over its existing route without remounting the source. */
+export const FocusTask = createContext<{
+  active: boolean;
+  setActive: (active: boolean) => void;
+} | null>(null);
+
+export function useFocusTask(): boolean {
+  const task = useContext(FocusTask);
+  const setActive = task?.setActive;
+  useLayoutEffect(() => {
+    setActive?.(true);
+    return () => setActive?.(false);
+  }, [setActive]);
+  // The two headers share the messages/profile refs. Wait for the browse
+  // header to leave before mounting the task's utility buttons.
+  return task?.active ?? true;
+}
 
 /**
  * How much of the application frame a screen keeps.

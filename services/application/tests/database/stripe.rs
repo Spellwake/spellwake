@@ -6,6 +6,16 @@ use sha2::{Digest, Sha256};
 use tokio_postgres::Client;
 use uuid::Uuid;
 
+#[tokio::test]
+#[ignore = "requires isolated migrated Postgres"]
+async fn provider_switch_preserves_history_and_enforces_claim_ownership() -> TestResult {
+    let client = connection().await?;
+    client
+        .batch_execute(include_str!("kofi_checkout.sql"))
+        .await?;
+    Ok(())
+}
+
 fn key(value: &str) -> String {
     Sha256::digest(value.as_bytes())
         .iter()
@@ -163,6 +173,9 @@ async fn apply(
 async fn stripe_reservation_paid_reversal_restoration_and_later_loss_are_source_once_only()
 -> TestResult {
     let client = connection().await?;
+    client
+        .execute("UPDATE app.cosmetic_checkout SET provider='stripe'", &[])
+        .await?;
     let (actor, subject, _, _, _) = library(&client).await?;
     let claims: Value = client
         .query_one("SELECT test_fixture.claims_for_subject($1)", &[&subject])
@@ -221,6 +234,18 @@ async fn stripe_reservation_paid_reversal_restoration_and_later_loss_are_source_
     let result_a = apply(&client, id, a, &ticket, &paid).await?;
     assert_eq!(result_a["state"], "paid");
     let grant_a: Uuid = result_a["grantId"].as_str().unwrap().parse()?;
+    client
+        .batch_execute("RESET ROLE; BEGIN; UPDATE app.cosmetic_checkout SET provider='kofi'")
+        .await?;
+    set_auth_claims(&client, subject).await?;
+    let switched: Value = client
+        .query_one("SELECT app.read_my_purchases(NULL,100)", &[])
+        .await?
+        .get(0);
+    assert_eq!(switched["data"]["items"][0]["state"], "paid");
+    client
+        .batch_execute("ROLLBACK; SET ROLE service_role")
+        .await?;
     // Separate paid notification is a no-op, not a second entitlement source.
     let a2 = source(&client, "paid-A2", "cs_test_stripePath").await?;
     let concurrent = source(&client, "concurrent-refund-capture", "cs_test_stripePath").await?;
@@ -479,6 +504,8 @@ async fn stripe_webhook_effect_requires_a_finite_revision_and_processed_replay_k
 -> TestResult {
     use tokio_postgres::error::SqlState;
     let c = connection().await?;
+    c.execute("UPDATE app.cosmetic_checkout SET provider='stripe'", &[])
+        .await?;
     let (actor, subject, _, _, _) = library(&c).await?;
     let (other, other_subject, _, _, _) = library(&c).await?;
     let claims: Value = c

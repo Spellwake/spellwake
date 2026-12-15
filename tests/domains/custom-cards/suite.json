@@ -29,7 +29,12 @@
       "unqualifiedReason": null,
       "relatedPaths": [
         "apps/play/src/routes/custom-cards",
+        "apps/play/src/custom-cards/baked-card-cache.test.ts",
         "apps/play/src/custom-cards/card-frame.test.ts",
+        "apps/play/src/custom-cards/card-printing.test.ts",
+        "apps/play/src/custom-cards/type-line.test.ts",
+        "apps/play/src/routes/custom-cards/layout-guides.test.ts",
+        "apps/play/src/routes/custom-cards/mana-symbol-parsing.test.ts",
         "apps/play/scripts/qualify-custom-cards.ts"
       ]
     },
@@ -40,7 +45,9 @@
       "unqualifiedReason": null,
       "relatedPaths": [
         "apps/play/src/custom-cards/codec.test.ts",
-        "apps/play/src/custom-cards/custom-art-cache.test.ts"
+        "apps/play/src/custom-cards/custom-art-cache.test.ts",
+        "apps/play/src/custom-cards/set-plugin-utils.ts",
+        "apps/play/src/custom-cards/set-plugin-utils.test.ts"
       ]
     },
     {
@@ -49,7 +56,8 @@
       "description": "Enforcing Open Play Patron access checks for Quick Test and custom card play while keeping studio authoring open.",
       "unqualifiedReason": null,
       "relatedPaths": [
-        "apps/play/src/routes/custom-cards/CustomCardsStudioPage.tsx",
+        "apps/play/src/routes/custom-cards/CustomCardsGalleryPage.tsx",
+        "apps/play/src/routes/custom-cards/CustomCardsStudioRoute.tsx",
         "apps/play/scripts/qualify-custom-cards.ts"
       ]
     }
@@ -76,14 +84,20 @@
     "frontend": [
       {
         "kind": "bun",
-        "label": "custom cards contract, frame, codec, and art cache unit tests",
+        "label": "custom cards contract, frame, printing, codec, plugin migration, and studio unit tests",
         "args": [
           "bun",
           "test",
           "packages/application-contracts/src/custom-cards.test.ts",
+          "apps/play/src/custom-cards/baked-card-cache.test.ts",
           "apps/play/src/custom-cards/card-frame.test.ts",
+          "apps/play/src/custom-cards/card-printing.test.ts",
           "apps/play/src/custom-cards/codec.test.ts",
-          "apps/play/src/custom-cards/custom-art-cache.test.ts"
+          "apps/play/src/custom-cards/custom-art-cache.test.ts",
+          "apps/play/src/custom-cards/set-plugin-utils.test.ts",
+          "apps/play/src/custom-cards/type-line.test.ts",
+          "apps/play/src/routes/custom-cards/layout-guides.test.ts",
+          "apps/play/src/routes/custom-cards/mana-symbol-parsing.test.ts"
         ],
         "cwd": ".",
         "envExtra": {}

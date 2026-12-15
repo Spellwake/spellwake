@@ -25,10 +25,12 @@ export function supportedLink(raw: string) {
       url.port
     )
       return false;
-    const host = url.hostname.replace(/^www\./, "");
+    const host = url.hostname.toLowerCase().replace(/^www\./, "");
     return (
-      (host === "moxfield.com" && /^\/decks\/[^/]+\/?$/.test(url.pathname)) ||
-      (host === "tappedout.net" && /^\/mtg-decks\/[^/]+\/?$/.test(url.pathname))
+      (host === "moxfield.com" &&
+        /^\/decks\/[A-Za-z0-9_-]{1,64}\/?$/.test(url.pathname)) ||
+      (host === "archidekt.com" &&
+        /^\/decks\/\d{1,18}(?:\/[^/]+)?\/?$/.test(url.pathname))
     );
   } catch {
     return false;
