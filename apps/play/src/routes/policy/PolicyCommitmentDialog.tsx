@@ -45,6 +45,7 @@ const OUTLINE_ENTRIES: Record<PolicySection, readonly OutlineEntry[]> = {
     { id: "privacy-providers", label: "Services we rely on" },
     { id: "privacy-deletion", label: "Retention & deletion" },
     { id: "privacy-choices", label: "Your choices & age" },
+    { id: "privacy-fan-content", label: "Fan Content notice" },
   ],
   terms: [
     { id: "terms-summary", label: "At a glance" },
@@ -364,6 +365,22 @@ function PrivacyPolicy(): ReactElement {
           under 13 (or the minimum digital-consent age where you live), and we
           remove underage accounts created without required consent.
         </p>
+      </section>
+      <section
+        id="privacy-fan-content"
+        className={s.part}
+        aria-labelledby="privacy-fan-content-h"
+      >
+        <h4 id="privacy-fan-content-h" className={s.partHeading}>
+          Fan Content notice
+        </h4>
+        {/* Wording required by Wizards’ Fan Content Policy. Keep it exact. */}
+        <p className={s.quoted}>
+          Spellwake is unofficial Fan Content permitted under the Fan Content
+          Policy. Not approved/endorsed by Wizards. Portions of the materials
+          used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+        </p>
+        <Address href={FAN_CONTENT_POLICY} />
       </section>
     </>
   );
