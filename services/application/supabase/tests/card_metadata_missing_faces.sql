@@ -40,4 +40,61 @@ BEGIN
   END IF;
 END
 $test$;
+
+-- Exercise the same two batches used by the dynamic catalogue import.
+DO $sync$
+DECLARE
+  oracle text := 'scryfall:oracle:' || gen_random_uuid()::text;
+  print_ref text := 'scryfall:' || gen_random_uuid()::text;
+  set_code text := left(md5(oracle), 12);
+  item jsonb := jsonb_build_object(
+    'oracleRef', oracle, 'name', 'Catalogue fixture', 'typeLine', 'Creature — Wurm',
+    'manaCost', '{4}{G}', 'manaValue', 5, 'colors', ARRAY['G'], 'colorIdentity', ARRAY['G']
+  );
+  printing uuid;
+  revision uuid;
+  stored jsonb;
+BEGIN
+  IF has_function_privilege('anon', 'app.sync_dynamic_card_faces(uuid[])', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app.sync_dynamic_card_faces(uuid[])', 'EXECUTE')
+     OR has_function_privilege('service_role', 'app.sync_dynamic_card_faces(uuid[])', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Face sync must only run inside the catalogue import';
+  END IF;
+  INSERT INTO app.card_set(external_set_ref, name, code)
+  VALUES (gen_random_uuid()::text, 'Catalogue fixture', set_code);
+
+  PERFORM app.upsert_dynamic_catalogue_cards(jsonb_build_array(item), '[]');
+  PERFORM app.upsert_dynamic_catalogue_cards('[]', jsonb_build_array(jsonb_build_object(
+    'oracleRef', oracle, 'externalPrintingRef', print_ref, 'setCode', set_code,
+    'rarity', 'common', 'finish', 'nonfoil'
+  )));
+  SELECT p.id, r.id INTO STRICT printing, revision
+  FROM app.printing p JOIN app.card_definition_revision r ON r.definition_id = p.definition_id
+  WHERE p.external_printing_ref = print_ref;
+  SELECT characteristics_ref::jsonb INTO STRICT stored FROM app.card_face
+  WHERE definition_revision_id = revision AND face_index = 0;
+  IF stored->>'type_line' IS DISTINCT FROM 'Creature — Wurm' OR stored->>'mana_cost' IS DISTINCT FROM '{4}{G}' THEN
+    RAISE EXCEPTION 'New dynamic card has incomplete face metadata: %', stored;
+  END IF;
+
+  item := item || '{"typeLine":"Artifact Creature — Wurm","manaCost":"{5}{U}","manaValue":6,"colors":["U"],"colorIdentity":["U"]}';
+  PERFORM app.upsert_dynamic_catalogue_cards(jsonb_build_array(item), '[]');
+  PERFORM app.upsert_dynamic_catalogue_cards(jsonb_build_array(item), '[]');
+  SELECT characteristics_ref::jsonb INTO STRICT stored FROM app.card_face
+  WHERE definition_revision_id = revision;
+  IF NOT stored @> '{"type_line":"Artifact Creature — Wurm","mana_cost":"{5}{U}","mana_value":6,"colors":["U"],"color_identity":["U"]}'
+     OR (app.card_printing_rich_json(printing) #>> '{faces,0,characteristicsRef}')::jsonb IS DISTINCT FROM stored THEN
+    RAISE EXCEPTION 'Repeated sync produced stale metadata: %', stored;
+  END IF;
+
+  UPDATE app.card_face SET characteristics_ref = '{"type_line":"Instant","mana_cost":"{5}{U}","artist":"Fixture"}'
+  WHERE definition_revision_id = revision;
+  PERFORM app.upsert_dynamic_catalogue_cards(jsonb_build_array(item), '[]');
+  SELECT characteristics_ref::jsonb INTO STRICT stored FROM app.card_face
+  WHERE definition_revision_id = revision;
+  IF stored->>'type_line' IS DISTINCT FROM 'Instant' OR stored->>'artist' IS DISTINCT FROM 'Fixture' THEN
+    RAISE EXCEPTION 'Sync replaced an independent face: %', stored;
+  END IF;
+END
+$sync$;
 ROLLBACK;
