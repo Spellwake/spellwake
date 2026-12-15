@@ -5,6 +5,7 @@ import {
   deriveEntropyWords,
   replayFisherYates,
   replayOpeningD20Rolls,
+  verifyGameReveal,
   verifyShuffleProof,
   type ShuffleProofBundle,
 } from "./shuffle-verifier";
@@ -13,6 +14,35 @@ describe("shuffle-verifier", () => {
   const gameId = "11111111-2222-4333-8444-555555555555";
   const masterSeed =
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+  test("History checks the requested game and only reports the proof it receives", async () => {
+    const reveal = {
+      gameId,
+      masterSeed,
+      algorithm: SHUFFLE_ALGORITHM,
+      seedCommitment: await computeSeedCommitment(gameId, masterSeed),
+      committedAt: "2026-12-14T00:00:00Z",
+    };
+    expect(await verifyGameReveal("another-game", reveal)).toBeNull();
+    const seed = await verifyGameReveal(gameId, reveal);
+    expect(seed?.report).toMatchObject({
+      ok: true,
+      commitmentVerified: true,
+      openingRollVerified: false,
+      shufflesVerified: 0,
+    });
+    const seatIds = [
+      "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    ];
+    const rolls = (await replayOpeningD20Rolls(gameId, masterSeed, seatIds))!;
+    const openingRoll = { seatIds, ...rolls };
+    expect((await verifyGameReveal(gameId, { ...reveal, openingRoll }))?.report)
+      .toMatchObject({ ok: true, openingRollVerified: true });
+    expect((await verifyGameReveal(gameId, {
+      ...reveal, seedCommitment: "0".repeat(64),
+    }))?.report.ok).toBe(false);
+  });
 
   test("replays the database's opening d20 tie and tiebreak in seat order", async () => {
     // Fixed vector from app.derive_committed_opening_d20, including round 1.

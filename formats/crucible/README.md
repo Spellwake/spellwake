@@ -30,84 +30,6 @@ Crucible aligns with Spellwake's UTC calendar quarters (`Jan 1`, `Apr 1`, `Jul 1
 2. A public `to_be_announced` placeholder contains only the blocks that stay legal. If the next season is still unannounced on rotation day, the current season remains active.
 3. After activation, published changes can be folded into the baseline manifest.
 
-This example uses a hypothetical Season 3 rotation.
-
-```json
-{
-  "seasonId": "2027-q3",
-  "seasonLabel": "Season 3 · Q3 2027",
-  "effectiveAt": "2027-07-01T00:00:00Z",
-  "endsAt": "2027-10-01T00:00:00Z",
-  "status": "scheduled",
-  "blocks": [
-    {
-      "slot": "block-c",
-      "name": "Shadowmoor Block",
-      "era": "2008",
-      "rotatesOutLabel": "Season 4 · Q4 2027 (Oct 1, 2027)",
-      "rotatesOutAt": "2027-10-01T00:00:00Z",
-      "sets": [
-        { "code": "SHM", "name": "Shadowmoor", "releasedAt": "2008-05-02" },
-        { "code": "EVE", "name": "Eventide", "releasedAt": "2008-07-25" }
-      ]
-    },
-    {
-      "slot": "block-b",
-      "name": "Lorwyn Block",
-      "era": "2007–2008",
-      "rotatesOutLabel": "Season 5 · Q1 2028 (Jan 1, 2028)",
-      "sets": [
-        { "code": "LRW", "name": "Lorwyn", "releasedAt": "2007-10-12" },
-        { "code": "MOR", "name": "Morningtide", "releasedAt": "2008-02-01" }
-      ]
-    },
-    {
-      "slot": "block-a",
-      "name": "Innistrad Block",
-      "era": "2011–2012",
-      "rotatesOutLabel": "Season 7 · Q3 2028 (Jul 1, 2028)",
-      "rotatesOutAt": "2028-07-01T00:00:00Z",
-      "sets": [
-        { "code": "ISD", "name": "Innistrad", "releasedAt": "2011-09-30" },
-        { "code": "DKA", "name": "Dark Ascension", "releasedAt": "2012-02-03" },
-        { "code": "AVR", "name": "Avacyn Restored", "releasedAt": "2012-05-04" }
-      ]
-    },
-    {
-      "slot": "core",
-      "name": "Magic 2011",
-      "era": "2010",
-      "rotatesOutLabel": "Season 6 · Q2 2028 (Apr 1, 2028)",
-      "sets": [
-        { "code": "M11", "name": "Magic 2011", "releasedAt": "2010-07-16" }
-      ]
-    }
-  ],
-  "banlist": {
-    "revision": "crucible-2027-q3-v1",
-    "effectiveAt": "2027-07-01T00:00:00Z",
-    "entries": [
-      {
-        "cardName": "Example Preemptive Ban",
-        "reason": "Short public rationale shown on /crucible and in the public API."
-      }
-    ]
-  },
-  "watchlist": {
-    "revision": "crucible-2027-q3-watchlist-v1",
-    "effectiveAt": "2027-07-01T00:00:00Z",
-    "entries": [
-      {
-        "cardName": "Example Preemptive Watchlist Card",
-        "priority": "high",
-        "reason": "Legal on Day 0, but closely monitored for potential mid-season action."
-      }
-    ]
-  },
-  "notes": "Innistrad replaces Theros alongside Shadowmoor, Lorwyn, and Magic 2011."
-}
-```
-
 **What happens automatically once deployed:**
 - **Before `effectiveAt`:** `GET /v1/formats/crucible` and `spellwake.com/crucible` show the active `banlist` + `watchlist` AND every queued quarter under `rotationQueue` with automatically computed `rotatingOutBlocks`, `rotatingOutSetCodes`, `stayingBlocks`, `incomingBlocks`, `incomingSetCodes`, `preliminaryBanlist` (`entries`, `addedBans`, `removedBans`), and `preliminaryWatchlist` (`entries`, `addedWatchlist`, `removedWatchlist`).
 - **At `effectiveAt` (`00:00 UTC` on quarter day):** The API and info page flip to the new season automatically. Within 6 hours (at the next `scryfall_catalog` sync—or immediately if you trigger a manual reconcile wake), Postgres publishes the new `card_legality` revision and daily `ai_system_pool` auto-prunes rotated decks. Any card moved from the watchlist onto the banlist automatically drops off `watchlist.entries`.
@@ -131,7 +53,7 @@ curl -X POST "https://spellwake-api.fly.dev/v1/internal/reconcile" \
 
 ---
 
-## 4. Adding or Updating Hand-Curated AI Decks
+## 3. Adding or Updating Hand-Curated AI Decks
 
 1. Add a JSON deck under `formats/crucible/decks/<slug>.json`. Starter lists have 60 cards and no sideboard. Competitive lists have 60 cards and a 15-card sideboard. Collection Play draws only from starter lists during welcome milestones.
 2. Tag each starter list with `welcome` in `archetypeTags`. Untagged curated lists import as competitive. Add matching metadata to `"curatedDecks"` in `formats/crucible/manifest.json`. This section is omitted from the public API response.

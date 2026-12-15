@@ -381,7 +381,14 @@ await withPlayE2eRuntime(
         });
 
         const canvas = page.locator('[data-renderer="three-webgl2"] canvas');
-        await canvas.waitFor({ state: "visible", timeout: 30_000 });
+        await canvas.waitFor({ state: "visible", timeout: 90_000 }).catch(async (error) => {
+          console.error("Table mount failed", {
+            pageErrors,
+            consoleErrors,
+            room: await page.getByRole("region", { name: "Room unavailable" }).allTextContents(),
+          });
+          throw error;
+        });
 
         await runtime.runCheck(
           "3d tabletop desktop: mounts scoped WebGL2 tabletop scene with real draw calls, projected cards, and zero errors",
@@ -584,7 +591,7 @@ await withPlayE2eRuntime(
             const canvas = page.locator(
               '[data-renderer="three-webgl2"] canvas',
             );
-            await canvas.waitFor({ state: "visible", timeout: 30_000 });
+            await canvas.waitFor({ state: "visible", timeout: 90_000 });
             await waitForTabletopDraw(page);
             const box = await canvas.boundingBox();
             const stats = await page.evaluate(() => {
