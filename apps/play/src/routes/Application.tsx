@@ -279,6 +279,11 @@ const router = createBrowserRouter(
           element: lazyRoute(<CrucibleFormatPage />),
         },
         {
+          path: "agreement",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="agreement" />),
+        },
+        {
           path: "privacy",
           handle: entry,
           element: lazyRoute(<PolicyPage section="privacy" />),

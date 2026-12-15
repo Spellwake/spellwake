@@ -129,6 +129,9 @@ export function pageTitleFor(pathname: string, isEntering = false): string {
   if (first?.toLowerCase() === "crucible") {
     return "Crucible \u2013 Where worlds collide";
   }
+  if (first === "agreement") {
+    return "Spellwake \u2013 Community Agreement";
+  }
   if (first === "privacy") {
     return "Spellwake \u2013 Privacy Policy";
   }
