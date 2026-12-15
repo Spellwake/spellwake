@@ -14,7 +14,7 @@ function visible(el: HTMLElement, opacity: number) {
 }
 export function chapterStage() {
   const land = all(".land"),
-    art = all(".land img"),
+    art = land.map((layer) => layer.querySelector("img")),
     titles = all(".copy"),
     end = select(".end");
   const fan = select("#fan"),
@@ -59,9 +59,11 @@ export function chapterStage() {
       // Hold the previous painting behind the incoming edge as it fades in.
       land[i].style.opacity = String(i === 0 ? 1 : amt ? ease(0.04, 0.32, progress) : progress);
       land[i].style.visibility = (i === 0 || progress > 0) && next < 1 ? "visible" : "hidden";
-      const wave = amt * (Math.sin(time * 0.32 + i) * 0.65 + py * 1.3);
-      art[i].style.transform =
-        `translate3d(${px * amt * 1.4}%,${wave + amt * ((1 - progress) * 13 - next * 14)}%,0) scale(${1.06 + amt * (1 - progress) * 0.38 + next * 0.36 * amt})`;
+      const image = art[i];
+      if (image) {
+        const wave = amt * (Math.sin(time * 0.32 + i) * 0.65 + py * 1.3);
+        image.style.transform = `translate3d(${px * amt * 1.4}%,${wave + amt * ((1 - progress) * 13 - next * 14)}%,0) scale(${1.06 + amt * (1 - progress) * 0.38 + next * 0.36 * amt})`;
+      }
       const title = titles[i],
         entry = i === 0 && burnReveal ? ease(0.135, 0.44, p) : ease(i + 0.44, i + 0.94, p),
         exit = ease(i + 1.09, i + 1.5, p);

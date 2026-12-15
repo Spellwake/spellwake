@@ -25,9 +25,9 @@ Open http://127.0.0.1:6236/ for the local preview. Run the build again after edi
 
 ## Chapter artwork
 
-The `chapterArt` entries in `build.mjs` pair each background with its artist. For local review, put the matching JPEGs in `apps/site/media/backgrounds/` and restart the preview. Each missing review image falls back to its standard playmat and credit. Release builds always use the checked playmats.
+The `chapterArt` entries in `chapter-art.ts` pair each background with its artist and portfolio. For local review, put the matching JPEGs in `apps/site/media/backgrounds/` and restart the preview. The release fetch stages the three JPEGs under `app/backgrounds/` and keeps them out of the playable client. A missing or mismatched image stops the release build. Missing local images or failed browser loads leave the Download background behind For everyone and Open source, and a white background behind Free forever. The artist credit appears only when its image loads.
 
-The footer reads the artist from each rendered image’s `data-artist` attribute. An empty name hides the entire credit, including the brush.
+The footer reads the artist from each rendered image’s `data-artist` attribute. When `data-artist-url` is present, the name links to the artist’s site in a new tab. An empty name hides the entire credit, including the brush.
 
 ## Motion
 
@@ -39,7 +39,7 @@ With WebGL 2 enabled, the same canvas presents both the burn and the intact pict
 
 The chapter tabs, Download shortcut, navigation drawer and arrow keys go straight to the selected scene. Manual scrolling plays the full transitions. The Spellwake tab and Back to top go to gameplay. The top-left mark replays the opening.
 
-On Download, the gold strands bend gently at a distance and part more strongly near the pointer. Click or tap for a small burst. The faster you click, the farther the strands scatter. A short pause resets the effect. Hold or drag over the mark to keep sending small bursts through the strands.
+During the opening and on Download, the gold strands bend gently at a distance and part more strongly near the pointer. Click or tap for a small burst. The faster you click, the farther the strands scatter. A short pause resets the effect. Hold or drag over the mark to keep sending small bursts through the strands. The opening releases the strands on schedule, even if the pointer is still down. A fresh press starts a burn on the video.
 
 Press Escape to skip the opening, or use Tab to focus the skip control. With focus on the page, Space pauses or resumes playback. Opening the navigation drawer pauses playback and sound until the drawer closes. Escape closes it and returns focus to the menu button.
 

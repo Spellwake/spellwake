@@ -99,7 +99,17 @@ p {
 #world {
   opacity: 0;
   isolation: isolate;
+}
+#world,
+.land:not(.has-art) {
   background: radial-gradient(ellipse at center, #1b1d23 0%, #0c1017 55%, #06080c 100%);
+}
+.ink:not(.has-art) {
+  background: white;
+}
+.land:not(.has-art) img,
+.land:not(.has-art)::after {
+  display: none;
 }
 .land,
 .land img {
@@ -320,10 +330,12 @@ main {
   color: #f6cf8a;
   pointer-events: auto;
 }
-.text-link span {
+.text-link span,
+.credit a {
   position: relative;
 }
-.text-link span::before {
+.text-link span::before,
+.credit a::before {
   content: "";
   position: absolute;
   inset: 100% 0 auto;
@@ -333,7 +345,8 @@ main {
   transform-origin: left;
   transition: transform 0.25s ease-out;
 }
-.text-link:is(:hover, :focus-visible) span::before {
+.text-link:is(:hover, :focus-visible) span::before,
+.credit a:is(:hover, :focus-visible)::before {
   transform: scaleX(1);
 }
 .text-link svg {
@@ -688,7 +701,8 @@ footer button {
   text-shadow: 0 1px 5px rgb(0 0 0 / 85%);
   transition:
     opacity 0.45s 0.16s cubic-bezier(0.22, 0.8, 0.24, 1),
-    filter 0.45s 0.16s cubic-bezier(0.22, 0.8, 0.24, 1);
+    filter 0.45s 0.16s cubic-bezier(0.22, 0.8, 0.24, 1),
+    visibility 0s 0.16s;
 }
 .credit.on-paper {
   color: rgb(36 31 26 / 65%);
@@ -699,6 +713,12 @@ footer button {
   height: 10.5px;
   flex: none;
   opacity: 0.78;
+}
+.credit a::after {
+  /* Extend the tap target without moving the text or its underline. */
+  content: "";
+  position: absolute;
+  inset: -5.5px -4px -8px;
 }
 .credit[aria-hidden="true"] {
   opacity: 0;

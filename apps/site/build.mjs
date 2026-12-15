@@ -23,6 +23,7 @@ import {
   Volume2,
 } from "@spellwake/ui/icons";
 import { faVolumeXmark } from "@fortawesome/free-solid-svg-icons/faVolumeXmark";
+import { chapterArt } from "./chapter-art";
 import { appAssetSource, tableAssetSource } from "../play/scripts/release-asset-source";
 import { checkRuntimeAsset } from "../play/scripts/check-runtime-asset";
 import { renderProductCopy } from "../play/scripts/product-copy.ts";
@@ -132,26 +133,16 @@ function asset(name) {
   assetMap.set(name, url);
   return url;
 }
-// Keep each review image and its credit together. Releases use the checked playmats.
-const chapterArt = {
-  everyone: {
-    review: ["backgrounds/the-prismatic-bridge.jpg", "Johannes Voss"],
-    standard: ["playmats/northeaster.webp", "Winslow Homer"],
-  },
-  free: {
-    review: ["backgrounds/promise-of-tomorrow.jpg", "Seb McKinnon"],
-    standard: ["playmats/dragon-and-tiger.webp", "Sesson Shūkei"],
-  },
-  open: {
-    review: ["backgrounds/master-transmuter.jpg", "Chippy"],
-    standard: ["playmats/mount-vesuvius-at-midnight.webp", "Albert Bierstadt"],
-  },
-};
-function chapterImage({ review, standard }) {
-  const local = !release && existsSync(runtimePath(review[0]));
-  const [file, artist] = local ? review : standard;
+function chapterImage({ file, artist, artistUrl }) {
+  if (!release && !existsSync(join(tmp, file))) return "";
   return renderToStaticMarkup(
-    createElement("img", { fetchPriority: "low", src: asset(file), "data-artist": artist, alt: "" }),
+    createElement("img", {
+      fetchPriority: "low",
+      src: asset(file),
+      "data-artist": artist,
+      "data-artist-url": artistUrl,
+      alt: "",
+    }),
   );
 }
 // Keep the font notices with both distributions, including the single-file copy.
@@ -210,8 +201,7 @@ const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
 const target = join(dist, inline ? "Spellwake.html" : "index.html");
 // A previous local preview can share the same output directory with a release.
 if (!inline) {
-  for (const { review } of Object.values(chapterArt)) {
-    const [file] = review;
+  for (const { file } of Object.values(chapterArt)) {
     if (!assetMap.has(file)) rmSync(join(dist, mediaUrl(file)), { force: true });
   }
 }

@@ -1,5 +1,6 @@
 import { select, all, ease, clamp, chapterStage } from "./chapters";
 import { createRenderer, SWEEP } from "./render";
+import { MARK_RELEASE, markLayout } from "./threads";
 import { SCROLL_BURN_END } from "./burn";
 import { BurnTrail, burnRadius, MarkBursts } from "./trail";
 import { ambience } from "./sound";
@@ -38,15 +39,29 @@ let active = -1;
 const chapterMargin = 0.04;
 const creditList = select(".credits");
 const creditTemplate = select<HTMLTemplateElement>("#artist-credit").content.firstElementChild!;
-const updateCredits = Array.from(document.querySelectorAll<HTMLImageElement>(".land img"), (image, i) => {
+const updateCredits = all(".land").map((layer, i) => {
+  const image = layer.querySelector("img");
+  if (!image) return;
   const artist = image.dataset.artist?.trim();
-  if (!artist) return;
   const credit = creditTemplate.cloneNode(true) as HTMLElement;
-  credit.classList.toggle("on-paper", !!image.closest(".ink"));
-  credit.append(artist);
-  creditList.append(credit);
-  const update = () => credit.setAttribute("aria-hidden", String(active !== i + 1 || !image.naturalWidth));
-  if (!image.complete) image.addEventListener("load", update, { once: true });
+  credit.classList.toggle("on-paper", layer.classList.contains("ink"));
+  if (artist && image.dataset.artistUrl) {
+    const link = document.createElement("a");
+    link.href = image.dataset.artistUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = artist;
+    credit.append(link);
+  } else if (artist) credit.append(artist);
+  if (artist) creditList.append(credit);
+  const update = () => {
+    const loaded = image.complete && image.naturalWidth > 0;
+    layer.classList.toggle("has-art", loaded);
+    credit.setAttribute("aria-hidden", String(active !== i + 1 || !loaded));
+  };
+  image.addEventListener("load", update);
+  image.addEventListener("error", update);
+  update();
   return update;
 });
 const brand = select(".brand");
@@ -60,7 +75,6 @@ let time = reduced.matches ? SWEEP : 0;
 let paused = reduced.matches;
 let ready = false,
   dirty = true,
-  held = false,
   blocked = false;
 let last = performance.now();
 let target = 0,
@@ -78,7 +92,9 @@ const height = () => Math.max(1, document.documentElement.scrollHeight - innerHe
 let policyOpen = false;
 const overlayOpen = () => menu.open || policyOpen;
 const stopped = () => paused || overlayOpen() || document.hidden;
+const markActive = () => (p === 0 && target === 0 && time < MARK_RELEASE) || (p >= 3.8 && target >= 3.8);
 const skip = () => {
+  markPress.clear();
   time = SWEEP;
   dirty = true;
 };
@@ -86,7 +102,7 @@ function scroll() {
   target = clamp(scrollY / height()) * 4;
   if (target > 0 && time < SWEEP) skip();
   if (target > 0) trail.release();
-  if (target < 3.8) markPress.clear();
+  if (!markActive()) markPress.clear();
   dirty = true;
 }
 function seekChapter(i: number) {
@@ -126,7 +142,6 @@ brand.addEventListener("click", () => {
   clockTime = time = 0;
   lastMove = -5000;
   intensity = 0;
-  held = false;
   pointer.fill(0);
   film.pause();
   film.currentTime = 0;
@@ -174,6 +189,8 @@ function updateControls() {
   // Fade with the artwork in either direction. Change names at zero opacity.
   const creditOpacity = reduced.matches ? 1 : 1 - ease(0.17, 0.5 - chapterMargin, Math.abs(p - chapter));
   creditList.style.opacity = String(creditOpacity);
+  const creditsHidden = creditOpacity === 0;
+  if (creditList.inert !== creditsHidden) creditList.inert = creditsHidden;
   const value = time < 6.49 ? -1 : chapter;
   if (active === value) return;
   if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
@@ -186,7 +203,7 @@ function updateControls() {
 }
 function filmInput(e: PointerEvent) {
   const start = e.type === "pointerdown";
-  if (!e.isPrimary || !engine || reduced.matches || stopped() || blocked || target !== 0) return;
+  if (!engine || reduced.matches || stopped() || blocked || target !== 0) return;
   if (start ? e.button !== 0 : e.pointerId !== trail.pointerId) return;
   if (!start && !(e.buttons & 1)) {
     trail.release();
@@ -208,17 +225,16 @@ function filmInput(e: PointerEvent) {
   trail.move(x, y, clockTime, burnRadius(aspect, filmHeight));
   dirty = true;
 }
-const closingMarkSize = () => Math.min(0.315, (innerWidth / innerHeight) * 0.465);
 function pressMark(event: PointerEvent) {
-  if (p < 3.8 || target < 3.8 || !engine || stopped() || reduced.matches) return;
-  // Use the closing mark's center and height in the shader's coordinate system.
-  if (Math.hypot(x, y + (innerWidth <= innerHeight ? 0.22 : 0.23)) >= closingMarkSize() * 0.6) return;
+  if (!markActive() || !engine || stopped() || reduced.matches) return;
+  const { size, centerY } = markLayout(innerWidth / innerHeight, p);
+  if (Math.hypot(x, y - centerY) >= size * 0.6) return;
   markPress.press(event, x, y, clockTime);
 }
 function pointerInput(e: PointerEvent) {
+  if (!e.isPrimary) return;
   if (blocked && e.type === "pointerdown" && e.target === document.body && p === 0) togglePause();
   if (time >= SWEEP && p === 0) return filmInput(e);
-  if (p >= 3.8 && !e.isPrimary) return;
   if (e.target instanceof Element && e.target.closest("a,button,dialog")) {
     if (p > 3.1) lastMove = -5000;
     if (markPress.pointerId === e.pointerId) markPress.pointerId = null;
@@ -231,8 +247,7 @@ function pointerInput(e: PointerEvent) {
       pointer[i] = x;
       pointer[i + 1] = y;
     }
-  if (e.type === "pointerdown" && e.isPrimary && e.button === 0) {
-    held = true;
+  if (e.type === "pointerdown" && e.button === 0) {
     pressMark(e);
   } else if (markPress.pointerId === e.pointerId && !(e.buttons & 1)) {
     markPress.pointerId = null;
@@ -246,14 +261,12 @@ addEventListener("pointerdown", pointerInput, { passive: true });
 function releasePointer(e: PointerEvent) {
   if (e.pointerId === trail.pointerId) trail.release();
   if (e.pointerId === markPress.pointerId) markPress.pointerId = null;
-  held = false;
 }
 addEventListener("pointerup", releasePointer);
 addEventListener("pointercancel", releasePointer);
 addEventListener("blur", () => {
   trail.release();
   markPress.clear();
-  held = false;
 });
 document.addEventListener("pointerleave", (event) => {
   releasePointer(event);
@@ -263,10 +276,11 @@ document.addEventListener("pointerleave", (event) => {
 });
 function wake(dt: number, now: number) {
   const recent = now - lastMove;
-  if (markPress.pointerId !== null) markPress.hold(x, y, clockTime, closingMarkSize());
-  const lingering = !touching && lastMove >= 0 ? (p > 3.1 ? 0.8 : time < 5.36 ? 0.35 : 0) : 0;
-  const strength =
-    (held && p <= 3.1 ? 1.32 : Math.max(lingering, 1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
+  if (markPress.pointerId !== null) {
+    markPress.hold(x, y, clockTime, markLayout(innerWidth / innerHeight, p).size);
+  }
+  const lingering = !touching && lastMove >= 0 && markActive() ? 0.8 : 0;
+  const strength = reduced.matches ? 0 : Math.max(lingering, 1 - ease(250, 1320, recent));
   intensity += (strength - intensity) * (1 - Math.exp(-dt * 16));
   for (let i = 5; i > 0; i--) {
     const n = i * 3;
@@ -465,6 +479,7 @@ function animate(now: number) {
     time = Math.min(SWEEP, time + dt);
     if (before < 3.67 && time >= 3.67) audio.accent(220, 2.3);
     if (before < 4.98 && time >= 4.98) audio.accent(55, 3.1);
+    if (before < MARK_RELEASE && time >= MARK_RELEASE) markPress.clear();
     wake(dt, now);
   }
   renderScene();

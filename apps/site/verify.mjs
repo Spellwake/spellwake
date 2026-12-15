@@ -130,15 +130,22 @@ try {
         WebGL2RenderingContext.prototype.drawArrays = function (...args) {
           if (this.canvas.dataset.mode === "playback") window.videoFrames++;
           fullscreen.apply(this, args);
-          if (!window.markProbe || this.getParameter(this.FRAMEBUFFER_BINDING)) return;
+          const probe = window.markProbe;
+          if (!probe || this.getParameter(this.FRAMEBUFFER_BINDING)) return;
+          if (probe.opening) {
+            // Sample the formed mark before the automatic launch can inflate its radius.
+            const program = this.getParameter(this.CURRENT_PROGRAM);
+            probe.time = this.getUniform(program, this.getUniformLocation(program, "time"));
+            if (probe.time < 3.7 || probe.time > 4.85) return;
+          }
           // Measure how far the gold strands spread from the center, in logo heights.
           const w = this.drawingBufferWidth;
           const h = this.drawingBufferHeight;
-          const size = Math.min(h * 0.315, w * 0.465);
+          const size = probe.opening ? Math.min(h * 0.61, w * 0.91) : Math.min(h * 0.315, w * 0.465);
           const half = Math.floor(size * 0.7);
           const n = 2 * half;
           const pixels = new Uint8Array(n * n * 4);
-          const cy = h * (w > h ? 0.73 : 0.72);
+          const cy = h * (probe.opening ? 0.508 : w > h ? 0.73 : 0.72);
           this.readPixels(w / 2 - half, cy - half, n, n, this.RGBA, this.UNSIGNED_BYTE, pixels);
           let total = 0;
           let radius = 0;
@@ -150,7 +157,6 @@ try {
             }
           }
           if (total) {
-            const probe = window.markProbe;
             probe.frames++;
             probe.current = radius / (total * size);
             probe.peak = Math.max(probe.peak, probe.current);
@@ -210,11 +216,33 @@ try {
       else {
         await page.waitForFunction(() => window.passes.threads > 0);
         assert.equal(await page.isVisible(".interface"), false);
-        await page.mouse.move(width * 0.49, height * 0.46);
+        const x = width / 2;
+        const y = height * 0.492;
+        await page.mouse.move(x, y);
+        await page.evaluate(() => {
+          window.markProbe = { opening: true, peak: 0, frames: 0 };
+        });
+        await page.waitForFunction(() => window.markProbe.frames > 0, null, { timeout: 35000 });
+        const resting = await page.evaluate(() => window.markProbe.current);
+        for (let i = 0; i < 3; i++) await page.mouse.click(x, y);
+        await page.mouse.down();
+        await page.waitForFunction(() => window.markProbe.time > 4.85);
+        const peak = await page.evaluate(() => {
+          const peak = window.markProbe.peak;
+          window.markProbe = null;
+          return peak;
+        });
+        assert.ok(peak > resting + 0.06, "Opening burst radii " + [resting, peak]);
       }
     }
     if (useGL) await checkPlayback();
     else await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1");
+    if (mode === "desktop") {
+      // A hold through the launch must not ignite the movie.
+      await page.mouse.move(width / 2 + 20, height / 2);
+      await page.mouse.up();
+      assert.equal(await page.locator("#weave").getAttribute("data-mode"), "playback");
+    }
     assert.ok(await page.isVisible(".interface"));
     await page.evaluate(() => document.fonts.ready);
     const gaps = await page.evaluate(() => {
@@ -251,8 +279,8 @@ try {
     const prompt = page.locator(".prompts span:not([aria-hidden=true])");
     const credit = page.locator(".credit[aria-hidden=false]");
     const artists = await page
-      .locator(".land img")
-      .evaluateAll((art) => art.map((img) => img.dataset.artist));
+      .locator(".land")
+      .evaluateAll((layers) => layers.map((layer) => layer.querySelector("img")?.dataset.artist));
     assert.equal(artists.length, 3);
     assert.equal(await credit.count(), 0);
     const footerBox = await page.locator("#advance").boundingBox();
@@ -550,6 +578,29 @@ try {
     await agreement.waitFor();
     await policy.getByRole("button", { name: "Close Policy & Terms" }).click();
     await policy.waitFor({ state: "detached" });
+    const portfolios = new Map([
+      ["Johannes Voss", "https://www.artstation.com/algenpfleger"],
+      ["Seb McKinnon", "https://www.sebmckinnon.com/illustration"],
+      ["Chippy", "https://www.chippyworks.com/"],
+    ]);
+    const checkUnderline = async (link, label = link) => {
+      const underline = (el) => {
+        const style = getComputedStyle(el, "::before");
+        return [
+          new DOMMatrix(style.transform).a,
+          parseFloat(style.transformOrigin),
+          style.transitionDuration,
+          style.backgroundColor === getComputedStyle(el).color,
+        ];
+      };
+      const duration = mode === "reduce" ? "0s" : "0.25s";
+      assert.deepEqual(await label.evaluate(underline), [0, 0, duration, true]);
+      await link.hover();
+      await label.evaluate(async (el) => {
+        await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
+      });
+      assert.deepEqual(await label.evaluate(underline), [1, 0, duration, true]);
+    };
     const chapters = [
       ["everyone", "For everyone", "Free forever", "https://discord.gg/KBquKDGFuA"],
       ["free", "Free forever", "Open source"],
@@ -584,6 +635,17 @@ try {
       );
       if (artists[i]) {
         assert.equal(await credit.textContent(), "Background art by " + artists[i]);
+        const portfolio = portfolios.get(artists[i]);
+        const artistLink = page.locator(".credits").getByRole("link");
+        assert.equal(await artistLink.count(), portfolio ? 1 : 0);
+        if (portfolio) {
+          assert.equal(await artistLink.innerText(), artists[i]);
+          assert.equal(await artistLink.getAttribute("href"), portfolio);
+          assert.equal(await artistLink.getAttribute("target"), "_blank");
+          assert.equal(await artistLink.getAttribute("rel"), "noopener noreferrer");
+          if (!mobile) await checkUnderline(artistLink);
+          await artistLink.click({ trial: true });
+        }
         const brush = await credit.locator("svg[aria-hidden=true]").boundingBox();
         assert.equal(brush.width, 10.5);
         assert.equal(brush.height, 10.5);
@@ -612,24 +674,7 @@ try {
       if (href) {
         const link = page.locator("." + name + " a");
         assert.equal(await link.getAttribute("href"), href);
-        if (!mobile) {
-          const linkText = link.locator("span");
-          const underline = (el) => {
-            const style = getComputedStyle(el, "::before");
-            return [
-              new DOMMatrix(style.transform).a,
-              parseFloat(style.transformOrigin),
-              style.transitionDuration,
-            ];
-          };
-          const duration = mode === "reduce" ? "0s" : "0.25s";
-          assert.deepEqual(await linkText.evaluate(underline), [0, 0, duration]);
-          await link.hover();
-          await linkText.evaluate(async (el) => {
-            await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
-          });
-          assert.deepEqual(await linkText.evaluate(underline), [1, 0, duration]);
-        }
+        if (!mobile) await checkUnderline(link, link.locator("span"));
         await link.click({ trial: true });
       }
       const inside = await page.evaluate((s) => {
@@ -653,9 +698,10 @@ try {
         await page.waitForFunction(() => Number(document.querySelector(".free").style.opacity) > 0.045);
         assert.equal(await prompt.innerText(), "Free forever");
         assert.equal(await page.locator(".credits").evaluate((el) => getComputedStyle(el).opacity), "0");
+        assert.ok(await page.locator(".credits").evaluate((el) => el.inert));
         await scrollToChapter(1.32);
         await page.waitForFunction(() => Number(document.querySelector(".credits").style.opacity) > 0.25);
-        assert.equal(await credit.textContent(), "Background art by " + artists[0]);
+        if (artists[0]) assert.equal(await credit.textContent(), "Background art by " + artists[0]);
       }
     }
     assert.equal(
@@ -737,7 +783,12 @@ try {
       await page.evaluate(() => Array.from(window.footerTransitions).sort()),
       mode === "reduce"
         ? []
-        : ["advance:opacity", "credit:filter", "credit:opacity", "prompt:opacity", "sound:opacity"],
+        : [
+            "advance:opacity",
+            ...(artists.some(Boolean) ? ["credit:filter", "credit:opacity"] : []),
+            "prompt:opacity",
+            "sound:opacity",
+          ],
     );
     await press(".brand");
     if (useGL) {
@@ -822,6 +873,33 @@ try {
     assert.ok(await page.isVisible(".interface"));
     assert.equal(await prompt.innerText(), "Scroll");
     assert.equal(await credit.count(), 0);
+    if (mode === "fallback") {
+      // A broken illustration should leave its own scene in place without a credit.
+      for (const [i, [name]] of chapters.slice(0, 3).entries()) {
+        await scrollToChapter(i + 1);
+        await page.waitForFunction((s) => document.querySelector(s).style.opacity === "1", "." + name);
+        const layer = page.locator(".land").nth(i);
+        await layer.evaluate((el) => {
+          const image = el.querySelector("img");
+          if (image) image.src = "data:image/jpeg;base64,AA==";
+        });
+        await page.waitForFunction(
+          (i) => !document.querySelectorAll(".land")[i].classList.contains("has-art"),
+          i,
+        );
+        assert.equal(await credit.count(), 0);
+        assert.equal(await layer.locator("img:visible").count(), 0);
+        assert.equal(await layer.evaluate((el) => getComputedStyle(el, "::after").display), "none");
+        const background = (el) => getComputedStyle(el).background;
+        if (name === "free") {
+          assert.equal(
+            await layer.evaluate((el) => getComputedStyle(el).backgroundColor),
+            "rgb(255, 255, 255)",
+          );
+        } else
+          assert.equal(await layer.evaluate(background), await page.locator("#world").evaluate(background));
+      }
+    }
     assert.deepEqual(errors, []);
     console.log(mode, width, height, "passed");
     await page.close();
