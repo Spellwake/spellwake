@@ -4,7 +4,11 @@
   "title": "Judge's Corner & Cranial Insertion: Sunburst + Trinisphere/Fist of Suns, Incubate + Doubling Season/Dress Down, Channel + Pithing Needle, Plainscycling + Ashiok, and Chaotic Transformation",
   "category": "zones-and-special-actions",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner -- --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T13:55:42Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -45,11 +49,11 @@
     "scope_notes": "Covers Sunburst under Trinisphere (3 colors = 3 charge counters) and Fist of Suns + Doubling Season (10 charge counters); Incubate under Doubling Season and Dress Down front-face immunity; Channel with legendary cost reduction, Pithing Needle lock, and Stifle/Counterspell legality; Plainscycling finding dual lands vs Ashiok search lock; and Chaotic Transformation multi-target per-iteration shared-card-type reveal."
   },
   "required_capabilities": [
-    "keywords.sunburst-trinisphere-and-fist-of-suns",
-    "keywords.incubate-doubling-season-and-dress-down",
     "activated.channel-cost-reduction-stifle-and-pithing-needle",
     "activated.typecycling-dual-land-and-ashiok-search-lock",
-    "effects.chaotic-transformation-multi-target-per-iteration-shares-type"
+    "effects.chaotic-transformation-multi-target-per-iteration-shares-type",
+    "keywords.incubate-doubling-season-and-dress-down",
+    "keywords.sunburst-trinisphere-and-fist-of-suns"
   ],
   "cards": {
     "pentad_prism": {
@@ -275,7 +279,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Pentad Prism resolves with 3 charge counters."
+            "description": "Pentad Prism resolves with 3 charge counters.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "prism-has-three-charge-counters",
@@ -293,6 +298,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sunburst-pentad-prism-under-trinisphere-gets-three-charge-counters",
+          "rules": [
+            "601.2f",
+            "702.44a"
+          ],
+          "description": "Under CR 601.2f and CR 702.44a, Trinisphere forces Pentad Prism ({2}) to cost 3 mana. Paying three distinct colors ({W}{U}{B}) causes Sunburst to put 3 charge counters on Pentad Prism when it enters."
         }
       ]
     },
@@ -365,7 +380,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Pentad Prism resolves with 10 charge counters."
+            "description": "Pentad Prism resolves with 10 charge counters.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "prism-has-ten-charge-counters",
@@ -383,6 +399,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sunburst-pentad-prism-fist-of-suns-and-doubling-season-ten-counters",
+          "rules": [
+            "614.1a",
+            "702.44a"
+          ],
+          "description": "Under CR 702.44a and CR 614.1a, paying Fist of Suns' alternative cost {W}{U}{B}{R}{G} spends 5 colors of mana on Pentad Prism, and Doubling Season doubles the 5 Sunburst charge counters to 10."
         }
       ]
     },
@@ -463,7 +489,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Sunfall exiles both Bears and incubates 2 under Doubling Season."
+            "description": "Sunfall exiles both Bears and incubates 2 under Doubling Season.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "two-incubator-artifacts-created",
@@ -485,6 +512,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "sunfall-incubate-with-doubling-season-creates-two-doubled-incubators",
+          "rules": [
+            "614.1a",
+            "701.50a"
+          ],
+          "description": "Under CR 701.50a and CR 614.1a, Sunfall exiles 2 creatures and incubates 2. Doubling Season doubles both the token count (2 Incubator artifact tokens) and the counters placed on each (4 +1/+1 counters each); because Incubator front faces are noncreature artifacts, Dress Down does not remove their transform ability."
         }
       ]
     },
@@ -610,7 +647,8 @@
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Stifle counters Channel; Sol Ring survives."
+            "description": "Stifle counters Channel; Sol Ring survives.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "channel-stifled-sol-ring-survives",
@@ -627,6 +665,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "channel-boseiju-legendary-discount-uncounterable-by-counterspell-stifled",
+          "rules": [
+            "602.2",
+            "113.3b"
+          ],
+          "description": "Under CR 602.2, Boseiju, Who Endures' Channel ability is an activated ability from hand whose cost is reduced by {1} for Isamaru (legendary creature) to {G}. Counterspell cannot target an activated ability, while Stifle counters it cleanly (leaving Boseiju in the graveyard and Sol Ring intact)."
         }
       ]
     },
@@ -695,7 +743,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Plainscycling resolves and puts Hallowed Fountain into hand."
+            "description": "Plainscycling resolves and puts Hallowed Fountain into hand.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "hallowed-fountain-in-hand",
@@ -712,6 +761,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "plainscycling-finds-dual-land-and-ashiok-blocks-search",
+          "rules": [
+            "701.19",
+            "702.29e"
+          ],
+          "description": "Under CR 702.29e, Plainscycling searches for any card with the Plains subtype, including nonbasic dual lands like Hallowed Fountain. When an opponent controls Ashiok, Dream Render, the activated ability still discards the card but fails to search."
         }
       ]
     },
@@ -805,7 +864,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Chaotic Transformation resolves, exiling Sol Ring and Bears and putting Pentad Prism and Squire onto the battlefield."
+            "description": "Chaotic Transformation resolves, exiling Sol Ring and Bears and putting Pentad Prism and Squire onto the battlefield.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "both-exiled-and-replaced-by-matching-types",
@@ -837,6 +897,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "chaotic-transformation-multi-target-exiles-artifact-and-creature-revealing-matching-types",
+          "rules": [
+            "608.2h"
+          ],
+          "description": "Under CR 608.2h, Chaotic Transformation exiles Player A's targeted Sol Ring (Artifact) and Grizzly Bears (Creature), then for each exiled permanent reveals cards from Player A's library until hitting a card sharing a card type with that specific exiled permanent (putting Pentad Prism for Sol Ring and Squire for Grizzly Bears onto the battlefield, skipping Lightning Bolt)."
         }
       ]
     },
@@ -906,7 +975,8 @@
           "action": {
             "kind": "resolve-all",
             "choice": "Boseiju, Who Endures",
-            "description": "Pithing Needle enters naming Boseiju, Who Endures."
+            "description": "Pithing Needle enters naming Boseiju, Who Endures.",
+            "actor": "game"
           }
         },
         {
@@ -941,6 +1011,15 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pithing-needle-blocks-channel-from-hand-as-non-mana-activated-ability",
+          "rules": [
+            "602.2"
+          ],
+          "description": "Under CR 602.2 and Pithing Needle rulings, Pithing Needle stops non-mana activated abilities of sources with the chosen name in any zone, including Channel abilities activated from hand."
         }
       ]
     },
@@ -1008,7 +1087,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Plainscycling resolves under Ashiok; search is prevented."
+            "description": "Plainscycling resolves under Ashiok; search is prevented.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "ashiok-prevented-plainscycling-search",
@@ -1025,6 +1105,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "plainscycling-blocked-by-opponent-ashiok-dream-render",
+          "rules": [
+            "701.19",
+            "702.29e"
+          ],
+          "description": "Under CR 701.19 and Ashiok, Dream Render's static ability, Player A can still pay the activation cost of Plainscycling (discarding Angel of the Ruins), but when the ability resolves Ashiok prevents Player A from searching their library so Hallowed Fountain stays in the library."
         }
       ]
     },
@@ -1131,7 +1221,8 @@
           "action": {
             "kind": "resolve-all",
             "choice": "bolt_top",
-            "description": "Hideaway 4 resolves, exiling Lightning Bolt face down."
+            "description": "Hideaway 4 resolves, exiling Lightning Bolt face down.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "hideaway-exiled-bolt-face-down",
@@ -1153,6 +1244,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hideaway-windbrisk-heights-exiles-face-down-and-casts-free-after-three-attackers",
+          "rules": [
+            "607.2a",
+            "702.75a"
+          ],
+          "description": "Under CR 702.75a and CR 607.2a, Windbrisk Heights enters tapped and triggers Hideaway 4 to exile a card from the top four face down. Once Player A attacks with three creatures, activating Windbrisk Heights' {W}, {T} ability casts the face-down exiled Lightning Bolt without paying its mana cost."
         }
       ]
     }

@@ -4,7 +4,11 @@
   "title": "Tarkir: Dragonstorm and Final Fantasy Release Notes: Harmonize, Tiered, Behold, Endure, Renew, and Job Select",
   "category": "casting-and-costs",
   "execution_status": "passing",
-  "execution_receipt": null,
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner -- --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T13:55:42Z",
+    "engine_target": "spellwake-engine"
+  },
   "review_status": "reviewed",
   "rules_edition": {
     "edition": "2026-09-25",
@@ -49,11 +53,11 @@
     "scope_notes": "Covers Harmonize generic-only reduction, Trinisphere ordering, and counterspell exile; Tiered mana value invariance on the stack and Trinisphere interaction; Behold from battlefield vs hand vs fallback mana cost; Endure counters vs Spirit tokens with Doubling Season; Renew graveyard sorcery-speed activation with Vorinclex and Rest in Peace; and Job select resilience to Equipment removal and Hushbringer."
   },
   "required_capabilities": [
+    "activated.renew-graveyard-sorcery-and-rest-in-peace",
+    "casting.behold-additional-cost-battlefield-vs-hand",
     "casting.harmonize-generic-reduction-trinisphere-and-exile",
     "casting.tiered-mana-value-invariance-and-trinisphere",
-    "casting.behold-additional-cost-battlefield-vs-hand",
     "keywords.endure-counters-vs-token-with-doubling-season",
-    "activated.renew-graveyard-sorcery-and-rest-in-peace",
     "keywords.job-select-equipment-etb-and-removal"
   ],
   "cards": {
@@ -320,7 +324,8 @@
           "step": 3,
           "action": {
             "kind": "resolve-all",
-            "description": "Counterspell resolves, countering Wild Ride."
+            "description": "Counterspell resolves, countering Wild Ride.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "countered-harmonize-exiled",
@@ -343,6 +348,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "harmonize-generic-reduction-trinisphere-and-counterspell-exile",
+          "rules": [
+            "601.2f",
+            "702.180a"
+          ],
+          "description": "Under CR 702.180a and CR 601.2f, casting Wild Ride (Harmonize {4}{R}) from the graveyard while tapping a 10/10 Gigantosaurus reduces the {4} generic mana to {0} but leaves {R}; Trinisphere then applies last to bring the total cost to {2}{R}. When Counterspell counters the harmonized spell, Harmonize's replacement effect still exiles Wild Ride instead of putting it back into the graveyard."
         }
       ]
     },
@@ -477,7 +492,8 @@
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Minor Misstep resolves, countering Thunder Magic."
+            "description": "Minor Misstep resolves, countering Thunder Magic.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "minor-misstep-countered-thunder",
@@ -494,6 +510,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tiered-thundaga-mana-value-remains-one-on-stack",
+          "rules": [
+            "202.3",
+            "601.2f",
+            "700.2"
+          ],
+          "description": "Under CR 202.3 and Tiered rules, choosing the {5}{R} Thundaga additional cost on Thunder Magic ({R}) makes the total cost {5}{R}{R} but does not change its mana value (1) on the stack. Spell Snare (MV 2) cannot legally target it, while Minor Misstep (MV 1 or less) can counter it."
         }
       ]
     },
@@ -562,7 +589,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Caustic Exhale resolves, giving Grizzly Bears -3/-3."
+            "description": "Caustic Exhale resolves, giving Grizzly Bears -3/-3.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "behold-from-hand-resolved",
@@ -586,6 +614,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "behold-dragon-from-hand-vs-battlefield-and-fallback-cost",
+          "rules": [
+            "601.2h",
+            "701.62"
+          ],
+          "description": "Under CR 701.62, Caustic Exhale's mandatory additional cost ('behold a Dragon or pay {1}') can be satisfied by revealing a Dragon card from hand (leaving it in hand) so total mana paid is {B}; if no Dragon is controlled or in hand, casting for only {B} is rejected and {1}{B} must be paid."
         }
       ]
     },
@@ -668,7 +706,8 @@
           "step": 3,
           "action": {
             "kind": "resolve-all",
-            "description": "Murder resolves; Bears dies and Anafenza's endure 2 trigger resolves choosing +1/+1 counters."
+            "description": "Murder resolves; Bears dies and Anafenza's endure 2 trigger resolves choosing +1/+1 counters.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "anafenza-four-counters",
@@ -692,6 +731,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "endure-with-doubling-season-doubles-counters-or-spirit-tokens",
+          "rules": [
+            "614.1a",
+            "701.63"
+          ],
+          "description": "Under CR 701.63 and CR 614.1a, when another nontoken creature controlled by Player A dies, Anafenza endures 2. With Doubling Season on the battlefield, choosing the +1/+1 counters option puts 4 +1/+1 counters on Anafenza (making it a 6/6)."
         }
       ]
     },
@@ -770,7 +819,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-all",
-            "description": "Renew ability resolves under Vorinclex."
+            "description": "Renew ability resolves under Vorinclex.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "bears-gets-two-counters",
@@ -789,6 +839,17 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "renew-graveyard-activation-vorinclex-and-sorcery-speed",
+          "rules": [
+            "113.6m",
+            "602.2",
+            "614.1a"
+          ],
+          "description": "Under CR 113.6m and CR 602.2, Adorned Crocodile's Renew ability activates from its owner's graveyard only as a sorcery, exiling itself as part of the cost. Under Vorinclex, Monstrous Raider, the single +1/+1 counter is doubled to two +1/+1 counters."
         }
       ]
     },
@@ -858,7 +919,8 @@
           "step": 2,
           "action": {
             "kind": "resolve-top",
-            "description": "White Mage's Staff resolves and enters; Job select triggers despite Hushbringer."
+            "description": "White Mage's Staff resolves and enters; Job select triggers despite Hushbringer.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "job-select-triggered-under-hushbringer",
@@ -890,7 +952,8 @@
           "step": 4,
           "action": {
             "kind": "resolve-all",
-            "description": "Naturalize destroys Staff, then Job select trigger still resolves creating the 1/1 Hero token."
+            "description": "Naturalize destroys Staff, then Job select trigger still resolves creating the 1/1 Hero token.",
+            "actor": "game"
           },
           "checkpoint": {
             "id": "hero-token-created-despite-staff-destroyed",
@@ -907,6 +970,16 @@
               }
             ]
           }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "job-select-hero-token-survives-equipment-destruction-and-ignores-hushbringer",
+          "rules": [
+            "608.2c",
+            "702.182a"
+          ],
+          "description": "Under CR 702.182a and CR 608.2c, Hushbringer only suppresses creature ETB/death triggers, so White Mage's Staff (a noncreature Artifact — Equipment) still triggers Job select. When Naturalize destroys White Mage's Staff in response to the trigger, the trigger still resolves and creates the 1/1 colorless Hero creature token (though the destroyed Equipment cannot attach)."
         }
       ]
     }

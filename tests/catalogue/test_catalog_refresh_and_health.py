@@ -431,7 +431,7 @@ class HealthChecksTests(unittest.TestCase):
         self.assertIn(report["badge"]["color"], ("yellow", "lightgrey"))
         self.assertFalse(report["badge"]["isError"])
         registered = reported_card_benchmarks.read_cases(rules_benchmarks.BENCHMARKS_ROOT / "reported-cards")
-        total_cases = 706 + len(registered)
+        total_cases = 730 + len(registered)
         summary = report["summary"]
         self.assertEqual(summary["totalCases"], total_cases)
         self.assertIn(f"{summary['passingCases']}/{total_cases} pass", report["badge"]["message"])
@@ -446,6 +446,8 @@ class HealthChecksTests(unittest.TestCase):
             "casting-and-costs/panglacial-wurm-selvala-rollback",
             "casting-and-costs/payment-order-halo-fountain-permission-stacking-powerbalance-and-search",
             "casting-and-costs/pre-cast-legality-split-jumpstart-and-cascade-layouts",
+            "casting-and-costs/release-notes-spm-tmt-msh-fra-trk-recent-mechanics",
+            "casting-and-costs/release-notes-tdm-fin-harmonize-tiered-behold-endure-renew",
             "casting-and-costs/trinisphere-kci-and-bone-splinters",
             "casting-and-costs/villainous-choice-unless-costs-exotic-orchard-and-put-cast-play",
             "combat-and-sba/bolt-the-tarmogoyf-and-sba-timing",
@@ -515,6 +517,7 @@ class HealthChecksTests(unittest.TestCase):
             "triggers-and-timing/token-exile-cavalier-vs-gerrard-yorion-steal-willbreaker-and-multiplayer-phasing",
             "triggers-and-timing/zone-change-triggers-leaves-graveyard-same-zone-shufflers-and-mayhem-devil",
             "zones-and-special-actions/commander-zone-changes-commanderness-meld-and-mutate-traps",
+            "zones-and-special-actions/cranial-insertion-sunburst-incubate-hideaway-channel-cycling",
             "zones-and-special-actions/exile-ownership-re-exile-multiplayer-leave-and-aura-protection",
             "zones-and-special-actions/instant-sorcery-battlefield-bars-suspended-lands-max-speed-and-lotus-vale",
             "zones-and-special-actions/mdfc-graveyard-flicker-nameless-objects-animate-dead-stifle-and-suspend-haste",
@@ -526,7 +529,7 @@ class HealthChecksTests(unittest.TestCase):
             "zones-and-special-actions/zone-transitions-and-instant-suspend",
         ):
             self.assertIn(expected_id, ids)
-        self.assertEqual(len(ids), 160 + len(registered))
+        self.assertEqual(len(ids), 163 + len(registered))
         self.assertGreaterEqual(len({case["oracle_id"] for case in registered}), 63)
         self.assertEqual(report["summary"]["readyBenchmarks"], len(registered))
         with tempfile.TemporaryDirectory() as tmp:
