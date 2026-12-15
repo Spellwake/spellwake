@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { previewSnapshot } from "./preview-table";
-import { newestSpectatorFrame } from "./spectator-frame";
+import { newestSpectatorFrame, retrySpectatorRead } from "./spectator-frame";
 
 const games = [
   { id: "first", contextId: "one" },
@@ -31,13 +31,33 @@ describe("spectator feed", () => {
     ).toEqual({ gameId: "next", snapshot });
   });
 
-  test("a stale observation is retried on the next poll rather than treated as a denial", async () => {
+  test("only a revision race gets one immediate retry before polling resumes", async () => {
+    for (const data of [{ basis: "stale" }, { cursor: "unavailable" }] as const) {
+      const error: unknown = await newestSpectatorFrame(
+        games, false, async () => ({ status: "fail", data }),
+      ).catch((reason: unknown) => reason);
+      expect(retrySpectatorRead(0, error)).toBe(true);
+      expect(retrySpectatorRead(1, error)).toBe(false);
+    }
+    expect(retrySpectatorRead(0, new Error("offline"))).toBe(false);
     await expect(
       newestSpectatorFrame(games, false, async () => ({
         status: "fail",
         data: { basis: "stale" },
       })),
     ).rejects.toThrow("refresh");
+  });
+
+  test("a refusal with a stale or delayed marker cannot reuse an earlier frame", async () => {
+    for (const marker of [{ basis: "stale" }, { game: "unavailable" }] as const) {
+      let reads = 0;
+      const frame = await newestSpectatorFrame(games, false, async () => {
+        reads++;
+        return { status: "fail", data: { ...marker, session: "unauthorized" } };
+      });
+      expect(frame).toBe("denied");
+      expect(reads).toBe(1);
+    }
   });
 
   test("separates the initial delay, refusal and transport failure", async () => {

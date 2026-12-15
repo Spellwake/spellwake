@@ -1,5 +1,12 @@
 import type { ApiResponse } from "../data/application-api";
 import type { PlayerSnapshot } from "@spellwake/application-contracts";
+import { canReopenStream } from "./connection-heartbeat";
+
+class SpectatorRevisionChanged extends Error {}
+
+export function retrySpectatorRead(count: number, error: unknown): boolean {
+  return count === 0 && error instanceof SpectatorRevisionChanged;
+}
 
 type Game = { id: string; contextId: string | null };
 
@@ -24,10 +31,13 @@ export async function newestSpectatorFrame(
     const result = await read(game.id, game.contextId, showHands);
     if (result.status === "success")
       return { gameId: game.id, snapshot: result.data };
-    if (result.status === "error" || result.data["basis"] === "stale")
+    if (result.status === "error")
       throw new Error("Unable to refresh the broadcast.");
+    if (canReopenStream(result.data))
+      throw new SpectatorRevisionChanged("Unable to refresh the broadcast.");
     // A later game can exist for minutes before its first event clears the delay.
-    if (result.data["game"] !== "unavailable") return "denied";
+    if (result.data["game"] !== "unavailable" || Object.keys(result.data).length !== 1)
+      return "denied";
   }
   return "waiting";
 }

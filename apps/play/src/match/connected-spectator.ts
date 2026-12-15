@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { newestSpectatorFrame } from "./spectator-frame";
+import { newestSpectatorFrame, retrySpectatorRead } from "./spectator-frame";
 import { useQuery } from "@tanstack/react-query";
 import { matchDetailSchema } from "@spellwake/application-contracts";
 import {
@@ -104,7 +104,9 @@ export function useConnectedSpectator(
     enabled: read && playableGames.length > 0,
     refetchInterval: 1000,
     gcTime: 0,
-    retry: false,
+    // A fast turn can invalidate the observation mid-read. Retry once in the same scope.
+    retry: retrySpectatorRead,
+    retryDelay: 100,
     queryFn: async ({ signal }) => {
       if (!owner || !services) return "denied" as const;
       const bearer = await ownerBearer(services, owner);
