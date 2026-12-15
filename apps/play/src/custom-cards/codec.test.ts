@@ -102,14 +102,13 @@ describe("PNG iTXt codec", () => {
     expect(tamperedResult.kind).toBe("invalid");
   });
 
-  test("preserves optional visual printing fields (frameStyle, borderColor, watermark, collector) in PNG iTXt round-trip", () => {
+  test("preserves optional visual printing fields (frameStyle, borderColor, collector) in PNG iTXt round-trip", () => {
     const basePng = makeMinimalPng();
     const styledCard: CustomCardFileV1 = {
       ...SAMPLE_CARD,
       finish: "Original Frame Foil",
       frameStyle: "retro",
       borderColor: "gold",
-      watermark: "dragon",
       setCode: "QZH",
       collectorNumber: "042",
       setSymbolIconId: "crown",
@@ -121,7 +120,6 @@ describe("PNG iTXt codec", () => {
       expect(extracted.card.finish).toBe("Original Frame Foil");
       expect(extracted.card.frameStyle).toBe("retro");
       expect(extracted.card.borderColor).toBe("gold");
-      expect(extracted.card.watermark).toBe("dragon");
       expect(extracted.card.setCode).toBe("QZH");
       expect(extracted.card.collectorNumber).toBe("042");
       expect(extracted.card.setSymbolIconId).toBe("crown");
@@ -129,19 +127,36 @@ describe("PNG iTXt codec", () => {
     }
   });
 
-  test("validates all synced guild and faction watermarks (izzet, phyrexian, golgari, etc.) in PNG iTXt round-trip", () => {
+  test("strips legacy watermark property from older exported PNG iTXt payloads cleanly", () => {
     const basePng = makeMinimalPng();
-    for (const wm of ["izzet", "phyrexian", "golgari", "dungeons", "colorpie"] as const) {
-      const card: CustomCardFileV1 = {
-        ...SAMPLE_CARD,
-        watermark: wm,
-      };
-      const embedded = embedMetadataInPng(basePng, card);
-      const extracted = extractMetadataFromPng(embedded);
-      expect(extracted.kind).toBe("embedded");
-      if (extracted.kind === "embedded") {
-        expect(extracted.card.watermark).toBe(wm);
-      }
+    const embedded = embedMetadataInPng(basePng, SAMPLE_CARD);
+    // Re-wrap a legacy JSON payload containing a deprecated watermark field directly into an iTXt chunk.
+    const legacyPayload = JSON.stringify({ ...SAMPLE_CARD, watermark: "izzet" });
+    const keywordBytes = new TextEncoder().encode("spellwake-card-v1");
+    const textBytes = new TextEncoder().encode(legacyPayload);
+    const data = new Uint8Array(keywordBytes.length + 5 + textBytes.length);
+    data.set(keywordBytes, 0);
+    data.set(textBytes, keywordBytes.length + 5);
+    const typeBytes = new TextEncoder().encode("iTXt");
+    const typeAndData = new Uint8Array(4 + data.length);
+    typeAndData.set(typeBytes, 0);
+    typeAndData.set(data, 4);
+    const chunk = new Uint8Array(12 + data.length);
+    const view = new DataView(chunk.buffer);
+    view.setUint32(0, data.length, false);
+    chunk.set(typeAndData, 4);
+    view.setUint32(8 + data.length, crc32(typeAndData), false);
+    const iendOffset = basePng.length - 12;
+    const legacyPng = new Uint8Array(basePng.length + chunk.length);
+    legacyPng.set(basePng.subarray(0, iendOffset), 0);
+    legacyPng.set(chunk, iendOffset);
+    legacyPng.set(basePng.subarray(iendOffset), iendOffset + chunk.length);
+
+    expect(embedded.length).toBeGreaterThan(basePng.length);
+    const extracted = extractMetadataFromPng(legacyPng);
+    expect(extracted.kind).toBe("embedded");
+    if (extracted.kind === "embedded") {
+      expect("watermark" in extracted.card).toBe(false);
     }
   });
 
@@ -156,7 +171,6 @@ describe("PNG iTXt codec", () => {
       borderColor: "black",
       frameEffects: ["universesbeyond", "lesson"],
       securityStamp: "triangle",
-      watermark: "planeswalker",
       setCode: "BRO",
       collectorNumber: "231",
       collectorTotal: "287",

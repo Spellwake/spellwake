@@ -1,0 +1,1713 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/kic-k2d-ninjutsu-goad-backup-and-trample-combat",
+  "title": "Combat tricks & timing: Ninjutsu after first-strike damage and cost-evasion of Doom Blade, Slicer Hexproof + upkeep goad, Kamiz Connive + Archpriest Backup double-strike reanimation, Thought Lash + Slime Against Humanity + sacrificed-blocker trample, and Slip Out the Back blocking without summoning sickness",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness checks continuous control since the start of the controller's most recent turn; phasing in does not cause summoning sickness."
+      },
+      {
+        "rule": "406.3",
+        "summary": "Exiled cards are face up by default unless the effect specifies face down, so effects like Slime Against Humanity count face-up exiled namesakes."
+      },
+      {
+        "rule": "508.1d",
+        "summary": "When declaring attackers, a player must satisfy as many attack requirements as possible without violating restrictions."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "An unblocked creature remains unblocked until end of combat, and a blocked creature remains blocked even if its blocker leaves combat or phases out."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature without trample assigns no combat damage to the defending player even if its blocker is removed or phased out."
+      },
+      {
+        "rule": "510.3a",
+        "summary": "Players receive priority after first-strike combat damage is dealt, before moving to the regular combat damage step."
+      },
+      {
+        "rule": "510.4",
+        "summary": "In the regular combat damage step, creatures that did not have first strike or double strike when the first combat damage step began (including newly ninjutsu'd creatures) assign combat damage."
+      },
+      {
+        "rule": "602.2b",
+        "summary": "Activation costs (such as Ninjutsu returning an unblocked attacker to hand) are paid immediately on activation before any other spells on the stack resolve."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell (such as Murder or Doom Blade) are illegal when it tries to resolve, the spell does not resolve and is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.2n",
+        "summary": "A resolving sorcery remains on the stack while its instructions execute and is not yet in the graveyard."
+      },
+      {
+        "rule": "701.15b",
+        "summary": "A goaded creature must attack each combat if able and must attack a player other than the goading player if able."
+      },
+      {
+        "rule": "701.47a",
+        "summary": "Conniving draws a card, discards a card, and puts a +1/+1 counter on the conniving creature if a nonland card was discarded, updating power immediately during trigger resolution."
+      },
+      {
+        "rule": "702.4b",
+        "summary": "A creature with double strike deals combat damage in both combat damage steps, triggering combat-damage abilities twice."
+      },
+      {
+        "rule": "702.7b",
+        "summary": "A creature with first strike deals combat damage during the first combat damage step."
+      },
+      {
+        "rule": "702.11b",
+        "summary": "A permanent with hexproof cannot be the target of spells or abilities its controller's opponents control."
+      },
+      {
+        "rule": "702.19d",
+        "summary": "If all creatures blocking a trampling attacker are removed before combat damage, the attacker assigns all of its combat damage to the defending player."
+      },
+      {
+        "rule": "702.26a",
+        "summary": "A phased-out permanent phases back in during its controller's next untap step."
+      },
+      {
+        "rule": "702.26b",
+        "summary": "A phased-out permanent is treated as though it does not exist, removing it from combat without changing zones."
+      },
+      {
+        "rule": "702.26d",
+        "summary": "Phasing out or in does not cause a permanent to leave or enter the battlefield and never interrupts continuous control."
+      },
+      {
+        "rule": "702.49a",
+        "summary": "Ninjutsu returns an unblocked attacking creature to hand as a cost and puts the Ninja onto the battlefield tapped and attacking."
+      },
+      {
+        "rule": "702.165a",
+        "summary": "Backup N puts N +1/+1 counters on target creature; if it's another creature, it gains the backup creature's printed abilities below Backup until end of turn."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (-2sQeYqqG0Q-01, -2sQeYqqG0Q-02, bGjD46V57vQ-01, 9JQlc7tJVjg-01, oZ9hN5RhTPs-01, 8xURfiaOAgM-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering post-first-strike Ninjutsu regular damage, Ninjutsu cost-evasion of Doom Blade, Slicer protected by Snakeskin Veil then goaded onto an opponent, Kamiz Connive enabling Threshold and lesser-power Double Strike on a Backed-up Shoreline Looter, Thought Lash face-up exiled Slime Against Humanity + sacrificed-blocker trample, and Slip Out the Back phasing a blocker out without losing continuous control."
+  },
+  "required_capabilities": [
+    "combat.kamiz-connive-backup-double-strike-reanimation",
+    "combat.ninjutsu-after-first-strike-deals-regular-damage-510-4",
+    "combat.ninjutsu-cost-evades-targeted-removal-702-49a",
+    "combat.slicer-hexproof-and-upkeep-lend-goad-701-15b",
+    "combat.thought-lash-exiled-slime-and-trample-no-blocker-702-19d",
+    "keywords.phasing-blocker-out-preserves-continuous-control-702-26d"
+  ],
+  "cards": {
+    "youthful_knight": {
+      "name": "Youthful Knight",
+      "oracle_id": "ef2a24f5-ce5e-4054-843a-2cae0c66318a",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Knight",
+      "oracle_text": "First strike",
+      "power": "2",
+      "toughness": "1"
+    },
+    "ninja_deep_hours": {
+      "name": "Ninja of the Deep Hours",
+      "oracle_id": "1f3c2b00-0000-4ae1-9650-9553accac52e",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Human Ninja",
+      "oracle_text": "Ninjutsu {1}{U} ({1}{U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may draw a card.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mistblade_shinobi": {
+      "name": "Mistblade Shinobi",
+      "oracle_id": "16856e22-6f9e-4f8e-b4ee-622a7c2ee453",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Ninja",
+      "oracle_text": "Ninjutsu {U} ({U}, Return an unblocked attacker you control to hand: Put this card onto the battlefield from your hand tapped and attacking.)\nWhenever this creature deals combat damage to a player, you may return target creature that player controls to its owner's hand.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "doom_blade": {
+      "name": "Doom Blade",
+      "oracle_id": "59e7f2ae-4535-4191-98be-3e65b6b2befa",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target nonblack creature."
+    },
+    "slicer": {
+      "name": "Slicer, Hired Muscle // Slicer, High-Speed Antagonist",
+      "oracle_id": "fa716557-8e75-4617-8310-ab23a9ca1af1",
+      "mana_cost": "{4}{R}",
+      "type_line": "Legendary Artifact Creature — Robot // Legendary Artifact — Vehicle",
+      "oracle_text": "More Than Meets the Eye {2}{R} (You may cast this card converted for {2}{R}.)\nDouble strike, haste\nAt the beginning of each opponent's upkeep, you may have that player gain control of Slicer until end of turn. If you do, untap Slicer, goad it, and it can't be sacrificed this turn. If you don't, convert it.\n//\nLiving metal (During your turn, this Vehicle is also a creature.)\nFirst strike, haste\nWhenever Slicer deals combat damage to a player, convert it at end of combat.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "snakeskin_veil": {
+      "name": "Snakeskin Veil",
+      "oracle_id": "1e6a24be-8281-41c1-a5ba-b68f0ef1d7b8",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature you control. It gains hexproof until end of turn. (It can't be the target of spells or abilities your opponents control.)"
+    },
+    "kamiz": {
+      "name": "Kamiz, Obscura Oculus",
+      "oracle_id": "49da6a78-f3b2-4691-975c-efbb644311f3",
+      "mana_cost": "{1}{W}{U}{B}",
+      "type_line": "Legendary Creature — Octopus Rogue",
+      "oracle_text": "Whenever you attack, target attacking creature can't be blocked this turn. It connives. Then choose another attacking creature with lesser power. That creature gains double strike until end of turn. (To have a creature connive, draw a card, then discard a card. If you discarded a nonland card, put a +1/+1 counter on that creature.)",
+      "power": "2",
+      "toughness": "4"
+    },
+    "archpriest": {
+      "name": "Archpriest of Shadows",
+      "oracle_id": "7b03910a-2ca7-40cb-9c71-1c2cc856a287",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Creature — Human Warlock",
+      "oracle_text": "Backup 1 (When this creature enters, put a +1/+1 counter on target creature. If that's another creature, it gains the following abilities until end of turn.)\nDeathtouch\nWhenever this creature deals combat damage to a player or battle, return target creature card from your graveyard to the battlefield.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "shoreline_looter": {
+      "name": "Shoreline Looter",
+      "oracle_id": "c15cad77-e70f-42cc-a9f5-50e1fd8c9c96",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Rat Rogue",
+      "oracle_text": "This creature can't be blocked.\nThreshold — Whenever this creature deals combat damage to a player, draw a card. Then discard a card unless there are seven or more cards in your graveyard.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "thought_lash": {
+      "name": "Thought Lash",
+      "oracle_id": "81fe7c5e-503e-488c-b06c-1615ed38e5a3",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Cumulative upkeep—Exile the top card of your library. (At the beginning of your upkeep, put an age counter on this permanent, then sacrifice it unless you pay its upkeep cost for each age counter on it.)\nWhen a player doesn't pay this enchantment's cumulative upkeep, that player exiles all cards from their library.\nExile the top card of your library: Prevent the next 1 damage that would be dealt to you this turn."
+    },
+    "slime_against_humanity": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "fervor": {
+      "name": "Fervor",
+      "oracle_id": "8e0cea9c-3110-4728-9378-76849e33bb90",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control have haste. (They can attack and {T} as soon as they come under your control.)"
+    },
+    "sakura_tribe_elder": {
+      "name": "Sakura-Tribe Elder",
+      "oracle_id": "e3afc704-220f-498f-9eaa-0821b17dc24c",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Snake Shaman",
+      "oracle_text": "Sacrifice this creature: Search your library for a basic land card, put that card onto the battlefield tapped, then shuffle.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "birds_of_paradise": {
+      "name": "Birds of Paradise",
+      "oracle_id": "d3a0b660-358c-41bd-9cd2-41fbf3491b1a",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying\n{T}: Add one mana of any color.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "slip_out_the_back": {
+      "name": "Slip Out the Back",
+      "oracle_id": "82506e51-3fe1-446f-83c9-69e67583cefc",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature. It phases out. (Treat it and anything attached to it as though they don't exist until its controller's next turn.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "ninjutsu-after-first-strike-damage-deals-regular-combat-damage",
+      "name": "Ninjutsuing Ninja of the Deep Hours after unblocked Youthful Knight deals first-strike damage lets the Ninja also deal regular combat damage and draw a card",
+      "summary": "Player A attacks with unblocked Youthful Knight (2/1 First Strike), which deals 2 combat damage in the first-strike combat damage step (CR 702.7b). During the post-first-strike priority window (CR 510.3a), Player A activates Ninjutsu {1}{U} on Ninja of the Deep Hours, returning Youthful Knight to hand as a cost (CR 702.49a). Because Ninja of the Deep Hours had neither first strike nor double strike when the first combat damage step began (CR 510.4), it assigns and deals 2 regular combat damage (4 total) and triggers its draw ability.",
+      "rules": [
+        "510.3a",
+        "510.4",
+        "702.7b",
+        "702.49a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "knight",
+            "card": "youthful_knight",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ninja",
+            "card": "ninja_deep_hours",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "knight->B"
+            ],
+            "description": "Player A attacks Player B with 2/1 First Strike Youthful Knight."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [],
+            "description": "Player B declares no blockers; Youthful Knight is unblocked."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "knight",
+                "target": "B",
+                "amount": 2
+              }
+            ],
+            "description": "First-strike combat damage step: Youthful Knight deals 2 damage to Player B."
+          },
+          "checkpoint": {
+            "id": "after-first-strike-damage-2-dealt",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "ninja",
+            "ability": "ninjutsu",
+            "target": "knight",
+            "description": "During the priority window after first-strike damage, Player A activates Ninjutsu {1}{U} on Ninja of the Deep Hours, returning unblocked Youthful Knight to hand."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ninjutsu resolves, putting Ninja of the Deep Hours onto the battlefield tapped and attacking Player B."
+          },
+          "checkpoint": {
+            "id": "ninja-entered-attacking-before-regular-damage",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "knight",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ninja",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ninja",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "ninja",
+                "target": "B",
+                "amount": 2
+              }
+            ],
+            "description": "Regular combat damage step: Ninja of the Deep Hours deals 2 combat damage to Player B and triggers its draw ability."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ninja of the Deep Hours's combat-damage trigger resolves, drawing Player A a card."
+          },
+          "checkpoint": {
+            "id": "ninja-deals-regular-damage-and-draws",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ninjutsu-between-combat-damage-steps-participates-in-regular-damage",
+          "rules": [
+            "510.3a",
+            "510.4",
+            "702.49a"
+          ],
+          "description": "A Ninja put into play via Ninjutsu after first-strike damage did not have first strike at the start of step 1 and therefore still deals regular combat damage."
+        }
+      ]
+    },
+    {
+      "id": "ninjutsu-return-as-cost-evades-doom-blade-mid-combat",
+      "name": "Responding to Doom Blade with Mistblade Shinobi's Ninjutsu returns the targeted Ninja as a cost, fizzling Doom Blade",
+      "summary": "Player A attacks with unblocked Ninja of the Deep Hours. After Declare Blockers, Player B casts Doom Blade targeting Ninja of the Deep Hours. In response, Player A activates Mistblade Shinobi's Ninjutsu {U}, returning Ninja of the Deep Hours to hand immediately as part of paying the activation cost (CR 602.2b, 702.49a). Mistblade Shinobi enters tapped and attacking, Doom Blade fails to resolve for lack of legal targets (CR 608.2b), and Shinobi deals 1 unblocked combat damage.",
+      "rules": [
+        "509.1h",
+        "602.2b",
+        "608.2b",
+        "702.49a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ninja",
+            "card": "ninja_deep_hours",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shinobi",
+            "card": "mistblade_shinobi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "doom_blade",
+            "card": "doom_blade",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "ninja->B"
+            ],
+            "description": "Player A attacks Player B with Ninja of the Deep Hours."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [],
+            "description": "Player B declares no blockers; Ninja of the Deep Hours is unblocked."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "doom_blade",
+            "target": "ninja",
+            "description": "Player B casts Doom Blade targeting Ninja of the Deep Hours."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "shinobi",
+            "ability": "ninjutsu",
+            "target": "ninja",
+            "description": "In response to Doom Blade, Player A activates Mistblade Shinobi's Ninjutsu {U}, returning Ninja of the Deep Hours to hand as a cost."
+          },
+          "checkpoint": {
+            "id": "ninja-already-in-hand-from-ninjutsu-cost",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ninja",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ninjutsu puts Mistblade Shinobi onto the battlefield tapped and attacking; Doom Blade then fizzles with no legal target."
+          },
+          "checkpoint": {
+            "id": "shinobi-enters-and-doom-blade-fizzles",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shinobi",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ninja",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "doom_blade",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked Mistblade Shinobi deals 1 combat damage to Player B."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage resolves."
+          },
+          "checkpoint": {
+            "id": "shinobi-connects-for-1",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 19
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ninjutsu-cost-invalidates-removal-on-stack",
+          "rules": [
+            "602.2b",
+            "608.2b",
+            "702.49a"
+          ],
+          "description": "Returning an unblocked attacker to hand is paid immediately as part of Ninjutsu's activation cost, evading targeted removal on the stack."
+        }
+      ]
+    },
+    {
+      "id": "slicer-snakeskin-veil-hexproof-and-upkeep-lend-goad-requirement",
+      "name": "Snakeskin Veil fizzles Murder on Slicer via Hexproof, then lending Slicer on an opponent's upkeep goads it to force attacking a third player",
+      "summary": "In a three-player game, Player B casts Murder targeting Player A's Slicer, Hired Muscle. Player A responds with Snakeskin Veil, granting Hexproof until end of turn (CR 702.11b) and fizzling Murder (CR 608.2b). At the beginning of Player B's upkeep, Player A lends Slicer to Player B until end of turn, untapping and goading it. Under CR 508.1d and 701.15b, Player B cannot declare 0 attackers or attack Player A while Player C is a legal attack target, and must attack Player C.",
+      "rules": [
+        "508.1d",
+        "608.2b",
+        "701.15b",
+        "702.11b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "G": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 40,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "C",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "POSTCOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "slicer",
+            "card": "slicer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "snakeskin_veil",
+            "card": "snakeskin_veil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "c_lib_1",
+            "card": "island",
+            "owner": "C",
+            "controller": "C",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "slicer",
+            "description": "Player B casts Murder targeting Player A's Slicer, Hired Muscle."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "snakeskin_veil",
+            "target": "slicer",
+            "description": "In response, Player A casts Snakeskin Veil targeting Slicer to grant +1/+1 counter and Hexproof."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Snakeskin Veil gives Slicer Hexproof until end of turn; Murder fizzles due to illegal target."
+          },
+          "checkpoint": {
+            "id": "slicer-survives-murder-via-hexproof",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "slicer",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "slicer",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "murder",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player B's Upkeep; Slicer's upkeep trigger fires."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "yes",
+            "description": "Player A chooses to lend Slicer to Player B until end of turn, untapping and goading Slicer."
+          },
+          "checkpoint": {
+            "id": "slicer-lent-untapped-and-goaded-to-player-b",
+            "assertions": [
+              {
+                "kind": "object-controller",
+                "object": "slicer",
+                "controller": "B"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "slicer",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player B's Declare Attackers step."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [],
+            "description": "Player B attempts to declare 0 attackers despite controlling goaded Slicer."
+          },
+          "checkpoint": {
+            "id": "zero-attackers-rejected-for-goaded-slicer",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Goaded Slicer must attack if able"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              "slicer->A"
+            ],
+            "description": "Player B attempts to attack Player A with Slicer despite Player C being available."
+          },
+          "checkpoint": {
+            "id": "attacking-goader-a-rejected-when-c-available",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Goaded Slicer must attack a player other than Player A if able"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              "slicer->C"
+            ],
+            "description": "Player B legally declares Slicer attacking Player C."
+          },
+          "checkpoint": {
+            "id": "slicer-attacks-player-c-accepted",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "B"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "slicer",
+                "tapped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "hexproof-saves-slicer-and-upkeep-lend-goads-against-third-player",
+          "rules": [
+            "508.1d",
+            "608.2b",
+            "701.15b",
+            "702.11b"
+          ],
+          "description": "Hexproof invalidates targeted removal on the stack, and lending Slicer on an opponent's upkeep forces the recipient to attack another opponent if able."
+        }
+      ]
+    },
+    {
+      "id": "kamiz-connive-archpriest-backup-shoreline-looter-double-strike",
+      "name": "Archpriest Backup on Shoreline Looter + Kamiz Connive enables Threshold and Double Strike for two reanimation triggers across both combat damage steps",
+      "summary": "Player A casts Archpriest of Shadows and uses Backup 1 (CR 702.165a) to put a +1/+1 counter on Shoreline Looter (making it 2/2 with combat-damage reanimation). Attacking with Kamiz, Obscura Oculus (2/4) and Shoreline Looter (2/2), Kamiz's trigger makes Kamiz unblockable and connives (CR 701.47a), discarding a nonland card to reach 7 graveyard cards (enabling Shoreline Looter's Threshold) and growing Kamiz to 3/5 so 2/2 Shoreline Looter now has lesser power and gains Double Strike. Shoreline Looter then deals combat damage in both combat damage steps (CR 702.4b, 510.4), triggering reanimation twice to return both Grizzly Bears and Hill Giant from the graveyard.",
+      "rules": [
+        "510.4",
+        "701.47a",
+        "702.4b",
+        "702.165a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "kamiz",
+            "card": "kamiz",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "looter",
+            "card": "shoreline_looter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "archpriest",
+            "card": "archpriest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bear_gy",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "giant_gy",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_0_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "archpriest",
+            "description": "Player A casts Archpriest of Shadows."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "looter",
+            "description": "Archpriest of Shadows enters and Backup 1 puts a +1/+1 counter on Shoreline Looter, granting it Deathtouch and Archpriest's combat-damage reanimation trigger until end of turn."
+          },
+          "checkpoint": {
+            "id": "looter-backed-up-to-2-2",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "looter",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "looter",
+                "abilities": [
+                  "Deathtouch"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "kamiz->B",
+              "looter->B"
+            ],
+            "description": "Player A attacks Player B with Kamiz (2/4) and backed-up Shoreline Looter (2/2), triggering Kamiz targeting Kamiz."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "kamiz",
+            "choice": "lib_0_bear",
+            "description": "Kamiz connives (drawing and discarding nonland Grizzly Bears to reach 7 graveyard cards and growing Kamiz to 3/5), then gives lesser-power Shoreline Looter (2/2) Double Strike."
+          },
+          "checkpoint": {
+            "id": "kamiz-3-5-and-looter-gains-double-strike",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "kamiz",
+                "power": 3,
+                "toughness": 5
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "looter",
+                "abilities": [
+                  "Double Strike"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "First-strike combat damage: unblocked 2/2 Shoreline Looter deals 2 to Player B, triggering Threshold draw (no discard at 7 GY cards) and first reanimation trigger."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "bear_gy",
+            "description": "First-strike triggers resolve: Player A draws lib_1 cleanly (Threshold active) and returns bear_gy to the battlefield."
+          },
+          "checkpoint": {
+            "id": "first-strike-returns-first-creature-and-threshold-draws",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bear_gy",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "looter",
+                "target": "B",
+                "amount": 2
+              },
+              {
+                "source": "kamiz",
+                "target": "B",
+                "amount": 3
+              }
+            ],
+            "description": "Regular combat damage: Shoreline Looter deals 2 more and Kamiz deals 3 to Player B, firing Shoreline Looter's Backup reanimation trigger a second time."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "giant_gy",
+            "description": "Second reanimation trigger returns Hill Giant from graveyard to the battlefield."
+          },
+          "checkpoint": {
+            "id": "regular-damage-returns-second-creature",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "giant_gy",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "connive-boosts-power-and-graveyard-count-for-double-strike-and-threshold",
+          "rules": [
+            "701.47a",
+            "702.4b",
+            "702.165a"
+          ],
+          "description": "Kamiz's connive discard simultaneously grows Kamiz so a 2/2 backed-up Shoreline Looter qualifies for Double Strike and reaches Threshold before two combat-damage reanimation triggers."
+        }
+      ]
+    },
+    {
+      "id": "thought-lash-exiled-slime-against-humanity-and-sacrificed-blocker-trample",
+      "name": "Thought Lash exiling three Slime Against Humanity face up creates a 5/5 Trample Ooze that tramples for all 5 when its blocker is sacrificed",
+      "summary": "Player A activates Thought Lash three times, exiling three Slime Against Humanity cards face up (CR 406.3). Casting a fourth Slime Against Humanity creates a 0/0 Ooze with Trample and 2 + 3 = 5 +1/+1 counters (the resolving spell on the stack is not counted, CR 608.2n). When that hasty 5/5 Trample Ooze attacks and is blocked by Sakura-Tribe Elder which Player B sacrifices before combat damage, the Ooze remains blocked (CR 509.1h) yet assigns all 5 combat damage to Player B under CR 702.19d.",
+      "rules": [
+        "406.3",
+        "509.1h",
+        "608.2n",
+        "702.19d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thought_lash",
+            "card": "thought_lash",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "fervor",
+            "card": "fervor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slime_hand",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "slime_lib_0",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "slime_lib_1",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "slime_lib_2",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "elder",
+            "card": "sakura_tribe_elder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_forest",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "thought_lash",
+            "ability": "Exile the top card of your library: Prevent the next 1 damage",
+            "description": "Player A activates Thought Lash exiling slime_lib_0 face up."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "thought_lash",
+            "ability": "Exile the top card of your library: Prevent the next 1 damage",
+            "description": "Player A activates Thought Lash exiling slime_lib_1 face up."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "thought_lash",
+            "ability": "Exile the top card of your library: Prevent the next 1 damage",
+            "description": "Player A activates Thought Lash exiling slime_lib_2 face up."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All three Thought Lash prevention abilities resolve; three Slime Against Humanity cards are face up in exile."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime_hand",
+            "description": "Player A casts Slime Against Humanity from hand."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slime Against Humanity creates a 0/0 Trample Ooze token with 2 + 3 = 5 +1/+1 counters (excluding itself on the stack)."
+          },
+          "checkpoint": {
+            "id": "ooze-token-created-as-5-5-from-exiled-slimes",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ooze",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Ooze",
+                "power": 5,
+                "toughness": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "Ooze->B"
+            ],
+            "description": "Player A attacks Player B with the hasty 5/5 Trample Ooze token."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "elder",
+                "attacker": "Ooze"
+              }
+            ],
+            "description": "Player B blocks the 5/5 Trample Ooze with Sakura-Tribe Elder."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "B",
+            "source": "elder",
+            "ability": "Sacrifice this creature",
+            "description": "Before combat damage, Player B sacrifices Sakura-Tribe Elder to fetch a Forest."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "search_choice": "b_forest",
+            "description": "Sakura-Tribe Elder's ability resolves; Ooze remains blocked with 0 blockers remaining."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Trampling 5/5 Ooze assigns all 5 combat damage to Player B under CR 702.19d."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage resolves."
+          },
+          "checkpoint": {
+            "id": "trample-deals-full-5-after-blocker-sacrificed",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "face-up-exile-grows-slime-ooze-and-trample-assigns-all-when-blocker-sacrificed",
+          "rules": [
+            "406.3",
+            "509.1h",
+            "702.19d"
+          ],
+          "description": "Slime Against Humanity counts face-up exiled namesakes from Thought Lash, and a trampling attacker whose blocker is sacrificed assigns all its damage to the defending player."
+        }
+      ]
+    },
+    {
+      "id": "slip-out-the-back-blocking-birds-leaves-blocked-and-no-summoning-sickness",
+      "name": "Phasing out blocking Birds of Paradise with Slip Out the Back keeps the attacker blocked and lets Birds tap for mana on phasing in without summoning sickness",
+      "summary": "Player B attacks Player A with Grizzly Bears (2/2). Player A blocks with Birds of Paradise (0/1) and casts Slip Out the Back, putting a +1/+1 counter on Birds and phasing it out (CR 702.26b). Grizzly Bears remains blocked without trample and deals 0 damage to Player A (CR 509.1h, 510.1c). On Player A's next untap step, Birds of Paradise phases back in (CR 702.26a) without having left the battlefield or lost continuous control (CR 702.26d, 302.6), so it can immediately tap for mana.",
+      "rules": [
+        "302.6",
+        "509.1h",
+        "510.1c",
+        "702.26a",
+        "702.26b",
+        "702.26d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "birds",
+            "card": "birds_of_paradise",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slip_out",
+            "card": "slip_out_the_back",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              "bear->A"
+            ],
+            "description": "Player B attacks Player A with Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "A",
+            "blocks": [
+              {
+                "blocker": "birds",
+                "attacker": "bear"
+              }
+            ],
+            "description": "Player A blocks Grizzly Bears with Birds of Paradise."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slip_out",
+            "target": "birds",
+            "description": "Before combat damage, Player A casts Slip Out the Back targeting blocking Birds of Paradise."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slip Out the Back puts a +1/+1 counter on Birds of Paradise and phases it out; Grizzly Bears stays blocked."
+          },
+          "checkpoint": {
+            "id": "birds-phased-out-while-bear-stays-blocked",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "birds",
+                "phased_out": true
+              },
+              {
+                "kind": "combat-blocked-status",
+                "attacker": "bear",
+                "blocked": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage step: blocked non-trampling Grizzly Bears deals 0 damage to Player A."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage resolves."
+          },
+          "checkpoint": {
+            "id": "player-a-takes-zero-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's turn: Birds of Paradise phases back in during Player A's untap step."
+          },
+          "checkpoint": {
+            "id": "birds-phased-in-with-counter",
+            "assertions": [
+              {
+                "kind": "object-phased-out",
+                "object": "birds",
+                "phased_out": false
+              },
+              {
+                "kind": "object-counters",
+                "object": "birds",
+                "counters": {
+                  "+1/+1": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "birds",
+            "ability": "Add {G}",
+            "description": "Player A immediately taps phased-in Birds of Paradise for green mana (no summoning sickness)."
+          },
+          "checkpoint": {
+            "id": "birds-taps-for-mana-without-summoning-sickness",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "birds",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 1
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "phasing-out-blocker-keeps-attacker-blocked-and-avoids-summoning-sickness",
+          "rules": [
+            "302.6",
+            "509.1h",
+            "702.26a",
+            "702.26d"
+          ],
+          "description": "Phasing out a blocker leaves the attacker blocked for combat damage, and phasing back in preserves continuous control so the creature can tap immediately."
+        }
+      ]
+    }
+  ]
+}

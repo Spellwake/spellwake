@@ -108,7 +108,13 @@ fn checkout_uses_merchant_bound_private_credentials_and_exact_persisted_form() {
         form.get("payment_intent_data[metadata][spellwake_purchase_id]"),
         Some(&id.to_string())
     );
-    assert_eq!(form.len(), 8);
+    assert_eq!(
+        form.get("custom_text[submit][message]").map(String::as_str),
+        Some(
+            "Original Spellwake artwork supporting free, ad-free servers. Unofficial Fan Content, not affiliated with or endorsed by Wizards of the Coast."
+        )
+    );
+    assert_eq!(form.len(), 9);
     assert!(!headers.contains_key("apikey"));
     assert!(!headers.contains_key("stripe-account"));
 }

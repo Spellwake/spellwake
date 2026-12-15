@@ -329,6 +329,7 @@ impl EffectWindow {
                             land_subtypes: crate::characteristics::SubtypeOperation::Keep,
                             supertypes: crate::characteristics::TypeOperation::Keep,
                             types: crate::characteristics::TypeOperation::Add(BTreeSet::from([
+                                CardType::Land,
                                 CardType::Creature,
                             ])),
                             subtypes: crate::characteristics::SubtypeOperation::Keep,

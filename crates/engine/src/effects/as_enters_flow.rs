@@ -194,7 +194,10 @@ impl EffectWindow {
             }],
             spec,
             rep,
-            inline_env: event_replacement::InlineReplacementEnv::default(),
+            inline_env: event_replacement::InlineReplacementEnv {
+                chosen_x: entry.chosen_x().cloned(),
+                ..event_replacement::InlineReplacementEnv::default()
+            },
             steps: 0,
             pending_prompt: None,
             pending_reply: None,

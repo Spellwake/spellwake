@@ -989,7 +989,9 @@ pub(crate) fn lower_activated_ability(
                 };
 
                 let mut lowered_modes: Vec<ExecutableBody> = Vec::with_capacity(modes.len());
+                let mode_flow_snap = ctx.snapshot_mode_flow_state();
                 for mode in modes {
+                    ctx.restore_mode_flow_state(&mode_flow_snap);
                     ctx.last_energy_paid = cost_energy_paid;
                     let mut mb = lower_effect_body(&mode.body, ctx)?;
                     crate::v2_lowering::card::patch_missing_add_mana_player_target(
@@ -1000,6 +1002,7 @@ pub(crate) fn lower_activated_ability(
                     }
                     lowered_modes.push(mb);
                 }
+                ctx.restore_mode_flow_state(&mode_flow_snap);
                 if lowered_modes.len() < 2 {
                     return Err(LoweringError::Unsupported("v2:activated:modal-too-few"));
                 }
@@ -6856,9 +6859,17 @@ fn lower_condition_restriction(
             if matches!(subject.as_ref(), v2::SubjectRef::SelfObject) =>
         {
             let obj_filter = lower_object_filter(filter, ctx)?;
-            Ok(EngineActivationRestriction::condition(
+            let cond_restriction = EngineActivationRestriction::condition(
                 spellwake_engine::toolbox::ConditionExpr::source_matches(obj_filter),
-            ))
+            );
+            if filter.flags.contains(v2::FilterFlags::SUSPENDED) {
+                Ok(EngineActivationRestriction::All(vec![
+                    EngineActivationRestriction::OnlyFromExile,
+                    cond_restriction,
+                ]))
+            } else {
+                Ok(cond_restriction)
+            }
         }
         other => {
             let cond_expr = super::condition::lower_condition_expr(other, ctx)?;

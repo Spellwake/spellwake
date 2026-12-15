@@ -2331,6 +2331,8 @@ enum BlockingRestrictionWire {
     CannotAttackOwner {},
     MustBeBlockedByTwoOrMore {},
     CannotCrewVehicles {},
+    CanAttackAsThoughHaste {},
+    AttackingDoesntTap {},
 }
 impl BlockingRestrictionWire {
     fn native(self, vocabulary: &CreatureTypeVocabulary) -> Result<BlockingRestriction, String> {
@@ -2374,6 +2376,8 @@ impl BlockingRestrictionWire {
             },
             Self::MustBeBlockedByTwoOrMore {} => BlockingRestriction::MustBeBlockedByTwoOrMore,
             Self::CannotCrewVehicles {} => BlockingRestriction::CannotCrewVehicles,
+            Self::CanAttackAsThoughHaste {} => BlockingRestriction::CanAttackAsThoughHaste,
+            Self::AttackingDoesntTap {} => BlockingRestriction::AttackingDoesntTap,
         })
     }
 }
@@ -2524,6 +2528,8 @@ fn blocking_restriction(value: &BlockingRestriction) -> Value {
             json!({"tag":"MustBeBlockedByTwoOrMore"})
         }
         BlockingRestriction::CannotCrewVehicles => json!({"tag":"CannotCrewVehicles"}),
+        BlockingRestriction::CanAttackAsThoughHaste => json!({"tag":"CanAttackAsThoughHaste"}),
+        BlockingRestriction::AttackingDoesntTap => json!({"tag":"AttackingDoesntTap"}),
         BlockingRestriction::CanBlockIgnoringKeyword(kw) => {
             json!({"tag":"CanBlockIgnoringKeyword","keyword":format!("{kw:?}")})
         }

@@ -1,0 +1,31 @@
+{
+  "sourceDeckRef": "crucible:s1:kithkin-heights",
+  "name": "Kithkin Heights",
+  "tier": "competitive",
+  "archetypeTags": [
+    "aggro",
+    "kithkin",
+    "tokens"
+  ],
+  "cards": [
+    {"name": "Goldmeadow Stalwart", "quantity": 4, "section": "main"},
+    {"name": "Figure of Destiny", "quantity": 4, "section": "main"},
+    {"name": "Wizened Cenn", "quantity": 4, "section": "main"},
+    {"name": "Knight of Meadowgrain", "quantity": 4, "section": "main"},
+    {"name": "Kinsbaile Borderguard", "quantity": 3, "section": "main"},
+    {"name": "Cloudgoat Ranger", "quantity": 3, "section": "main"},
+    {"name": "Spectral Procession", "quantity": 4, "section": "main"},
+    {"name": "Honor of the Pure", "quantity": 4, "section": "main"},
+    {"name": "Gods Willing", "quantity": 3, "section": "main"},
+    {"name": "Oblivion Ring", "quantity": 3, "section": "main"},
+    {"name": "Windbrisk Heights", "quantity": 4, "section": "main"},
+    {"name": "Mutavault", "quantity": 3, "section": "main"},
+    {"name": "Plains", "quantity": 17, "section": "main"},
+    {"name": "Burrenton Forge-Tender", "quantity": 3, "section": "sideboard"},
+    {"name": "Wispmare", "quantity": 3, "section": "sideboard"},
+    {"name": "Crib Swap", "quantity": 2, "section": "sideboard"},
+    {"name": "Celestial Purge", "quantity": 3, "section": "sideboard"},
+    {"name": "Ajani Goldmane", "quantity": 2, "section": "sideboard"},
+    {"name": "Reveillark", "quantity": 2, "section": "sideboard"}
+  ]
+}

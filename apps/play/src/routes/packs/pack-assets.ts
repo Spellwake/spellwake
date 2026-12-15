@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { localPrintFonts, packStill } from "@spellwake/booster-pack";
 import { useScryfallSetsQuery } from "../../data/scryfall-sets";
-import { scryfallImage } from "../../data/scryfall-images";
+import { scryfallImage, setSymbolImage } from "../../data/scryfall-images";
 import { packPrint } from "./pack-palette";
 
 /**
@@ -23,7 +23,7 @@ export function scryfallSetSymbolUrl(
 ): string | null {
   const normalized = setCode?.trim().toLowerCase() ?? "";
   if (!normalized || normalized === "mtg" || normalized === "chaos") return null;
-  return `https://svgs.scryfall.io/sets/${encodeURIComponent(normalized)}.svg`;
+  return setSymbolImage(normalized);
 }
 
 export function useSetSymbol(

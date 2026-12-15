@@ -1,0 +1,1256 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k1c-stack-priority-windows-and-response-timing",
+  "title": "Stack & Priority Windows: Black Cat + Nasty End Stealing Mana Drain Under Expropriate, Deadly Rollick Before Bahamut Chapter I, Precombat Unsummon Keeping Main Phase Open for Greasefang, and Urza's Saga Mana Before Final-Chapter SBA",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:06Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "106.4",
+        "summary": "Unspent mana remains in a player's mana pool throughout the current step or phase and empties only as steps and phases end."
+      },
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source; exiling or destroying the source does not counter or remove the ability."
+      },
+      {
+        "rule": "117.3b",
+        "summary": "The active player receives priority after a spell or ability other than a mana ability resolves."
+      },
+      {
+        "rule": "117.4",
+        "summary": "A step or phase ends only when all players pass priority in succession while the stack is empty."
+      },
+      {
+        "rule": "118.9",
+        "summary": "A player may cast a spell for an alternative cost (such as a commander free-cast cost) if its condition is met at the time the spell is cast."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of or relation to its previous existence."
+      },
+      {
+        "rule": "405.5",
+        "summary": "The stack resolves in last-in, first-out (LIFO) order; spells and abilities added in response resolve before lower stack items."
+      },
+      {
+        "rule": "500.2",
+        "summary": "A phase or step in which players receive priority ends only when the stack is empty and all players pass in succession."
+      },
+      {
+        "rule": "505.4",
+        "summary": "As a precombat main phase begins, the active player puts a lore counter on each Saga they control as a turn-based action."
+      },
+      {
+        "rule": "507.2",
+        "summary": "Beginning-of-combat triggered abilities trigger and are placed on the stack before players receive priority in the beginning of combat step."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Paying an additional sacrifice cost during spell casting puts the sacrificed creature into the graveyard immediately, triggering dies abilities before the spell finishes being cast."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "Triggered abilities that triggered while casting a spell are placed on the stack above that spell once casting is complete."
+      },
+      {
+        "rule": "605.3a",
+        "summary": "A player may activate an activated mana ability any time they have priority, including while a Saga's final chapter ability is on the stack."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect requires information about an object that is no longer in the expected zone (such as whether a sacrificed creature was legendary), it uses last known information."
+      },
+      {
+        "rule": "704.5s",
+        "summary": "A Saga is sacrificed as a state-based action only if it has lore counters greater than or equal to its final chapter number and it is not the source of a chapter ability that has triggered but not yet left the stack."
+      },
+      {
+        "rule": "714.4",
+        "summary": "If the number of lore counters on a Saga is greater than or equal to its final chapter number and it isn't the source of a chapter ability on the stack, its controller sacrifices it as an SBA."
+      },
+      {
+        "rule": "903.3d",
+        "summary": "An effect referring to controlling a commander checks whether the player currently controls a permanent on the battlefield that is a commander."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Q_cJ8PG04Y0-01, Q_cJ8PG04Y0-02, -qg2wbQEXWY-01, zNjekDnMzYw-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering stack response chains with exile-cast permissions and LKI (Black Cat + Abnormal Endurance + Nasty End + Mana Drain vs Expropriate), commander free-cast response timing before Saga Chapter I removal (Deadly Rollick vs Summon: Bahamut), CR 500.2 main-phase continuation after precombat Unsummon on Greasefang, and floating mana from Urza's Saga while Chapter III is on the stack before CR 704.5s/714.4 sacrifice."
+  },
+  "required_capabilities": [
+    "casting.commander-freecast-window-before-chapter-removal-and-113-7a",
+    "casting.exile-permission-any-mana-type-and-mana-drain-delayed-trigger",
+    "phases.precombat-response-keeps-main-phase-open-500-2",
+    "sagas.float-mana-with-final-chapter-on-stack-before-704-5s",
+    "stack.sacrifice-cost-dies-trigger-stacks-above-spell-601-2h-i"
+  ],
+  "cards": {
+    "expropriate": {
+      "name": "Expropriate",
+      "oracle_id": "a69265b2-0e37-4d86-866e-e4a923233b4d",
+      "mana_cost": "{7}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Council's dilemma — Starting with you, each player votes for time or money. For each time vote, take an extra turn after this one. For each money vote, choose a permanent owned by the voter and gain control of it. Exile Expropriate."
+    },
+    "black_cat": {
+      "name": "Black Cat, Cunning Thief",
+      "oracle_id": "f5cdb413-2b72-4dc6-b93d-2532ac2ae568",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Creature — Human Rogue Villain",
+      "oracle_text": "When Black Cat enters, look at the top nine cards of target opponent's library, exile two of them face down, then put the rest on the bottom of their library in a random order. You may play the exiled cards for as long as they remain exiled. Mana of any type can be spent to cast spells this way.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "abnormal_endurance": {
+      "name": "Abnormal Endurance",
+      "oracle_id": "edbf1b87-2d1e-47e6-a04e-a2b1646af7d9",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature gets +2/+0 and gains \"When this creature dies, return it to the battlefield tapped under its owner's control.\""
+    },
+    "nasty_end": {
+      "name": "Nasty End",
+      "oracle_id": "f73da5d8-fd15-4315-ad3c-c86c28087285",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards. If the sacrificed creature was legendary, draw three cards instead."
+    },
+    "mana_drain": {
+      "name": "Mana Drain",
+      "oracle_id": "74d3277a-38e5-4732-afed-084a56148f20",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value."
+    },
+    "reanimate": {
+      "name": "Reanimate",
+      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
+      "mana_cost": "{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value."
+    },
+    "bahamut": {
+      "name": "Summon: Bahamut",
+      "oracle_id": "fe9f6825-597b-4d80-ab7c-f4ee4e824b6f",
+      "mana_cost": "{9}",
+      "type_line": "Enchantment Creature — Saga Dragon",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after IV.)\nI, II — Destroy up to one target nonland permanent.\nIII — Draw two cards.\nIV — Mega Flare — This creature deals damage equal to the total mana value of other permanents you control to each opponent.\nFlying",
+      "power": "9",
+      "toughness": "9"
+    },
+    "deadly_rollick": {
+      "name": "Deadly Rollick",
+      "oracle_id": "0456ec64-2c81-4763-a352-8ff64a4c3d6b",
+      "mana_cost": "{3}{B}",
+      "type_line": "Instant",
+      "oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nExile target creature."
+    },
+    "flawless_maneuver": {
+      "name": "Flawless Maneuver",
+      "oracle_id": "4e183439-17d2-47ff-9d99-5e22821d91e3",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "If you control a commander, you may cast this spell without paying its mana cost.\nCreatures you control gain indestructible until end of turn."
+    },
+    "greasefang": {
+      "name": "Greasefang, Okiba Boss",
+      "oracle_id": "0129ffe2-389f-4e05-8a04-96461bac39a5",
+      "mana_cost": "{1}{W}{B}",
+      "type_line": "Legendary Creature — Rat Pilot",
+      "oracle_text": "At the beginning of combat on your turn, return target Vehicle card from your graveyard to the battlefield. It gains haste. Return it to its owner's hand at the beginning of your next end step.",
+      "power": "4",
+      "toughness": "3"
+    },
+    "parhelion": {
+      "name": "Parhelion II",
+      "oracle_id": "24d22bcb-8a77-4c47-a508-6f4bc093c1d0",
+      "mana_cost": "{6}{W}{W}",
+      "type_line": "Legendary Artifact — Vehicle",
+      "oracle_text": "Flying, first strike, vigilance\nWhenever Parhelion II attacks, create two 4/4 white Angel creature tokens with flying and vigilance that are attacking.\nCrew 4 (Tap any number of creatures you control with total power 4 or more: This Vehicle becomes an artifact creature until end of turn.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "unsummon": {
+      "name": "Unsummon",
+      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target creature to its owner's hand."
+    },
+    "urzas_saga": {
+      "name": "Urza's Saga",
+      "oracle_id": "4c6a0c30-b547-4eff-8ff4-0ca25803c076",
+      "mana_cost": "",
+      "type_line": "Enchantment Land — Urza's Saga",
+      "oracle_text": "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after III.)\nI — This Saga gains \"{T}: Add {C}.\"\nII — This Saga gains \"{2}, {T}: Create a 0/0 colorless Construct artifact creature token with 'This token gets +1/+1 for each artifact you control.'\"\nIII — Search your library for an artifact card with mana cost {0} or {1}, put it onto the battlefield, then shuffle."
+    },
+    "whip": {
+      "name": "Swashbuckler's Whip",
+      "oracle_id": "5cdb69e5-9395-4ef6-be18-71e3dd70df66",
+      "mana_cost": "{1}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Equipped creature has reach, \"{2}, {T}: Tap target artifact or creature,\" and \"{8}, {T}: Discover 10.\" (Exile cards from the top of your library until you exile a nonland card with mana value 10 or less. Cast it without paying its mana cost or put it into your hand. Put the rest on the bottom in a random order.)\nEquip {1}"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "black-cat-abnormal-endurance-nasty-end-steals-mana-drain-before-expropriate",
+      "name": "Sacrificing Abnormal-Endured Black Cat to Nasty End returns it above Nasty End, exiles opponent's Mana Drain, and counters Expropriate before resolution",
+      "summary": "While Player A's Expropriate (MV 9) is on the stack, Player B resolves Abnormal Endurance on Black Cat, Cunning Thief and sacrifices Black Cat to cast Nasty End. Paying the sacrifice cost (CR 601.2h) triggers Abnormal Endurance's return ability above Nasty End (CR 601.2i); Black Cat returns tapped as a fresh 2/3 (CR 400.7), its ETB exiles Player A's Mana Drain face down with any-mana casting permission, Nasty End still draws 3 cards via LKI (CR 608.2h), and Player B casts Mana Drain using {B}{B} to counter Expropriate (putting it into graveyard rather than exile) and add 9 {C} at Player B's next precombat main phase.",
+      "rules": [
+        "400.7",
+        "405.5",
+        "601.2h",
+        "601.2i",
+        "608.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 4,
+              "C": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "expropriate",
+            "card": "expropriate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mana_drain",
+            "card": "mana_drain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_lib6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_lib7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "a_lib8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "a_lib9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "black_cat",
+            "card": "black_cat",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "summoning_sick": false
+          },
+          {
+            "alias": "abnormal_endurance",
+            "card": "abnormal_endurance",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "nasty_end",
+            "card": "nasty_end",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib4",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "expropriate",
+            "description": "Player A casts Expropriate for {7}{U}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "abnormal_endurance",
+            "target": "black_cat",
+            "description": "In response to Expropriate, Player B casts Abnormal Endurance ({1}{B}) targeting Black Cat, Cunning Thief."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Abnormal Endurance resolves; Black Cat becomes 4/3 and gains the dies-return triggered ability until end of turn."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "nasty_end",
+            "sacrifice": "black_cat",
+            "description": "Still in response to Expropriate, Player B casts Nasty End ({1}{B}), sacrificing Black Cat as an additional cost (CR 601.2h). Abnormal Endurance's dies trigger stacks above Nasty End (CR 601.2i)."
+          },
+          "checkpoint": {
+            "id": "dies-trigger-stacked-above-nasty-end-and-expropriate",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "black_cat",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "nasty_end"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "expropriate"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "black_cat",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Abnormal Endurance's dies trigger resolves before Nasty End, returning Black Cat tapped as a new 2/3 object (CR 400.7) and stacking Black Cat's ETB trigger targeting Player A."
+          },
+          "checkpoint": {
+            "id": "black-cat-returned-tapped-with-etb-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "black_cat",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "black_cat",
+                "tapped": true
+              },
+              {
+                "kind": "object-stats",
+                "object": "black_cat",
+                "power": 2,
+                "toughness": 3
+              },
+              {
+                "kind": "trigger-count",
+                "source": "black_cat",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choices": [
+              "mana_drain",
+              "a_lib1"
+            ],
+            "description": "Black Cat's ETB resolves: Player B looks at the top 9 cards of Player A's library, exiles Mana Drain and a_lib1 face down with permission to play them using mana of any type, and puts the rest on the bottom."
+          },
+          "checkpoint": {
+            "id": "mana-drain-exiled-face-down-playable",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mana_drain",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "mana_drain",
+                "face_down": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Nasty End resolves: using last known information (CR 608.2h), the sacrificed Black Cat was legendary, so Player B draws 3 cards (b_lib1, b_lib2, b_lib3). Expropriate remains on the stack."
+          },
+          "checkpoint": {
+            "id": "nasty-end-draws-three-via-lki-while-expropriate-waits",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 3
+              },
+              {
+                "kind": "stack-contains",
+                "source": "expropriate"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "mana_drain",
+            "target": "expropriate",
+            "description": "Before Expropriate resolves, Player B casts the exiled Mana Drain targeting Expropriate, spending {B}{B} as mana of any type via Black Cat's permission."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mana Drain resolves, countering Expropriate (moving it to Player A's graveyard, not exile) and creating a delayed trigger for 9 {C} at Player B's next main phase."
+          },
+          "checkpoint": {
+            "id": "expropriate-countered-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "expropriate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mana_drain",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Turn advances to Player B's precombat main phase (drawing b_lib4); Mana Drain's delayed trigger triggers."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mana Drain's delayed trigger resolves, adding 9 {C} equal to Expropriate's mana value."
+          },
+          "checkpoint": {
+            "id": "mana-drain-adds-nine-colorless-next-main",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "C": 9
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "black-cat-reentry-and-exile-permission-resolve-under-expropriate",
+          "rules": [
+            "400.7",
+            "405.5",
+            "601.2h",
+            "601.2i",
+            "608.2h"
+          ],
+          "description": "Sacrificing Black Cat for Nasty End stacks Abnormal Endurance's return above Nasty End, allowing Black Cat's ETB to exile Mana Drain and counter Expropriate before resolution while Nasty End still draws three via LKI."
+        }
+      ]
+    },
+    {
+      "id": "deadly-rollick-free-cast-before-bahamut-chapter-one-destroys-commander",
+      "name": "Deadly Rollick uses its commander free-cast cost while Summon: Bahamut's Chapter I is on the stack, then Chapter I still resolves independently",
+      "summary": "Player A resolves Reanimate on Summon: Bahamut (MV 9, losing 9 life), whose Chapter I triggers targeting Player B's commander Black Cat, Cunning Thief (designated as Player B's commander under CR 903.3d). Because Player B still controls their commander before Chapter I resolves, Player B legally casts Deadly Rollick for {0} (CR 118.9) exiling Bahamut. Chapter I remains on the stack independently (CR 113.7a) and still destroys Black Cat; afterward, with 0 mana and no commander controlled, attempting to free-cast Flawless Maneuver is rejected.",
+      "rules": [
+        "113.7a",
+        "117.3b",
+        "118.9",
+        "405.5",
+        "903.3d"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "reanimate",
+            "card": "reanimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bahamut",
+            "card": "bahamut",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "commander_black_cat",
+            "card": "black_cat",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "deadly_rollick",
+            "card": "deadly_rollick",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "flawless_maneuver",
+            "card": "flawless_maneuver",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "reanimate",
+            "target": "bahamut",
+            "description": "Player A casts Reanimate ({B}) targeting Summon: Bahamut in Player A's graveyard."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Reanimate resolves: Summon: Bahamut enters the battlefield with 1 lore counter, Player A loses 9 life (20 -> 11), and Chapter I triggers targeting commander_black_cat."
+          },
+          "checkpoint": {
+            "id": "bahamut-enters-and-stacks-chapter-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bahamut",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "bahamut",
+                "counters": {
+                  "lore": 1
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 11
+              },
+              {
+                "kind": "trigger-count",
+                "source": "bahamut",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "deadly_rollick",
+            "target": "bahamut",
+            "alternative_cost": "freecast",
+            "description": "In response to Chapter I while still controlling commander_black_cat (CR 903.3d), Player B legally casts Deadly Rollick for its {0} commander alternative cost targeting Bahamut (CR 118.9)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Deadly Rollick resolves first (LIFO, CR 405.5) and exiles Summon: Bahamut, while Chapter I remains on the stack independently (CR 113.7a)."
+          },
+          "checkpoint": {
+            "id": "bahamut-exiled-chapter-one-still-stacked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bahamut",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "bahamut"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Bahamut's Chapter I still resolves independently (CR 113.7a), destroying commander_black_cat (Player B declines command-zone replacement SBA, leaving it in graveyard)."
+          },
+          "checkpoint": {
+            "id": "commander-destroyed-by-independent-chapter-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "commander_black_cat",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "flawless_maneuver",
+            "alternative_cost": "freecast",
+            "description": "With 0 mana and no commander on the battlefield, Player B attempts to free-cast Flawless Maneuver; rejected because the commander condition is no longer satisfied."
+          },
+          "checkpoint": {
+            "id": "freecast-rejected-without-commander",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "flawless_maneuver",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "commander-freecast-checked-at-cast-time-before-removal-resolves",
+          "rules": [
+            "113.7a",
+            "118.9",
+            "405.5",
+            "903.3d"
+          ],
+          "description": "Controlling a commander while removal is on the stack enables commander free-cast alternative costs, but removing the source does not stop the independent trigger from destroying the commander."
+        }
+      ]
+    },
+    {
+      "id": "precombat-unsummon-keeps-main-phase-open-for-greasefang-recast",
+      "name": "Opponent casting Unsummon in precombat main phase to prevent Greasefang's combat trigger leaves the game in precombat main so Greasefang can be recast",
+      "summary": "Active Player A passes priority in PRECOMBAT_MAIN with Greasefang, Okiba Boss on the battlefield and Parhelion II in graveyard. To stop Greasefang's beginning-of-combat trigger before BEGIN_COMBAT starts (CR 507.2), Player B casts Unsummon during PRECOMBAT_MAIN. Under CR 500.2 and CR 117.4, a phase only ends when all players pass in succession on an empty stack; after Unsummon resolves, it is still Player A's PRECOMBAT_MAIN, so Player A recasts Greasefang, advances to BEGIN_COMBAT, and still triggers Greasefang to return Parhelion II.",
+      "rules": [
+        "117.3b",
+        "117.4",
+        "500.2",
+        "507.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "B": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "greasefang",
+            "card": "greasefang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "parhelion",
+            "card": "parhelion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "unsummon",
+            "card": "unsummon",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority in PRECOMBAT_MAIN, proposing to move to combat."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "unsummon",
+            "target": "greasefang",
+            "description": "Player B interrupts in PRECOMBAT_MAIN (before BEGIN_COMBAT can trigger Greasefang) by casting Unsummon targeting Greasefang."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Unsummon resolves, returning Greasefang to Player A's hand. Because Player B acted, the phase does not end (CR 500.2, 117.4); Player A regains priority in PRECOMBAT_MAIN (CR 117.3b)."
+          },
+          "checkpoint": {
+            "id": "greasefang-bounced-still-precombat-main",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "greasefang",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "greasefang",
+            "description": "Still in PRECOMBAT_MAIN with an empty stack, Player A legally recasts Greasefang, Okiba Boss for {1}{W}{B}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Recast Greasefang resolves and re-enters the battlefield."
+          },
+          "checkpoint": {
+            "id": "greasefang-recast-before-combat",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "greasefang",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGIN_COMBAT",
+            "description": "Both players pass on an empty stack; entering BEGIN_COMBAT triggers Greasefang's ability targeting Parhelion II in Player A's graveyard (CR 507.2)."
+          },
+          "checkpoint": {
+            "id": "greasefang-triggers-in-beginning-of-combat",
+            "assertions": [
+              {
+                "kind": "trigger-count",
+                "source": "greasefang",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Greasefang's trigger resolves, returning Parhelion II to the battlefield with haste."
+          },
+          "checkpoint": {
+            "id": "parhelion-returned-with-haste",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "parhelion",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "parhelion",
+                "abilities": [
+                  "Haste"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "precombat-removal-resets-priority-inside-main-phase",
+          "rules": [
+            "117.3b",
+            "117.4",
+            "500.2",
+            "507.2"
+          ],
+          "description": "Acting in the precombat main phase to prevent a beginning-of-combat trigger prevents the phase from ending until all players pass on an empty stack again, allowing the active player to recast sorcery-speed threats."
+        }
+      ]
+    },
+    {
+      "id": "urzas-saga-floats-mana-before-final-chapter-sba-for-whip-equip",
+      "name": "Urza's Saga taps for {C} while Chapter III is on the stack before CR 704.5s/714.4 sacrifices it, then spends that {C} to equip Swashbuckler's Whip",
+      "summary": "Advancing into PRECOMBAT_MAIN places the third lore counter on Urza's Saga (CR 505.4) and triggers Chapter III. Because a Saga is not sacrificed as an SBA while its final chapter ability is still on the stack (CR 704.5s, 714.4), Player A taps Urza's Saga for {C} in response (CR 605.3a). Chapter III then resolves fetching Swashbuckler's Whip, Urza's Saga is sacrificed as an SBA, and the floated {C} remains available in the same main phase (CR 106.4) to pay Swashbuckler's Whip's Equip {1} cost onto Grizzly Bears.",
+      "rules": [
+        "106.4",
+        "505.4",
+        "605.3a",
+        "704.5s",
+        "714.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "DRAW",
+        "objects": [
+          {
+            "alias": "urzas_saga",
+            "card": "urzas_saga",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "counters": {
+              "lore": 2
+            },
+            "resolved_chapter_grants": [
+              "chapter-1-tap-add-c",
+              "chapter-2-create-construct"
+            ]
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "summoning_sick": false
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "whip",
+            "card": "whip",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Entering PRECOMBAT_MAIN adds the third lore counter to Urza's Saga (CR 505.4) and puts Chapter III on the stack. SBA 704.5s does not sacrifice Urza's Saga while Chapter III is on the stack (CR 714.4)."
+          },
+          "checkpoint": {
+            "id": "urzas-saga-survives-with-chapter-three-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "urzas_saga",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "urzas_saga",
+                "counters": {
+                  "lore": 3
+                }
+              },
+              {
+                "kind": "sba-not-sacrificed",
+                "object": "urzas_saga"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "urzas_saga",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "urzas_saga",
+            "ability": "add-colorless",
+            "description": "With Chapter III still on the stack, Player A taps Urza's Saga using its Chapter I mana ability to float {C} (CR 605.3a)."
+          },
+          "checkpoint": {
+            "id": "colorless-mana-floated-before-chapter-three-resolves",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "urzas_saga",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "whip",
+            "description": "Chapter III resolves, putting Swashbuckler's Whip onto the battlefield from Player A's library. Chapter III leaves the stack, so SBA 704.5s/714.4 immediately sacrifices Urza's Saga; floated {C} persists in PRECOMBAT_MAIN (CR 106.4)."
+          },
+          "checkpoint": {
+            "id": "whip-fetched-saga-sacrificed-mana-retained",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "whip",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "urzas_saga",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "sba-sacrificed",
+                "object": "urzas_saga"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 1
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "whip",
+            "ability": "equip",
+            "target": "bears",
+            "description": "Player A spends the floated {C} to activate Swashbuckler's Whip's Equip {1} targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Equip resolves, attaching Swashbuckler's Whip to Grizzly Bears and granting Reach."
+          },
+          "checkpoint": {
+            "id": "whip-equipped-with-floated-saga-mana",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "whip",
+                "target": "bears"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "bears",
+                "abilities": [
+                  "Reach"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "saga-final-chapter-priority-window-allows-floating-mana",
+          "rules": [
+            "106.4",
+            "505.4",
+            "605.3a",
+            "704.5s",
+            "714.4"
+          ],
+          "description": "A Saga with its final chapter trigger on the stack is not yet sacrificed by SBAs, letting its controller activate its mana ability and spend that mana later in the same main phase."
+        }
+      ]
+    }
+  ]
+}

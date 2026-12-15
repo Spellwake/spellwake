@@ -5000,6 +5000,7 @@ fn lower_face_v2_inner(
                                             grant_plot_equal_to_mana_cost: false,
                                             per_permanent_type_each_turn: false,
                                             exiled_with_source_named: None,
+                                            granted_triggers: Vec::new(),
                                         },
                                     ),
                                 );
@@ -5888,16 +5889,45 @@ pub fn compile_v2_with_reason(
 
 /// Strictly compile and lower a card via `v2`, optionally consulting `inventory` for
 /// source-authenticated planeswalker loyalty, battle defense, and back-face color indicators.
+fn filter_reads_linked_exile(f: &spellwake_engine::program::ObjectFilter) -> bool {
+    f.any_clause(|c| {
+        c.flags
+            .contains(spellwake_engine::program::ObjectFilterFlags::EXILED_WITH_SELF)
+    })
+}
+
+fn target_reads_linked_exile(t: &spellwake_engine::program::BodyTarget) -> bool {
+    use spellwake_engine::program::{BodyTarget, SingleTargetKind};
+    match t {
+        BodyTarget::Object { filter, .. } => filter_reads_linked_exile(filter),
+        BodyTarget::SpellOrPermanent { permanent, .. } => filter_reads_linked_exile(permanent),
+        BodyTarget::MultiTarget(spec) => spec.slots.iter().any(|slot| match &slot.kind {
+            SingleTargetKind::Object { filter, .. } => filter_reads_linked_exile(filter),
+            SingleTargetKind::SpellOrPermanent { permanent, .. } => {
+                filter_reads_linked_exile(permanent)
+            }
+            _ => false,
+        }),
+        _ => false,
+    }
+}
+
+fn body_reads_linked_exile(body: &spellwake_engine::program::ExecutableBody) -> bool {
+    target_reads_linked_exile(&body.target) || instructions_read_linked_exile(&body.instructions)
+}
+
 fn query_reads_linked_exile(q: &ObjectQuery) -> bool {
     match q {
         ObjectQuery::LinkedExile { .. } => true,
+        ObjectQuery::ZoneScan { filter, .. } => filter_reads_linked_exile(filter),
         ObjectQuery::Union(parts) => parts.iter().any(query_reads_linked_exile),
         ObjectQuery::Difference(a, b) | ObjectQuery::Intersect(a, b) => {
             query_reads_linked_exile(a) || query_reads_linked_exile(b)
         }
-        ObjectQuery::Filtered { source, .. } | ObjectQuery::Take { source, .. } => {
-            query_reads_linked_exile(source)
+        ObjectQuery::Filtered { source, filter } => {
+            filter_reads_linked_exile(filter) || query_reads_linked_exile(source)
         }
+        ObjectQuery::Take { source, .. } => query_reads_linked_exile(source),
         _ => false,
     }
 }
@@ -6023,7 +6053,7 @@ fn static_ability_reads_linked_exile(s: &StaticContinuousAbility) -> bool {
 
 fn program_reads_linked_exile(program: &Program) -> bool {
     if let ProgramKind::Spell(spell) = &program.kind
-        && instructions_read_linked_exile(&spell.body.instructions)
+        && body_reads_linked_exile(&spell.body)
     {
         return true;
     }
@@ -6031,7 +6061,7 @@ fn program_reads_linked_exile(program: &Program) -> bool {
         && perm
             .as_enters_body
             .as_deref()
-            .is_some_and(|b| instructions_read_linked_exile(&b.body.instructions))
+            .is_some_and(|b| body_reads_linked_exile(&b.body))
     {
         return true;
     }
@@ -6046,11 +6076,11 @@ fn program_reads_linked_exile(program: &Program) -> bool {
     if program
         .triggered
         .iter()
-        .any(|t| instructions_read_linked_exile(&t.body.instructions))
+        .any(|t| body_reads_linked_exile(&t.body))
         || program
             .activated
             .iter()
-            .any(|a| instructions_read_linked_exile(&a.body.instructions))
+            .any(|a| body_reads_linked_exile(&a.body))
     {
         return true;
     }
@@ -7441,7 +7471,9 @@ fn lower_spell_effects_v2(
         if all_pawprints && shared_prefix.is_empty() {
             let mut mode_pawprint_costs = Vec::with_capacity(modes.len());
             let mut bodies = Vec::with_capacity(modes.len());
+            let mode_flow_snap = ctx.snapshot_mode_flow_state();
             for mode in modes {
+                ctx.restore_mode_flow_state(&mode_flow_snap);
                 let [v2::Cost::Mana(mc)] = mode.cost.as_slice() else {
                     unreachable!("checked above");
                 };
@@ -7481,7 +7513,9 @@ fn lower_spell_effects_v2(
         }
         let mut mode_costs = Vec::with_capacity(modes.len());
         let mut bodies = Vec::with_capacity(modes.len());
+        let mode_flow_snap = ctx.snapshot_mode_flow_state();
         for mode in modes {
+            ctx.restore_mode_flow_state(&mode_flow_snap);
             let [v2::Cost::Mana(mc)] = mode.cost.as_slice() else {
                 return Err(LoweringError::Unsupported("v2:spell:spree-non-mana-cost"));
             };
@@ -7561,7 +7595,9 @@ fn lower_spell_effects_v2(
         if let Some(shared) = shared_for_target_only {
             let mut lowered_modes = Vec::with_capacity(modes.len());
             let mut all_modes_fully_substituted = true;
+            let mode_flow_snap = ctx.snapshot_mode_flow_state();
             for m in modes {
+                ctx.restore_mode_flow_state(&mode_flow_snap);
                 let [v2::Effect::TargetOnly(target_flt)] = m.body.as_slice() else {
                     unreachable!("checked above");
                 };
@@ -7651,7 +7687,9 @@ fn lower_spell_effects_v2(
             Some(Box::new(sb))
         };
         let mut lowered_modes = Vec::with_capacity(modes.len());
+        let mode_flow_snap = ctx.snapshot_mode_flow_state();
         for m in modes {
+            ctx.restore_mode_flow_state(&mode_flow_snap);
             let mode_effs: Vec<v2::Effect> = if inline_prefix_into_modes {
                 let mut combined = prefix_effs.to_vec();
                 combined.extend_from_slice(&m.body);
@@ -7764,12 +7802,15 @@ fn lower_loyalty_ability(
             Some(Box::new(sb))
         };
         let mut lowered = Vec::with_capacity(m_list.len());
+        let mode_flow_snap = ctx.snapshot_mode_flow_state();
         for m in m_list {
+            ctx.restore_mode_flow_state(&mode_flow_snap);
             let hoisted_mode_body = hoist_delayed_trigger_target_subject(&m.body);
             let mut mb = lower_effect_body(&hoisted_mode_body, ctx)?;
             patch_missing_add_mana_player_target(&m.body, &mut mb);
             lowered.push(mb);
         }
+        ctx.restore_mode_flow_state(&mode_flow_snap);
         let first = lowered.remove(0);
         (
             first,

@@ -679,6 +679,10 @@ impl StripeClient {
             ),
             ("success_url", purchase.terms.success_url.clone()),
             ("cancel_url", purchase.terms.cancel_url.clone()),
+            (
+                "custom_text[submit][message]",
+                "Original Spellwake artwork supporting free, ad-free servers. Unofficial Fan Content, not affiliated with or endorsed by Wizards of the Coast.".into(),
+            ),
         ];
         let response = self
             .http

@@ -45,6 +45,28 @@ pub(crate) fn cached_oracle_vocab(vocab: &CreatureTypeVocabulary) -> Arc<OracleV
     built
 }
 
+/// Per-mode flow snapshot for isolating sibling modes during modal lowering.
+#[derive(Clone)]
+pub(crate) struct ModeFlowSnapshot {
+    has_object_target: bool,
+    last_player_target: Option<ResolvingPlayer>,
+    last_moved_binding: Option<BindingId>,
+    last_reveal_binding: Option<BindingId>,
+    last_look_or_reveal_binding: Option<BindingId>,
+    last_put_into_hand_binding: Option<BindingId>,
+    last_unchosen_binding: Option<BindingId>,
+    last_exiled_pool_binding: Option<BindingId>,
+    all_exiled_bindings: Vec<BindingId>,
+    last_scanned_binding: Option<BindingId>,
+    last_scanned_in_exile: bool,
+    one_of_them_pool: Option<(BindingId, BindingId)>,
+    last_succeeded_binding: Option<BindingId>,
+    that_many_override: Option<spellwake_engine::program::ValueExpr>,
+    self_antecedent: bool,
+    last_antecedent_is_source: bool,
+    attached_host_antecedent: bool,
+}
+
 /// Mutable per-face lowering context allocating deterministic ability IDs and `ExecEnv` slots.
 pub(crate) struct LowerCtx<'a> {
     pub vocab: &'a CreatureTypeVocabulary,
@@ -764,6 +786,52 @@ impl<'a> LowerCtx<'a> {
                 "v2:honor-system:black-border-forbidden",
             ))
         }
+    }
+
+    /// Snapshot of per-body flow bindings so sibling modal branches cannot leak prior-action
+    /// bindings (e.g. Mode 0's `last_moved_binding` into Mode 1's `"It"` resolution) while keeping
+    /// `next_binding_slot` monotonic across modes.
+    pub fn snapshot_mode_flow_state(&self) -> ModeFlowSnapshot {
+        ModeFlowSnapshot {
+            has_object_target: self.has_object_target,
+            last_player_target: self.last_player_target,
+            last_moved_binding: self.last_moved_binding,
+            last_reveal_binding: self.last_reveal_binding,
+            last_look_or_reveal_binding: self.last_look_or_reveal_binding,
+            last_put_into_hand_binding: self.last_put_into_hand_binding,
+            last_unchosen_binding: self.last_unchosen_binding,
+            last_exiled_pool_binding: self.last_exiled_pool_binding,
+            all_exiled_bindings: self.all_exiled_bindings.clone(),
+            last_scanned_binding: self.last_scanned_binding,
+            last_scanned_in_exile: self.last_scanned_in_exile,
+            one_of_them_pool: self.one_of_them_pool,
+            last_succeeded_binding: self.last_succeeded_binding,
+            that_many_override: self.that_many_override.clone(),
+            self_antecedent: self.self_antecedent,
+            last_antecedent_is_source: self.last_antecedent_is_source,
+            attached_host_antecedent: self.attached_host_antecedent,
+        }
+    }
+
+    pub fn restore_mode_flow_state(&mut self, snap: &ModeFlowSnapshot) {
+        self.reset_body_target_state();
+        self.has_object_target = snap.has_object_target;
+        self.last_player_target = snap.last_player_target;
+        self.last_moved_binding = snap.last_moved_binding;
+        self.last_reveal_binding = snap.last_reveal_binding;
+        self.last_look_or_reveal_binding = snap.last_look_or_reveal_binding;
+        self.last_put_into_hand_binding = snap.last_put_into_hand_binding;
+        self.last_unchosen_binding = snap.last_unchosen_binding;
+        self.last_exiled_pool_binding = snap.last_exiled_pool_binding;
+        self.all_exiled_bindings = snap.all_exiled_bindings.clone();
+        self.last_scanned_binding = snap.last_scanned_binding;
+        self.last_scanned_in_exile = snap.last_scanned_in_exile;
+        self.one_of_them_pool = snap.one_of_them_pool;
+        self.last_succeeded_binding = snap.last_succeeded_binding;
+        self.that_many_override = snap.that_many_override.clone();
+        self.self_antecedent = snap.self_antecedent;
+        self.last_antecedent_is_source = snap.last_antecedent_is_source;
+        self.attached_host_antecedent = snap.attached_host_antecedent;
     }
 
     pub fn alloc_mana_id(&mut self) -> ManaAbilityId {

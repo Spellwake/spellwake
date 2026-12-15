@@ -39,6 +39,7 @@ DECLARE
   request_id uuid := gen_random_uuid();
   previous_room uuid;
   opening app.native_opening_selection;
+  waiting_game uuid;
 BEGIN
   IF has_function_privilege('authenticated','app.provision_event_backing_room(uuid,uuid,uuid,uuid)','EXECUTE')
      OR has_function_privilege('service_role','app.finish_free_player_match(uuid)','EXECUTE')
@@ -253,9 +254,32 @@ BEGIN
     IF NOT app.account_has_active_sync_event(host)
       OR NOT EXISTS (SELECT FROM app.event WHERE id=ev AND state='running')
       THEN RAISE EXCEPTION 'Unfinished match lost its lobby'; END IF;
+    SELECT reserved_game_id INTO STRICT waiting_game FROM app.match WHERE event_id=ev;
+    PERFORM app.ensure_native_opening_selection(waiting_game);
+    IF NOT EXISTS (SELECT FROM app.opening_wait WHERE game_id=waiting_game
+                   AND deadline_at BETWEEN statement_timestamp()+interval '2 minutes' AND clock_timestamp()+interval '2 minutes')
+      OR EXISTS (SELECT FROM app.native_opening_selection WHERE game_id=waiting_game)
+      OR EXISTS (SELECT FROM app.match_clock c JOIN app.match_seat s ON s.id=c.match_seat_id
+                 JOIN app.match m ON m.id=s.match_id WHERE m.event_id=ev AND NOT c.paused)
+      THEN RAISE EXCEPTION 'Game or clock started before the human loaded'; END IF;
+    -- The worker cleans up even if the host never reports a single byte.
+    BEGIN
+      UPDATE app.opening_wait SET deadline_at=statement_timestamp() WHERE game_id=waiting_game;
+      PERFORM app.read_pending_native_openings(20);
+      IF NOT EXISTS (SELECT FROM app.game WHERE id=waiting_game AND state='canceled')
+        OR app.account_has_active_sync_event(host)
+        OR app.read_room_game(lobby.id)#>>'{data,game,state}' IS DISTINCT FROM 'canceled'
+        OR app.opening_load_status(waiting_game,100)->>'canceled' IS DISTINCT FROM 'true'
+        OR EXISTS (SELECT FROM app.native_opening_selection WHERE game_id=waiting_game)
+        THEN RAISE EXCEPTION 'Timeout left a live game or event'; END IF;
+      SET CONSTRAINTS ALL IMMEDIATE;
+      RAISE EXCEPTION USING ERRCODE='SW999', MESSAGE='discard timeout';
+    EXCEPTION WHEN SQLSTATE 'SW999' THEN NULL;
+    END;
+    PERFORM app.opening_load_status(waiting_game,100);
     -- Even an immediate decision must wait for the new match grant. No AI
     -- runner can deliver it while this transaction is still uncommitted.
-    opening := app.ensure_native_opening_selection((SELECT reserved_game_id FROM app.match WHERE event_id=ev));
+    SELECT * INTO STRICT opening FROM app.native_opening_selection WHERE game_id=waiting_game;
     IF opening.first_id IS NULL THEN
       PERFORM app.native_opening_seat_choice(opening.chooser_id,opening.game_id,true,NULL,NULL);
     END IF;

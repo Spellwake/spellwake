@@ -12,7 +12,6 @@ import {
   CARD_SHOWCASE_FAMILIES,
   type CardShowcaseFamily,
   resolveEffectiveSecurityStamp,
-  CARD_WATERMARK_IDS,
   CARD_WIDTH,
   computeSagaChapterLayout,
   planeswalkerBands,
@@ -24,7 +23,6 @@ import {
   type CardFrameBorder,
   type CardFrameStyle,
   type CardLayoutKind,
-  type CardWatermarkId,
   type CompositedFrameGeometry,
   type RectTuple,
 } from "./card-frame-svg";
@@ -96,15 +94,6 @@ export type CompositorLayer =
       leftAsset: string;
       rightAsset?: string;
       featherMask?: string;
-    }
-  | {
-      kind: "watermark";
-      asset: string;
-      rect: RectTuple;
-      tintLeft: string;
-      tintRight?: string;
-      opacity?: number;
-      rotationDeg?: number;
     };
 
 export type ResolvedFrameGeometry = CompositedFrameGeometry;
@@ -345,30 +334,6 @@ function mapPtColor(color: FrameColorKey, dualMode: DualBlendMode, isVehicle: bo
   if (dualMode === "dual_land") return "land";
   if (dualMode === "dual_hybrid") return "W";
   return color;
-}
-
-const WATERMARK_TINTS: Readonly<Record<FrameColorKey, string>> = {
-  W: "#c4b68c",
-  U: "#5d9bd1",
-  B: "#7d777c",
-  R: "#db7154",
-  G: "#64a678",
-  gold: "#c2a85c",
-  artifact: "#8b8f96",
-  colorless: "#8e8a84",
-  land: "#9a8f7e",
-  vehicle: "#8f7a62",
-};
-
-function normalizeWatermarkId(raw: string | null | undefined): CardWatermarkId | null {
-  if (!raw) return null;
-  const clean = raw.trim().toLowerCase();
-  if (clean === "set" || clean === "mh2" || clean === "planeswalker") {
-    return "planeswalker";
-  }
-  return (CARD_WATERMARK_IDS as readonly string[]).includes(clean)
-    ? (clean as CardWatermarkId)
-    : null;
 }
 
 const BORDER_FOOTER_INKS: Record<CardFrameBorder, { ink: string; muted: string }> = {
@@ -2249,93 +2214,6 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
     }
   }
 
-  const watermarkId = normalizeWatermarkId(input.watermark);
-  if (watermarkId) {
-    // Two legacy watermark files duplicate guild emblems. Render the
-    // generic creator symbols independently of those private bitmaps.
-    const mark = watermarkId === "flame" || watermarkId === "sphere"
-      ? `builtin:${watermarkId}`
-      : `watermarks/${watermarkId}.webp`;
-    if ((layout === "split" || layout === "room") && input.secondaryFace) {
-      const leftId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-      const rightId = resolveColorIdentity(input.secondaryFace, otherAccent);
-      const isRoom = layout === "room";
-      const wmSize = isRoom ? 210 : isFuseSplit ? 215 : 268;
-      // Landscape rules box centers rotated -90deg CCW onto portrait 1062x1482:
-      // portrait (x, y) = (landscapeY, CARD_HEIGHT - landscapeX)
-      const rulesCy = isRoom ? 878 : isFuseSplit ? 768 : 828;
-      const leftCx = rulesCy;
-      const leftCy = CARD_HEIGHT - (isRoom ? 432 : 422);
-      const rightCx = rulesCy;
-      const rightCy = CARD_HEIGHT - (isRoom ? 1111 : 1106);
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [Math.round(leftCx - wmSize / 2), Math.round(leftCy - wmSize / 2), wmSize, wmSize],
-        tintLeft: WATERMARK_TINTS[leftId.primaryColor],
-        opacity: 0.36,
-        rotationDeg: -90,
-      });
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [Math.round(rightCx - wmSize / 2), Math.round(rightCy - wmSize / 2), wmSize, wmSize],
-        tintLeft: WATERMARK_TINTS[rightId.primaryColor],
-        opacity: 0.36,
-        rotationDeg: -90,
-      });
-    } else if (layout === "aftermath" && input.secondaryFace) {
-      const topId = resolveColorIdentity(input.face, input.frameAccent ?? "auto");
-      const botId = resolveColorIdentity(input.secondaryFace, otherAccent);
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [466, 610, 130, 130],
-        tintLeft: WATERMARK_TINTS[topId.primaryColor],
-        opacity: 0.34,
-      });
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [164, 974, 230, 230],
-        tintLeft: WATERMARK_TINTS[botId.primaryColor],
-        opacity: 0.34,
-        rotationDeg: 90,
-      });
-    } else if (layout === "flip") {
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [456, 162, 150, 150],
-        tintLeft: WATERMARK_TINTS[primaryColor],
-        opacity: 0.32,
-      });
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [456, 1054, 150, 150],
-        tintLeft: WATERMARK_TINTS[otherAccent === "auto" ? primaryColor : otherAccent],
-        opacity: 0.32,
-        rotationDeg: 180,
-      });
-    } else if (layout !== "split" && layout !== "room") {
-      const [rx, ry, rw, rh] = geometry.rulesRect;
-      const wmSize = Math.round(Math.min(rw * 0.72, rh * 0.80, 344));
-      const wmX = Math.round(rx + (rw - wmSize) / 2);
-      const wmY = Math.round(ry + (rh - wmSize) / 2);
-      const tintLeft = WATERMARK_TINTS[primaryColor];
-      const tintRight = secondaryColor ? WATERMARK_TINTS[secondaryColor] : undefined;
-      layers.push({
-        kind: "watermark",
-        asset: mark,
-        rect: [wmX, wmY, wmSize, wmSize],
-        tintLeft,
-        ...(tintRight ? { tintRight } : {}),
-        opacity: tintRight ? 0.44 : 0.34,
-      });
-    }
-  }
-
   // Rare/Mythic color-matched holo-stamp pinline arch cradle.
   // Planeswalker, Adventure, Leveler, Aftermath, and Station masters already include baked/custom lower edges.
   const isRareOrMythic = input.rarity === "rare" || input.rarity === "mythic";
@@ -2440,12 +2318,11 @@ export function resolveCardFrameSpec(input: CardFaceFrameInput): ResolvedCardFra
   }
 
   const cacheKey = JSON.stringify({
-    v: 14,
+    v: 15,
     isThreeAbilityPw,
     layout,
     style,
     borderColor,
-    watermark: watermarkId,
     layers,
   });
 

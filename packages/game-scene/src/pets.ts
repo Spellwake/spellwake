@@ -111,15 +111,15 @@ const pets: PetSpec[] = [
   },
   {
     id: "e0000007-0007-4000-8000-000000000001",
-    table: { scale: 0.96, yaw: 1.026, turn: 0.84 },
-    action: "Send Morrow flying",
+    table: { scale: 0.81, yaw: 0.341, turn: 0.37 },
+    action: "Have Bracken cast a spell",
     async subject(base, trigger, preview) {
-      const { morrow } = await import("./morrow");
-      return morrow.subject(base, trigger, preview);
+      const { bracken } = await import("./bracken");
+      return bracken.subject(base, trigger, preview);
     },
     async load(base) {
-      const { morrow } = await import("./morrow");
-      return morrow.load(base);
+      const { bracken } = await import("./bracken");
+      return bracken.load(base);
     },
   },
   {

@@ -1,0 +1,1111 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k6a-resolution-order-parity-and-counter-ordering",
+  "title": "Slime Against Humanity vs Garruk's Uprising entry timing, Ovika + Zimone's Hypothesis chosen-parity bounce (CR correction) vs Perplexing Test, Sephiroth + Undying Malice CR 400.7 non-transform, Doubling Season vs opposing Vorinclex CR 616.1 ordering, and Station charge-counter requirement",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:26Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.7a",
+        "summary": "Once triggered, an ability exists on the stack independently of its source; returning or removing the source does not stop the ability from resolving."
+      },
+      {
+        "rule": "122.6",
+        "summary": "A creature that enters the battlefield with +1/+1 counters already on it (such as Endless One) has those counters counted when evaluating enters-the-battlefield triggers."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of its previous existence; death triggers from the former permanent cannot transform the returned permanent."
+      },
+      {
+        "rule": "603.6a",
+        "summary": "Enters-the-battlefield triggers check the permanent's characteristics at the moment it enters; counters placed by a later instruction during spell resolution do not cause a power-threshold ETB trigger to fire."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Dies triggers look back in time to the game state immediately before the simultaneous destruction event."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "Instructions of a resolving spell or ability are followed in the order written."
+      },
+      {
+        "rule": "614.5",
+        "summary": "A replacement effect doesn't invoke itself repeatedly; each replacement effect can apply at most once to a single modified event."
+      },
+      {
+        "rule": "616.1",
+        "summary": "When multiple replacement effects apply to putting counters on a permanent, that permanent's controller chooses the order in which they apply; if an earlier effect reduces the count to zero, remaining counter-doubling effects no longer apply (CR 616.1e)."
+      },
+      {
+        "rule": "702.184a",
+        "summary": "Station threshold abilities on Spacecraft check specifically for charge counters; unrelated counters such as +1/+1 counters do not count toward the printed Station threshold."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (LnhIJYXyqY4, LAF8zLiNLrI, MFziCmTh20g, _vvM8aMa034, vKqh-9XOk6g) verified independently against 2026-09-25 CR (correcting Zimone's Hypothesis parity direction).",
+    "scope_notes": "Declarative rules benchmark covering Slime Against Humanity's 0/0 entry missing Garruk's Uprising vs Endless One entering with counters, Ovika + Zimone's Hypothesis bouncing the chosen parity (not protecting it) vs Perplexing Test mode 2, Sephiroth returning via Undying Malice as a new object before 4 drain triggers resolve (CR 400.7), Doubling Season vs opponent's Vorinclex counter replacement ordering (CR 616.1 / 614.5), and Spacecraft Station thresholds requiring charge counters rather than +1/+1 counters (CR 702.184a)."
+  },
+  "required_capabilities": [
+    "counters.entry-order",
+    "effects.parity-bounce",
+    "effects.sequential-resolution",
+    "triggers.power-on-entry"
+  ],
+  "cards": {
+    "garruks_uprising": {
+      "name": "Garruk's Uprising",
+      "oracle_id": "3127ae9b-a7a7-43ec-89d7-688f8445b33d",
+      "mana_cost": "{2}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, if you control a creature with power 4 or greater, draw a card.\nCreatures you control have trample. (Each of those creatures can deal excess combat damage to the player or planeswalker it's attacking.)\nWhenever a creature you control with power 4 or greater enters, draw a card."
+    },
+    "slime_against_humanity": {
+      "name": "Slime Against Humanity",
+      "oracle_id": "b53597f4-1a0f-4fa8-9c17-29178cdc4d2b",
+      "mana_cost": "{2}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Create a 0/0 green Ooze creature token with trample. Put X +1/+1 counters on it, where X is two plus the total number of cards you own in exile and in your graveyard that are Oozes or are named Slime Against Humanity.\nA deck can have any number of cards named Slime Against Humanity."
+    },
+    "endless_one": {
+      "name": "Endless One",
+      "oracle_id": "7a51780a-fa28-4ee0-94c7-4330800ca9cb",
+      "mana_cost": "{X}",
+      "type_line": "Creature — Eldrazi",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "ovika": {
+      "name": "Ovika, Enigma Goliath",
+      "oracle_id": "b05a2b5f-1b5c-4f1b-8a6b-525c5c8b8ba1",
+      "mana_cost": "{5}{U}{R}",
+      "type_line": "Legendary Creature — Phyrexian Nightmare",
+      "oracle_text": "Flying\nWard—{3}, Pay 3 life.\nWhenever you cast a noncreature spell, create X 1/1 red Phyrexian Goblin creature tokens, where X is the mana value of that spell. They gain haste until end of turn.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "zimones_hypothesis": {
+      "name": "Zimone's Hypothesis",
+      "oracle_id": "ae27fa09-ab73-44b4-8e86-44d626ec221d",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "You may put a +1/+1 counter on a creature. Then choose odd or even. Return each creature with power of the chosen quality to its owner's hand. (Zero is even.)"
+    },
+    "perplexing_test": {
+      "name": "Perplexing Test",
+      "oracle_id": "8682266c-2b0f-496e-b1c6-1fb338feac24",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Return all creature tokens to their owners' hands.\n• Return all nontoken creatures to their owners' hands."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sephiroth": {
+      "name": "Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel",
+      "oracle_id": "70113003-be5e-406a-9aec-cb480468c36d",
+      "mana_cost": "{2}{B}",
+      "type_line": "Legendary Creature — Human Avatar Soldier // Legendary Creature — Angel Nightmare Avatar",
+      "oracle_text": "Whenever Sephiroth enters or attacks, you may sacrifice another creature. If you do, draw a card.\nWhenever another creature dies, target opponent loses 1 life and you gain 1 life. If this is the fourth time this ability has resolved this turn, transform Sephiroth.\n//\nFlying\nSuper Nova — As this creature transforms into Sephiroth, One-Winged Angel, you get an emblem with \"Whenever a creature dies, target opponent loses 1 life and you gain 1 life.\"\nWhenever Sephiroth attacks, you may sacrifice any number of other creatures. If you do, draw that many cards.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "undying_malice": {
+      "name": "Undying Malice",
+      "oracle_id": "8b061702-1bc3-45aa-a758-446b25034801",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "Until end of turn, target creature gains \"When this creature dies, return it to the battlefield tapped under its owner's control with a +1/+1 counter on it.\""
+    },
+    "day_of_judgment": {
+      "name": "Day of Judgment",
+      "oracle_id": "d057289d-5e28-43d5-8ff3-4a1bc723477d",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy all creatures."
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "vorinclex": {
+      "name": "Vorinclex, Monstrous Raider",
+      "oracle_id": "5a3fdf5a-bff8-4896-b288-3f43f9a72d9b",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "snakeskin_veil": {
+      "name": "Snakeskin Veil",
+      "oracle_id": "1e6a24be-8281-41c1-a5ba-b68f0ef1d7b8",
+      "mana_cost": "{G}",
+      "type_line": "Instant",
+      "oracle_text": "Put a +1/+1 counter on target creature you control. It gains hexproof until end of turn. (It can't be the target of spells or abilities your opponents control.)"
+    },
+    "galvanizing_sawship": {
+      "name": "Galvanizing Sawship",
+      "oracle_id": "dfe8f77a-cc26-438b-92ae-2ca7a91f813b",
+      "mana_cost": "{5}{R}",
+      "type_line": "Artifact — Spacecraft",
+      "oracle_text": "Station (Tap another creature you control: Put charge counters equal to its power on this Spacecraft. Station only as a sorcery. It's an artifact creature at 3+.)\n3+ | Flying, haste",
+      "power": "6",
+      "toughness": "5"
+    },
+    "experiment_kraj": {
+      "name": "Experiment Kraj",
+      "oracle_id": "93cfa771-067f-44ed-9e29-6caf698ee9aa",
+      "mana_cost": "{2}{G}{G}{U}{U}",
+      "type_line": "Legendary Creature — Ooze Mutant",
+      "oracle_text": "Experiment Kraj has all activated abilities of each other creature with a +1/+1 counter on it.\n{T}: Put a +1/+1 counter on target creature.",
+      "power": "4",
+      "toughness": "6"
+    }
+  },
+  "cases": [
+    {
+      "id": "slime-against-humanity-misses-garruks-uprising-vs-entering-with-counters",
+      "name": "Slime Against Humanity enters as a 0/0 before counters and misses Garruk's Uprising, whereas Endless One (X=4) enters with four +1/+1 counters and triggers it",
+      "summary": "With two copies of Slime Against Humanity already in Player A's graveyard, casting a third Slime Against Humanity creates a 0/0 green Ooze token first and then puts four +1/+1 counters on it in a subsequent instruction (CR 608.2c). Because the Ooze had power 0 at the moment it entered (CR 603.6a), Garruk's Uprising does not trigger even though the Ooze finishes resolution as a 4/4. Casting Endless One with X=4 puts four +1/+1 counters on it as it enters (CR 122.6), so it enters as a 4/4 and triggers Garruk's Uprising to draw 1 card.",
+      "rules": [
+        "122.6",
+        "603.6a",
+        "608.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "uprising",
+            "card": "garruks_uprising",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "slime_gy_1",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "slime_gy_2",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "slime_hand",
+            "card": "slime_against_humanity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "endless_one",
+            "card": "endless_one",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "slime_hand",
+            "description": "Player A casts Slime Against Humanity ({2}{G}) with two copies already in the graveyard (so X = 4)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Slime Against Humanity creates a 0/0 Ooze token and then places four +1/+1 counters on it (4/4). Garruk's Uprising sees power 0 on entry (CR 603.6a) and does not trigger."
+          },
+          "checkpoint": {
+            "id": "slime-ooze-is-4-4-but-garruks-uprising-did-not-trigger",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ooze",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Ooze",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "uprising"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "endless_one",
+            "x_value": 4,
+            "description": "Player A casts Endless One with X=4 ({4})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Endless One enters with four +1/+1 counters already on it (CR 122.6), so Garruk's Uprising sees a 4/4 entering, triggers once, and draws 1 card."
+          },
+          "checkpoint": {
+            "id": "endless-one-triggers-garruks-uprising-and-draws-one",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "endless_one",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "endless_one",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "trigger-count",
+                "source": "uprising",
+                "count": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "post-entry-counters-do-not-trigger-power-threshold-etb",
+          "rules": [
+            "122.6",
+            "603.6a",
+            "608.2c"
+          ],
+          "description": "Power-threshold ETB triggers check power at the exact moment of entry, missing tokens that enter as 0/0 before receiving counters while firing for creatures that enter with counters."
+        }
+      ]
+    },
+    {
+      "id": "ovika-zimones-hypothesis-chosen-parity-bounce-vs-perplexing-test",
+      "name": "Zimone's Hypothesis bounces the CHOSEN parity (even keeps 7/7 Ovika and 1/1 Goblins, odd bounces them), while Perplexing Test mode 2 leaves Goblin tokens",
+      "summary": "Correcting the video's parity inversion: Zimone's Hypothesis returns each creature whose power matches the CHOSEN parity (odd or even) to its owner's hand. Casting Zimone's Hypothesis (MV 5) triggers Ovika, Enigma Goliath first to create five 1/1 Goblin tokens; putting a +1/+1 counter on Ovika (7/7, odd) and choosing EVEN bounces opponent's 2/2 Grizzly Bears while keeping Ovika and all five 1/1 Goblins. Casting Perplexing Test (MV 5) choosing mode 1 (nontoken creatures) creates five more Goblins (10 total) and bounces Ovika while keeping all 10 Goblin tokens. Casting a second Zimone's Hypothesis choosing ODD bounces all 10 odd-power (1/1) Goblin tokens, leaving 0 tokens.",
+      "rules": [
+        "603.2",
+        "608.2c",
+        "700.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 6,
+              "C": 9
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ovika",
+            "card": "ovika",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opp_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "zimone_even",
+            "card": "zimones_hypothesis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "perplexing",
+            "card": "perplexing_test",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "zimone_odd",
+            "card": "zimones_hypothesis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "zimone_even",
+            "description": "Player A casts Zimone's Hypothesis ({3}{U}{U}, MV 5); Ovika's cast trigger stacks above it."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Ovika's cast trigger resolves first, creating five 1/1 red Phyrexian Goblin tokens (odd power)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "ovika",
+            "choice": "even",
+            "description": "Zimone's Hypothesis puts a +1/+1 counter on Ovika (making it 7/7, odd) and chooses EVEN, bouncing opponent's 2/2 Grizzly Bears while keeping Ovika and all five 1/1 Goblins."
+          },
+          "checkpoint": {
+            "id": "choosing-even-bounces-bears-and-keeps-odd-ovika-and-goblins",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "opp_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ovika",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "ovika",
+                "power": 7,
+                "toughness": 7
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "count": 5
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "perplexing",
+            "mode": 1,
+            "description": "Player A casts Perplexing Test ({3}{U}{U}, MV 5) choosing mode 1 ('Return all nontoken creatures to their owners' hands'); Ovika's cast trigger stacks above it."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ovika's trigger creates five more 1/1 Phyrexian Goblin tokens (10 total); Perplexing Test then bounces nontoken Ovika to hand while leaving all 10 Goblin tokens on the battlefield."
+          },
+          "checkpoint": {
+            "id": "perplexing-test-nontoken-mode-bounces-ovika-and-keeps-ten-goblins",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ovika",
+                "zone": "HAND"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "count": 10
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "zimone_odd",
+            "description": "Player A casts a second Zimone's Hypothesis ({3}{U}{U}) to verify that choosing ODD bounces odd-power creatures rather than protecting them."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "odd",
+            "description": "Zimone's Hypothesis declines the optional +1/+1 counter and chooses ODD, bouncing all 10 odd-power (1/1) Phyrexian Goblin tokens (which cease to exist in hand)."
+          },
+          "checkpoint": {
+            "id": "choosing-odd-bounces-all-ten-odd-goblin-tokens",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "zimones-hypothesis-bounces-chosen-parity",
+          "rules": [
+            "608.2c",
+            "700.2a"
+          ],
+          "description": "Zimone's Hypothesis bounces creatures with power of the chosen parity (odd or even); to keep odd-power creatures like 7/7 Ovika and 1/1 Goblins, you must choose EVEN, not ODD."
+        }
+      ]
+    },
+    {
+      "id": "sephiroth-undying-malice-new-object-does-not-transform",
+      "name": "Returning Sephiroth via Undying Malice before his four death triggers resolve drains 4 life without transforming the returned new object (CR 400.7)",
+      "summary": "Player A casts Undying Malice on Sephiroth, Fabled SOLDIER and casts Day of Judgment, simultaneously destroying Sephiroth and four Memnites. Under CR 603.10a, Sephiroth's death trigger fires four times alongside Undying Malice's return trigger. Resolving Undying Malice first returns Sephiroth tapped as a 4/4 with a +1/+1 counter—a brand-new object under CR 400.7. The four queued drain triggers still resolve independently (CR 113.7a) to drain 4 life, but the fourth trigger cannot transform the newly returned Sephiroth.",
+      "rules": [
+        "113.7a",
+        "400.7",
+        "603.3b",
+        "603.10a",
+        "701.27a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1,
+              "W": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sephiroth",
+            "card": "sephiroth",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m1",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m2",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m3",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "m4",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "undying_malice",
+            "card": "undying_malice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "day_of_judgment",
+            "card": "day_of_judgment",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "undying_malice",
+            "target": "sephiroth",
+            "description": "Player A casts Undying Malice ({B}) targeting Sephiroth, Fabled SOLDIER."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Undying Malice resolves, granting Sephiroth its death-return trigger until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "day_of_judgment",
+            "description": "Player A casts Day of Judgment ({2}{W}{W}) to destroy Sephiroth and all four Memnites simultaneously."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Day of Judgment destroys all five creatures; Undying Malice's return trigger is stacked above Sephiroth's four 'another creature dies' triggers (all targeting Player B)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Undying Malice resolves first, returning Sephiroth tapped with a +1/+1 counter as a new object (CR 400.7). The four drain triggers from the former Sephiroth then drain Player B for 4 life (B: 20->16, A: 20->24), but cannot transform the new Sephiroth permanent."
+          },
+          "checkpoint": {
+            "id": "returned-sephiroth-stays-untransformed-after-four-drains",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sephiroth",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "sephiroth",
+                "name": "Sephiroth, Fabled SOLDIER"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sephiroth",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "sephiroth",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "sephiroth",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 24
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "old-object-death-triggers-cannot-transform-returned-new-object",
+          "rules": [
+            "113.7a",
+            "400.7",
+            "603.10a"
+          ],
+          "description": "Death triggers created by a permanent before it left the battlefield resolve independently, but CR 400.7 prevents them from transforming the new permanent returned by Undying Malice."
+        }
+      ]
+    },
+    {
+      "id": "doubling-season-vs-opposing-vorinclex-counter-replacement-order",
+      "name": "Affected controller orders Doubling Season vs opposing Vorinclex (CR 616.1): double-then-halve yields 1 counter, whereas halve-first rounds to 0",
+      "summary": "Player A controls Doubling Season and two Grizzly Bears while opponent Player B controls Vorinclex, Monstrous Raider. When Snakeskin Veil would put one +1/+1 counter on a Bear, Player A (controller of the affected permanent under CR 616.1) chooses the replacement order. Applying Doubling Season first (1 -> 2) then opposing Vorinclex (floor(2/2) = 1) places 1 counter, and neither replacement applies a second time (CR 614.5). Applying opposing Vorinclex first (floor(1/2) = 0) reduces the event to 0 counters so Doubling Season no longer applies (CR 616.1e), leaving 0 counters.",
+      "rules": [
+        "614.5",
+        "616.1",
+        "616.1e"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "doubling_season",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_1",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear_2",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vorinclex",
+            "card": "vorinclex",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "veil_1",
+            "card": "snakeskin_veil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "veil_2",
+            "card": "snakeskin_veil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "veil_1",
+            "target": "bear_1",
+            "description": "Player A casts Snakeskin Veil ({G}) targeting bear_1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "doubling_season",
+              "vorinclex"
+            ],
+            "description": "As affected permanent controller (CR 616.1), Player A orders Doubling Season (1 -> 2) before opposing Vorinclex (floor(2/2) = 1)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Snakeskin Veil resolves: bear_1 receives exactly 1 +1/+1 counter (neither replacement applies twice per CR 614.5)."
+          },
+          "checkpoint": {
+            "id": "double-then-halve-leaves-one-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bear_1",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_1",
+                "power": 3,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "veil_2",
+            "target": "bear_2",
+            "description": "Player A casts a second Snakeskin Veil ({G}) targeting bear_2."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "A",
+            "order": [
+              "vorinclex",
+              "doubling_season"
+            ],
+            "description": "Player A orders opposing Vorinclex first (floor(1/2) = 0), eliminating all counters before Doubling Season can apply (CR 616.1e)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Snakeskin Veil resolves: bear_2 receives 0 +1/+1 counters and remains a 2/2."
+          },
+          "checkpoint": {
+            "id": "halve-first-rounds-to-zero-blocking-doubling",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bear_2",
+                "counters": {}
+              },
+              {
+                "kind": "object-stats",
+                "object": "bear_2",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "counter-replacement-order-double-then-halve-vs-halve-to-zero",
+          "rules": [
+            "614.5",
+            "616.1",
+            "616.1e"
+          ],
+          "description": "Ordering Doubling Season before opposing Vorinclex produces 1 counter without looping (CR 614.5), while ordering Vorinclex first rounds 1 down to 0 so Doubling Season never applies."
+        }
+      ]
+    },
+    {
+      "id": "station-threshold-requires-charge-counters-not-plus-one-counters",
+      "name": "Spacecraft Station 3+ requires charge counters, ignoring +1/+1 counters until Station places actual charge counters (CR 702.184a)",
+      "summary": "Galvanizing Sawship (Station 3+ -> 6/5 Artifact Creature with flying and haste) begins with three +1/+1 counters on it and zero charge counters. Under CR 702.184a, Station thresholds count strictly charge counters, so three +1/+1 counters do not animate it or grant flying/haste. Activating Station by tapping Experiment Kraj (power 4) places four charge counters on Galvanizing Sawship, satisfying 3+ so it becomes an Artifact Creature with flying, haste, and 9/8 stats (6/5 base plus three +1/+1 counters).",
+      "rules": [
+        "702.184a",
+        "721.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "sawship",
+            "card": "galvanizing_sawship",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "kraj",
+            "card": "experiment_kraj",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false,
+            "summoning_sick": false
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Verify Galvanizing Sawship with three +1/+1 counters and zero charge counters has NOT met its 3+ Station threshold."
+          },
+          "checkpoint": {
+            "id": "plus-one-counters-do-not-satisfy-station-threshold",
+            "assertions": [
+              {
+                "kind": "object-types",
+                "object": "sawship",
+                "contains": [
+                  "Artifact"
+                ],
+                "excludes": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "sawship",
+                "abilities": [
+                  "Flying",
+                  "Haste"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "sawship",
+                "counters": {
+                  "+1/+1": 3
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "sawship",
+            "ability": "station",
+            "choice": "kraj",
+            "description": "Player A activates Galvanizing Sawship's Station ability as a sorcery, tapping 4-power Experiment Kraj."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Station resolves, placing 4 charge counters on Galvanizing Sawship (4 >= 3), turning it into a 9/8 Artifact Creature (6/5 base + three +1/+1 counters) with Flying and Haste."
+          },
+          "checkpoint": {
+            "id": "charge-counters-satisfy-station-threshold-animating-sawship",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "kraj",
+                "tapped": true
+              },
+              {
+                "kind": "object-types",
+                "object": "sawship",
+                "contains": [
+                  "Artifact",
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "sawship",
+                "abilities": [
+                  "Flying",
+                  "Haste"
+                ]
+              },
+              {
+                "kind": "object-counters",
+                "object": "sawship",
+                "counters": {
+                  "+1/+1": 3,
+                  "charge": 4
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "sawship",
+                "power": 9,
+                "toughness": 8
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "station-counts-strictly-charge-counters",
+          "rules": [
+            "702.184a",
+            "721.2a"
+          ],
+          "description": "Station threshold abilities on Spacecraft count only charge counters; unrelated +1/+1 counters do not unlock Station creature typing or abilities, though they still modify P/T once stationed."
+        }
+      ]
+    }
+  ]
+}

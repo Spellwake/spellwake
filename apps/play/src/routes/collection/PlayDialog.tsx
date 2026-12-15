@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactElement } from "react";
 import { RankedSearch, type QueuePlayer } from "./RankedSearch";
 import { DeckBoxStill } from "@spellwake/deck-box";
-import { DECK_BOX_MODEL_URL, type PlayProps } from "./DeckShelfPage";
+import type { PlayProps } from "./DeckShelfPage";
+import { DECK_BOX_MODEL_URL } from "./SearchFrame";
 import {
   DEFAULT_UNBADGED_SEAL_ID,
   portraitSealLabel,

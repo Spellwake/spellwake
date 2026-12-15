@@ -204,13 +204,13 @@ impl EffectWindow {
                 .iter()
                 .filter(|card| {
                     card.zone() == ObjectZone::Battlefield
-                        && card.controller() == Some(actor)
                         && (card.tapped() == Some(false)
                             || self.can_block_as_though_untapped(&evaluated, card.id()))
                 })
                 .filter_map(|card| evaluated.get(card.id()))
                 .filter(|current| {
-                    current.is_creature()
+                    current.controller == Some(actor)
+                        && current.is_creature()
                         && !current.has_type(CardType::Battle)
                         && !current.has_keyword(KeywordAbility::Decayed)
                         && self.blessing_allows_combat(current, actor)

@@ -529,6 +529,7 @@ pub(super) struct InlineReplacementEnv {
     pub(super) text_bindings: BTreeMap<crate::toolbox::BindingId, String>,
     pub(super) entry_redirect: Option<crate::program::PublicZoneDestination>,
     pub(super) tag_instance_id: Option<u64>,
+    pub(super) chosen_x: Option<RulesInteger>,
 }
 
 /// Event family eligible for body-based replacement lookup via `find_event_body_replacement`.
@@ -4854,6 +4855,50 @@ impl EffectWindow {
                 };
                 Ok(agg)
             }
+            ValueExpr::Count {
+                zone: crate::program::ValueZone::Bound(binding),
+                filter,
+                ..
+            } => {
+                let Some(ids) = inline_env.bindings.get(binding) else {
+                    return Ok(0.into());
+                };
+                let evaluated = self.evaluated_characteristics()?;
+                let count = ids
+                    .iter()
+                    .filter(|&&id| {
+                        self.object_passes_filter(
+                            id,
+                            **filter,
+                            rep.controller,
+                            rep.source,
+                            &evaluated,
+                        )
+                    })
+                    .count();
+                Ok(RulesInteger::from_usize(count))
+            }
+            ValueExpr::Count {
+                zone: crate::program::ValueZone::LastMoved,
+                filter,
+                ..
+            } => {
+                let evaluated = self.evaluated_characteristics()?;
+                let count = inline_env
+                    .last_moved
+                    .iter()
+                    .filter(|&&id| {
+                        self.object_passes_filter(
+                            id,
+                            **filter,
+                            rep.controller,
+                            rep.source,
+                            &evaluated,
+                        )
+                    })
+                    .count();
+                Ok(RulesInteger::from_usize(count))
+            }
             ValueExpr::BoundCount { binding, filter } => {
                 let Some(ids) = inline_env.bindings.get(binding) else {
                     return Ok(0.into());
@@ -4920,6 +4965,10 @@ impl EffectWindow {
                     self.resolve_inline_value_expr_env(rep, else_value, event_amount, inline_env)
                 }
             }
+            ValueExpr::EventValue(crate::program::EventValueKind::ChosenX) => Ok(inline_env
+                .chosen_x
+                .clone()
+                .unwrap_or_else(|| RulesInteger::from(0))),
             _ => self.resolve_value_expr_with_source(rep.controller, expr, None, rep.source),
         }
     }
@@ -6450,6 +6499,7 @@ impl EffectWindow {
                                         drawn_ids.push(after.id());
                                     }
                                 }
+                                self.inline_replacement_draw_events.extend(journal.events);
                             }
                         }
                     }
@@ -7357,8 +7407,22 @@ impl EffectWindow {
                                     })
                                 };
                                 if let (Some(ch_a), Some(ch_b)) = (eligible(a), eligible(b)) {
-                                    let snap_a = crate::characteristics::TextBoxSnapshot::from_characteristics(ch_a);
-                                    let snap_b = crate::characteristics::TextBoxSnapshot::from_characteristics(ch_b);
+                                    let snapshot_for = |id: ObjectId, ch: &crate::characteristics::ObjectCharacteristics| {
+                                        if ch.zone != ObjectZone::Battlefield
+                                            && rep.source == Some(id)
+                                            && let Some(prosp) = self.prospective_definition(id)
+                                        {
+                                            crate::characteristics::TextBoxSnapshot::from_program(
+                                                prosp,
+                                                id,
+                                                ch.abilities.card,
+                                            )
+                                        } else {
+                                            crate::characteristics::TextBoxSnapshot::from_characteristics(ch)
+                                        }
+                                    };
+                                    let snap_a = snapshot_for(a, ch_a);
+                                    let snap_b = snapshot_for(b, ch_b);
                                     let part_a =
                                         crate::characteristics::ResolvedPart::WordTextChange(
                                             crate::characteristics::WordTextChange::ReplaceTextBox(
@@ -9584,12 +9648,14 @@ impl EffectWindow {
         out
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn mana_replacement_matches(
         &self,
         evaluated: &EvaluatedCharacteristics,
         rule_owner: (ObjectId, SeatId),
         rule: &crate::characteristics::ManaProductionReplacement,
         mana_source: ObjectId,
+        sacrificed_lki: Option<&crate::characteristics::ObjectCharacteristics>,
         actor: SeatId,
         tap_mana: bool,
     ) -> bool {
@@ -9606,6 +9672,20 @@ impl EffectWindow {
             return false;
         }
         if let Some(selector) = &rule.source_filter {
+            let on_battlefield = evaluated
+                .get(mana_source)
+                .is_some_and(|o| o.zone == ObjectZone::Battlefield);
+            if !on_battlefield && let Some(lki) = sacrificed_lki {
+                return crate::characteristics::selector_matches_permanent_lki(
+                    self.window.cards(),
+                    evaluated,
+                    rule_source,
+                    rule_controller,
+                    selector,
+                    lki,
+                    &self.name_rules,
+                );
+            }
             return crate::characteristics::selector_matches_permanent(
                 self.window.cards(),
                 evaluated,
@@ -9638,6 +9718,7 @@ impl EffectWindow {
                     (rule_source, rule_controller),
                     &rule,
                     mana_source,
+                    None,
                     actor,
                     tap_mana,
                 )
@@ -9680,6 +9761,7 @@ impl EffectWindow {
         &self,
         evaluated: &EvaluatedCharacteristics,
         mana_source: ObjectId,
+        sacrificed_lki: Option<&crate::characteristics::ObjectCharacteristics>,
         actor: SeatId,
         tap_mana: bool,
         mut produced: BTreeMap<crate::mana::ManaType, RulesInteger>,
@@ -9698,6 +9780,7 @@ impl EffectWindow {
                 (rule_source, rule_controller),
                 &rule,
                 mana_source,
+                sacrificed_lki,
                 actor,
                 tap_mana,
             ) {
@@ -9756,7 +9839,10 @@ impl EffectWindow {
                     }
                 }
                 ManaReplacementEffect::BasicLandMap(entries) => {
-                    if let Some(source_obj) = evaluated.get(mana_source)
+                    if let Some(source_obj) = evaluated
+                        .get(mana_source)
+                        .filter(|o| o.zone == ObjectZone::Battlefield)
+                        .or(sacrificed_lki)
                         && let Some((_, replacement_type)) = entries.iter().find(|(blt, _)| {
                             source_obj
                                 .current_land_subtypes

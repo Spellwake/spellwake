@@ -177,6 +177,10 @@ import {
   richCardSearchPageSchema,
   duplicateDeckAckSchema,
   richCosmeticPageSchema,
+  kofiStartSchema,
+  kofiCheckoutSchema,
+  kofiClaimSchema,
+  kofiClaimResultSchema,
   profileBadgeResultSchema,
   patreonAccountStatusSchema,
   billingPortalSessionSchema,
@@ -2303,6 +2307,9 @@ export class ApplicationApi {
           playerHistoryPageSchema,
           parsed.data,
           signal,
+          undefined,
+          // The service can take over a minute to verify a long game's event page.
+          120_000,
         )
       : Promise.resolve<ApiResponse<z.infer<typeof playerHistoryPageSchema>>>({
           status: "fail",
@@ -2937,6 +2944,29 @@ export class ApplicationApi {
       bearer,
       duplicateDeckAckSchema,
       input,
+      signal,
+    );
+  }
+
+  startKofi(bearer: string, input: z.infer<typeof kofiStartSchema>) {
+    return this.request(
+      "/v1/cosmetics/kofi/start",
+      bearer,
+      kofiCheckoutSchema,
+      kofiStartSchema.parse(input),
+    );
+  }
+
+  claimKofi(
+    bearer: string,
+    input: z.infer<typeof kofiClaimSchema>,
+    signal?: AbortSignal,
+  ) {
+    return this.request(
+      "/v1/cosmetics/kofi/claim",
+      bearer,
+      kofiClaimResultSchema,
+      kofiClaimSchema.parse(input),
       signal,
     );
   }

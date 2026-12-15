@@ -39,7 +39,7 @@ export const COMMANDER_BRACKETS: readonly CommanderBracketMeta[] = [
     name: "Clash",
     color: "#7c3aed",
     summary:
-      "More disruption, consistency, and power — up to 3 Game Changers, no fast mana or 2-card combos",
+      "More disruption, consistency, and power. Up to 3 Game Changers, no fast mana or 2-card combos.",
     maxGameChangers: 3,
     maxPermanentFastMana: 0,
   },
@@ -48,7 +48,7 @@ export const COMMANDER_BRACKETS: readonly CommanderBracketMeta[] = [
     name: "High-Power",
     color: "#ea580c",
     summary:
-      "Explosive, well-tuned decks — up to 6 Game Changers (up to 3 fast mana), combos & extra turns, no MLD",
+      "Explosive, well-tuned decks. Up to 6 Game Changers (up to 3 fast mana), combos and extra turns allowed, no MLD.",
     maxGameChangers: 6,
     maxPermanentFastMana: 3,
   },
@@ -57,7 +57,7 @@ export const COMMANDER_BRACKETS: readonly CommanderBracketMeta[] = [
     name: "Unlimited",
     color: "#dc2626",
     summary:
-      "Strongest possible decks prioritizing victory, including cEDH — no restrictions",
+      "Strongest possible decks prioritizing victory, including cEDH, with no restrictions.",
     maxGameChangers: null,
     maxPermanentFastMana: null,
   },
@@ -109,6 +109,11 @@ export interface PublicBracketBadge {
 export interface OwnerBracketAssessment extends PublicBracketBadge {
   readonly gameChangerCount: number;
   readonly permanentFastManaCount: number;
+  readonly gameChangerCards: readonly string[];
+  readonly permanentFastManaCards: readonly string[];
+  readonly mldCards: readonly string[];
+  readonly extraTurnCards: readonly string[];
+  readonly twoCardComboPairs: readonly (readonly [string, string])[];
   readonly ownerExplanation: string;
 }
 
@@ -147,6 +152,36 @@ export interface SyncedCommanderBracketManifest {
   readonly publishedAt?: string | null | undefined;
 }
 
+function normalizeBracketCardName(raw: string): string {
+  return raw.trim().replace(/[\u2018\u2019]/g, "'").toLowerCase();
+}
+
+function frontFaceCardName(normalized: string): string | null {
+  const idx = normalized.indexOf(" // ");
+  return idx >= 0 ? normalized.slice(0, idx).trim() : null;
+}
+
+/**
+ * Returns true when `name` matches one of WotC's Permanent Fast Mana Game Changers
+ * (using the synced manifest list when available, otherwise the canonical 12-card list).
+ */
+export function isPermanentFastManaCard(
+  name: string,
+  syncedManifest?: SyncedCommanderBracketManifest | null,
+): boolean {
+  const normalized = normalizeBracketCardName(name);
+  const front = frontFaceCardName(normalized);
+  const source =
+    syncedManifest?.permanentFastManaCardNames ?? PERMANENT_FAST_MANA_CARDS;
+  for (const entry of source) {
+    const target = normalizeBracketCardName(entry);
+    if (target === normalized || (front !== null && target === front)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function evaluateClientBracketPreview(
   cards: readonly BracketCardPreviewInput[],
   syncedManifest?: SyncedCommanderBracketManifest | null,
@@ -156,13 +191,17 @@ export function evaluateClientBracketPreview(
   let mldCount = 0;
   let extraTurnCount = 0;
   let includesUb = false;
+  const gameChangerCards: string[] = [];
+  const permanentFastManaCards: string[] = [];
+  const mldCards: string[] = [];
+  const extraTurnCards: string[] = [];
+  const seenGc = new Set<string>();
+  const seenFastMana = new Set<string>();
+  const seenMld = new Set<string>();
+  const seenExtraTurn = new Set<string>();
 
-  const normalize = (raw: string) =>
-    raw.trim().replace(/[\u2018\u2019]/g, "'").toLowerCase();
-  const frontFace = (norm: string) => {
-    const idx = norm.indexOf(" // ");
-    return idx >= 0 ? norm.slice(0, idx).trim() : null;
-  };
+  const normalize = normalizeBracketCardName;
+  const frontFace = frontFaceCardName;
   const mldSet = syncedManifest
     ? new Set(syncedManifest.mldCardNames.map(normalize))
     : null;
@@ -174,45 +213,82 @@ export function evaluateClientBracketPreview(
   const fastManaSet = new Set(fastManaSource.map(normalize));
 
   const presentNames = new Set<string>();
+  const displayNameByNorm = new Map<string, string>();
   for (const card of cards) {
     if (card.quantity <= 0) continue;
     const normalized = normalize(card.name);
     const front = frontFace(normalized);
     presentNames.add(normalized);
-    if (front) presentNames.add(front);
+    if (!displayNameByNorm.has(normalized)) {
+      displayNameByNorm.set(normalized, card.name);
+    }
+    if (front) {
+      presentNames.add(front);
+      if (!displayNameByNorm.has(front)) {
+        displayNameByNorm.set(front, card.name);
+      }
+    }
     const inSet = (set: Set<string> | null) =>
       Boolean(set && (set.has(normalized) || (front !== null && set.has(front))));
 
-    if (card.isGameChanger) gameChangerCount += card.quantity;
-    if (card.isPermanentFastMana || inSet(fastManaSet)) {
+    const isFastMana = Boolean(card.isPermanentFastMana || inSet(fastManaSet));
+    const isGameChanger = Boolean(card.isGameChanger || isFastMana);
+    if (isGameChanger) {
+      gameChangerCount += card.quantity;
+      if (!seenGc.has(normalized)) {
+        seenGc.add(normalized);
+        gameChangerCards.push(card.name);
+      }
+    }
+    if (isFastMana) {
       permanentFastManaCount += card.quantity;
+      if (!seenFastMana.has(normalized)) {
+        seenFastMana.add(normalized);
+        permanentFastManaCards.push(card.name);
+      }
     }
     if (card.isMassLandDenial || inSet(mldSet)) {
       mldCount += card.quantity;
+      if (!seenMld.has(normalized)) {
+        seenMld.add(normalized);
+        mldCards.push(card.name);
+      }
     }
     if (card.isExtraTurn || inSet(extraTurnSet)) {
       extraTurnCount += card.quantity;
+      if (!seenExtraTurn.has(normalized)) {
+        seenExtraTurn.add(normalized);
+        extraTurnCards.push(card.name);
+      }
     }
     if (card.isUniversesBeyond) includesUb = true;
   }
 
-  let hasTwoCardCombo = false;
+  const twoCardComboPairs: [string, string][] = [];
+  const seenComboPairs = new Set<string>();
   const activeCombos =
     syncedManifest && syncedManifest.twoCardCombos.length > 0
       ? syncedManifest.twoCardCombos
       : KNOWN_TWO_CARD_COMBOS;
-  const hasComboCard = (raw: string) => {
+  const resolveComboCard = (raw: string): string | null => {
     const norm = normalize(raw);
-    if (presentNames.has(norm)) return true;
+    const direct = displayNameByNorm.get(norm);
+    if (direct) return direct;
     const front = frontFace(norm);
-    return front !== null && presentNames.has(front);
+    return front !== null ? (displayNameByNorm.get(front) ?? null) : null;
   };
   for (const combo of activeCombos) {
-    if (hasComboCard(combo.cardA) && hasComboCard(combo.cardB)) {
-      hasTwoCardCombo = true;
-      break;
+    const cardA = resolveComboCard(combo.cardA);
+    const cardB = resolveComboCard(combo.cardB);
+    if (cardA && cardB) {
+      const pairKey = [normalize(cardA), normalize(cardB)].sort().join("||");
+      if (!seenComboPairs.has(pairKey)) {
+        seenComboPairs.add(pairKey);
+        twoCardComboPairs.push([cardA, cardB]);
+      }
     }
   }
+  const hasTwoCardCombo = twoCardComboPairs.length > 0;
 
   let floor: CommanderBracket = 1;
   const tags: string[] = [];
@@ -281,6 +357,11 @@ export function evaluateClientBracketPreview(
     isFloorFallback: true,
     gameChangerCount,
     permanentFastManaCount,
+    gameChangerCards,
+    permanentFastManaCards,
+    mldCards,
+    extraTurnCards,
+    twoCardComboPairs,
     ownerExplanation:
       reasons.length > 0
         ? reasons.join(" ")

@@ -143,16 +143,17 @@ impl EffectWindow {
                         double_doublers,
                     ));
                 }
-                let mults_before_addition = if total_add > 0 && !mult_factors.is_empty() {
-                    self.counter_replacement_order(
-                        controller,
-                        object,
-                        counters.clone(),
-                        mult_factors.len(),
-                    )?
-                } else {
-                    mult_factors.len()
-                };
+                let mults_before_addition =
+                    if (total_add > 0 || halve_count > 0) && !mult_factors.is_empty() {
+                        self.counter_replacement_order(
+                            controller,
+                            object,
+                            counters.clone(),
+                            mult_factors.len(),
+                        )?
+                    } else {
+                        mult_factors.len()
+                    };
                 for &factor in &mult_factors[..mults_before_addition] {
                     counters.plus_one = counters.plus_one.times(&RulesInteger::from(
                         i64::try_from(factor).unwrap_or(i64::MAX),
@@ -160,14 +161,20 @@ impl EffectWindow {
                 }
                 if total_add > 0 {
                     counters.plus_one = counters.plus_one.plus(&RulesInteger::from(total_add));
+                } else if halve_count > 0 {
+                    for _ in 0..halve_count {
+                        counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                    }
                 }
                 for &factor in &mult_factors[mults_before_addition..] {
                     counters.plus_one = counters.plus_one.times(&RulesInteger::from(
                         i64::try_from(factor).unwrap_or(i64::MAX),
                     ));
                 }
-                for _ in 0..halve_count {
-                    counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                if total_add > 0 {
+                    for _ in 0..halve_count {
+                        counters.plus_one = counters.plus_one.nonnegative_half_rounded_down();
+                    }
                 }
             }
         }
@@ -243,7 +250,7 @@ impl EffectWindow {
                     rule: crate::characteristics::StaticModifierRule::HalveOpponentCounters,
                     ..
                 } = ability
-                    && target_ctrl.is_some_and(|c| c != source_ctrl)
+                    && putting_actor.is_some_and(|c| c != source_ctrl)
                 {
                     halve_count += 1;
                 }

@@ -2,7 +2,7 @@ import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "r
 import { DecisionConnection } from "./decision-connection";
 import { ActionButton, OriginalCardFace } from "@spellwake/ui";
 import { Check, Minus, Plus } from "@spellwake/ui/icons";
-import { manaSymbolDataUrl } from "@spellwake/card-renderer/mana-symbols";
+import { manaSymbolUrl } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "../../match/seat-counters";
 import * as s from "./decision-stage.css";
 
@@ -216,7 +216,7 @@ export function RulesText({ text }: { text: string }) {
           (m) => part.toUpperCase() === "{" + m.symbol + "}",
         );
         const symbol =
-          !mana && part.startsWith("{") ? manaSymbolDataUrl(part) : null;
+          !mana && part.startsWith("{") ? manaSymbolUrl(part) : null;
         return symbol ? (
           <img
             key={index}

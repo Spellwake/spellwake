@@ -7069,6 +7069,7 @@ fn apply_shares_property(
     ) || (!ctx.has_object_target
         && (!ctx.in_trigger || ctx.self_antecedent)
         && ctx.last_moved_binding.is_none()
+        && ctx.in_loop_object.is_none()
         && matches!(
             reference,
             v2::SubjectRef::Anaphora(
@@ -7419,6 +7420,25 @@ fn apply_shares_property(
             count: v2::TargetCount::Exact(1) | v2::TargetCount::UpTo(1),
             ..
         } if ctx.has_object_target => apply_shares_property_with_target(clause, property, negated),
+        v2::SubjectRef::Anaphora(
+            v2::AnaphoraRef::ThatCreature
+            | v2::AnaphoraRef::ThatPermanent
+            | v2::AnaphoraRef::ThatCard
+            | v2::AnaphoraRef::ThatSpell
+            | v2::AnaphoraRef::ThatLand
+            | v2::AnaphoraRef::ThatToken
+            | v2::AnaphoraRef::It
+            | v2::AnaphoraRef::ThatObject,
+        ) if ctx.in_loop_object.is_some() => apply_relation_predicate(
+            clause,
+            property,
+            spellwake_engine::program::RelationReference::Bound(
+                ctx.in_loop_object.expect("checked is_some"),
+            ),
+            negated,
+            false,
+            "v2:filter:pred:shares-property-ref",
+        ),
         v2::SubjectRef::Anaphora(
             v2::AnaphoraRef::ThatCreature
             | v2::AnaphoraRef::ThatPermanent
@@ -10284,6 +10304,15 @@ pub(crate) fn lower_object_filter(
         effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
         clause.flags = clause.flags.union(ObjectFilterFlags::OTHER_THAN_TARGET);
     } else if effective_flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        && effective_flags.contains(v2::FilterFlags::EXILED_WITH_SELF)
+        && ctx.last_moved_binding.is_some()
+    {
+        // CR 607.2a: In linked-exile riders ("exile that card. If you do, return each other card
+        // exiled with this artifact..."), "other" excludes the card just exiled rather than the
+        // artifact itself.
+        effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        clause.flags = clause.flags.union(ObjectFilterFlags::NOT_IN_LAST_MOVED);
+    } else if effective_flags.contains(v2::FilterFlags::EXCLUDE_SELF)
         && let Some(ev_subtypes) = &ctx.intervening_if_non_self_subject_subtypes
         && !filter.subtypes.is_empty()
         && filter
@@ -10294,6 +10323,23 @@ pub(crate) fn lower_object_filter(
         // CR 603.4: Inside a trigger on a non-self subject with matching subtype (e.g.
         // "Whenever a Mountain you control enters, if you control at least five other Mountains"),
         // "other <subtype>" excludes the triggering object rather than the trigger source.
+        effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
+        apply_exclude_trigger_subject(&mut clause)?;
+    } else if effective_flags.contains(v2::FilterFlags::EXCLUDE_SELF)
+        && ctx.in_trigger
+        && ctx.trigger_has_object_subject
+        && !ctx.self_antecedent
+        && filter.predicates.iter().any(|p| {
+            matches!(
+                p,
+                v2::FilterPredicate::SharesPropertyWith { reference, .. }
+                    if matches!(reference.as_ref(), v2::SubjectRef::Anaphora(v2::AnaphoraRef::It))
+            )
+        })
+    {
+        // Inside a trigger on a non-self subject (e.g. Shared Animosity: "Whenever a creature
+        // you control attacks, it gets +1/+0 for each other attacking creature that shares a
+        // creature type with it"), "other" excludes the triggering object rather than the source.
         effective_flags.0 &= !v2::FilterFlags::EXCLUDE_SELF.0;
         apply_exclude_trigger_subject(&mut clause)?;
     }

@@ -1,5 +1,6 @@
 import { spellwakePaths } from "./spellwake-paths";
 import * as THREE from "three";
+import { createCoinEdge, finishCoin } from "./coin-finish";
 import { createDiceReactions } from "./dice-reactions";
 
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -160,7 +161,7 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "default-dice-classic-cream",
     slug: "classic-cream-set",
     name: "Classic Cream Full Set",
-    subtitle: "d2 Coin + d4–d20 · Plain Tabletop Resin",
+    subtitle: "d2 Coin + d4â€“d20 Â· Plain Tabletop Resin",
     category: "Free Default",
     price: "Free",
     badge: "Free Default",
@@ -210,7 +211,7 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "default-dice-classic-charcoal",
     slug: "classic-charcoal-set",
     name: "Classic Charcoal Full Set",
-    subtitle: "d2 Coin + d4–d20 · Plain Tabletop Resin",
+    subtitle: "d2 Coin + d4â€“d20 Â· Plain Tabletop Resin",
     category: "Free Default",
     price: "Free",
     badge: "Free Default",
@@ -600,7 +601,7 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-white-marble",
     slug: "white-marble-set",
     name: "White Marble Full Set",
-    subtitle: "d2 Coin + d4–d20 · Veined Carrara & Gold",
+    subtitle: "d2 Coin + d4â€“d20 Â· Veined Carrara & Gold",
     category: "Store",
     price: "$2.49",
     badge: "Store",
@@ -650,7 +651,7 @@ export const ALL_COSMETIC_DICE_3D_SPECS: readonly CosmeticDice3DSpec[] = [
     id: "store-dice-dark-onyx",
     slug: "dark-onyx-set",
     name: "Dark Onyx Full Set",
-    subtitle: "d2 Coin + d4–d20 · Gold-Veined Black Onyx",
+    subtitle: "d2 Coin + d4â€“d20 Â· Gold-Veined Black Onyx",
     category: "Store",
     price: "$2.49",
     badge: "Store",
@@ -1283,173 +1284,6 @@ function hasDomCanvas(): boolean {
     typeof document.createElement === "function"
   );
 }
-
-function heightCanvasToNormalTexture(
-  heightCanvas: HTMLCanvasElement,
-  strength = 4.2,
-): THREE.CanvasTexture {
-  const w = heightCanvas.width;
-  const h = heightCanvas.height;
-  const ctx = heightCanvas.getContext("2d", { willReadFrequently: true })!;
-  const src = ctx.getImageData(0, 0, w, h).data;
-  const outCanvas = document.createElement("canvas");
-  outCanvas.width = w;
-  outCanvas.height = h;
-  const outCtx = outCanvas.getContext("2d")!;
-  const outImg = outCtx.createImageData(w, h);
-  const dst = outImg.data;
-
-  const invScale = strength / 255;
-  const maxX = w - 1;
-  const maxY = h - 1;
-
-  for (let y = 0; y < h; y++) {
-    const yUp = (y > 0 ? y - 1 : 0) * w;
-    const yMid = y * w;
-    const yDn = (y < maxY ? y + 1 : maxY) * w;
-    for (let x = 0; x < w; x++) {
-      const xL = x > 0 ? x - 1 : 0;
-      const xR = x < maxX ? x + 1 : maxX;
-      const tl = src[(yUp + xL) << 2]!;
-      const tc = src[(yUp + x) << 2]!;
-      const tr = src[(yUp + xR) << 2]!;
-      const ml = src[(yMid + xL) << 2]!;
-      const mr = src[(yMid + xR) << 2]!;
-      const bl = src[(yDn + xL) << 2]!;
-      const bc = src[(yDn + x) << 2]!;
-      const br = src[(yDn + xR) << 2]!;
-
-      const dx = tr + (mr << 1) + br - (tl + (ml << 1) + bl);
-      const dy = bl + (bc << 1) + br - (tl + (tc << 1) + tr);
-
-      const nx = -dx * invScale;
-      const ny = dy * invScale;
-      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + 1);
-
-      const idx = (yMid + x) << 2;
-      dst[idx] = (nx * invLen * 0.5 + 0.5) * 255;
-      dst[idx + 1] = (ny * invLen * 0.5 + 0.5) * 255;
-      dst[idx + 2] = (invLen * 0.5 + 0.5) * 255;
-      dst[idx + 3] = 255;
-    }
-  }
-  outCtx.putImageData(outImg, 0, 0);
-  const tex = new THREE.CanvasTexture(outCanvas);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.anisotropy = 8;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-type CachedTextureEntry<T> = {
-  value: T;
-  refs: number;
-  evicted: boolean;
-  idleSinceMs: number;
-  disposeValue: () => void;
-};
-
-const DICE_CACHE_IDLE_TTL_MS = 30_000;
-
-class RefCountedTextureCache<T> {
-  private readonly entries = new Map<string, CachedTextureEntry<T>>();
-  private idleTimer: ReturnType<typeof setTimeout> | null = null;
-  constructor(private readonly maxEntries: number) {}
-
-  acquire(
-    key: string,
-    create: () => T,
-    disposeValue: (val: T) => void,
-  ): { value: T; release: () => void } {
-    let entry = this.entries.get(key);
-    if (entry) {
-      // Refresh LRU order.
-      this.entries.delete(key);
-      this.entries.set(key, entry);
-      entry.refs += 1;
-      entry.idleSinceMs = 0;
-    } else {
-      const value = create();
-      entry = {
-        value,
-        refs: 1,
-        evicted: false,
-        idleSinceMs: 0,
-        disposeValue: () => disposeValue(value),
-      };
-      this.entries.set(key, entry);
-      this.pruneIdle();
-    }
-    const bound = entry;
-    let released = false;
-    return {
-      value: bound.value,
-      release: () => {
-        if (released) return;
-        released = true;
-        bound.refs = Math.max(0, bound.refs - 1);
-        if (bound.refs === 0) {
-          if (bound.evicted) {
-            bound.disposeValue();
-          } else {
-            bound.idleSinceMs = Date.now();
-            this.pruneIdle();
-            this.scheduleIdleEviction();
-          }
-        }
-      },
-    };
-  }
-
-  clear(): void {
-    if (this.idleTimer !== null) {
-      clearTimeout(this.idleTimer);
-      this.idleTimer = null;
-    }
-    for (const entry of this.entries.values()) {
-      if (entry.refs === 0) {
-        entry.disposeValue();
-      } else {
-        entry.evicted = true;
-      }
-    }
-    this.entries.clear();
-  }
-
-  private scheduleIdleEviction(): void {
-    if (this.idleTimer !== null || typeof setTimeout === "undefined") return;
-    this.idleTimer = setTimeout(() => {
-      this.idleTimer = null;
-      const now = Date.now();
-      let hasRemainingIdle = false;
-      for (const [k, entry] of this.entries) {
-        if (entry.refs !== 0) continue;
-        if (now - entry.idleSinceMs >= DICE_CACHE_IDLE_TTL_MS) {
-          this.entries.delete(k);
-          entry.disposeValue();
-        } else {
-          hasRemainingIdle = true;
-        }
-      }
-      if (hasRemainingIdle) {
-        this.scheduleIdleEviction();
-      }
-    }, DICE_CACHE_IDLE_TTL_MS);
-  }
-
-  private pruneIdle(): void {
-    if (this.entries.size <= this.maxEntries) return;
-    for (const [k, entry] of this.entries) {
-      if (this.entries.size <= this.maxEntries) break;
-      if (entry.refs === 0) {
-        this.entries.delete(k);
-        entry.disposeValue();
-      }
-    }
-  }
-}
-
-const reedNormalCache = new RefCountedTextureCache<THREE.CanvasTexture>(1);
 
 function drawD20CrestIcon(
   ctx: CanvasRenderingContext2D,
@@ -2443,94 +2277,33 @@ function createResourceTracker(): ResourceTracker {
   };
 }
 
-function createReedNormalTexture(
-  track: ResourceTracker,
-): THREE.CanvasTexture | null {
-  if (!hasDomCanvas()) return null;
-  const acquired = reedNormalCache.acquire(
-    "reed-v1",
-    () => {
-      const reedC = document.createElement("canvas");
-      reedC.width = 512;
-      reedC.height = 64;
-      const rCtx = reedC.getContext("2d", { willReadFrequently: true })!;
-      const grooves = 112;
-      for (let x = 0; x < 512; x++) {
-        const v = Math.round(
-          128 + 110 * Math.sin((x / 512) * grooves * Math.PI * 2),
-        );
-        rCtx.fillStyle = `rgb(${v},${v},${v})`;
-        rCtx.fillRect(x, 0, 1, 64);
-      }
-      const norm = heightCanvasToNormalTexture(reedC, 3.2);
-      norm.wrapS = THREE.RepeatWrapping;
-      norm.wrapT = THREE.RepeatWrapping;
-      return norm;
-    },
-    (tex) => tex.dispose(),
-  );
-  track.onDispose(acquired.release);
-  return acquired.value;
-}
-
 function buildThemedD2Coin(
-  coinCfg: DiceCoinConfig,
-  coinR: number,
+  id: number,
+  radius: number,
   buildFaceMat: (heads: boolean) => THREE.MeshPhysicalMaterial,
   track: ResourceTracker,
 ): THREE.Group {
   const group = new THREE.Group();
   const flipPivot = new THREE.Group();
   group.add(flipPivot);
-
-  const coinThick = coinR * (0.092 / 0.42);
-  const reedNormal = createReedNormalTexture(track);
-
-  const rimMat = track.mat(
-    new THREE.MeshStandardMaterial({
-      color: coinCfg.rimColor,
-      roughness: coinCfg.rimRoughness ?? 0.26,
-      metalness: coinCfg.rimMetalness ?? 0.92,
-      ...(reedNormal
-        ? { normalMap: reedNormal, normalScale: new THREE.Vector2(1.0, 0.28) }
-        : {}),
-    }),
-  );
-
-  const collarMat = track.mat(
-    new THREE.MeshStandardMaterial({
-      color: coinCfg.collarColor,
-      roughness: Math.max(0.16, (coinCfg.rimRoughness ?? 0.26) - 0.06),
-      metalness: coinCfg.rimMetalness ?? 0.94,
-    }),
-  );
-
-  const headsMat = buildFaceMat(true);
-  const tailsMat = buildFaceMat(false);
-  const coinGeo = track.geo(
-    createDoubleSidedCoinGeometry(coinR, coinThick, 64),
-  );
-  const coinMesh = new THREE.Mesh(coinGeo, [rimMat, headsMat, tailsMat]);
-  coinMesh.castShadow = true;
-  coinMesh.receiveShadow = true;
-  flipPivot.add(coinMesh);
-
-  const collarGeo = track.geo(
-    new THREE.TorusGeometry(
-      coinR - 0.012 * (coinR / 0.42),
-      0.018 * (coinR / 0.42),
-      12,
-      64,
-    ),
-  );
-  for (const sy of [-1, 1]) {
-    const ring = new THREE.Mesh(collarGeo, collarMat);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = sy * (coinThick * 0.46);
-    flipPivot.add(ring);
-  }
-
   group.userData.flipPivot = flipPivot;
+
+  const edge = createCoinEdge(id, radius);
+  track.geo(edge.geometry);
+  track.mat(edge.material);
+  const faces = track.geo(
+    createDoubleSidedCoinGeometry(radius * 0.961, radius * 0.202, 160),
+  );
+  // The milled edge replaces the cylinder side. Keep the upright cap UVs.
+  faces.groups.shift();
+  const coin = new THREE.Mesh(faces, [
+    edge.material,
+    buildFaceMat(true),
+    buildFaceMat(false),
+  ]);
+  edge.castShadow = edge.receiveShadow = true;
+  coin.castShadow = coin.receiveShadow = true;
+  flipPivot.add(coin, edge);
   return group;
 }
 
@@ -3111,7 +2884,10 @@ export function buildDice3DAssembly(
           track,
         )
       : undefined;
-  if (field) pending.push(field.then(() => {}));
+  // Install the finish before the room wraps onBeforeCompile. Loading the
+  // volume later should only populate its uniform, never replace that hook.
+  const volume = { value: null as THREE.Data3DTexture | null };
+  if (field) pending.push(field.then((texture) => { volume.value = texture; }));
   const textures = new Map<string, THREE.Texture>();
   function texture(label: string) {
     const cached = textures.get(label);
@@ -3130,7 +2906,7 @@ export function buildDice3DAssembly(
         failed(Error("Cannot load " + path)),
       );
     } else tex = new THREE.Texture();
-    tex.anisotropy = 4;
+    tex.anisotropy = label.startsWith("coin/") ? 8 : 4;
     if (label.endsWith("-color")) tex.colorSpace = THREE.SRGBColorSpace;
     textures.set(label, tex);
     return track.tex(tex);
@@ -3156,14 +2932,12 @@ export function buildDice3DAssembly(
         clearcoatRoughness: coin
           ? 0.18
           : Math.max(0.23, matCfg.clearcoatRoughness ?? 0.16),
-        normalScale: new THREE.Vector2().setScalar(coin ? 0.96 : 0.86),
+        normalScale: new THREE.Vector2().setScalar(0.86),
+        specularIntensity: coin ? 0.45 : 1,
         envMapIntensity: matCfg.envMapIntensity ?? 1,
       }),
     );
-    if (advanced && field)
-      pending.push(
-        field.then((volume) => finish.reacted(m, id, radius, volume, sides)),
-      );
+    if (advanced && field) finish.reacted(m, id, radius, volume, sides);
     else if (!advanced && id !== 0) {
       m.customProgramCacheKey = () => "engraved-inlay";
       m.onBeforeCompile = (shader) => {
@@ -3173,6 +2947,7 @@ export function buildDice3DAssembly(
         );
       };
     }
+    if (coin) finishCoin(m, id, k === "coin/heads");
     return m;
   }
   const inset = matCfg.gemBevel ? 0.132 : 0.115;
@@ -3253,9 +3028,9 @@ export function buildDice3DAssembly(
     ...(includeCoin
       ? {
           coin: buildThemedD2Coin(
-            spec.coin,
+            id,
             coinRadius,
-            (heads) => material(heads ? "heads" : "tails", coinRadius, 2),
+            (heads) => material(heads ? "coin/heads" : "coin/tails", coinRadius, 2),
             track,
           ),
         }
@@ -3700,7 +3475,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
     m: THREE.MeshPhysicalMaterial,
     id: number,
     radius: number,
-    volume: THREE.Data3DTexture,
+    volume: { value: THREE.Data3DTexture | null },
     sides: DieSides | 2,
   ) {
     const coin = sides === 2;
@@ -3717,7 +3492,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
     m.iridescence = kind === 13 ? 0.43 : 0;
     m.customProgramCacheKey = () => `dice-finish-${id}-${coin}`;
     m.onBeforeCompile = (s) => {
-      s.uniforms.field = { value: volume };
+      s.uniforms.field = volume;
       s.uniforms.clockT = time;
       s.uniforms.dieRadius = { value: radius };
       s.uniforms.lampDir = dir;
@@ -3778,7 +3553,7 @@ function createFinish(index: number, moves: ((t: number) => void)[]) {
     stone=${id === 15 ? "vec3(.033,.005,.009)" : "vec3(.007,.014,.068)"}+0.018*stone;`
        : ""
    }
-   ${coin ? `stone=mix(diffuseColor.rgb,stone,${[5, 6, 16, 17].includes(id) ? ".15" : ".48"});inner*=.36;` : ""}
+   ${coin ? `stone=mix(diffuseColor.rgb,stone,${[5, 6, 16, 17].includes(id) ? ".15" : ".48"});inner*=${id === 15 ? ".89" : ".56"};` : ""}
    roughnessFactor=mix(${coin ? ".245" : ".16"}+roughnessFactor*.24,roughnessFactor,preserve);
    metalnessFactor=mix(${coin ? ".48" : ".12"},metalnessFactor,preserve);
    #if KIND==12

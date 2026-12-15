@@ -657,6 +657,20 @@ describe("viewer fan", () => {
     }
   });
 
+  test("the replay transport lifts the fan and reserves the same space in the camera", () => {
+    const stage = { width: 1440, height: 810 };
+    const normal = layoutTable(testSnapshot, view, stage, 0, playableNow);
+    const replay = layoutTable(testSnapshot, view, { ...stage, handBottomInset: 78 }, 0, playableNow);
+    const fan = replay.placements.filter(p => p.zone === "hand" && !p.opponentFan);
+    expect(fan.length).toBeGreaterThan(0);
+    for (const card of fan) {
+      const original = normal.placements.find(item => item.key === card.key)!;
+      expect(card.y).toBeCloseTo(original.y - 78);
+      expect(card.width).toBe(original.width);
+    }
+    expect(replay.clearBottom).toBeCloseTo(normal.clearBottom + 78);
+  });
+
   test("the phase rail stays clear of the tilted rightmost hand card", () => {
     const viewport = { width: 980, height: 620, handRightInset: 260 };
     const { placements } = layoutTable(

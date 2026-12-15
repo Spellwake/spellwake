@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactElement,
@@ -23,6 +24,8 @@ import { useTableLineup } from "../../match/table-lineup";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import type { TableRoom } from "./RequiredRoom";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import { useOpeningLoad } from "./use-opening-load";
 import * as s from "./opening.css";
 import * as progress from "./match-progress.css";
 
@@ -266,25 +269,26 @@ function RollPrompt({ scene, anchor, onThrow }: {
   );
 }
 
-/** The game has a room and committed rolls before it has a playable context.
- * Keep the same renderer through the roll, server admission and opening hand. */
+/** Keep one renderer through preparation, the roll, admission and opening hand. */
 export function OpeningTable({
   room,
-  badges,
+  seatBadges: badges,
   opening,
   viewerSeatId,
-  onLoadProgress,
-  onLoaded,
+  title,
+  structure,
   refresh,
+  onCanceled,
   children,
 }: {
   room: TableRoom;
-  badges?: ReadonlyMap<string, SeatBadgeDisplay> | undefined;
+  seatBadges?: ReadonlyMap<string, SeatBadgeDisplay> | undefined;
   opening: TableOpening;
   viewerSeatId?: string | undefined;
-  onLoadProgress: (progress: number) => void;
-  onLoaded: (gameId: string) => void;
+  title?: string | undefined;
+  structure?: string | undefined;
   refresh?: (() => void) | undefined;
+  onCanceled: (gameId: string) => void;
   children:
     | ((
         renderer: TableRenderer,
@@ -295,11 +299,14 @@ export function OpeningTable({
     | null;
 }) {
   const lineup = useTableLineup();
-  const [viewerIndex] = useState(() =>
-    openingViewerIndex(opening, viewerSeatId,
+  const [arrival, setArrival] = useState(opening);
+  // Pin the first real roll for this game, even if admission follows immediately.
+  if (arrival.preparing && !opening.preparing) setArrival(opening);
+  const [viewerIndex, setViewerIndex] = useState(() =>
+    openingViewerIndex(arrival, viewerSeatId,
       lineup?.seats.findIndex(player => player.accountId === lineup.viewer) ?? -1),
   );
-  const [seats] = useState(() => openingDice(opening, viewerIndex));
+  const seats = useMemo(() => openingDice(arrival, viewerIndex), [arrival, viewerIndex]);
   const { services } = useAccount();
   const [anchor, setAnchor] = useState<OpeningGrip>();
   const [released, setReleased] = useState(false);
@@ -318,13 +325,22 @@ export function OpeningTable({
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
   const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
+  const load = useOpeningLoad(opening, !children, motion && !spikeFastMode, refresh, onCanceled);
+  const { setLoaded, released: showTable } = load;
   const { host, renderer } = useTableRenderer({}, onFailure, {
-    onLoadProgress,
+    onLoadProgress: load.setFraction,
   });
   const scene = renderer?.scene;
-  const [interactive] = useState(() =>
-    roll && viewerIndex >= 0 && !opening.firstSeatId && !!refresh,
-  );
+  // A multiplayer reservation can precede the seat query. Pin the local
+  // die as soon as either the query or the load report identifies it.
+  const localSeat = load.status?.viewer ?? viewerSeatId;
+  useLayoutEffect(() => {
+    if (showTable || viewerIndex >= 0 || !localSeat) return;
+    const index = arrival.seats.findIndex(seat => seat.seatId === localSeat);
+    if (index >= 0) setViewerIndex(index);
+  }, [arrival, localSeat, viewerIndex, showTable]);
+  const [canThrow] = useState(() => roll && !opening.firstSeatId && !children);
+  const interactive = canThrow && viewerIndex >= 0;
   const toss = useCallback((vx = 0, vy = 0) => {
     if (scene?.openingGesture({ kind: "throw", vx, vy })) setReleased(true);
   }, [scene]);
@@ -425,19 +441,12 @@ export function OpeningTable({
     if (!scene || !renderer || clearing.current) return;
     let disposed = false;
     try {
-      if (!seats.length) throw new Error("Invalid opening rolls");
-      if (roll) scene.setOpeningRoll(seats);
       void renderer
         .load(request)
         .then((result) => {
           if (disposed) return;
           if (result.status === "fail") onFailure(result.reason);
-          else {
-            onLoaded(opening.gameId);
-            if (roll) scene.setOpeningRoll(seats, () => setSettled(true),
-              interactive ? setAnchor : undefined);
-            else setSettled(true);
-          }
+          else setLoaded(true);
         })
         .catch((error) => {
           if (!disposed) onFailure(error);
@@ -449,7 +458,19 @@ export function OpeningTable({
       disposed = true;
       scene.setOpeningRoll(null);
     };
-  }, [scene, renderer, request, onFailure, seats, roll, onLoaded, opening.gameId, interactive]);
+  }, [scene, renderer, request, onFailure, setLoaded]);
+  useLayoutEffect(() => {
+    if (!showTable || arrival.preparing || !scene || clearing.current) return;
+    if (!seats.length) {
+      onFailure(new Error("Invalid opening rolls"));
+      return;
+    }
+    if (!roll) {
+      setSettled(true);
+      return;
+    }
+    scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
+  }, [showTable, arrival.preparing, scene, seats, roll, interactive, onFailure]);
   useEffect(() => {
     if (!settled || !roll) return;
     const timer = window.setTimeout(
@@ -469,6 +490,17 @@ export function OpeningTable({
   }, [scene, shown, settled, live, boardReady, roll]);
   return (
     <>
+      <MatchLoadingScreen
+        ready={showTable}
+        opening={opening}
+        title={title}
+        structure={structure}
+        seatBadges={badges}
+        viewerSeatId={localSeat ?? opening.seats[viewerIndex]?.seatId}
+        viewerProgress={load.progress}
+        seatLoadProgress={load.status?.progress}
+        {...(load.retrying ? { subtitle: "Reconnecting…" } : {})}
+      />
       {live && renderer ? (
         <div className={arrived ? s.liveTable : s.concealHud}>
           {children(renderer, setBoardReady, arrived, dealing)}

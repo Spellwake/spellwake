@@ -1,0 +1,1712 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k4c-cascade-convoke-waterbend-eminence-and-costs",
+  "title": "Apex Devastator sequential cascades, Ovika + Chief Engineer convoke MV invariance, Water Tribe Rallier Waterbend, Arahbo Eminence scope, Rhystic Study per-spell taxes, and Azami non-{T} tapping",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6",
+        "summary": "Abilities of an instant or sorcery spell usually function only while that object is on the stack, and abilities of all other objects usually function only while that object is on the battlefield."
+      },
+      {
+        "rule": "113.6b",
+        "summary": "An ability that states which zones it functions in functions only from those zones (such as Eminence functioning in the command zone or on the battlefield)."
+      },
+      {
+        "rule": "117.1b",
+        "summary": "A player may activate an activated ability any time they have priority unless an effect or instruction restricts its timing."
+      },
+      {
+        "rule": "118.12",
+        "summary": "Some spells, activated abilities, and triggered abilities read '[Do something] unless [a player does something else]'; that payment choice is made independently each time the effect resolves."
+      },
+      {
+        "rule": "202.3a",
+        "summary": "The mana value of an object is determined solely by the mana symbols in its mana cost, regardless of how costs are paid (including Convoke)."
+      },
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness restricts only attacking and activating abilities whose cost includes the {T} or {Q} symbol; word-'Tap' costs and keyword tap payments like Convoke or Waterbend can tap summoning-sick creatures."
+      },
+      {
+        "rule": "500.4",
+        "summary": "Unspent mana empties from each player's mana pool as each step and phase ends."
+      },
+      {
+        "rule": "507.1",
+        "summary": "Beginning-of-combat abilities trigger at the start of the beginning of combat step."
+      },
+      {
+        "rule": "508.1",
+        "summary": "Attack triggers fire only when creatures are declared as attackers and only from objects whose abilities function in their current zone."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Costs, including Convoke creature taps, are paid during step 601.2h before the spell becomes cast."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "A spell becomes cast and triggers 'whenever you cast' abilities only after cost payment completes."
+      },
+      {
+        "rule": "602.1",
+        "summary": "Activated abilities may be activated repeatedly at instant speed whenever their controller has priority and can pay their costs unless restricted."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Whenever a game event matches a trigger event, a triggered ability triggers once for each occurrence."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities are put on the stack separately and resolve one at a time in LIFO order."
+      },
+      {
+        "rule": "702.51a",
+        "summary": "Convoke allows tapping untapped creatures you control during cost payment to pay {1} or one mana of that creature's color."
+      },
+      {
+        "rule": "702.51b",
+        "summary": "Convoke is not an additional or alternative cost and does not alter the spell's mana cost or mana value."
+      },
+      {
+        "rule": "702.85a",
+        "summary": "Cascade exiles cards from the top of the library until a nonland card with lesser mana value is exiled, optionally casting it without paying its mana cost before tucking the rest."
+      },
+      {
+        "rule": "702.85b",
+        "summary": "If a spell has multiple instances of cascade, each triggers separately, so spells cast from earlier cascades resolve before subsequent cascades reveal cards."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (8oCc3Xr4fXw-01, lKnFWD_ZzGM-01, nB4OhagPdHk-01, Qqm16d83Z8k-01, NB1DxigPBEA-01, 8xURfiaOAgM-03) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Apex Devastator's four sequential Cascade instances where Cascade #1's Divination resolves before Cascade #2, Chief Engineer Convoke preserving Coveted Jewel's MV 6 for Ovika, Water Tribe Rallier's Waterbend self-tap / instant-speed repeat / power <= 3 filter, Arahbo's Eminence triggering from Command Zone while its non-Eminence attack trigger does not, Rhystic Study's independent per-spell payment or draw triggers, and Azami tapping summoning-sick Wizards (including herself) without a {T} symbol."
+  },
+  "required_capabilities": [
+    "casting.convoke-preserves-mana-value-702-51b",
+    "casting.multiple-cascade-sequential-resolution-702-85b",
+    "casting.waterbend-self-tap-instant-repeat-power-filter",
+    "casting.word-tap-cost-ignores-summoning-sickness-302-6",
+    "commander.eminence-command-zone-scope-113-6b",
+    "triggers.rhystic-study-independent-per-spell-tax-118-12"
+  ],
+  "cards": {
+    "apex_devastator": {
+      "name": "Apex Devastator",
+      "oracle_id": "b4d6747c-3516-4e71-be30-af007c6b1dc4",
+      "mana_cost": "{8}{G}{G}",
+      "type_line": "Creature — Chimera Hydra",
+      "oracle_text": "Cascade, cascade, cascade, cascade (When you cast this spell, exile cards from the top of your library until you exile a nonland card that costs less. You may cast it without paying its mana cost. Put the exiled cards on the bottom in a random order. Multiple instances of cascade each trigger separately.)",
+      "power": "10",
+      "toughness": "10"
+    },
+    "divination": {
+      "name": "Divination",
+      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
+      "mana_cost": "{2}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Draw two cards."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "gray_ogre": {
+      "name": "Gray Ogre",
+      "oracle_id": "83c8a3a6-2e1a-4e26-8847-6d066f42d906",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Ogre",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "llanowar_elves": {
+      "name": "Llanowar Elves",
+      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "{T}: Add {G}.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "goblin_piker": {
+      "name": "Goblin Piker",
+      "oracle_id": "50608184-90d3-43d2-a221-deb186c78323",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Goblin Warrior",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "1"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "ovika": {
+      "name": "Ovika, Enigma Goliath",
+      "oracle_id": "b05a2b5f-1b5c-4f1b-8a6b-525c5c8b8ba1",
+      "mana_cost": "{5}{U}{R}",
+      "type_line": "Legendary Creature — Phyrexian Nightmare",
+      "oracle_text": "Flying\nWard—{3}, Pay 3 life.\nWhenever you cast a noncreature spell, create X 1/1 red Phyrexian Goblin creature tokens, where X is the mana value of that spell. They gain haste until end of turn.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "chief_engineer": {
+      "name": "Chief Engineer",
+      "oracle_id": "02dbb6f8-ef84-4156-87dc-34033e64fdb7",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Vedalken Artificer",
+      "oracle_text": "Artifact spells you cast have convoke. (Your creatures can help cast those spells. Each creature you tap while casting an artifact spell pays for {1} or one mana of that creature's color.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "coveted_jewel": {
+      "name": "Coveted Jewel",
+      "oracle_id": "98492d7d-3b9e-4ae1-ac45-1b508d6d2670",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "When this artifact enters, draw three cards.\n{T}: Add three mana of any one color.\nWhenever one or more creatures an opponent controls attack you and aren't blocked, that player draws three cards and gains control of this artifact. Untap it."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "water_tribe_rallier": {
+      "name": "Water Tribe Rallier",
+      "oracle_id": "64acb083-a0a3-46ec-9c93-b2ac36878703",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Soldier Ally",
+      "oracle_text": "Waterbend {5}: Look at the top four cards of your library. You may reveal a creature card with power 3 or less from among them and put it into your hand. Put the rest on the bottom of your library in a random order. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "mulldrifter": {
+      "name": "Mulldrifter",
+      "oracle_id": "24d0f5e7-0d9e-4b76-900e-a7274e80312d",
+      "mana_cost": "{4}{U}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "steel_leaf_champion": {
+      "name": "Steel Leaf Champion",
+      "oracle_id": "666af637-9282-4121-962a-048e528f9221",
+      "mana_cost": "{G}{G}{G}",
+      "type_line": "Creature — Elf Knight",
+      "oracle_text": "This creature can't be blocked by creatures with power 2 or less.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "arahbo": {
+      "name": "Arahbo, Roar of the World",
+      "oracle_id": "66944a11-40a1-4f3a-9f83-52324e0edfef",
+      "mana_cost": "{3}{G}{W}",
+      "type_line": "Legendary Creature — Cat Avatar",
+      "oracle_text": "Eminence — At the beginning of combat on your turn, if Arahbo is in the command zone or on the battlefield, another target Cat you control gets +3/+3 until end of turn.\nWhenever another Cat you control attacks, you may pay {1}{G}{W}. If you do, it gains trample and gets +X/+X until end of turn, where X is its power.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "savannah_lions": {
+      "name": "Savannah Lions",
+      "oracle_id": "60ba93eb-39e6-4af2-9c66-cd38f72daff2",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Cat",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "1"
+    },
+    "rhystic_study": {
+      "name": "Rhystic Study",
+      "oracle_id": "53236dd7-845a-444c-96d5-f41ed7325d8f",
+      "mana_cost": "{2}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}."
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "azami": {
+      "name": "Azami, Lady of Scrolls",
+      "oracle_id": "0f8b97fe-3e5e-47c2-9a9d-7f77482aa159",
+      "mana_cost": "{2}{U}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Tap an untapped Wizard you control: Draw a card.",
+      "power": "0",
+      "toughness": "2"
+    },
+    "prodigal_sorcerer": {
+      "name": "Prodigal Sorcerer",
+      "oracle_id": "5e961d15-5972-4e4b-9385-1cd7cd7c6bbe",
+      "mana_cost": "{2}{U}",
+      "type_line": "Creature — Human Wizard Sorcerer",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "apex-devastator-four-cascades-resolve-sequentially-with-divination",
+      "name": "Apex Devastator's four Cascade triggers resolve one at a time, so Cascade #1's Divination draws two cards before Cascade #2 reveals",
+      "summary": "Under CR 702.85b, Apex Devastator's four instances of Cascade trigger separately when it is cast. Cascade #1 exiles and casts Divination (MV 3 < 10) onto the stack above Cascades #2–#4; Divination resolves before Cascade #2 begins, drawing Grizzly Bears and Hill Giant into hand so Cascades #2, #3, and #4 skip the Forest and cast Gray Ogre, Llanowar Elves, and Goblin Piker instead.",
+      "rules": [
+        "603.3",
+        "702.85a",
+        "702.85b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 10,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "devastator",
+            "card": "apex_devastator",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib_divination",
+            "card": "divination",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_giant",
+            "card": "hill_giant",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_ogre",
+            "card": "gray_ogre",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_elves",
+            "card": "llanowar_elves",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_piker",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "devastator",
+            "description": "Player A casts Apex Devastator ({8}{G}{G}, MV 10), stacking four separate Cascade triggers above it (CR 702.85b)."
+          },
+          "checkpoint": {
+            "id": "four-cascade-triggers-stacked",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "devastator"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "devastator",
+                "count": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Cascade #1 exiles Divination (MV 3 < 10) and casts it without paying its mana cost onto the stack above Cascades #2–#4."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Divination resolves before Cascade #2 begins, drawing Grizzly Bears and Hill Giant into Player A's hand."
+          },
+          "checkpoint": {
+            "id": "divination-resolves-before-second-cascade",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_divination",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_giant",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Cascades #2–#4 resolve sequentially: Cascade #2 skips lib_forest_1 (tucking it to bottom) and casts Gray Ogre, Cascade #3 casts Llanowar Elves, Cascade #4 casts Goblin Piker, and Apex Devastator resolves onto the battlefield."
+          },
+          "checkpoint": {
+            "id": "subsequent-cascades-cast-cards-beneath-drawn-cards",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_giant",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_1",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_ogre",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_elves",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_piker",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "devastator",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multiple-cascade-triggers-resolve-sequentially-702-85b",
+          "rules": [
+            "603.3",
+            "702.85a",
+            "702.85b"
+          ],
+          "description": "Each Cascade instance on Apex Devastator resolves independently so any spell cast from an earlier Cascade resolves and modifies the library before subsequent Cascades exile cards."
+        }
+      ]
+    },
+    {
+      "id": "ovika-chief-engineer-convoke-coveted-jewel-preserves-mv-6",
+      "name": "Convoking Coveted Jewel via Chief Engineer with six Goblins preserves MV 6 for Ovika, producing six fresh Goblin tokens, three draws, and three mana",
+      "summary": "Chief Engineer grants artifact spells Convoke (CR 702.51a), allowing Player A with an empty mana pool to tap six Goblin Pikers in CR 601.2h to pay Coveted Jewel's {6} cost. Under CR 202.3a and 702.51b, Convoke does not alter mana value, so Coveted Jewel still has MV 6 on the stack: Ovika, Enigma Goliath creates six untapped 1/1 Phyrexian Goblin tokens with haste, and Coveted Jewel enters to draw three cards and tap for {U}{U}{U}.",
+      "rules": [
+        "202.3a",
+        "601.2h",
+        "601.2i",
+        "702.51a",
+        "702.51b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ovika",
+            "card": "ovika",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "chief",
+            "card": "chief_engineer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gob1",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gob2",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gob3",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gob4",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gob5",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "gob6",
+            "card": "goblin_piker",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jewel",
+            "card": "coveted_jewel",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "jewel",
+            "ability": "convoke",
+            "targets": [
+              "gob1",
+              "gob2",
+              "gob3",
+              "gob4",
+              "gob5",
+              "gob6"
+            ],
+            "description": "Player A casts Coveted Jewel ({6}) with 0 mana in pool by tapping six Goblin Pikers via Chief Engineer's Convoke; Coveted Jewel retains MV 6 and triggers Ovika."
+          },
+          "checkpoint": {
+            "id": "convoked-jewel-retains-mv-6-and-triggers-ovika",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "jewel"
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "jewel",
+                "mana_value": 6
+              },
+              {
+                "kind": "object-tapped",
+                "object": "gob1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "gob6",
+                "tapped": true
+              },
+              {
+                "kind": "trigger-count",
+                "source": "ovika",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ovika creates six 1/1 red Phyrexian Goblin tokens with haste, then Coveted Jewel enters the battlefield and its ETB trigger draws three cards."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "jewel",
+            "ability": "add-UUU",
+            "description": "Player A taps Coveted Jewel to add {U}{U}{U}."
+          },
+          "checkpoint": {
+            "id": "ovika-tokens-jewel-draws-and-mana-produced",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "jewel",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "jewel",
+                "tapped": true
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "count": 6
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "power": 1,
+                "toughness": 1
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 3
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "convoke-payment-never-reduces-mana-value",
+          "rules": [
+            "202.3a",
+            "702.51a",
+            "702.51b"
+          ],
+          "description": "Tapping creatures to pay for Coveted Jewel via Convoke leaves its mana value at 6, yielding six Phyrexian Goblin tokens from Ovika."
+        }
+      ]
+    },
+    {
+      "id": "water-tribe-rallier-waterbend-self-tap-instant-repeat-and-power-filter",
+      "name": "Water Tribe Rallier taps its summoning-sick self plus artifacts/creatures to Waterbend {5}, picks MV-5 power-2 Mulldrifter over MV-3 power-5 Steel Leaf Champion, and repeats at End Step",
+      "summary": "Player A casts Water Tribe Rallier on Turn 5 (so it has summoning sickness) and immediately activates Waterbend {5} with 0 mana by tapping Water Tribe Rallier itself, two Sol Rings, and two Memnites (CR 302.6 does not restrict non-{T} tap costs). Its look-4 ability checks power <= 3 rather than mana value, legally putting MV-5 2/2 Mulldrifter into hand while leaving MV-3 5/4 Steel Leaf Champion ineligible. During End Step (instant timing, CR 117.1b, 602.1), Player A taps five Plains and activates Water Tribe Rallier a second time even while Rallier is already tapped.",
+      "rules": [
+        "117.1b",
+        "302.6",
+        "500.4",
+        "602.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rallier",
+            "card": "water_tribe_rallier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ring1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ring2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mem1",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mem2",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "p5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lib_steel_leaf",
+            "card": "steel_leaf_champion",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_mulldrifter",
+            "card": "mulldrifter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_plains_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "lib_plains_2",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "lib_bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "lib_plains_3",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "lib_plains_4",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "lib_plains_5",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "rallier",
+            "description": "Player A casts Water Tribe Rallier ({1}{W}), emptying the mana pool."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Water Tribe Rallier enters the battlefield this turn with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rallier",
+            "ability": "waterbend",
+            "targets": [
+              "rallier",
+              "ring1",
+              "ring2",
+              "mem1",
+              "mem2"
+            ],
+            "description": "With 0 floating mana, Player A pays Waterbend {5} by tapping summoning-sick Water Tribe Rallier itself, two Sol Rings, and two Memnites (CR 302.6)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "lib_mulldrifter",
+            "description": "Water Tribe Rallier looks at the top four cards and puts MV-5 2/2 Mulldrifter (power 2 <= 3) into hand; MV-3 5/4 Steel Leaf Champion has power 5 > 3 and goes to the bottom with the two Plains."
+          },
+          "checkpoint": {
+            "id": "waterbend-self-tap-selects-power-2-mulldrifter",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "rallier",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "ring1",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "mem2",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_mulldrifter",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_steel_leaf",
+                "zone": "LIBRARY"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to End Step (an instant-timing window)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "p1",
+            "ability": "tap-for-W",
+            "description": "Player A taps Plains 1 for {W}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "p2",
+            "ability": "tap-for-W",
+            "description": "Player A taps Plains 2 for {W}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "p3",
+            "ability": "tap-for-W",
+            "description": "Player A taps Plains 3 for {W}."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "p4",
+            "ability": "tap-for-W",
+            "description": "Player A taps Plains 4 for {W}."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "p5",
+            "ability": "tap-for-W",
+            "description": "Player A taps Plains 5 for {W}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rallier",
+            "ability": "waterbend",
+            "description": "During End Step while Water Tribe Rallier is already tapped, Player A activates Waterbend {5} a second time using {W}{W}{W}{W}{W} (CR 117.1b, 602.1)."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "lib_bears",
+            "description": "Second activation resolves during End Step and puts Grizzly Bears (power 2 <= 3) into Player A's hand."
+          },
+          "checkpoint": {
+            "id": "repeat-instant-waterbend-activation-succeeds",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "lib_mulldrifter",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "W": 0
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "waterbend-self-tap-instant-repeat-and-power-three-check",
+          "rules": [
+            "117.1b",
+            "302.6",
+            "602.1"
+          ],
+          "description": "Water Tribe Rallier can tap its summoning-sick self plus artifacts and creatures to pay Waterbend {5}, filters by power <= 3 rather than mana value, and activates repeatedly at instant speed even while tapped."
+        }
+      ]
+    },
+    {
+      "id": "arahbo-eminence-triggers-from-command-zone-attack-trigger-does-not",
+      "name": "Arahbo's Eminence triggers from the Command Zone to give Savannah Lions +3/+3, while Arahbo's non-Eminence attack trigger does not fire from Command Zone",
+      "summary": "Under CR 113.6b, Arahbo, Roar of the World's Eminence ability explicitly functions from the command zone at beginning of combat (CR 507.1), pumping Savannah Lions from 2/1 to 5/4 without ever casting Arahbo. However, under CR 113.6, Arahbo's second triggered ability ('Whenever another Cat you control attacks, you may pay {1}{G}{W}...') does not mention the command zone and functions only on the battlefield, so declaring Savannah Lions as an attacker does not trigger it even with {1}{G}{W} floating.",
+      "rules": [
+        "113.6",
+        "113.6b",
+        "507.1",
+        "508.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "W": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "arahbo",
+            "card": "arahbo",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "lions",
+            "card": "savannah_lions",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "BEGIN_COMBAT",
+            "description": "Advance to Beginning of Combat; Arahbo's Eminence triggers from the Command Zone targeting Savannah Lions (CR 113.6b, 507.1)."
+          },
+          "checkpoint": {
+            "id": "arahbo-eminence-triggers-from-command-zone",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "arahbo",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "arahbo",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Arahbo's Eminence resolves, giving Savannah Lions +3/+3 until end of turn (5/4)."
+          },
+          "checkpoint": {
+            "id": "savannah-lions-pumped-to-5-4-by-eminence",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "lions",
+                "power": 5,
+                "toughness": 4
+              },
+              {
+                "kind": "object-zone",
+                "object": "arahbo",
+                "zone": "COMMAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "lions",
+            "targets": [
+              "lions"
+            ],
+            "description": "Player A declares Savannah Lions attacking Player B; Arahbo's battlefield-only attack trigger does not fire from the Command Zone (CR 113.6)."
+          },
+          "checkpoint": {
+            "id": "arahbo-attack-trigger-does-not-fire-from-command-zone",
+            "assertions": [
+              {
+                "kind": "stack-empty"
+              },
+              {
+                "kind": "object-abilities-absent",
+                "object": "lions",
+                "abilities": [
+                  "Trample"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked 5/4 Savannah Lions deals exactly 5 combat damage to Player B."
+          },
+          "checkpoint": {
+            "id": "lions-deals-5-without-command-zone-attack-pump",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              },
+              {
+                "kind": "object-zone",
+                "object": "arahbo",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "eminence-functions-in-command-zone-unlike-unscoped-abilities",
+          "rules": [
+            "113.6",
+            "113.6b"
+          ],
+          "description": "Arahbo's Eminence ability explicitly operates from the Command Zone, whereas Arahbo's unscoped attack trigger functions only on the battlefield."
+        }
+      ]
+    },
+    {
+      "id": "rhystic-study-independent-per-spell-payment-or-optional-draw",
+      "name": "Rhystic Study triggers separately for each opponent spell cast, offering an independent {1} payment or optional draw each time",
+      "summary": "Under CR 603.2 and CR 118.12, Rhystic Study triggers once for every spell an opponent casts. Paying {1} on the first trigger (Shock) satisfies only that trigger and prevents that draw; casting a second spell (Lightning Bolt) triggers Rhystic Study anew, and when Player A cannot pay {1}, Player B draws a card.",
+      "rules": [
+        "118.12",
+        "603.2",
+        "603.3"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rhystic",
+            "card": "rhystic_study",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_bolt",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_0",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_shock",
+            "target": "B",
+            "description": "Player A casts Shock ({R}) targeting Player B, triggering Rhystic Study."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First Rhystic Study trigger resolves; Player A pays {1} ({C}) so Player B draws 0 cards."
+          },
+          "checkpoint": {
+            "id": "first-rhystic-trigger-paid-no-draw",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 0
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Shock resolves, dealing 2 damage to Player B."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_bolt",
+            "target": "B",
+            "description": "Player A casts Lightning Bolt ({R}) targeting Player B (emptying A's mana pool), triggering Rhystic Study a second time."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second Rhystic Study trigger resolves; Player A cannot pay {1}, so Player B draws b_lib_0, then Lightning Bolt deals 3 damage to Player B."
+          },
+          "checkpoint": {
+            "id": "second-rhystic-trigger-unpaid-draws-one",
+            "assertions": [
+              {
+                "kind": "player-cards-drawn",
+                "player": "B",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_lib_0",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 15
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "rhystic-study-tax-is-independent-per-spell-cast",
+          "rules": [
+            "118.12",
+            "603.2"
+          ],
+          "description": "Paying {1} for one Rhystic Study trigger does not satisfy subsequent spells cast by the opponent; each spell generates its own payment-or-draw trigger."
+        }
+      ]
+    },
+    {
+      "id": "azami-taps-summoning-sick-self-and-wizard-without-tap-symbol",
+      "name": "Summoning-sick Azami legally taps herself and a summoning-sick Prodigal Sorcerer to draw two cards while Prodigal Sorcerer's own {T} ability is blocked",
+      "summary": "Player A casts both Azami, Lady of Scrolls and Prodigal Sorcerer on Turn 8 so both have summoning sickness. Under CR 302.6, Prodigal Sorcerer cannot activate its own '{T}: Deal 1 damage' ability because the cost contains the {T} symbol. However, Azami's 'Tap an untapped Wizard you control: Draw a card' does not use {T}, so Player A can immediately tap both Azami herself and Prodigal Sorcerer to draw two cards.",
+      "rules": [
+        "302.6",
+        "602.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "azami",
+            "card": "azami",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sorcerer",
+            "card": "prodigal_sorcerer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_0",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "azami",
+            "description": "Player A casts Azami, Lady of Scrolls ({2}{U}{U}{U})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Azami enters the battlefield this turn with summoning sickness."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sorcerer",
+            "description": "Player A casts Prodigal Sorcerer ({2}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Prodigal Sorcerer enters the battlefield this turn with summoning sickness."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "sorcerer",
+            "target": "B",
+            "description": "Player A attempts to activate summoning-sick Prodigal Sorcerer's {T} ping ability; rejected under CR 302.6."
+          },
+          "checkpoint": {
+            "id": "prodigal-sorcerer-tap-symbol-blocked-by-summoning-sickness",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sorcerer",
+                "tapped": false
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "azami",
+            "ability": "tap-wizard-draw",
+            "target": "azami",
+            "description": "Player A activates Azami tapping summoning-sick Azami herself (word-'Tap' cost ignores CR 302.6)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Azami's first activation resolves, drawing a_lib_0."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "azami",
+            "ability": "tap-wizard-draw",
+            "target": "sorcerer",
+            "description": "Player A activates Azami a second time tapping summoning-sick Prodigal Sorcerer."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Azami's second activation resolves, drawing a_lib_1."
+          },
+          "checkpoint": {
+            "id": "azami-taps-both-summoning-sick-wizards-to-draw-two",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "azami",
+                "tapped": true
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sorcerer",
+                "tapped": true
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_0",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_1",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "word-tap-wizard-cost-bypasses-summoning-sickness-unlike-tap-symbol",
+          "rules": [
+            "302.6",
+            "602.1"
+          ],
+          "description": "CR 302.6 forbids activating abilities with the {T} symbol on summoning-sick creatures, but Azami's 'Tap an untapped Wizard you control' cost legally taps both Azami herself and other summoning-sick Wizards immediately."
+        }
+      ]
+    }
+  ]
+}

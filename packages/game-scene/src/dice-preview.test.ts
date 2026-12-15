@@ -87,3 +87,15 @@ test("normal, fast and reduced motion rolls agree, including a change of set dur
   }
   rig.dispose();
 });
+
+test("the first roll or flip only reveals the piece that was requested", () => {
+  for (const coin of [true, false]) {
+    let anchor!: THREE.Group;
+    const rig = new TabletopPropsRig({ onMount: (group) => { anchor = group; } });
+    if (coin) rig.flipCoin("heads");
+    else rig.rollD20(20);
+    rig.step(1 / 60);
+    expect(anchor.children.map((group) => group.visible)).toEqual([!coin, coin]);
+    rig.dispose();
+  }
+});

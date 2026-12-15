@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { rawMatchSeats, useViewerSeats, viewerName } from "./use-seat-presentation";
+import { useQuery } from "@tanstack/react-query";
 import {
   matchDetailSchema,
+  type PlayerSnapshot,
   type PlayerVisibleEvent,
 } from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
@@ -31,7 +33,7 @@ const items = (data: Record<string, unknown>): unknown[] =>
  * A finished match of the account's, replayed. The match names its games
  * and seats; a game's history lists its events, read from the start; and
  * each step's table is read as it is reached, from the player's own seat or,
- * where the game allows it, with every hand shown.
+ * for a completed match, with hands and libraries shown by default.
  */
 export function useConnectedReplay(
   matchId: string,
@@ -69,6 +71,7 @@ export function useConnectedReplay(
         throw new Error("Match unavailable.");
       return {
         detail: matchDetailSchema.parse(detail.data),
+        rawSeats: rawMatchSeats(items(seats.data)),
         seats: seatRows(items(seats.data)),
         // Only a finished game with a table can be replayed.
         games: gameRows(items(games.data)).filter(
@@ -79,7 +82,9 @@ export function useConnectedReplay(
       };
     },
   });
-  const game = match.data?.games[gameIndex] ?? null;
+  const presentation = useViewerSeats(matchId, match.data?.rawSeats, match.data?.detail.match.competitive === true);
+  const index = Math.max(0, Math.min(gameIndex, (match.data?.games.length ?? 1) - 1));
+  const game = match.data?.games[index] ?? null;
   const ownSeat = match.data?.detail.ownSeatId ?? null;
 
   const history = useQuery({
@@ -111,28 +116,42 @@ export function useConnectedReplay(
   const line = useMemo(() => timeline(history.data ?? []), [history.data]);
 
   const [step, setStep] = useState(0);
-  const [everyHand, setEveryHand] = useState(false);
+  const completed = match.data?.detail.match.state === "completed" &&
+    game?.state === "completed";
+  const [everyHand, setEveryHand] = useState(true);
   const [everyHandOffered, setEveryHandOffered] = useState(true);
-  // A new game starts from its first step.
-  useEffect(() => setStep(0), [game?.id]);
+  // Reset before rendering a cached game, including when navigating via browser history.
+  const [currentGame, setCurrentGame] = useState(game?.id);
+  if (game?.id !== currentGame) {
+    setCurrentGame(game?.id);
+    setStep(0);
+    setEveryHand(true);
+    setEveryHandOffered(true);
+  }
+  const canReveal = completed && everyHandOffered;
+  const full = canReveal && everyHand;
   const sequence = line.steps[step] ?? null;
 
-  const frame = useQuery({
+  const frame = useQuery<PlayerSnapshot | null>({
     queryKey: [
       "replay-frame",
       owner?.accountId,
       game?.id,
       sequence,
-      everyHand && everyHandOffered,
+      full,
     ],
     enabled: read && !!game?.contextId && !!ownSeat && sequence !== null,
     staleTime: Infinity,
     // The table stays on screen while the next step is read.
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey;
+      // Keep the last frame within one game. Never carry a revealed hand into a hidden view.
+      return key && key[1] === owner?.accountId && key[2] === game?.id &&
+        (key[4] === false || full) && sequence !== null ? previous : undefined;
+    },
     queryFn: async ({ signal }) => {
       if (!owner || !services || !game?.contextId || !ownSeat || !sequence)
         return null;
-      const full = everyHand && everyHandOffered;
       const request = replayRequest({
         gameId: game.id,
         contextId: game.contextId,
@@ -161,57 +180,16 @@ export function useConnectedReplay(
       new Map(
         (match.data?.seats ?? []).map((seat) => [
           seat.id,
-          seat.id === ownSeat
-            ? "You"
-            : seat.person?.username
-              ? seat.person.username
-              : seat.controllerKind === "ai"
-                ? "Spellwake Bot"
-                : "",
+          seat.id === ownSeat ? "You" : viewerName(seat),
         ]),
       ),
     [match.data, ownSeat],
   );
 
-  const isMatchTerminal =
-    match.data?.detail.match.state === "completed" ||
-    match.data?.detail.match.state === "no_contest";
-  const entropyReveal = useQuery({
-    queryKey: [
-      "replay-entropy-reveal",
-      owner?.accountId,
-      game?.id,
-      isMatchTerminal,
-    ],
-    enabled: read && !!game?.id && isMatchTerminal,
-    staleTime: Infinity,
-    retry: 0,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services || !game?.id) return null;
-      const result = await services.api.gameEntropyReveal(
-        await ownerBearer(services, owner),
-        game.id,
-        signal,
-      );
-      if (result.status !== "success") return null;
-      // matchEntropyRevealSchema returns commitment, masterSeed, and optional openingRoll
-      // without per-draw tape records; ReplayPage checks draws.length before displaying tape counts.
-      return {
-        gameId: result.data.gameId,
-        algorithm: result.data.algorithm,
-        seedCommitment: result.data.seedCommitment,
-        masterSeed: result.data.masterSeed,
-        finalEntropyPosition: 0,
-        draws: [] as const,
-        openingRoll: result.data.openingRoll ?? null,
-      };
-    },
-  });
-
   if (gap) return { status: gap };
   if (match.isPending) return { status: "loading" };
   if (!match.data) return { status: "unavailable" };
-  if (match.data.games.length === 0) return { status: "missing" };
+  if (!ownSeat || match.data.games.length === 0) return { status: "missing" };
   const format =
     (formats.data?.pages ?? [])
       .flatMap((page) => page.items)
@@ -219,13 +197,7 @@ export function useConnectedReplay(
     null;
   const others = match.data.seats
     .filter((seat) => seat.id !== ownSeat)
-    .map((seat) =>
-      seat.person?.username
-        ? seat.person.username
-        : seat.controllerKind === "ai"
-          ? "Spellwake Bot"
-          : "",
-    )
+    .map(viewerName)
     .filter((name) => name.length > 0);
   const last = Math.max(0, line.steps.length - 1);
   const opponentsLabel = opponentsLine(others);
@@ -239,7 +211,11 @@ export function useConnectedReplay(
       id: entry.id,
       label: `Game ${index + 1}`,
     })),
-    gameIndex: Math.min(gameIndex, match.data.games.length - 1),
+    ...presentation,
+    formatName: format ?? "",
+    turnStarts: line.turnStarts,
+    framePending: frame.isPlaceholderData || frame.isPending,
+    gameIndex: index,
     chooseGame,
     seatNames,
     prints,
@@ -250,9 +226,8 @@ export function useConnectedReplay(
     go: (to) => setStep(Math.max(0, Math.min(last, to))),
     nextTurn: () => setStep((at) => nextTurn(line, at)),
     previousTurn: () => setStep((at) => previousTurn(line, at)),
-    everyHand: everyHandOffered ? everyHand : null,
+    everyHand: canReveal ? full : null,
     setEveryHand,
-    shuffleProof: entropyReveal.data ?? null,
     notice:
       history.isError || frame.isError
         ? "Part of this game couldn’t be read."

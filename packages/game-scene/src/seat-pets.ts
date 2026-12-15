@@ -118,6 +118,8 @@ export function seatPets(
     if (!nearest) return;
     for (const pet of pets.values()) {
       if (pet.pick === nearest.object) {
+        // Claim this tap before the overview handles the same release as a seat change.
+        event.preventDefault();
         pet.flare(performance.now() / 1000);
         if (wake !== undefined) {
           clearTimeout(wake);

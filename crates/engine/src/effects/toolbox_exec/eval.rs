@@ -2514,6 +2514,43 @@ impl EffectWindow {
                                     creatures,
                                     ..
                                 } => creatures.clone(),
+                                // CR 730.3c: When a merged permanent changes zones, a trigger
+                                // referencing it finds all component objects in the new zone.
+                                crate::occurrence::TriggerRelated::ZoneChange { after, .. }
+                                    if !after.object.other_arrival_ids().is_empty() =>
+                                {
+                                    let zone = after.object.zone();
+                                    let mut ids = Vec::with_capacity(
+                                        1 + after.object.other_arrival_ids().len(),
+                                    );
+                                    ids.push(after.object.id());
+                                    for &other in after.object.other_arrival_ids() {
+                                        if self
+                                            .window
+                                            .cards()
+                                            .get(other)
+                                            .is_some_and(|o| o.zone() == zone)
+                                        {
+                                            ids.push(other);
+                                        }
+                                    }
+                                    ids
+                                }
+                                // CR 608.2h / 704.5d: When a departing token ceased to exist in its
+                                // destination zone before the dies/leaves trigger resolves, resolve
+                                // `TriggerSubject` to its preserved pre-departure battlefield ID so
+                                // `token_copy_donor` can read its last-known copiable values.
+                                crate::occurrence::TriggerRelated::ZoneChange { before, after }
+                                    if self.window.cards().get(after.object.id()).is_none()
+                                        && (self
+                                            .departed_copy_sources
+                                            .contains_key(&before.object.id())
+                                            || self
+                                                .departed_transforming_copy_sources
+                                                .contains_key(&before.object.id())) =>
+                                {
+                                    vec![before.object.id()]
+                                }
                                 _ => cause.subject_object_id().into_iter().collect(),
                             })
                             .collect()

@@ -1,25 +1,19 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { newestSpectatorFrame, retrySpectatorRead } from "./spectator-frame";
 import { useQuery } from "@tanstack/react-query";
+import { matchDetailSchema } from "@spellwake/application-contracts";
 import {
-  cardArtProfileSchema,
-  matchDetailSchema,
-} from "@spellwake/application-contracts";
-import {
-  DEFAULT_UNBADGED_SEAL_ID,
-  resolvePortraitSealId,
-  type RankBadgeInput,
-} from "@spellwake/rank-emblem/spec";
-import type { Portrait } from "../account/account-sources";
+  rawMatchSeats,
+  useViewerSeats,
+  viewerName,
+} from "./use-seat-presentation";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
 import { useDeckFormats } from "../data/deck-commands";
-import { scryfallImage } from "../data/scryfall-images";
 import { seatRows } from "../league/history-read";
-import { botPortraitForTier } from "../routes/events/TableAvatar";
 import { gameRows } from "./match-series";
 import { visiblePrint } from "./match-prints";
 import { useMatchPrints } from "./use-match-prints";
-import type { SeatBadgeDisplay } from "./match-sources";
 import type { ReplaySource } from "./replay-sources";
 import type { SpectatorWindowPolicy } from "./spectator-overlay";
 
@@ -45,8 +39,6 @@ export function useConnectedSpectator(
   );
   const formats = useDeckFormats();
   const read = !!owner && !!services;
-  const [gameIndex, setGameIndex] = useState(0);
-  const [everyHand, setEveryHand] = useState(false);
 
   type SpectatorMatchData = {
     detail: ReturnType<typeof matchDetailSchema.parse>;
@@ -55,7 +47,7 @@ export function useConnectedSpectator(
     games: ReturnType<typeof gameRows>;
   };
 
-  const match = useQuery<SpectatorMatchData>({
+  const match = useQuery<SpectatorMatchData | null>({
     queryKey: ["spectator-match", owner?.accountId, matchId],
     enabled: read,
     refetchInterval: (query) => {
@@ -63,7 +55,7 @@ export function useConnectedSpectator(
       const hasContext = games.some((g) => g.contextId !== null);
       return hasContext ? 5000 : 1500;
     },
-    queryFn: async ({ signal }): Promise<SpectatorMatchData> => {
+    queryFn: async ({ signal }) => {
       if (!owner || !services) throw new Error("Sign in to spectate.");
       const bearer = await ownerBearer(services, owner);
       const [detail, seats, games] = await Promise.all([
@@ -71,6 +63,12 @@ export function useConnectedSpectator(
         services.api.matchSeats(bearer, matchId, null, 12, signal),
         services.api.matchGames(bearer, matchId, null, 10, signal),
       ]);
+      if (
+        detail.status === "fail" ||
+        seats.status === "fail" ||
+        games.status === "fail"
+      )
+        return null;
       if (
         detail.status !== "success" ||
         seats.status !== "success" ||
@@ -82,10 +80,7 @@ export function useConnectedSpectator(
       return {
         detail: matchDetailSchema.parse(detail.data),
         seats: seatRows(seatItems),
-        rawSeats: seatItems.filter(
-          (entry): entry is Record<string, unknown> =>
-            typeof entry === "object" && entry !== null,
-        ),
+        rawSeats: rawMatchSeats(seatItems),
         games: gameRows(items(games.data)),
       };
     },
@@ -95,152 +90,61 @@ export function useConnectedSpectator(
     () => (match.data?.games ?? []).filter((g) => g.contextId !== null),
     [match.data?.games],
   );
-  const game = playableGames[gameIndex] ?? playableGames[0] ?? null;
-
+  // The server enforces the same rule again when projecting each frame.
+  const showHands = match.data?.detail.match.competitive === false &&
+    serverPolicy.revealHandsAfterDelay;
   const liveView = useQuery({
     queryKey: [
       "spectator-live-view",
       owner?.accountId,
-      game?.id,
-      game?.contextId,
-      everyHand && serverPolicy.revealHandsAfterDelay,
-      serverPolicy.delaySeconds,
+      matchId,
+      serverPolicy,
+      showHands,
     ],
-    enabled: read && !!game?.contextId,
+    enabled: read && playableGames.length > 0,
     refetchInterval: 1000,
     gcTime: 0,
-    retry: false,
+    // A fast turn can invalidate the observation mid-read. Retry once in the same scope.
+    retry: retrySpectatorRead,
+    retryDelay: 100,
     queryFn: async ({ signal }) => {
-      if (!owner || !services || !game?.contextId) return null;
+      if (!owner || !services) return "denied" as const;
       const bearer = await ownerBearer(services, owner);
-      const res = await services.api.spectatorGameView(
-        bearer,
-        game.id,
-        game.contextId,
-        everyHand && serverPolicy.revealHandsAfterDelay,
-        signal,
+      return newestSpectatorFrame(
+        playableGames,
+        showHands,
+        (gameId, context, reveal) =>
+          services.api.spectatorGameView(
+            bearer,
+            gameId,
+            context,
+            reveal,
+            signal,
+          ),
       );
-      if (res.status !== "success") {
-        throw new Error("Spectator view unavailable.");
-      }
-      return res.data;
     },
   });
-
-  const snapshot = liveView.isError ? null : liveView.data ?? null;
+  // Retain a previously authorized frame only on transport failure. A server refusal
+  // replaces the frame, and changing access or account uses a separate key.
+  const frame = typeof liveView.data === "object" ? liveView.data : null;
+  const gameIndex = playableGames.findIndex(
+    (game) => game.id === frame?.gameId,
+  );
+  const game = playableGames[gameIndex];
+  const snapshot = frame?.snapshot ?? null;
 
   const prints = useMatchPrints(snapshot?.visibleObjects);
 
-  const seatPortraitIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const raw of match.data?.rawSeats ?? []) {
-      const parsed = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
-      if (parsed.success) ids.add(parsed.data.printingId);
-    }
-    return [...ids].sort();
-  }, [match.data?.rawSeats]);
-
-  const seatPortraitUrls = useQuery({
-    queryKey: ["spectator-seat-art", owner?.accountId, seatPortraitIds.join(",")],
-    enabled: read && seatPortraitIds.length > 0,
-    staleTime: 10 * 60_000,
-    queryFn: async ({ signal }) => {
-      if (!owner || !services) return new Map<string, string>();
-      const res = await services.api.cardMetadata(
-        await ownerBearer(services, owner),
-        { printingIds: seatPortraitIds },
-        signal,
-      );
-      const map = new Map<string, string>();
-      if (res.status === "success") {
-        for (const p of res.data.printings) {
-          const url = scryfallImage(p.externalPrintingRef, "art_crop") ?? p.imageUrl;
-          if (url) map.set(p.printingId, url);
-        }
-      }
-      return map;
-    },
-  });
-
-  const seatBadges = useMemo(() => {
-    const map = new Map<string, SeatBadgeDisplay>();
-    const isCompetitive = match.data?.detail.match.competitive === true;
-    const parseRank = (val: unknown): RankBadgeInput | null => {
-      if (!val || typeof val !== "object") return null;
-      const obj = val as Record<string, unknown>;
-      if (typeof obj["tier"] !== "string") return null;
-      return {
-        tier: obj["tier"],
-        division: typeof obj["division"] === "number" ? obj["division"] : null,
-        rating:
-          typeof obj["rating"] === "string" || typeof obj["rating"] === "number"
-            ? obj["rating"]
-            : null,
-      };
-    };
-    for (const raw of match.data?.rawSeats ?? []) {
-      const seatId =
-        typeof raw["seatId"] === "string"
-          ? raw["seatId"]
-          : typeof raw["id"] === "string"
-            ? raw["id"]
-            : null;
-      if (!seatId) continue;
-      if (raw["controllerKind"] === "ai" || raw["isAi"] === true) {
-        const tier = typeof raw["aiTier"] === "string" ? raw["aiTier"] : null;
-        map.set(seatId, {
-          portrait: botPortraitForTier(tier),
-          sealId: DEFAULT_UNBADGED_SEAL_ID,
-        });
-        continue;
-      }
-      if (raw["controllerKind"] !== "human") continue;
-      const art = cardArtProfileSchema.safeParse(raw["cardArtProfile"]);
-      const artUrl = art.success
-        ? (seatPortraitUrls.data?.get(art.data.printingId) ?? null)
-        : null;
-      const portrait: Portrait | null =
-        art.success && artUrl
-          ? {
-              artUrl,
-              crop: {
-                x: art.data.cropX,
-                y: art.data.cropY,
-                scale: art.data.scale,
-              },
-            }
-          : null;
-      const sealId = resolvePortraitSealId({
-        context: isCompetitive ? "competitive" : "casual",
-        selectedBadge:
-          typeof raw["selectedBadge"] === "string" ? raw["selectedBadge"] : null,
-        activePatreonTier:
-          typeof raw["supporterTier"] === "string"
-            ? raw["supporterTier"]
-            : raw["supporter"] === true
-              ? "initiate"
-              : null,
-        highestRank: parseRank(raw["highestRank"]),
-        formatRank: parseRank(raw["formatRank"]),
-      });
-      map.set(seatId, { portrait, sealId });
-    }
-    return map;
-  }, [
+  const presentation = useViewerSeats(
+    matchId,
     match.data?.rawSeats,
-    match.data?.detail.match.competitive,
-    seatPortraitUrls.data,
-  ]);
+    match.data?.detail.match.competitive === true,
+  );
 
   const seatNames = useMemo(() => {
     const map = new Map<string, string>();
     for (const seat of match.data?.seats ?? []) {
-      const name = seat.person?.username
-        ? seat.person.username
-        : seat.controllerKind === "ai"
-          ? "Spellwake Bot"
-          : "";
-      map.set(seat.id, name);
+      map.set(seat.id, viewerName(seat));
     }
     return map;
   }, [match.data?.seats]);
@@ -259,24 +163,16 @@ export function useConnectedSpectator(
     },
   });
 
-  if (state.status === "loading" || match.isPending) {
-    return { status: "loading" };
-  }
-  if (!owner || !services || match.isError) {
-    return { status: "missing" };
-  }
-  if (!game || (liveView.isPending && !snapshot)) {
-    return { status: "loading" };
-  }
-  if (!snapshot) {
-    return { status: "missing" };
-  }
+  if (state.status === "loading") return { status: "loading" };
+  if (!owner || !services) return { status: "missing" };
+  if (match.isPending) return { status: "loading" };
+  if (!match.data || liveView.data === "denied") return { status: "missing" };
+  if (!game || !snapshot) return { status: "loading" };
 
   const formatName =
     (formats.data?.pages ?? [])
       .flatMap((page) => page.items)
-      .find((item) => item.id === match.data.detail.match.formatId)?.name ??
-    "";
+      .find((item) => item.id === match.data?.detail.match.formatId)?.name ?? "";
 
   const tableTitle =
     activeSessionQuery.data?.activeSyncEvent?.title?.trim() || formatName;
@@ -289,10 +185,11 @@ export function useConnectedSpectator(
       id: entry.id,
       label: `Game ${index + 1}`,
     })),
-    gameIndex: Math.min(gameIndex, Math.max(0, playableGames.length - 1)),
-    chooseGame: setGameIndex,
+    gameIndex,
+    chooseGame: () => undefined,
     seatNames,
-    ...(seatBadges.size > 0 ? { seatBadges } : {}),
+    ...presentation,
+    formatName,
     prints,
     faceOf: (object) => visiblePrint(prints, object)?.url ?? undefined,
     snapshot,
@@ -301,9 +198,11 @@ export function useConnectedSpectator(
     go: () => undefined,
     nextTurn: () => undefined,
     previousTurn: () => undefined,
-    everyHand: serverPolicy.revealHandsAfterDelay ? everyHand : null,
-    setEveryHand,
-    shuffleProof: null,
-    notice: liveView.isError ? "Couldn’t refresh live spectator view." : null,
+    everyHand: null,
+    setEveryHand: () => undefined,
+    notice:
+      match.isError || liveView.isError
+        ? "Couldn’t refresh live spectator view."
+        : null,
   };
 }

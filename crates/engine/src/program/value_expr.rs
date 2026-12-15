@@ -229,6 +229,8 @@ pub enum ValueObjectRef {
     RevealedCostCard,
     /// Card discarded as a cost to activate the resolving ability or cast the resolving spell.
     DiscardedCostCard,
+    /// Object returned to hand as part of paying the spell's cast cost (e.g. Web-slinging, Sneak).
+    ReturnedCostObject,
     TriggeringSpell,
     FinalSaga,
     /// Top card revealed by a reveal-only library look (`ZoneOp` with `ZoneDest::RevealOnly`) or `LibraryTopAction::MayRevealTop`.
@@ -4420,6 +4422,7 @@ impl ValueExpr {
                         Err(DefinitionError::InvalidInstruction)
                     }
                 }
+                ValueObjectRef::ReturnedCostObject => Ok(()),
                 ValueObjectRef::TriggeringSpell => {
                     if let BodyContext::TriggerBound {
                         condition,

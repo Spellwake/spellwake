@@ -230,6 +230,10 @@ impl GameObject {
     pub fn transformed(&self) -> bool {
         self.transformed
     }
+    /// Transformation sequence number for CR 701.27f checks.
+    pub fn last_transformed_at(&self) -> Option<u64> {
+        self.last_transformed_at
+    }
     /// Whether this object was cast using its prototype characteristics (CR 702.160).
     pub fn prototype(&self) -> bool {
         self.prototype
@@ -316,7 +320,7 @@ impl GameObject {
                 } else if self.prototype {
                     front.prototype.as_deref()
                 } else if self.transformed {
-                    front.back_face()
+                    front.back_face().or(Some(front))
                 } else {
                     Some(front)
                 }
@@ -331,7 +335,7 @@ impl GameObject {
                         .as_ref()
                         .and_then(|split| split.try_half(half))
                 } else if self.transformed {
-                    definition.back_face()
+                    definition.back_face().or(Some(definition))
                 } else {
                     Some(definition)
                 }

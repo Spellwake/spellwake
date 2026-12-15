@@ -31,12 +31,22 @@ await Promise.all(files.map(async ({ source, path }) => {
   await copyFile(source, destination);
 }));
 // These local compositor inputs are independent of the tabletop package.
+// Watermarks are excluded so none are copied into the served app bundle.
 for (const dir of ["card-frames", "fonts/cards"]) {
   const src = resolve(app, dir);
   if (statSync(src, { throwIfNoEntry: false })?.isDirectory()) {
     await cp(src, resolve(output, dir), {
       recursive: true,
-      filter: (p) => statSync(p).isDirectory() || /(?:\.(?:png|webp|woff2)|manifest\.json)$/.test(p),
+      filter: (p) => {
+        const normalized = p.replaceAll("\\", "/");
+        if (normalized.endsWith("/watermarks") || normalized.includes("/watermarks/")) {
+          return false;
+        }
+        return (
+          statSync(p).isDirectory() ||
+          /(?:\.(?:png|webp|woff2)|manifest\.json)$/.test(p)
+        );
+      },
     });
   }
 }

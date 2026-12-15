@@ -181,7 +181,7 @@ export function petLights() {
 /** Keep one interleaved vertex buffer. Split indices by articulated part once, even for repeated seats. */
 export async function loadParts(
   base: string,
-  name: "morrow" | "opal" | "vesper",
+  name: "bracken" | "opal" | "vesper",
   n: number,
   triangles: number,
   count: number,

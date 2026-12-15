@@ -1156,15 +1156,13 @@ enum LaunchError {
 impl LaunchError {
     fn message(&self) -> &'static str {
         match self {
-            Self::Deck => "A selected deck couldnÃ¢â‚¬â„¢t be admitted to this table.",
+            Self::Deck => "A selected deck couldn't be admitted to this table.",
             Self::NoBotDeck => "No eligible bot deck is available for this table.",
             Self::Quota => "Daily Advanced Bot limit reached.",
             Self::BasicQuota => "Basic Bots are cooling down. Try again tomorrow.",
             Self::ActiveMatch => "Finish your active match before starting another.",
-            Self::Opening => {
-                "The match is reserved but the game couldnÃ¢â‚¬â„¢t open. Retry start."
-            }
-            Self::Unavailable => "The table couldnÃ¢â‚¬â„¢t start. Retry start.",
+            Self::Opening => "The match is reserved but the game couldn't open. Retry start.",
+            Self::Unavailable => "The table couldn't start. Retry start.",
         }
     }
 }
@@ -1208,8 +1206,16 @@ impl<'a> SingleAdmission<'a> {
         let manifest = config.admission.as_deref()?;
         let mode =
             crate::decks::PlayMode::try_from(event.get("playMode")?.as_str()?.to_owned()).ok()?;
-        let profile_id =
-            manifest.single_match_profile(format_key, mode, event.get("hasAi")?.as_bool()?)?;
+        // Before the seat-count migration, a true flag only qualifies a mixed roster.
+        let has_ai = event.get("hasAi")?.as_bool()?;
+        let ai_count = match event.get("aiSeatCount") {
+            Some(count) => u8::try_from(count.as_u64()?).ok()?,
+            None => u8::from(has_ai),
+        };
+        if has_ai != (ai_count > 0) {
+            return None;
+        }
+        let profile_id = manifest.single_match_profile(format_key, mode, ai_count)?;
         Some(Self::Constructed {
             manifest,
             owner: config.native_host_owner.as_ref()?,

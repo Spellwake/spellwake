@@ -103,12 +103,14 @@ export const hollow = companion({
  float w=rim*(.85+.52*gas)*(1.59-1.18*y);
  float phase=y*151.+n2.b*2.4+n.r*1.3;
  float threads=.5+.5*sin(phase)*(1.-smoothstep(.35,2.88,fwidth(phase)));
- float f=w*(.275+gas*.56+.57*pow(threads,5.));
+ float braid=sin(phase*.445+17.*n3.r+5.*n2.b);
+ float f=w*(.189+gas*.52+.82*pow(threads,5.)+.36*peak(braid,.32)*n.g);
+ f+=.43*w*pow(n3.g,3.)*(1.-smoothstep(.15,.72,d));
  f+=.62*peak(y-.073,.047)+.54*peak(y-.037,.014);
  f+=.54*peak(y-.76,.011)*n3.b+.51*peak(y-.882,.008)*n.r;
  f*=.605+power*.49;
- vec3 emission=heat(f)*mix(vec3(1.),vec3(.36,.45,2.34),smoothstep(.38,.986,d));
- emission+=vec3(.13,.058,.33)*max(0.,w)*smoothstep(.46,.98,d);
+ vec3 emission=heat(f)*mix(vec3(1.),vec3(.36,.74,3.13),smoothstep(.38,.986,d));
+ emission+=vec3(.124,.073,.51)*max(0.,w)*smoothstep(.46,.98,d);
  emission+=vec3(.5,.31,.16)*smoothstep(.77,1.,n3.a)*rim;
  return vec4(emission,clamp(rim*1.65,0.,1.));
  }
@@ -132,7 +134,9 @@ export const hollow = companion({
  float fade=1.-smoothstep(7.4,12.8,b);
  vec3 color=vec3(.0022,.0042,.012)+vec3(.013,.004,.028)*fade;
  float mist=texture2D(flow,vec2(.54+.15*ray.x,.5+.21*ray.y)).b;
- color+=vec3(.042,.014,.08)*mist*mist*fade;
+ color+=vec3(.043,.027,.118)*mist*mist*fade;
+ float haze=texture2D(flow,vec2(.45+.24*ray.z,.5+.31*ray.y)).g;
+ color+=vec3(.071,.126,.236)*pow(haze*mist,2.)*fade;
  color+=dust(ray*53.,.86)*vec3(.76,.9,1.24)+dust(ray*89.,.76)*vec3(.34,.28,.47);
  float loc=b-2.598;
  color*=smoothstep(-.05,.015,loc);
@@ -149,7 +153,7 @@ export const hollow = companion({
      color=color*(1.-disc.a)+disc.rgb*dop*(1.-float(k)*.16);
    }
  }
- color+=veil*vec3(1.4,.67,.207)*(.24*peak(loc,.23)+2.7*peak(loc,.035)+.4*peak(loc-.088,.017))*(1.+pull);
+ color+=veil*vec3(1.58,.94,.49)*(.24*peak(loc,.23)+2.7*peak(loc,.035)+.4*peak(loc-.088,.017))*(1.+pull);
  color+=vec3(.38,.116,.027)*peak(loc-.33,.87)*smoothstep(-.8,.5,loc);
  float ellipse=length(vec2(q.x,q.y/(.17+sy)));
  color+=vec3(.43,.095,.014)*peak(ellipse-4.12,2.73)*smoothstep(-.53,.37,loc);

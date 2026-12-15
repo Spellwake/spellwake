@@ -312,6 +312,8 @@ export function MatchTable({
   onTargetSeat,
   clearBottom = 0,
   handRightInset = 0,
+  handBottomInset = 0,
+  spectating = false,
   graphicsQuality = "high",
   cameraAngle = "classic",
   cameraCue = "idle",
@@ -323,7 +325,6 @@ export function MatchTable({
   freeLook = false,
   onMetrics,
   onSceneHandle,
-  showLoadingVeil = false,
   onReadyChange,
   onLoadProgress,
   onSelectSeat,
@@ -376,6 +377,8 @@ export function MatchTable({
   /** Height along the lower edge that floating controls cover, in pixels. */
   clearBottom?: number;
   handRightInset?: number;
+  handBottomInset?: number;
+  spectating?: boolean;
   /** A card offered as a choice for the action in progress. */
   isOffered?: (object: PlayerObject) => boolean;
   /** Player graphics quality preset. */
@@ -398,8 +401,6 @@ export function MatchTable({
   onMetrics?: ((metrics: SceneMetrics) => void) | undefined;
   /** Callback receiving the live Three.js scene handle for VFX & harness screenshots. */
   onSceneHandle?: ((handle: LiveMatchSceneHandle | null) => void) | undefined;
-  /** Replays use the local veil instead of the full match loader. */
-  showLoadingVeil?: boolean;
   onReadyChange: (ready: boolean) => void;
   /** Optional 0..1 room/scene loading progress callback for the match loading screen. */
   onLoadProgress?: ((fraction: number) => void) | undefined;
@@ -775,7 +776,7 @@ export function MatchTable({
         ? layoutTable(
             snapshot,
             view,
-            { ...stage, handRightInset },
+            { ...stage, handRightInset, handBottomInset },
             clearBottom,
             isPlayable,
             handOrder,
@@ -796,7 +797,7 @@ export function MatchTable({
             focusedSeatId: view.kind === "seat" ? view.seatId : null,
             tilted: view.kind === "seat",
           },
-    [snapshot, view, stage, clearBottom, handRightInset, isPlayable, handOrder, seatPets, marks, isOffered],
+    [snapshot, view, stage, clearBottom, handRightInset, handBottomInset, isPlayable, handOrder, seatPets, marks, isOffered],
   );
   useLayoutEffect(() => {
     if (layout.handOrder !== handOrder) setHandOrder(layout.handOrder);
@@ -1250,7 +1251,7 @@ export function MatchTable({
 
     const name = cardName(object);
     const owner = seatNames.get(placement.seatId) ?? "";
-    const mine = placement.seatId === viewerSeat;
+    const mine = !spectating && placement.seatId === viewerSeat;
     const ownerPossessive = mine ? "Your" : owner ? `${owner}’s` : "";
     const ownerPossessiveLower = mine ? "your" : owner ? `${owner}’s` : "";
     const label = pile
@@ -1539,7 +1540,7 @@ export function MatchTable({
       aria-label={
         view.kind === "overview"
           ? "Whole table"
-          : view.seatId === viewerSeat
+          : !spectating && view.seatId === viewerSeat
             ? "Your board"
             : seatNames.get(view.seatId)
               ? `${seatNames.get(view.seatId)}’s board`
@@ -1558,17 +1559,6 @@ export function MatchTable({
               hoverRect.top + (hoverRect.height - previewHeight) / 2)),
           }}
         />
-      )}
-      {showLoadingVeil && (
-        <div
-          className={s.loadingVeil}
-          data-ready={tableReady ? "true" : "false"}
-          aria-hidden={tableReady}
-        >
-          {!tableReady && (
-            <span className={s.loadingVeilLabel}>Preparing table…</span>
-          )}
-        </div>
       )}
       {!freeLook && carried && (
         <div
@@ -1671,7 +1661,7 @@ export function MatchTable({
                   canTarget
                     ? `${isTargeted ? "Remove target" : "Target"} ${isViewer ? "yourself" : name}`
                     : canFocus
-                      ? isViewer
+                      ? isViewer && !spectating
                         ? "View your board"
                         : `View ${name}’s board`
                       : undefined

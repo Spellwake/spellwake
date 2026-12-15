@@ -185,6 +185,7 @@ impl EffectWindow {
             .map(Box::new);
         let was_artifact = source_view.has_type(CardType::Artifact);
         let source_traits = super::mana_provenance::mana_source_traits_for_evaluated(&source_view);
+        let lki = Some(Box::new(source_view.clone()));
         let names = source_view.current_names;
         let source_tap = SacrificedManaSource {
             tapped: tap,
@@ -194,6 +195,7 @@ impl EffectWindow {
             names,
             spend_effect,
             source_appearance,
+            lki,
         };
         let source = next
             .window

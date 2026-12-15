@@ -41,6 +41,54 @@ const EMBEDDED_DECK_FILES: &[(&str, &str)] = &[
         "decks/boros-giants-titans.json",
         include_str!("../../../formats/crucible/decks/boros-giants-titans.json"),
     ),
+    (
+        "decks/dimir-faeries.json",
+        include_str!("../../../formats/crucible/decks/dimir-faeries.json"),
+    ),
+    (
+        "decks/doran-guard.json",
+        include_str!("../../../formats/crucible/decks/doran-guard.json"),
+    ),
+    (
+        "decks/kithkin-heights.json",
+        include_str!("../../../formats/crucible/decks/kithkin-heights.json"),
+    ),
+    (
+        "decks/quillspike.json",
+        include_str!("../../../formats/crucible/decks/quillspike.json"),
+    ),
+    (
+        "decks/constellation.json",
+        include_str!("../../../formats/crucible/decks/constellation.json"),
+    ),
+    (
+        "decks/azorius-control.json",
+        include_str!("../../../formats/crucible/decks/azorius-control.json"),
+    ),
+    (
+        "decks/cloud-patrol.json",
+        include_str!("../../../formats/crucible/decks/cloud-patrol.json"),
+    ),
+    (
+        "decks/moonlit-marsh.json",
+        include_str!("../../../formats/crucible/decks/moonlit-marsh.json"),
+    ),
+    (
+        "decks/ember-feast.json",
+        include_str!("../../../formats/crucible/decks/ember-feast.json"),
+    ),
+    (
+        "decks/wild-trail.json",
+        include_str!("../../../formats/crucible/decks/wild-trail.json"),
+    ),
+    (
+        "decks/sunlit-auras.json",
+        include_str!("../../../formats/crucible/decks/sunlit-auras.json"),
+    ),
+    (
+        "decks/dawn-and-dusk.json",
+        include_str!("../../../formats/crucible/decks/dawn-and-dusk.json"),
+    ),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,6 +197,10 @@ pub struct CrucibleSeasonEntry {
 #[serde(rename_all = "camelCase")]
 pub struct CrucibleWeeklyEvent {
     pub slot_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_key: Option<String>,
     pub day: String,
     pub time_et: String,
     pub regional_label: String,
@@ -254,6 +306,14 @@ pub struct CrucibleQueuedRotation {
 pub struct CrucibleEvent {
     pub starts_at: DateTime<Utc>,
     pub state: CrucibleEventState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub set_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack_mix: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -914,19 +974,24 @@ pub fn public_manifest_json(backend: Option<&crate::backend::BackendClient>) -> 
     serde_json::to_value(manifest).expect("CruciblePublicManifest must serialize to JSON")
 }
 
-/// Stable fingerprint token for the currently active Crucible season + banlist revision
+/// Stable fingerprint token for the currently active Crucible season, sets and banlist revision
 /// so `scryfall_catalog` automatically publishes a new legality revision on quarter rollover
 /// or banlist updates.
 #[must_use]
 pub fn active_legality_fingerprint_at(now: DateTime<Utc>) -> String {
     let resolved = current_manifest_at(now);
+    let mut sets = resolved.active_set_codes;
+    sets.sort_unstable();
+    sets.dedup();
     format!(
-        "{}:{}",
-        resolved.rotation.season_id, resolved.banlist.revision
+        "{}:{}:{}",
+        resolved.rotation.season_id,
+        resolved.banlist.revision,
+        sets.join(",")
     )
 }
 
-/// Parsed hand-curated starter decks loaded from `formats/crucible/decks/*.json`.
+/// Parsed starter and competitive decks loaded from `formats/crucible/decks/*.json`.
 #[must_use]
 pub fn curated_decks() -> &'static [CrucibleCuratedDeckFile] {
     static DECKS: OnceLock<Vec<CrucibleCuratedDeckFile>> = OnceLock::new();
@@ -1032,7 +1097,7 @@ mod tests {
         assert_eq!(m.rotation.season_id, "2027-q1");
         assert_eq!(
             m.active_set_codes,
-            vec!["THS", "BNG", "JOU", "LRW", "MOR", "SHM", "EVE", "M12"]
+            vec!["THS", "BNG", "JOU", "LRW", "MOR", "SHM", "EVE", "M11"]
         );
 
         let active_sets = active_set_codes_at(now);
@@ -1083,19 +1148,19 @@ mod tests {
         let q3 = &m.rotation_queue[0];
         assert_eq!(q3.season_id, "2027-q3");
         assert_eq!(q3.status, "to_be_announced");
-        assert_eq!(q3.rotating_out_set_codes, vec!["SHM", "EVE"]);
+        assert_eq!(q3.rotating_out_set_codes, vec!["THS", "BNG", "JOU"]);
         assert_eq!(
             q3.staying_set_codes,
-            vec!["THS", "BNG", "JOU", "LRW", "MOR", "M12"]
+            vec!["LRW", "MOR", "SHM", "EVE", "M11"]
         );
         assert!(q3.incoming_set_codes.is_empty());
         assert!(q3.preliminary_banlist.entries.is_empty());
         assert!(q3.preliminary_banlist.removed_bans.is_empty());
-        assert_eq!(q3.preliminary_watchlist.entries.len(), 6);
-        assert_eq!(q3.preliminary_watchlist.removed_watchlist.len(), 1);
+        assert_eq!(q3.preliminary_watchlist.entries.len(), 5);
+        assert_eq!(q3.preliminary_watchlist.removed_watchlist.len(), 2);
         assert_eq!(
             q3.preliminary_watchlist.removed_watchlist[0].card_name,
-            "Devoted Druid"
+            "Nykthos, Shrine to Nyx"
         );
     }
 
@@ -1128,7 +1193,7 @@ mod tests {
         // crossing 2027-07-01 activates Season 3 automatically.
         custom.seasons[1].status = "scheduled".to_owned();
         custom.seasons[1].blocks.push(CrucibleBlock {
-            slot: "block-c".to_owned(),
+            slot: "block-a".to_owned(),
             name: "Example Block".to_owned(),
             era: "2011–2012".to_owned(),
             rotates_out_label: "Season 7 · Q3 2028 (Jul 1, 2028)".to_owned(),
@@ -1184,7 +1249,7 @@ mod tests {
         assert_eq!(flipped.rotation.season_id, "2027-q3");
         assert_eq!(
             flipped.active_set_codes,
-            vec!["THS", "BNG", "JOU", "LRW", "MOR", "M12", "EX1", "EX2"]
+            vec!["LRW", "MOR", "SHM", "EVE", "M11", "EX1", "EX2"]
         );
         assert_eq!(flipped.banlist.entries.len(), 1);
         assert_eq!(flipped.banlist.entries[0].card_name, "Snapcaster Mage");
@@ -1205,13 +1270,21 @@ mod tests {
         let m = resolve_public_manifest_from(src, now);
         let bans = crucible_banlist_at(now);
         let decks = curated_decks();
-        assert_eq!(decks.len(), 6);
+        assert_eq!(decks.len(), 18);
+        assert_eq!(decks.iter().filter(|d| d.tier == "starter").count(), 6);
         assert_eq!(decks.len(), src.curated_decks.len());
 
         let basics = ["plains", "island", "swamp", "mountain", "forest"];
         for (meta, deck) in src.curated_decks.iter().zip(decks.iter()) {
             assert_eq!(meta.r#ref, deck.source_deck_ref);
             assert_eq!(meta.name, deck.name);
+            assert_eq!(meta.tier, deck.tier);
+            assert_eq!(
+                deck.tier == "starter",
+                deck.archetype_tags.iter().any(|tag| tag == "welcome"),
+                "{}",
+                deck.name
+            );
             let mut main_qty: u32 = 0;
             let mut sb_qty: u32 = 0;
             let mut copies: BTreeMap<String, u32> = BTreeMap::new();
@@ -1230,16 +1303,13 @@ mod tests {
                 }
                 *copies.entry(norm).or_insert(0) += u32::from(card.quantity);
             }
-            assert!(
-                main_qty >= m.deck_rules.min_main,
-                "deck '{}' main={main_qty}",
-                deck.name
-            );
-            assert!(
-                sb_qty <= m.deck_rules.max_sideboard,
-                "deck '{}' sb={sb_qty}",
-                deck.name
-            );
+            assert_eq!(main_qty, m.deck_rules.min_main, "{}", deck.name);
+            let expected_sideboard = match deck.tier.as_str() {
+                "starter" => 0,
+                "competitive" => m.deck_rules.max_sideboard,
+                other => panic!("unexpected tier '{other}' in '{}'", deck.name),
+            };
+            assert_eq!(sb_qty, expected_sideboard, "{}", deck.name);
             for (card_name, qty) in copies {
                 if !basics.contains(&card_name.as_str()) {
                     assert!(
@@ -1334,7 +1404,7 @@ mod tests {
         let mut s3 = base.seasons[1].clone();
         s3.status = "scheduled".to_owned();
         s3.blocks.push(CrucibleBlock {
-            slot: "block-c".to_owned(),
+            slot: "block-a".to_owned(),
             name: "Example Block".to_owned(),
             era: "2010".to_owned(),
             rotates_out_label: "Season 7 · Q3 2028 (Jul 1, 2028)".to_owned(),
@@ -1392,6 +1462,49 @@ mod tests {
         let m2 = resolve_public_manifest_with_overlays(base, &[reveal_overlay], on_rotate);
         assert_eq!(m2.rotation.season_id, "2027-q3");
         assert!(m2.active_set_codes.contains(&"EX1".to_owned()));
-        assert!(!m2.active_set_codes.contains(&"SHM".to_owned()));
+        assert!(!m2.active_set_codes.contains(&"THS".to_owned()));
+    }
+
+    #[test]
+    fn public_event_serialization_supports_constructed_limited_and_legacy_rows() {
+        let rich: CrucibleEvent = serde_json::from_value(serde_json::json!({
+            "startsAt": "2027-01-15T18:00:00Z",
+            "state": "scheduled",
+            "title": "Crucible Keeper Draft",
+            "formatKey": "draft",
+            "setCode": "BNG",
+            "packMix": ["BNG", "THS", "THS"]
+        }))
+        .unwrap();
+        assert_eq!(rich.title.as_deref(), Some("Crucible Keeper Draft"));
+        assert_eq!(rich.format_key.as_deref(), Some("draft"));
+        assert_eq!(rich.set_code.as_deref(), Some("BNG"));
+        assert_eq!(
+            rich.pack_mix.as_deref(),
+            Some(&["BNG".to_owned(), "THS".to_owned(), "THS".to_owned()][..])
+        );
+
+        let legacy: CrucibleEvent = serde_json::from_value(serde_json::json!({
+            "startsAt": "2027-01-15T18:00:00Z",
+            "state": "open"
+        }))
+        .unwrap();
+        assert_eq!(legacy.title, None);
+        assert_eq!(legacy.format_key, None);
+        assert_eq!(legacy.set_code, None);
+        assert_eq!(legacy.pack_mix, None);
+
+        let m = source_manifest();
+        assert_eq!(m.weekly_events.len(), 7);
+        assert!(
+            m.weekly_events.iter().any(|e| e.slot_key == "fri-draft-na"
+                && e.title.as_deref() == Some("Crucible Keeper Draft"))
+        );
+        assert!(
+            m.weekly_events
+                .iter()
+                .any(|e| e.slot_key == "sat-sealed-challenge"
+                    && e.title.as_deref() == Some("Crucible Keeper Sealed"))
+        );
     }
 }

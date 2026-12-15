@@ -534,6 +534,28 @@ function answer(method: string, url: URL, body: unknown, bearer: string) {
       nextCursor: null,
     });
   }
+  if (method === "GET" && path === "/v1/cosmetics/catalogue") {
+    const owned = [...checkouts.values()].some((entry) => entry.state === "paid");
+    return success({
+      accountId: person.accountId,
+      items: [{
+        id: EMBER,
+        kind: "sleeve",
+        name: "Ember sleeve",
+        description: null,
+        assetRef: "test-ember",
+        previewUrl: "",
+        rarity: null,
+        state: "active",
+        priceCents: 299,
+        priceCoins: null,
+        owned,
+        equipped: false,
+        offer: owned ? null : { kind: "stripe" },
+      }],
+      nextCursor: null,
+    });
+  }
   if (method === "POST" && path === "/v1/account/defaults") {
     const expected = command["expected"];
     if (JSON.stringify(expected) !== JSON.stringify(accountDefaults))
@@ -1368,7 +1390,7 @@ const server = await createServer({
   logLevel: "error",
 });
 await server.listen();
-const origin = `http://127.0.0.1:${PORT}/play`;
+const origin = `http://127.0.0.1:${PORT}`;
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({
   channel: "chromium",
@@ -2315,22 +2337,25 @@ try {
     "cosmetics: Buy opens hosted checkout once, and ownership comes from the account",
     async () => {
       await visit(settings, `/collection/decks?cosmetics=shop`);
-      await cosmetics.getByRole("button", { name: "Ember sleeve" }).click();
-      // The catalogue lists no price, so none is shown or guessed.
-      const showsPrice = (await cosmetics.getByText(/\$\d/).count()) > 0;
+      await cosmetics.getByRole("button", { name: /Ember sleeve/ }).click();
+      const offer = cosmetics.getByRole("button", { name: "Support to unlock · $2.99" });
+      await offer.waitFor();
       const opened = settings.context().waitForEvent("page");
-      await cosmetics.getByRole("button", { name: "Buy" }).click();
+      await offer.click();
       const tab = await opened;
       await tab.waitForURL(/checkout\.stripe\.com/);
-      await cosmetics.getByText("Checkout opened.").waitFor();
-      const isOwnedEarly = (await cosmetics.getByText("Owned").count()) > 0;
+      await settings.getByText("Checkout opened.").waitFor();
+      const isOwnedEarly = !await offer.isVisible();
       // The person pays on the hosted page. The stand-in records it.
       for (const entry of checkouts.values()) entry.state = "paid";
       await tab.close();
-      await cosmetics.getByText("Owned").waitFor({ timeout: 20_000 });
+      await settings.bringToFront();
+      await settings.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await offer.waitFor({ state: "detached", timeout: 20_000 });
+      await cosmetics.getByRole("radio", { name: "Owned", exact: true }).click();
+      await cosmetics.getByRole("button", { name: /Ember sleeve/ }).waitFor();
       await capture(settings, "cosmetics-owned.png");
       return (
-        !showsPrice &&
         !isOwnedEarly &&
         sent("/v1/purchases").length === 1 &&
         checkoutVisits.length === 1 &&

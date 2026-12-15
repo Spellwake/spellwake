@@ -893,6 +893,8 @@ pub enum CastPermissionAltCost {
     Mana(crate::mana::ManaCost),
     /// Cast from this zone using Sneak (pay mana + return an unblocked attacker during declare blockers).
     Sneak(crate::mana::ManaCost),
+    /// Cast from this zone by waterbending {X} rather than paying its mana cost, where X is its mana value.
+    WaterbendManaValue,
 }
 
 /// Generalized cast/play permission specification for [`CastPermissionRule::ZoneCastExt`].
@@ -939,6 +941,10 @@ pub struct ZoneCastPermissionSpec {
     /// When set, restricts exile play/cast permission to cards exiled by a source object with this card name
     /// (e.g. "You may play cards exiled with Tibalt, Cosmic Impostor").
     pub exiled_with_source_named: Option<String>,
+    /// Triggered abilities granted to permanents played or cast via this permission
+    /// (e.g. Serra Paragon: "If you do, it gains 'When this permanent is put into a graveyard
+    /// from the battlefield, exile it and you gain 2 life.'").
+    pub granted_triggers: Vec<crate::program::TriggeredAbility>,
 }
 
 impl ZoneCastPermissionSpec {
@@ -972,6 +978,7 @@ impl ZoneCastPermissionSpec {
             && !self.grant_plot_equal_to_mana_cost
             && !self.per_permanent_type_each_turn
             && self.exiled_with_source_named.is_none()
+            && self.granted_triggers.is_empty()
     }
 }
 

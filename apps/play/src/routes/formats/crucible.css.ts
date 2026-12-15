@@ -275,12 +275,6 @@ export const season = style({
   paddingBottom: ".5em",
   textWrap: "balance",
 });
-export const fallback = style({
-  paddingBottom: t.space.md,
-  font: `500 ${t.type.md}/1.5 ${t.font.face}`,
-  color: t.ink.secondary,
-  textWrap: "balance",
-});
 export const next = style({
   display: "flex",
   flexWrap: "wrap",
@@ -418,6 +412,40 @@ globalStyle(`${rules} dd`, {
   fontFamily: t.font.face,
   fontSize: ".93em",
   fontWeight: 500,
+});
+export const philosophy = style({});
+export const subheading = style({
+  ...serif,
+  display: "flex",
+  gap: t.space.md,
+  alignItems: "center",
+  fontSize: `max(${t.type.xl},1.65cqw)`,
+  paddingBottom: t.space.md,
+});
+globalStyle(`${subheading} [role=separator]`, {
+  flex: 1,
+  backgroundSize: "140% 100%",
+  backgroundPosition: "right center",
+});
+globalStyle(`${philosophy} p`, {
+  fontSize: `max(${t.type.lg},1.14cqw)`,
+  fontWeight: 400,
+});
+export const principles = style({
+  display: "grid",
+  gap: t.space.sm,
+  maxWidth: "70ch",
+  paddingLeft: t.space.lg,
+  fontSize: `max(${t.type.lg},1.14cqw)`,
+  fontWeight: 400,
+  lineHeight: 1.58,
+});
+globalStyle(`${principles} li::marker`, {
+  color: t.ink.gold,
+});
+globalStyle(`${philosophy} strong`, {
+  color: t.ink.primary,
+  fontWeight: 600,
 });
 export const legend = style({
   font: `500 ${t.type.md}/1.4 ${t.font.face}`,
@@ -757,17 +785,49 @@ export const event = style([
   {
     ...between,
     ...serif,
-    fontSize: `max(${t.type.xl},1.55cqw)`,
-    padding: "max(14px,1.26cqw) 0",
-    "@media": { [phone]: { fontSize: t.type.lg } },
+    fontSize: `max(${t.type.lg},1.28cqw)`,
+    padding: "max(13px,1.1cqw) 0",
+    "@media": {
+      [phone]: {
+        flexDirection: "column",
+        alignItems: "flex-start",
+        gap: t.space.xs,
+        fontSize: t.type.lg,
+      },
+    },
   },
 ]);
+export const eventName = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.sm,
+  minWidth: 0,
+});
+export const eventDash = style({
+  color: t.ink.secondary,
+});
+export const eventSets = style({
+  display: "inline-flex",
+  alignItems: "center",
+  gap: t.space.xs,
+});
+globalStyle(`${eventName} img`, {
+  width: "1.18em",
+  height: "1.18em",
+  opacity: 0.92,
+});
+export const openNow = style({
+  color: t.ink.goldBright,
+  fontWeight: 600,
+});
 globalStyle(`${event} > :last-child`, {
+  flexShrink: 0,
   fontFamily: t.font.face,
-  fontSize: ".91em",
-  color: t.ink.primary,
+  fontSize: ".86em",
+  color: t.ink.secondary,
   textAlign: "right",
   fontVariantNumeric: "tabular-nums",
+  "@media": { [phone]: { textAlign: "left" } },
 });
 export const newsHeader = style({
   ...between,

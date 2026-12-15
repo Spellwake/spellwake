@@ -288,7 +288,7 @@ impl EffectWindow {
                 let p2_opt = self
                     .eval_player_selector_at(controller, Some(entry), other, cursor_snap.as_ref())?
                     .into_iter()
-                    .next();
+                    .find(|&seat| Some(seat) != p1_opt);
                 if let (Some(p1), Some(p2)) = (p1_opt, p2_opt)
                     && p1 != p2
                     && let (Some(l1), Some(l2)) =

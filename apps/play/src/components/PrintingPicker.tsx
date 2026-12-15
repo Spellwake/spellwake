@@ -1,28 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { isUnlimitedBasicLandPrinting } from "@spellwake/application-contracts";
 import { SelectMenu } from "@spellwake/ui";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "../data/account";
-import { scryfallImage } from "../data/scryfall-images";
+import { printingChoice, type PrintingChoice } from "../data/printing-choice";
 import { useWholeInventory } from "../collection/connected-inventory";
-import {
-  formatPrintingTreatment,
-  visibleFinishLabel,
-} from "../cosmetics/card-foils";
+import { visibleFinishLabel } from "../cosmetics/card-foils";
 import { SetBadge } from "./SetBadge";
 
-export type PrintingChoice = {
-  printingId: string;
-  faceUrl: string | null;
-  finish: string;
-  promoTypes: readonly string[] | null;
-  setCode: string | null;
-  layout?: string | null;
-  setName: string | null;
-  collectorNumber: string | null;
-  ownedCopies: number | null;
-};
+export type { PrintingChoice } from "../data/printing-choice";
 
 /**
  * Shared compact printing + finish/treatment picker for Deck Builder and Cube
@@ -143,55 +129,13 @@ export function PrintingPicker({
     }
   }, [fetchAllPages, selectedPrintingId, query.isSuccess, query.data]);
 
-  const choices = useMemo<
-    Array<
-      PrintingChoice & { isUnlimitedBasic: boolean; isRawNonfoil: boolean }
-    >
-  >(() => {
+  const choices = useMemo(() => {
     const raw = query.data?.items ?? [];
-    if (raw.length === 0) return [];
-    const mapped = raw.map(
-      (
+    const mapped = raw.map((printing) =>
+      printingChoice(
         printing,
-      ): PrintingChoice & {
-        isUnlimitedBasic: boolean;
-        isRawNonfoil: boolean;
-      } => {
-        const isRawNonfoil =
-          printing.finish.trim().toLowerCase() === "nonfoil" ||
-          printing.finish.trim().toLowerCase() === "non-foil";
-        const promoTypes =
-          !isRawNonfoil && printing.promoTypes && printing.promoTypes.length > 0
-            ? printing.promoTypes
-            : null;
-        const setCode = printing.set.code?.toUpperCase() ?? null;
-        const owned =
-          mode === "collection" ? (ownedByPrinting.get(printing.id) ?? 0) : null;
-        const isUnlimitedBasic = isUnlimitedBasicLandPrinting({
-          setCode,
-          collectorNumber: printing.collectorNumber,
-          finish: printing.finish,
-        });
-        return {
-          printingId: printing.id,
-          faceUrl: scryfallImage(printing.externalPrintingRef, "normal"),
-          layout: printing.layout ?? null,
-          finish: formatPrintingTreatment({
-            finish: printing.finish,
-            promoTypes,
-            frameEffects: printing.frameEffects ?? null,
-            borderColor: printing.borderColor ?? null,
-            fullArt: printing.fullArt ?? null,
-          }),
-          promoTypes,
-          setCode,
-          setName: printing.set.name?.trim() || null,
-          collectorNumber: printing.collectorNumber,
-          ownedCopies: owned,
-          isUnlimitedBasic,
-          isRawNonfoil,
-        };
-      },
+        mode === "collection" ? (ownedByPrinting.get(printing.id) ?? 0) : null,
+      ),
     );
 
     const finishRank = (choice: { isRawNonfoil: boolean }): number =>

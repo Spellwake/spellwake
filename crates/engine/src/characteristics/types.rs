@@ -591,6 +591,52 @@ impl TextBoxSnapshot {
             abilities: ch.abilities.clone(),
         }
     }
+
+    /// Build a text-box snapshot directly from a prospective entering [`Program`] (CR 614.12),
+    /// used when an entering permanent exchanges text boxes via an "as this enters" replacement
+    /// effect while still off the battlefield (e.g. Volrath's Shapeshifter entering as Deadpool).
+    #[must_use]
+    pub fn from_program(
+        program: &Program,
+        source: ObjectId,
+        card: Option<crate::object_identity::CardId>,
+    ) -> Self {
+        let printed_text = PrintedText::from_program(program);
+        let abilities = PrintedAbilityRoster {
+            entry_tap: program
+                .permanent()
+                .and_then(|permanent| permanent.entry_tap),
+            attack_requirement: program.attack_requirement,
+            additional_attack_requirements: program.additional_attack_requirements.clone(),
+            combat_limits: program.combat_limits,
+            entry_counter_abilities: !program.entry_counter_abilities.is_empty(),
+            face_up: (0..program.face_up_abilities.len()).collect(),
+            zone_replacements: program
+                .zone_replacements
+                .iter()
+                .map(|ability| ability.id)
+                .collect(),
+            cast_abilities_removed: false,
+            layer6_all_removed: false,
+            source,
+            card,
+            mana: program.mana.iter().map(|ability| ability.id).collect(),
+            activated: program.activated.iter().map(|ability| ability.id).collect(),
+            triggered: program.triggered.iter().map(|ability| ability.id).collect(),
+            continuous: program.continuous.as_ref().map(StaticContinuousAbility::id),
+            additional_battlefield_abilities: program
+                .additional_battlefield_abilities
+                .iter()
+                .map(StaticContinuousAbility::id)
+                .collect(),
+        };
+        Self {
+            printed_text,
+            keywords: program.printed_keywords.clone(),
+            toxic_value: program.printed_toxic.clone(),
+            abilities,
+        }
+    }
 }
 
 /// Layer-3 substitution of a color word, basic land type word, or entire text box (CR 612.2, 612.5).
@@ -1419,6 +1465,12 @@ pub enum BlockingRestriction {
     CanBlockAnyNumber,
     /// Creature can attack as though it didn't have defender (CR 702.3b).
     CanAttackAsThoughNoDefender,
+    /// Creature can attack as though it had haste without actually gaining the Haste keyword
+    /// (CR 113.1 / 702.10b, e.g. Chaos Lord).
+    CanAttackAsThoughHaste,
+    /// Attacking doesn't cause this creature to tap without granting the Vigilance keyword
+    /// (CR 508.1f / 702.20a, e.g. Johan, Serra's Blessing non-keyword effects).
+    AttackingDoesntTap,
     /// Creature must block each combat if able (CR 509.1c).
     MustBlockEachCombatIfAble,
     /// Creature must attack each combat if able (CR 508.1d).
@@ -4163,6 +4215,8 @@ pub struct ObjectCharacteristics {
     pub is_token: bool,
     /// Object has all card names (`StaticModifierRule::HasAllCardNames`, e.g. Omnipresent Impostor).
     pub has_all_card_names: bool,
+    /// Timestamp of the latest Layer 3 text-box modification applied to this permanent (CR 612.5).
+    pub text_box_timestamp: Option<CharacteristicTimestamp>,
     /// Host of this exact permanent incarnation, if attached.
     pub attached_to: Option<crate::targets::TargetRef>,
     /// Charge counters currently on this exact incarnation.

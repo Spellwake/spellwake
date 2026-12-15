@@ -49,6 +49,8 @@ export type BuilderCard = {
   colorIdentity?: readonly string[] | null;
   /** True when this card or printing belongs to Universes Beyond. */
   isUniversesBeyond?: boolean;
+  /** True when this card is on the official Commander Game Changers list. */
+  isGameChanger?: boolean;
 };
 export type FormatLegality = "legal" | "not-legal" | "unknown";
 

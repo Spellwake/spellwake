@@ -11,6 +11,7 @@ import {
   GlobalUtilities,
   GlobalUtilityCluster,
 } from "../../components/shell/GlobalUtilityCluster";
+import { lobbyDeck } from "../../match/table-intro";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
@@ -659,6 +660,14 @@ export function TableLobbyView({
       )
     : participants.length;
   const openSeats = Math.max(0, table.targetSeats - filledCount);
+  const hostStartsBotDuel =
+    canLend &&
+    table.hostIsSpectator &&
+    table.tournamentStructure === "single_match" &&
+    formatName === "Crucible" &&
+    table.targetSeats === 2 &&
+    participants.length === 2 &&
+    participants.every((seat) => seat.controllerKind === "ai");
   const selfIsReady = readyIntent ?? Boolean(selfParticipant?.isReady);
   const readinessBlocked = blocksReadiness(busyAction);
   const autoDeck = !selectedDeckRevId && selfParticipant && (!autoPickedDeckRef.current || busyAction === "deck")
@@ -998,7 +1007,7 @@ export function TableLobbyView({
     return (
       <MatchLoadingScreen
         lineup={publicLineup(table.title, selfAccountId, participants)}
-        subtitle="Starting game"
+        deck={lobbyDeck(selectedDeck)}
       />
     );
   }
@@ -1448,7 +1457,7 @@ export function TableLobbyView({
           ) : isCountingDown && countdownEndMs !== null ? (
             <>
               <LobbyStartCountdownLabel countdownEndMs={countdownEndMs} />
-              {selfParticipant && (
+              {(selfParticipant || hostStartsBotDuel) && (
                 <ActionButton
                   treatment="form"
                   className={c.stop}
@@ -1460,6 +1469,15 @@ export function TableLobbyView({
                 </ActionButton>
               )}
             </>
+          ) : hostStartsBotDuel ? (
+            <ActionButton
+              treatment="form"
+              className={c.ready}
+              disabled={readinessBlocked || readyIntent !== null}
+              onClick={() => onToggleReady(true)}
+            >
+              Start game
+            </ActionButton>
           ) : selfParticipant ? (
             <ActionButton
               treatment="form"

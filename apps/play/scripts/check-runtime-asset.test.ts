@@ -17,8 +17,20 @@ test("every packaged runtime path has exactly one SHA-256 entry", () => {
   for (const hash of Object.values(runtimeHashes)) expect(hash).toMatch(/^[0-9a-f]{64}$/);
 });
 
+test("each Patreon tier ships separate sleeve and card back prints", () => {
+  const expected = [];
+  for (const tier of ["01-initiate", "02-adept", "03-mage", "04-archmage", "05-benefactor"]) {
+    for (const surface of ["sleeve", "back"]) {
+      for (const map of ["ink", "relief", "leaf"]) {
+        expected.push(`cosmetics/patreon/${tier}/${surface}-${map}.webp`);
+      }
+    }
+  }
+  expect(appAssets.filter((path) => path.startsWith("cosmetics/patreon/")).sort()).toEqual(expected.sort());
+});
+
 test("missing and mismatched artwork stop preparation", () => {
-  const path = "cosmetics/pets/morrow/model.bin";
+  const path = "cosmetics/pets/bracken/model.bin";
   expect(() => checkRuntimeAsset(import.meta.path + ".missing", path)).toThrow("missing");
   expect(() => checkRuntimeAsset(import.meta.path, path)).toThrow("Stale runtime asset");
 });
@@ -57,13 +69,17 @@ test("every playmat ships its complete surface maps with no unused finishes", ()
   expect<string[]>(files.sort()).toEqual([...expected].sort());
 });
 
+test("currency uses the rendered Gold icon", () => {
+  expect(appAssets).toContain("coin.webp");
+});
+
 test("all 18 sets ship matching surfaces, coins and volume fields", () => {
   const paths = new Set<string>(runtimeAssets);
   expect(ALL_COSMETIC_DICE_3D_SPECS).toHaveLength(18);
   for (const spec of ALL_COSMETIC_DICE_3D_SPECS) {
     expect(resolveDice3DSpec(STORE_DICE_CANONICAL_IDS[spec.id] ?? spec.id)).toBe(spec);
     const surfaces = spec.cage ? ["badges", "chasing"] : ["cube", "poly"];
-    for (const label of [...surfaces, "heads", "tails"]) {
+    for (const label of [...surfaces, "coin/heads", "coin/tails"]) {
       for (const map of ["color", "normal", "orm"]) {
         expect(paths.has(`dice/${spec.id}/${label}-${map}.webp`)).toBe(true);
       }

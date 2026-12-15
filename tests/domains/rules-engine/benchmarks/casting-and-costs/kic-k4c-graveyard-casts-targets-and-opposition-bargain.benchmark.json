@@ -1,0 +1,1096 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k4c-graveyard-casts-targets-and-opposition-bargain",
+  "title": "Adventure graveyard targeting vs Lier 601.3e, Decimate mandatory targets, Wipe Away Split Second vs mana abilities, Opposition Agent vs bargained Beseech, and Gisa and Geralf under Yixlid Jailer",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:21Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "115.1a",
+        "summary": "An instant or sorcery spell is targeted if its spell ability identifies something it will affect by using the phrase 'target [something]'; a spell can't be cast unless all required targets are legally chosen."
+      },
+      {
+        "rule": "115.1d",
+        "summary": "A triggered ability is targeted if it identifies something it will affect by using the phrase 'target [something]'."
+      },
+      {
+        "rule": "400.3",
+        "summary": "If an object would go to any library, graveyard, or hand other than its owner's, it goes to its owner's corresponding zone."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of, or relation to, its previous existence."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "The player announces their choice of an appropriate object or player for each required target when casting a spell."
+      },
+      {
+        "rule": "601.3e",
+        "summary": "Alternative characteristics (such as an Adventure) are used to determine whether a card is legal to cast, including continuous effects that would apply once it has those characteristics."
+      },
+      {
+        "rule": "603.3d",
+        "summary": "If a triggered ability requires one or more targets and no legal targets exist when it would be put on the stack, it is simply removed from the stack."
+      },
+      {
+        "rule": "605.1a",
+        "summary": "An activated ability is a mana ability only if it does not require a target, could add mana to a player's mana pool when it resolves, and is not a loyalty ability."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all of a spell's targets are illegal when it tries to resolve, the spell doesn't resolve and is put into its owner's graveyard."
+      },
+      {
+        "rule": "613.1d",
+        "summary": "Layer 4 applies type-changing effects, including characteristic-defining abilities such as Changeling."
+      },
+      {
+        "rule": "613.1f",
+        "summary": "Layer 6 applies ability-adding and ability-removing effects after Layer 4 type-changing effects."
+      },
+      {
+        "rule": "701.23a",
+        "summary": "Searching a library is subject to modifying effects such as Opposition Agent exiling found cards face up during the search."
+      },
+      {
+        "rule": "702.34a",
+        "summary": "Flashback allows casting a card from a graveyard for its flashback cost and exiles it if it would leave the stack."
+      },
+      {
+        "rule": "702.61a",
+        "summary": "As long as a spell with split second is on the stack, players can't cast other spells or activate abilities that aren't mana abilities."
+      },
+      {
+        "rule": "702.61b",
+        "summary": "Players may still activate mana abilities while a spell with split second is on the stack."
+      },
+      {
+        "rule": "702.73a",
+        "summary": "Changeling is a characteristic-defining ability that gives the object every creature type in all zones, applying in Layer 4."
+      },
+      {
+        "rule": "702.166a",
+        "summary": "Bargain is an optional additional cost allowing a player to sacrifice an artifact, enchantment, or token as they cast the spell."
+      },
+      {
+        "rule": "715.4",
+        "summary": "In every zone except the stack, an adventurer card has only its normal characteristics, so graveyard targeting sees only the creature face while casting permissions may inspect the Adventure under CR 601.3e."
+      },
+      {
+        "rule": "723.2",
+        "summary": "While controlling another player during a search, the controller makes all choices for that player within the rules."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (CrvBXPRzn9k-01, acm67tsxtO8-02, 3pR8NitC3QY-01, fMambDpr3O0-02, fMambDpr3O0-03) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering CR 715.4 graveyard targeting rejection on Brazen Borrower // Petty Theft vs Lier CR 601.3e flashback permission, Decimate mandatory four-target legality forcing self-targeting Ghostly Prison, Split Second Wipe Away blocking Deathrite Shaman while permitting Ashnod's Altar to fizzle it, Opposition Agent intercepting bargained Beseech the Mirror's search to exile face up and seize cast access, and Layer 4 Changeling CDA persisting under Layer 6 Yixlid Jailer for Gisa and Geralf."
+  },
+  "required_capabilities": [
+    "casting.adventure-graveyard-target-vs-lier-601-3e",
+    "casting.mandatory-multi-target-legality-601-2c",
+    "casting.opposition-agent-intercepts-beseech-bargain",
+    "casting.split-second-mana-ability-boundary-605-1a",
+    "layers.changeling-cda-layer4-before-yixlid-jailer-layer6"
+  ],
+  "cards": {
+    "dire_fleet_daredevil": {
+      "name": "Dire Fleet Daredevil",
+      "oracle_id": "7a3e50a5-c163-4c41-b62d-d52c233c55b7",
+      "mana_cost": "{1}{R}",
+      "type_line": "Creature — Human Pirate",
+      "oracle_text": "First strike\nWhen this creature enters, exile target instant or sorcery card from an opponent's graveyard. You may cast it this turn, and mana of any type can be spent to cast that spell. If that spell would be put into a graveyard, exile it instead.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "lier": {
+      "name": "Lier, Disciple of the Drowned",
+      "oracle_id": "f224db3d-cdd2-43f2-b625-4b861efa6449",
+      "mana_cost": "{3}{U}{U}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "Spells can't be countered.\nEach instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "brazen_borrower": {
+      "name": "Brazen Borrower // Petty Theft",
+      "oracle_id": "c7b044c3-3cfa-407e-bf20-2875e8e04b7b",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Creature — Faerie Rogue // Instant — Adventure",
+      "oracle_text": "Flash\nFlying\nThis creature can block only creatures with flying.\n//\nReturn target nonland permanent an opponent controls to its owner's hand.",
+      "power": "3",
+      "toughness": "1"
+    },
+    "decimate": {
+      "name": "Decimate",
+      "oracle_id": "a4e5693f-12a0-451e-818d-d6efc7b4ed25",
+      "mana_cost": "{2}{R}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target artifact, target creature, target enchantment, and target land. (You can't cast this spell unless you have legal choices for all its targets.)"
+    },
+    "ghostly_prison": {
+      "name": "Ghostly Prison",
+      "oracle_id": "e828b189-0e8f-43b8-b909-4c23e742e028",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures can't attack you unless their controller pays {2} for each creature they control that's attacking you."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "wipe_away": {
+      "name": "Wipe Away",
+      "oracle_id": "ad9b6737-22c4-45cc-976b-32743ed48462",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Split second (As long as this spell is on the stack, players can't cast spells or activate abilities that aren't mana abilities.)\nReturn target permanent to its owner's hand."
+    },
+    "ashnods_altar": {
+      "name": "Ashnod's Altar",
+      "oracle_id": "4d18bcba-a346-445e-a182-6cc30b7e066d",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "Sacrifice a creature: Add {C}{C}."
+    },
+    "deathrite_shaman": {
+      "name": "Deathrite Shaman",
+      "oracle_id": "22f1a4a4-c423-4d1c-8775-0ed604a9fa51",
+      "mana_cost": "{B/G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "{T}: Exile target land card from a graveyard. Add one mana of any color. (Activate only as an instant.)\n{B}, {T}: Exile target instant or sorcery card from a graveyard. Each opponent loses 2 life.\n{G}, {T}: Exile target creature card from a graveyard. You gain 2 life.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "beseech": {
+      "name": "Beseech the Mirror",
+      "oracle_id": "cbbe535b-12d6-4e6c-8b26-9220f06a1604",
+      "mana_cost": "{1}{B}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Bargain (You may sacrifice an artifact, enchantment, or token as you cast this spell.)\nSearch your library for a card, exile it face down, then shuffle. If this spell was bargained, you may cast the exiled card without paying its mana cost if that spell's mana value is 4 or less. Put the exiled card into your hand if it wasn't cast this way."
+    },
+    "opposition_agent": {
+      "name": "Opposition Agent",
+      "oracle_id": "1f438b8f-fe23-4f3b-ab2e-f6c33676c462",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Human Rogue",
+      "oracle_text": "Flash\nYou control your opponents while they're searching their libraries.\nWhile an opponent is searching their library, they exile each card they find. You may play those cards for as long as they remain exiled, and you may spend mana as though it were mana of any color to cast them.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "gisa_and_geralf": {
+      "name": "Gisa and Geralf",
+      "oracle_id": "20e94d0f-6887-45f8-a137-877011d786c6",
+      "mana_cost": "{2}{U}{B}",
+      "type_line": "Legendary Creature — Human Wizard",
+      "oracle_text": "When Gisa and Geralf enters, mill four cards.\nOnce during each of your turns, you may cast a Zombie creature spell from your graveyard.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "changeling_outcast": {
+      "name": "Changeling Outcast",
+      "oracle_id": "a61ef0cc-1da9-49f9-b0dc-01cf9f6205be",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Changeling (This card is every creature type.)\nThis creature can't block and can't be blocked.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "yixlid_jailer": {
+      "name": "Yixlid Jailer",
+      "oracle_id": "1f55303e-1369-4e42-9ed4-36609887c7c1",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie Wizard",
+      "oracle_text": "Cards in graveyards lose all abilities.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "gravecrawler": {
+      "name": "Gravecrawler",
+      "oracle_id": "09ff28b1-b6c9-48e6-b12e-2f0e644f709f",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "This creature can't block.\nYou may cast this card from your graveyard as long as you control a Zombie.",
+      "power": "2",
+      "toughness": "1"
+    }
+  },
+  "cases": [
+    {
+      "id": "dire-fleet-daredevil-fails-adventure-target-while-lier-grants-flashback",
+      "name": "Dire Fleet Daredevil cannot target Brazen Borrower // Petty Theft in a graveyard (CR 715.4), while Lier grants Petty Theft Flashback under CR 601.3e",
+      "summary": "In every zone except the stack, an adventurer card has only its normal characteristics (CR 715.4), so Brazen Borrower // Petty Theft in Player B's graveyard is solely a Creature card and Dire Fleet Daredevil's ETB trigger ('exile target instant or sorcery card from an opponent's graveyard') has no legal target and is removed from the stack (CR 115.1d, 603.3d). Conversely, Lier, Disciple of the Drowned's static flashback permission inspects Petty Theft's Adventure characteristics via CR 601.3e, legally allowing Player A to cast Petty Theft from Player A's graveyard targeting Grizzly Bears.",
+      "rules": [
+        "115.1d",
+        "601.3e",
+        "603.3d",
+        "702.34a",
+        "715.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_daredevil",
+            "card": "dire_fleet_daredevil",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_borrower",
+            "card": "brazen_borrower",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_lier",
+            "card": "lier",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_borrower",
+            "card": "brazen_borrower",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "b_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_daredevil",
+            "description": "Player A casts Dire Fleet Daredevil ({1}{R})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Dire Fleet Daredevil enters; its ETB trigger cannot target Brazen Borrower // Petty Theft in Player B's graveyard because CR 715.4 gives it only Creature characteristics there, so the trigger is removed under CR 603.3d."
+          },
+          "checkpoint": {
+            "id": "daredevil-cannot-target-graveyard-adventure",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_daredevil",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_borrower",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_borrower",
+            "from_zone": "GRAVEYARD",
+            "ability": "flashback-adventure",
+            "target": "b_bears",
+            "description": "Under CR 601.3e and 715.4, Lier inspects Petty Theft's Instant Adventure characteristics and grants it Flashback ({1}{U}), so Player A legally casts Petty Theft from Player A's graveyard targeting Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Petty Theft returns Grizzly Bears to Player B's hand and exiles Brazen Borrower // Petty Theft."
+          },
+          "checkpoint": {
+            "id": "lier-casts-petty-theft-from-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_borrower",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_borrower",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "adventure-graveyard-targeting-uses-normal-face-while-cast-permission-uses-601-3e",
+          "rules": [
+            "115.1d",
+            "601.3e",
+            "603.3d",
+            "715.4"
+          ],
+          "description": "Targeted graveyard abilities like Dire Fleet Daredevil see only an adventurer card's normal non-Adventure face (CR 715.4), whereas static casting permissions like Lier inspect the Adventure face under CR 601.3e."
+        }
+      ]
+    },
+    {
+      "id": "decimate-requires-all-four-targets-forcing-own-ghostly-prison",
+      "name": "Decimate cannot be cast with only three targets and must target Player A's own Ghostly Prison as the sole enchantment",
+      "summary": "Under CR 115.1a and 601.2c, Decimate requires legal choices for all four target types (artifact, creature, enchantment, and land) to be cast. Attempting to cast Decimate with only Player B's Sol Ring, Grizzly Bears, and Mountain is illegal when Player A's Ghostly Prison is the only enchantment on the battlefield; casting Decimate legally requires targeting Ghostly Prison too, destroying all four permanents on resolution.",
+      "rules": [
+        "115.1a",
+        "601.2c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "G": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "decimate",
+            "card": "decimate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_prison",
+            "card": "ghostly_prison",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_ring",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_mountain",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "decimate",
+            "targets": [
+              "b_ring",
+              "b_bears",
+              "b_mountain"
+            ],
+            "description": "Player A attempts to cast Decimate targeting only Sol Ring, Grizzly Bears, and Mountain while omitting the required enchantment target."
+          },
+          "checkpoint": {
+            "id": "decimate-missing-enchantment-target-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "decimate",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_prison",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "decimate",
+            "targets": [
+              "b_ring",
+              "b_bears",
+              "a_prison",
+              "b_mountain"
+            ],
+            "description": "Player A legally casts Decimate ({2}{R}{G}) targeting Sol Ring, Grizzly Bears, Player A's own Ghostly Prison, and Mountain."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Decimate resolves, destroying all four targeted permanents including Player A's Ghostly Prison."
+          },
+          "checkpoint": {
+            "id": "decimate-destroys-all-four-including-own-prison",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_prison",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_mountain",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "decimate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "multi-target-spell-requires-every-target-slot-to-be-filled",
+          "rules": [
+            "115.1a",
+            "601.2c"
+          ],
+          "description": "Decimate cannot be cast unless legal targets are selected for all four required target phrases, even when the only legal enchantment belongs to the caster."
+        }
+      ]
+    },
+    {
+      "id": "wipe-away-split-second-blocks-deathrite-shaman-allows-ashnods-altar-fizzle",
+      "name": "Wipe Away's Split Second blocks Deathrite Shaman's targeted mana-producing ability (CR 605.1a) while Ashnod's Altar legally sacrifices the target to fizzle Wipe Away",
+      "summary": "While Player A's Wipe Away (Split Second) targeting Player B's Grizzly Bears is on the stack, Deathrite Shaman's first activated ability requires a target ('target land card from a graveyard') and is therefore NOT a mana ability under CR 605.1a, so Split Second rejects it (CR 702.61a). By contrast, Ashnod's Altar is a qualifying mana ability (CR 605.1a, 702.61b) that legally sacrifices Grizzly Bears for {C}{C}, causing Wipe Away to fail to resolve with no legal target under CR 608.2b.",
+      "rules": [
+        "605.1a",
+        "608.2b",
+        "702.61a",
+        "702.61b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wipe_away",
+            "card": "wipe_away",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_altar",
+            "card": "ashnods_altar",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_shaman",
+            "card": "deathrite_shaman",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_gy_mountain",
+            "card": "mountain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wipe_away",
+            "target": "b_bears",
+            "description": "Player A casts Wipe Away ({1}{U}{U}, Split Second) targeting Player B's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "B",
+            "source": "b_shaman",
+            "ability": "exile-land-add-mana",
+            "target": "b_gy_mountain",
+            "description": "Player B attempts to activate Deathrite Shaman's first ability; because it targets a land card in a graveyard, it fails CR 605.1a and is blocked by Split Second (CR 702.61a)."
+          },
+          "checkpoint": {
+            "id": "split-second-rejects-deathrite-shaman",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_gy_mountain",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "b_shaman",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "B",
+            "source": "b_altar",
+            "sacrifice": "b_bears",
+            "description": "Player B legally activates Ashnod's Altar (a qualifying mana ability under CR 605.1a and 702.61b), sacrificing Grizzly Bears immediately to add {C}{C}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Wipe Away fails to resolve under CR 608.2b because Grizzly Bears left the battlefield; Grizzly Bears stays in the graveyard rather than returning to hand."
+          },
+          "checkpoint": {
+            "id": "ashnods-altar-sacrifices-target-and-fizzles-wipe-away",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "wipe_away",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "C": 2
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "split-second-permits-only-non-targeting-mana-abilities-605-1a",
+          "rules": [
+            "605.1a",
+            "608.2b",
+            "702.61a",
+            "702.61b"
+          ],
+          "description": "Under Split Second, targeted mana-producing abilities like Deathrite Shaman are illegal non-mana abilities, whereas qualifying mana abilities like Ashnod's Altar can legally sacrifice the spell's target and fizzle the Split Second spell."
+        }
+      ]
+    },
+    {
+      "id": "bargained-beseech-the-mirror-under-opposition-agent-seizes-exiled-card",
+      "name": "Opposition Agent intercepts bargained Beseech the Mirror's search, exiles the found card face up, denies Beseech's free cast/hand return, and lets Agent's controller cast it with any-color mana",
+      "summary": "Player A casts a bargained Beseech the Mirror (sacrificing Sol Ring) while Player B controls Opposition Agent. During resolution, Player B controls Player A's search (CR 723.2), finds Lightning Bolt (MV 1 <= 4), and Opposition Agent exiles it face up as part of the search (CR 701.23a). Because Opposition Agent exiled the card instead of Beseech's 'exile it face down' instruction, Beseech cannot find the card to free-cast it or put it into Player A's hand (CR 400.7); Player B instead casts Lightning Bolt from exile spending {B} as {R}.",
+      "rules": [
+        "400.3",
+        "400.7",
+        "701.23a",
+        "702.166a",
+        "723.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "beseech",
+            "card": "beseech",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_bolt_lib",
+            "card": "bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_swamp_lib",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_agent",
+            "card": "opposition_agent",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "beseech",
+            "ability": "bargain",
+            "sacrifice": "a_ring",
+            "description": "Player A casts Beseech the Mirror ({1}{B}{B}{B}) sacrificing Sol Ring for its Bargain additional cost."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "a_bolt_lib",
+            "description": "Beseech the Mirror resolves while Player B controls Opposition Agent: Player B directs Player A's search to find Lightning Bolt, Opposition Agent exiles it face up during the search, Player A shuffles, and Beseech loses track of the card so Player A neither free-casts it nor puts it into hand."
+          },
+          "checkpoint": {
+            "id": "opposition-agent-exiles-bolt-face-up-denying-beseech",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "beseech",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bolt_lib",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-face-down",
+                "object": "a_bolt_lib",
+                "face_down": false
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "a_bolt_lib",
+            "from_zone": "EXILE",
+            "target": "B",
+            "description": "Player A has no permission to cast the Lightning Bolt exiled by Opposition Agent."
+          },
+          "checkpoint": {
+            "id": "beseech-caster-cannot-cast-seized-card",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bolt_lib",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "a_bolt_lib",
+            "from_zone": "EXILE",
+            "ability": "opposition-agent-play-exiled",
+            "target": "A",
+            "description": "Player B legally casts Player A's exiled Lightning Bolt targeting Player A, spending {B} as though it were {R} via Opposition Agent."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt deals 3 damage to Player A and goes to its owner's (Player A's) graveyard under CR 400.3."
+          },
+          "checkpoint": {
+            "id": "agent-controller-casts-seized-bolt-using-black-mana",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bolt_lib",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "B",
+                "mana": {
+                  "B": 0
+                }
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "opposition-agent-search-exile-severs-beseech-followup-and-grants-controller-cast",
+          "rules": [
+            "400.7",
+            "701.23a",
+            "723.2"
+          ],
+          "description": "Exiling a found card face up during a search via Opposition Agent prevents Beseech the Mirror from finding that card to free-cast or return to hand, while granting Opposition Agent's controller play access with any-color mana spending."
+        }
+      ]
+    },
+    {
+      "id": "gisa-and-geralf-casts-changeling-outcast-under-yixlid-jailer",
+      "name": "Changeling Outcast retains Zombie type in Layer 4 before Yixlid Jailer removes graveyard abilities in Layer 6, letting Gisa and Geralf cast it while blocking Gravecrawler",
+      "summary": "Under CR 702.73a and CR 613.1d, Changeling Outcast's characteristic-defining ability applies in Layer 4, granting every creature type (including Zombie) in all zones. Yixlid Jailer ('Cards in graveyards lose all abilities') applies in Layer 6 (CR 613.1f), which does not undo Layer 4 type-changing effects. Thus Gisa and Geralf legally casts Changeling Outcast from Player A's graveyard, whereas Gravecrawler loses its own graveyard-casting ability in Layer 6 and cannot be cast after Gisa and Geralf's once-per-turn permission is spent.",
+      "rules": [
+        "613.1d",
+        "613.1f",
+        "702.73a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "gisa_geralf",
+            "card": "gisa_and_geralf",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_jailer",
+            "card": "yixlid_jailer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "outcast",
+            "card": "changeling_outcast",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gravecrawler",
+            "card": "gravecrawler",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "outcast",
+            "from_zone": "GRAVEYARD",
+            "ability": "gisa-and-geralf-zombie-cast",
+            "description": "Player A uses Gisa and Geralf's once-per-turn Zombie cast permission to cast Changeling Outcast ({B}) from the graveyard; Changeling applied in Layer 4 before Yixlid Jailer's Layer 6 ability removal."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Changeling Outcast resolves and enters the battlefield under Player A's control as a Zombie (and all other creature types)."
+          },
+          "checkpoint": {
+            "id": "changeling-outcast-cast-from-graveyard-under-jailer",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "outcast",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "outcast",
+                "contains": [
+                  "Zombie"
+                ]
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "gravecrawler",
+            "from_zone": "GRAVEYARD",
+            "description": "With Gisa and Geralf's once-per-turn permission already used, Player A attempts to cast Gravecrawler using its own graveyard ability despite controlling a Zombie; rejected because Yixlid Jailer removes that ability in Layer 6."
+          },
+          "checkpoint": {
+            "id": "gravecrawler-self-cast-blocked-by-yixlid-jailer",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gravecrawler",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer4-changeling-cda-survives-layer6-yixlid-jailer-removal",
+          "rules": [
+            "613.1d",
+            "613.1f",
+            "702.73a"
+          ],
+          "description": "Changeling's Layer 4 type-changing CDA applies before Yixlid Jailer's Layer 6 ability removal, preserving Zombie type in the graveyard for battlefield-sourced cast permissions while cards relying on their own graveyard abilities lose them."
+        }
+      ]
+    }
+  ]
+}

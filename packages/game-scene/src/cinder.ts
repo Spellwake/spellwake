@@ -4,7 +4,7 @@ import type { Model3DSubject } from "@spellwake/stage-3d";
 import { contactTexture, petGeometry, readPetPart } from "./pet-bakes";
 
 const sizes = {
-  model: 6086468,
+  model: 6738068,
   shadow: 147456,
   breath: 19200000,
   tail: 7962624,
@@ -37,7 +37,7 @@ async function resources(base: string, interactive: boolean) {
     readPart(base, "tail"),
     interactive ? readPart(base, "breath") : null,
   ]);
-  const geometry = petGeometry(model, 73595, 139230);
+  const geometry = petGeometry(model, 82023, 151390);
   const contact = contactTexture(shadow, 384);
   const gas = breath ? frames(breath, 120, 50, 50) : [];
   const torch = frames(tail, 48, 72, 48);
@@ -157,6 +157,12 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
     float hue=heat*(.57+.41*noise3(vLocal*18.+time*.36)+.14*fine);
     vec3 glow=(vInfo.z>3.5&&vInfo.z<5.5)?vec3(1.,.297,.009)*min(vein,.42)*.61:lava*(vein*hue+vBaked.y*.55*heat);
     outgoingLight*=(.943+.081*plates)*mix(.78,1.14,noise3(vLocal*10.))*occ*(.72+.2*vBaked.z+.14*fine);
+    // Thin membrane transmits the warm breath only between the wing fingers.
+    if(vInfo.z>6.5&&vInfo.z<8.5){
+      float wax=smoothstep(.54,.58,vInfo.y)*smoothstep(.012,.124,vein);
+      float thin=.25+.75*pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
+      glow+=vec3(1.,.23,.023)*wax*(.17+.54*flare)*thin;
+    }
     outgoingLight+=glow;
     if(vInfo.z>3.5&&vInfo.z<5.5){
       float y=vBaked.z;
@@ -171,7 +177,7 @@ function rig(shared: Awaited<ReturnType<typeof resources>>, tabletop: boolean) {
         );
   };
   mat.customProgramCacheKey = () =>
-    tabletop ? "cinder-body-tabletop-v1" : "cinder-body-studio-v1";
+    tabletop ? "cinder-body-tabletop-v2" : "cinder-body-studio-v2";
   const noise = `
 float hash3(vec3 p){p=fract(p*vec3(.1031,.103,.0973));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
 float noise3(vec3 p){

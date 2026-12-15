@@ -10,6 +10,7 @@ import { AppShell } from "../components/shell/AppShell";
 import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { DeletionRecovery } from "../account/DeletionRecovery";
 import { AccountProvider } from "../auth/AccountProvider";
+import { KofiClaimRoute } from "./cosmetics/KofiClaimRoute";
 import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
 import {
   AccountGate,
@@ -104,6 +105,9 @@ const ModerationPage = lazy(() =>
 const CrucibleFormatPage = lazy(() =>
   routeLoaders.crucibleFormat().then((m) => ({ default: m.CrucibleFormatPage })),
 );
+const PolicyPage = lazy(() =>
+  routeLoaders.policy().then((m) => ({ default: m.PolicyPage })),
+);
 
 /** Wrap lazy route elements with a vertically centered quiet fallback so route chunks never stall the app shell. */
 const lazyRoute = (element: ReactElement): ReactElement => (
@@ -118,7 +122,7 @@ const lazyRoute = (element: ReactElement): ReactElement => (
           justifyContent: "center",
         }}
       >
-        <EmblemLoader label="Loading screen" />
+        <EmblemLoader label="Loading screen" tone="brand" />
       </div>
     }
   >
@@ -275,6 +279,31 @@ const router = createBrowserRouter(
           element: lazyRoute(<CrucibleFormatPage />),
         },
         {
+          path: "agreement",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="agreement" />),
+        },
+        {
+          path: "privacy",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="privacy" />),
+        },
+        {
+          path: "privacy/index.html",
+          handle: entry,
+          element: <Navigate to="/privacy" replace />,
+        },
+        {
+          path: "terms",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="terms" />),
+        },
+        {
+          path: "policy",
+          handle: entry,
+          element: lazyRoute(<PolicyPage section="agreement" />),
+        },
+        {
           path: "sign-in",
           handle: entry,
           element: <EntryRoute key="sign-in" mode="sign-in" />,
@@ -298,6 +327,11 @@ const router = createBrowserRouter(
           path: "onboarding",
           handle: entry,
           element: lazyRoute(<OnboardingRoute />),
+        },
+        {
+          path: "claim/kofi",
+          handle: entry,
+          element: <KofiClaimRoute />,
         },
         // Where Patreon returns a person. It only reopens Account settings.
         {

@@ -967,21 +967,26 @@ fn deterministic_uuid(seed: &str) -> Uuid {
 
 /// Table policies bind exactly one roster. Keep them out of the ranked queue's
 /// matchmaking configuration and let event admission select by mode and roster.
-fn standard_table_profiles(
+fn constructed_table_profiles<'a>(
+    format_key: &'a str,
     format_id: Uuid,
-    rules_ref: &str,
-) -> impl Iterator<Item = (serde_json::Value, String)> {
+    rules_ref: &'a str,
+) -> impl Iterator<Item = (serde_json::Value, String)> + 'a {
     ["collection", "open"].into_iter().flat_map(move |mode| {
-        [false, true].into_iter().map(move |has_ai| {
-            let roster = if has_ai { "ai" } else { "human" };
-            let key = format!("standard-{mode}-bo1-{roster}-v1");
+        let max_ai = if format_key == "crucible" && mode == "open" { 2 } else { 1 };
+        (0..=max_ai).map(move |ai_count| {
+            let (roster, controllers): (_, &[&str]) = match ai_count {
+                0 => ("human", &["human"]),
+                1 => ("ai", &["human", "ai"]),
+                _ => ("spectator", &["ai"]),
+            };
+            let key = format!("{format_key}-{mode}-bo1-{roster}-v1");
             let evidence = digest(format!("local-{key}/{format_id}/{rules_ref}").as_bytes());
             let id = deterministic_uuid(evidence.as_str());
             let revision = format!("{key}-{}", &evidence.hex()[..12]);
-            let controllers: &[&str] = if has_ai { &["human", "ai"] } else { &["human"] };
             let profile = serde_json::json!({
                 "formatId": format_id,
-                "formatKey": "standard",
+                "formatKey": format_key,
                 "profileId": id,
                 "profileRevision": revision,
                 "profileRules": rules_ref,
@@ -991,7 +996,7 @@ fn standard_table_profiles(
                     "structure": "bo1",
                     "competitive": false,
                     "controllers": controllers,
-                    "aiSeats": has_ai.then_some(1),
+                    "aiSeats": (ai_count > 0).then_some(ai_count),
                     "betweenGameSeconds": null
                 },
                 "minimumSeats": "2",
@@ -1007,7 +1012,7 @@ fn standard_table_profiles(
 }
 
 /// Emit a verified Constructed admission manifest and matching PostgreSQL seed
-/// for ranked profiles and unranked Standard BO1 tables from the live catalogue.
+/// for ranked profiles and unranked Standard and Crucible BO1 tables.
 /// # Errors
 /// Fails if any source artifact, input JSON, or output write fails.
 pub fn export_local_standard_admission(
@@ -1153,8 +1158,8 @@ pub fn export_local_standard_admission(
                 serde_json::to_string(&mm_bo3)?,
             ));
         }
-        if key == "standard" && seats == 2 {
-            for (profile, row) in standard_table_profiles(fmt.format_id, &rules_ref) {
+        if matches!(key, "standard" | "crucible") && seats == 2 {
+            for (profile, row) in constructed_table_profiles(key, fmt.format_id, &rules_ref) {
                 manifest_profiles.push(profile);
                 profile_sql_rows.push(row);
             }
@@ -1283,10 +1288,67 @@ mod tests {
     const BEARS: &str = "14c8f55d-d177-4c25-a931-ebeb9e6062a0";
 
     #[test]
+    fn crucible_spectator_profile_is_distinct_and_open_only() {
+        use crate::decks::PlayMode;
+        let evidence = digest(b"test rules");
+        let profiles: Vec<_> =
+            constructed_table_profiles("crucible", Uuid::new_v4(), evidence.as_str())
+                .map(|(profile, _)| profile)
+                .collect();
+        let mut document = json!({
+            "schema":"spellwake-accepted-constructed-v2",
+            "releaseId":Uuid::new_v4(), "legalityRevisionId":Uuid::new_v4(),
+            "profiles":profiles,
+            "cards":[{"oracleId":FOREST,"definitionRevisionId":Uuid::new_v4(),
+                      "program":evidence.as_str(),"behaviorEvidence":evidence.as_str()}]
+        });
+        let verify = |document: &Value| {
+            let bytes = serde_json::to_vec(document).unwrap();
+            AdmissionManifest::from_bytes(&bytes, digest(&bytes).as_str())
+        };
+        let manifest = verify(&document).unwrap();
+        let mut distinct = std::collections::BTreeSet::new();
+        for count in 0..=2 {
+            let profile = manifest
+                .single_match_profile("crucible", PlayMode::Open, count)
+                .unwrap();
+            assert!(distinct.insert(profile));
+        }
+        assert!(
+            manifest
+                .single_match_profile("crucible", PlayMode::Collection, 2)
+                .is_none()
+        );
+        assert!(
+            manifest
+                .single_match_profile("crucible", PlayMode::Open, 3)
+                .is_none()
+        );
+        let spectator = profiles
+            .iter()
+            .position(|p| p["tablePolicy"]["aiSeats"] == 2)
+            .unwrap();
+        for (field, value) in [
+            ("mode", json!("collection")),
+            ("competitive", json!(true)),
+            ("structure", json!("bo3")),
+            ("aiSeats", json!(1)),
+            ("controllers", json!(["human", "ai"])),
+        ] {
+            let mut invalid = document.clone();
+            invalid["profiles"][spectator]["tablePolicy"][field] = value;
+            assert!(verify(&invalid).is_err(), "{field}");
+        }
+        document["profiles"][spectator]["formatKey"] = json!("standard");
+        assert!(verify(&document).is_err());
+    }
+
+    #[test]
     fn standard_tables_pin_a_distinct_duel_for_each_mode_and_roster() {
         use crate::{decks::PlayMode, rooms::configuration::MatchStructure};
         let rules = digest(b"rules");
-        let rows: Vec<_> = standard_table_profiles(Uuid::new_v4(), rules.as_str()).collect();
+        let rows: Vec<_> =
+            constructed_table_profiles("standard", Uuid::new_v4(), rules.as_str()).collect();
         assert_eq!(rows.len(), 4);
         for (profile, sql) in &rows {
             for field in [

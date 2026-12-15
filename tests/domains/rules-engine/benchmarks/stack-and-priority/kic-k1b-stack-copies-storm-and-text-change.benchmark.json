@@ -1,0 +1,1713 @@
+{
+  "schema_version": 1,
+  "id": "stack-and-priority/kic-k1b-stack-copies-storm-and-text-change",
+  "title": "Stack interaction: Black Cat exile-cast Mana Drain, Glamerdye on Pyroblast + Swirl/Aragorn, Tomb of Horrors + Zada Spree copies, Insidious Will self-copy Magecraft loop, and Prismari Storm Unsubstantiate/Electrodominance recycling",
+  "category": "stack-and-priority",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k1b- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:05Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.3i",
+        "summary": "If an effect copies a spell on the stack, the copy inherits the chosen value of X."
+      },
+      {
+        "rule": "115.5",
+        "summary": "A spell or ability on the stack can't target itself, but a copy of a spell is a distinct object that may legally target the original spell."
+      },
+      {
+        "rule": "115.9c",
+        "summary": "An object that checks whether a spell targets only a specific permanent inspects all targets of all chosen modes."
+      },
+      {
+        "rule": "118.9",
+        "summary": "Casting a spell without paying its mana cost is an alternative cost that may be applied during resolution of effects like Electrodominance."
+      },
+      {
+        "rule": "202.3",
+        "summary": "The mana value of a spell is derived solely from its printed mana cost."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "Effects stating mana of any type can be spent to cast a spell allow paying colored mana costs with any mana type."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "When multiple triggered abilities controlled by the same player trigger simultaneously, that player chooses the order in which to place them on the stack."
+      },
+      {
+        "rule": "603.7",
+        "summary": "Delayed triggered abilities such as Mana Drain's main-phase mana trigger fire once their specified event occurs."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a resolving spell are illegal, it fails to resolve and moves to its owner's graveyard; Pyroblast targets any spell and checks color only on resolution."
+      },
+      {
+        "rule": "608.2g",
+        "summary": "If an effect allows casting a spell during resolution of another spell or ability, that cast occurs immediately during resolution without priority."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "Abilities that inspect the battlefield upon resolution, such as Zada, Hedron Grinder, use current board state at resolution time."
+      },
+      {
+        "rule": "612.2",
+        "summary": "Layer 3 text-changing effects replace color words in the rules text of spells and permanents without changing colored mana symbols."
+      },
+      {
+        "rule": "702.21a",
+        "summary": "Ward is a triggered ability that counters a spell or ability targeting the permanent unless its controller pays the ward cost."
+      },
+      {
+        "rule": "702.40a",
+        "summary": "Storm triggers on cast and copies the spell for each other spell cast before it this turn by any player."
+      },
+      {
+        "rule": "702.172a",
+        "summary": "Spree modes chosen when casting a spell are copiable casting choices preserved on copies of that spell."
+      },
+      {
+        "rule": "704.5j",
+        "summary": "Under the legend rule SBA, if a player controls two or more legendary permanents with the same name, they choose one to keep and put the rest into graveyards."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copying a spell copies all choices made when casting it, including chosen modes, Spree choices, and values of X."
+      },
+      {
+        "rule": "707.10c",
+        "summary": "Effects that allow choosing new targets for a spell copy permit targeting another distinct spell on the stack, including the original spell."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (TivMvZ9CX9I, q6rkL5iyPSM, _TNaq-qGQ6I, Y6poLG10JIM, YHwsQRJtSZo) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Black Cat face-down exile casting of opponent's Mana Drain against Expropriate, Glamerdye rewriting Pyroblast on the stack so Swirl the Mists resolves for Aragorn's four triggers, Tomb of Horrors Adventurer expanding Zada's Spree copy count mid-stack, Complete the Circuit + Insidious Will self-copy Magecraft loops, and Prismari Storm Unsubstantiate/Electrodominance recycling."
+  },
+  "required_capabilities": [
+    "casting.opponent-exile-permission",
+    "copy.spell-targets",
+    "copy.storm",
+    "effects.stack-text-change"
+  ],
+  "cards": {
+    "black_cat": {
+      "name": "Black Cat, Cunning Thief",
+      "oracle_id": "f5cdb413-2b72-4dc6-b93d-2532ac2ae568",
+      "mana_cost": "{3}{B}{B}",
+      "type_line": "Legendary Creature — Human Rogue Villain",
+      "oracle_text": "When Black Cat enters, look at the top nine cards of target opponent's library, exile two of them face down, then put the rest on the bottom of their library in a random order. You may play the exiled cards for as long as they remain exiled. Mana of any type can be spent to cast spells this way.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "viscera_seer": {
+      "name": "Viscera Seer",
+      "oracle_id": "f82a4e85-526d-4456-b700-7760043a31be",
+      "mana_cost": "{B}",
+      "type_line": "Creature — Vampire Wizard",
+      "oracle_text": "Sacrifice a creature: Scry 1. (Look at the top card of your library. You may put that card on the bottom.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "goryos_vengeance": {
+      "name": "Goryo's Vengeance",
+      "oracle_id": "3ea3c681-f0ad-45a2-bc25-2813efd8d560",
+      "mana_cost": "{1}{B}",
+      "type_line": "Instant — Arcane",
+      "oracle_text": "Return target legendary creature card from your graveyard to the battlefield. That creature gains haste. Exile it at the beginning of the next end step.\nSplice onto Arcane {2}{B} (As you cast an Arcane spell, you may reveal this card from your hand and pay its splice cost. If you do, add this card's effects to that spell.)"
+    },
+    "expropriate": {
+      "name": "Expropriate",
+      "oracle_id": "a69265b2-0e37-4d86-866e-e4a923233b4d",
+      "mana_cost": "{7}{U}{U}",
+      "type_line": "Sorcery",
+      "oracle_text": "Council's dilemma — Starting with you, each player votes for time or money. For each time vote, take an extra turn after this one. For each money vote, choose a permanent owned by the voter and gain control of it. Exile Expropriate."
+    },
+    "mana_drain": {
+      "name": "Mana Drain",
+      "oracle_id": "74d3277a-38e5-4732-afed-084a56148f20",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. At the beginning of your next main phase, add an amount of {C} equal to that spell's mana value."
+    },
+    "aragorn": {
+      "name": "Aragorn, the Uniter",
+      "oracle_id": "3f31c423-d45c-4c3e-b7d4-ca125be0f92c",
+      "mana_cost": "{R}{G}{W}{U}",
+      "type_line": "Legendary Creature — Human Noble",
+      "oracle_text": "Whenever you cast a white spell, create a 1/1 white Human Soldier creature token.\nWhenever you cast a blue spell, scry 2.\nWhenever you cast a red spell, Aragorn deals 3 damage to target opponent.\nWhenever you cast a green spell, target creature gets +4/+4 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "swirl_the_mists": {
+      "name": "Swirl the Mists",
+      "oracle_id": "eed742c3-006f-475c-aa62-41f971d328cb",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "As this enchantment enters, choose a color word.\nAll instances of color words in the text of spells and permanents are changed to the chosen color word."
+    },
+    "pyroblast": {
+      "name": "Pyroblast",
+      "oracle_id": "ecc435e2-deb1-420a-a79f-01dd08747314",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Counter target spell if it's blue.\n• Destroy target permanent if it's blue."
+    },
+    "glamerdye": {
+      "name": "Glamerdye",
+      "oracle_id": "570a5e60-ed0f-4c14-8cc3-af819648030b",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Change the text of target spell or permanent by replacing all instances of one color word with another.\nRetrace (You may cast this card from your graveyard by discarding a land card in addition to paying its other costs.)"
+    },
+    "opt": {
+      "name": "Opt",
+      "oracle_id": "713332c1-5bd8-400f-bfff-c1ca0697a043",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Scry 1. (Look at the top card of your library. You may put that card on the bottom.)\nDraw a card."
+    },
+    "zada": {
+      "name": "Zada, Hedron Grinder",
+      "oracle_id": "9f7d5e1c-bf5b-4ab9-bd6e-2627b4d22b36",
+      "mana_cost": "{3}{R}",
+      "type_line": "Legendary Creature — Goblin Ally",
+      "oracle_text": "Whenever you cast an instant or sorcery spell that targets only Zada, copy that spell for each other creature you control that the spell could target. Each copy targets a different one of those creatures.",
+      "power": "3",
+      "toughness": "3"
+    },
+    "tomb_adventurer": {
+      "name": "Tomb of Horrors Adventurer",
+      "oracle_id": "4f429b99-6aca-409f-9d2e-5743d81f1f22",
+      "mana_cost": "{5}{U}",
+      "type_line": "Creature — Elf Monk",
+      "oracle_text": "When this creature enters, you take the initiative.\nWhenever you cast your second spell each turn, copy it. If you've completed a dungeon, copy that spell twice instead. You may choose new targets for the copies. (A copy of a permanent spell becomes a token.)",
+      "power": "4",
+      "toughness": "4"
+    },
+    "three_steps": {
+      "name": "Three Steps Ahead",
+      "oracle_id": "282dfeaa-6243-4f92-838a-5cb54fa85184",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Spree (Choose one or more additional costs.)\n+ {1}{U} — Counter target spell.\n+ {3} — Create a token that's a copy of target artifact or creature you control.\n+ {2} — Draw two cards, then discard a card."
+    },
+    "octavia": {
+      "name": "Octavia, Living Thesis",
+      "oracle_id": "65681a2a-8395-4390-845f-9be974994dcb",
+      "mana_cost": "{8}{U}{U}",
+      "type_line": "Legendary Creature — Elemental Octopus",
+      "oracle_text": "This spell costs {8} less to cast if you have eight or more instant and/or sorcery cards in your graveyard.\nWard {8}\nMagecraft — Whenever you cast or copy an instant or sorcery spell, target creature has base power and toughness 8/8 until end of turn.",
+      "power": "8",
+      "toughness": "8"
+    },
+    "complete_circuit": {
+      "name": "Complete the Circuit",
+      "oracle_id": "402506fa-6bd5-4814-8353-90c148dd576c",
+      "mana_cost": "{5}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Convoke (Your creatures can help cast this spell. Each creature you tap while casting this spell pays for {1} or one mana of that creature's color.)\nYou may cast sorcery spells this turn as though they had flash.\nWhen you next cast an instant or sorcery spell this turn, copy that spell twice. You may choose new targets for the copies."
+    },
+    "insidious_will": {
+      "name": "Insidious Will",
+      "oracle_id": "8088d110-2314-45c3-b6ee-3f55d1f388e4",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Choose one —\n• Counter target spell.\n• You may choose new targets for target spell.\n• Copy target instant or sorcery spell. You may choose new targets for the copy."
+    },
+    "mental_note": {
+      "name": "Mental Note",
+      "oracle_id": "e8d5f31c-7abf-4fbb-977e-8353a97daf7a",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Mill two cards.\nDraw a card."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "storm_crow": {
+      "name": "Storm Crow",
+      "oracle_id": "000d5588-5a4c-434e-988d-396632ade42c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)",
+      "power": "1",
+      "toughness": "2"
+    },
+    "prismari": {
+      "name": "Prismari, the Inspiration",
+      "oracle_id": "258f5045-3aa7-4b95-a15f-3172577294a8",
+      "mana_cost": "{5}{U}{R}",
+      "type_line": "Legendary Creature — Elder Dragon",
+      "oracle_text": "Flying\nWard—Pay 5 life.\nInstant and sorcery spells you cast have storm. (Whenever you cast an instant or sorcery spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.)",
+      "power": "7",
+      "toughness": "7"
+    },
+    "electrodominance": {
+      "name": "Electrodominance",
+      "oracle_id": "4a59d86e-405d-4c70-b2a5-c64f5cecfd9e",
+      "mana_cost": "{X}{R}{R}",
+      "type_line": "Instant",
+      "oracle_text": "Electrodominance deals X damage to any target. You may cast a spell with mana value X or less from your hand without paying its mana cost."
+    },
+    "swords": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "unsubstantiate": {
+      "name": "Unsubstantiate",
+      "oracle_id": "c387f46f-ad91-4964-8dc6-acefe537fe3c",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target spell or creature to its owner's hand."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "black-cat-exiles-opponents-mana-drain-counters-expropriate-adds-9-colorless",
+      "name": "Reanimating Black Cat in response to Expropriate exiles and casts opponent's Mana Drain for 9 colorless next main phase",
+      "summary": "While Player B's Expropriate ({7}{U}{U}, MV 9) is on the stack, Player A sacrifices Black Cat, Cunning Thief to Viscera Seer and reanimates it with Goryo's Vengeance. Black Cat's ETB exiles Mana Drain face down from Player B's library, allowing Player A to cast Mana Drain from exile spending {B}{B} (CR 601.2h) to counter Expropriate (moving it to Player B's graveyard rather than exiling it) and queue Mana Drain's delayed trigger for 9 {C} at Player A's next main phase (CR 202.3, 603.7).",
+      "rules": [
+        "202.3",
+        "601.2h",
+        "603.7",
+        "608.2c",
+        "701.6a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 3,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 7
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "black_cat",
+            "card": "black_cat",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "viscera_seer",
+            "card": "viscera_seer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "goryos_vengeance",
+            "card": "goryos_vengeance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "expropriate",
+            "card": "expropriate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "mana_drain",
+            "card": "mana_drain",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_island_1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_island_2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_island_3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "expropriate",
+            "description": "Player B casts Expropriate ({7}{U}{U}, mana value 9)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "viscera_seer",
+            "sacrifice": "black_cat",
+            "description": "In response to Expropriate, Player A sacrifices Black Cat, Cunning Thief to Viscera Seer."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Viscera Seer's scry 1 resolves while Expropriate remains on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "goryos_vengeance",
+            "target": "black_cat",
+            "description": "Player A casts Goryo's Vengeance targeting Black Cat, Cunning Thief in the graveyard."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Goryo's Vengeance resolves, returning Black Cat, Cunning Thief to the battlefield and stacking its ETB trigger targeting Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choices": [
+              "mana_drain",
+              "b_island_1"
+            ],
+            "description": "Black Cat's ETB resolves, exiling Mana Drain and an Island face down from Player B's library."
+          },
+          "checkpoint": {
+            "id": "mana-drain-exiled-while-expropriate-on-stack",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mana_drain",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "expropriate"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mana_drain",
+            "target": "expropriate",
+            "description": "Player A casts Player B's Mana Drain from face-down exile targeting Expropriate, spending {B}{B} via Black Cat's mana-of-any-type permission."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Mana Drain resolves, countering Expropriate to Player B's graveyard and setting up its delayed trigger for 9 {C}."
+          },
+          "checkpoint": {
+            "id": "expropriate-countered-to-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "expropriate",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mana_drain",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Game advances to Player A's precombat main phase; Mana Drain's delayed trigger fires."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mana Drain's delayed trigger resolves, adding {C}{C}{C}{C}{C}{C}{C}{C}{C} equal to Expropriate's mana value (9)."
+          },
+          "checkpoint": {
+            "id": "mana-drain-adds-nine-colorless",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 9
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "expropriate",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "exile-cast-any-mana-and-mana-drain-delayed-trigger",
+          "rules": [
+            "202.3",
+            "601.2h",
+            "603.7",
+            "701.6a"
+          ],
+          "description": "Casting an opponent's Mana Drain from Black Cat's face-down exile allows spending non-blue mana, counters Expropriate cleanly to graveyard, and yields 9 {C} in the caster's next main phase."
+        }
+      ]
+    },
+    {
+      "id": "glamerdye-changes-pyroblast-on-stack-letting-swirl-trigger-four-aragorn-abilities",
+      "name": "Glamerdye changes Pyroblast's text on the stack from blue to green so Swirl the Mists resolves and triggers all four Aragorn abilities on a blue spell",
+      "summary": "Player B targets Player A's Swirl the Mists with Pyroblast (counter mode). Player A casts Glamerdye targeting Pyroblast on the stack, rewriting 'blue' to 'green' in Layer 3 (CR 612.2). Because Pyroblast legally targets any spell and only checks color on resolution (CR 608.2b), it fails to counter blue Swirl the Mists. Swirl the Mists enters naming blue, changing all four color words on Aragorn, the Uniter to 'blue' so casting Opt triggers all four abilities simultaneously.",
+      "rules": [
+        "603.2",
+        "608.2b",
+        "612.2",
+        "613.1c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "aragorn",
+            "card": "aragorn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "swirl",
+            "card": "swirl_the_mists",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "glamerdye",
+            "card": "glamerdye",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "pyroblast",
+            "card": "pyroblast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_island_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "swirl",
+            "description": "Player A casts Swirl the Mists ({2}{U}{U}), triggering Aragorn's blue scry 2 ability."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Aragorn's scry 2 trigger resolves, leaving Swirl the Mists on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "pyroblast",
+            "mode": 0,
+            "target": "swirl",
+            "description": "Player B casts Pyroblast in counterspell mode targeting Swirl the Mists."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "glamerdye",
+            "target": "pyroblast",
+            "description": "Player A responds with Glamerdye targeting Pyroblast on the stack to change 'blue' to 'green'."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Aragorn's blue scry 2 trigger from Glamerdye resolves."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choices": [
+              "blue",
+              "green"
+            ],
+            "description": "Glamerdye resolves, rewriting Pyroblast's text on the stack from 'if it's blue' to 'if it's green'."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Pyroblast resolves and checks whether Swirl the Mists is green; because Swirl is blue, it is not countered."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "chosen_color": "blue",
+            "description": "Swirl the Mists resolves, choosing 'blue' so all color words on permanents become 'blue'."
+          },
+          "checkpoint": {
+            "id": "swirl-enters-after-text-changed-pyroblast",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "swirl",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pyroblast",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts mono-blue Opt; all four of Aragorn's rewritten color triggers fire (targeting Player B for 3 damage and Aragorn for +4/+4)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "B",
+              "aragorn"
+            ],
+            "description": "All four Aragorn triggers and Opt resolve: creating a 1/1 blue Human Soldier token, scrying 2, dealing 3 damage to Player B, buffing Aragorn to 9/9, and drawing 1 card."
+          },
+          "checkpoint": {
+            "id": "all-four-aragorn-triggers-resolved-from-blue-spell",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "object-stats",
+                "object": "aragorn",
+                "power": 9,
+                "toughness": 9
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Human Soldier",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "layer3-text-change-on-stack-and-aragorn-all-blue",
+          "rules": [
+            "608.2b",
+            "612.2",
+            "613.1c"
+          ],
+          "description": "Glamerdye modifies Pyroblast's text while on the stack so Swirl the Mists resolves uncountered and rewrites all four of Aragorn's color triggers to blue."
+        }
+      ]
+    },
+    {
+      "id": "tomb-of-horrors-spree-copy-expands-zada-targets-before-zada-resolves",
+      "name": "Stacking Tomb of Horrors Adventurer above Zada copies a Spree Three Steps Ahead to expand Zada's resolution-time copy count",
+      "summary": "After casting Opt as their first spell, Player A casts Three Steps Ahead paying the copy-creature ({3}) and draw-discard ({2}) Spree modes targeting only Zada, Hedron Grinder (CR 115.9c). Player A stacks Tomb of Horrors Adventurer's second-spell trigger above Zada's trigger (CR 603.3b). Adventurer's copy preserves both Spree modes (CR 702.172a, 707.2) and creates a token copy of Adventurer before Zada's trigger resolves; Zada then counts both Adventurers at resolution (CR 608.2h) and creates two more dual-mode Spree copies.",
+      "rules": [
+        "115.9c",
+        "603.3b",
+        "608.2h",
+        "702.172a",
+        "704.5j",
+        "707.2",
+        "707.10c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "zada",
+            "card": "zada",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "adventurer",
+            "card": "tomb_adventurer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "three_steps",
+            "card": "three_steps",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_island_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_island_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_island_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_island_7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_island_8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "a_island_9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "a_island_10",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "a_island_11",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 10
+          },
+          {
+            "alias": "a_island_12",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 11
+          },
+          {
+            "alias": "a_island_13",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 12
+          },
+          {
+            "alias": "a_island_14",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 13
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt as their first spell this turn."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves, drawing 1 card."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "three_steps",
+            "modes": [
+              1,
+              2
+            ],
+            "target": "zada",
+            "description": "Player A casts Three Steps Ahead as their second spell paying Spree copy ({3}) and draw-discard ({2}) modes targeting only Zada, stacking Tomb of Horrors Adventurer's trigger above Zada's trigger."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "adventurer",
+            "description": "Tomb of Horrors Adventurer's trigger resolves first, creating a copy of Three Steps Ahead retargeted to Adventurer."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "The Adventurer copy of Three Steps Ahead resolves, creating 1 token copy of Tomb of Horrors Adventurer and drawing 2 / discarding 1 before Zada's trigger resolves."
+          },
+          "checkpoint": {
+            "id": "adventurer-token-enters-before-zada-resolves",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tomb of Horrors Adventurer",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Zada's trigger now resolves seeing two Adventurers (original + token), creating two more dual-mode Spree copies of Three Steps Ahead; all copies and original Three Steps Ahead resolve (Legend Rule keeps original Zada)."
+          },
+          "checkpoint": {
+            "id": "zada-sees-expanded-board-and-preserves-spree-modes",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Tomb of Horrors Adventurer",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "zada",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 9
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spree-modes-copied-and-zada-counts-at-resolution",
+          "rules": [
+            "603.3b",
+            "608.2h",
+            "702.172a",
+            "707.2"
+          ],
+          "description": "Tomb of Horrors Adventurer's copy preserves Spree modes and creates an extra creature before Zada resolves, expanding Zada's resolution-time copy count."
+        }
+      ]
+    },
+    {
+      "id": "complete-the-circuit-insidious-will-copies-original-retriggering-octavia",
+      "name": "Complete the Circuit copies Insidious Will so a copy targets original Insidious Will on the stack and retriggers Octavia's Magecraft",
+      "summary": "With Mental Note on the stack and Complete the Circuit's copy-twice delayed trigger primed, Player A casts Insidious Will (mode 2: copy target instant or sorcery spell) targeting Mental Note. Complete the Circuit creates two copies of Insidious Will; under CR 115.5 and 707.10c, one copy legally targets the original Insidious Will still on the stack to produce a fresh copy, firing Octavia, Living Thesis's Magecraft on every cast and copy to make both Grizzly Bears and Storm Crow 8/8 before exiting onto Mental Note.",
+      "rules": [
+        "115.5",
+        "613.4b",
+        "707.2",
+        "707.10a",
+        "707.10c"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 8,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "octavia",
+            "card": "octavia",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crow",
+            "card": "storm_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mental_note",
+            "card": "mental_note",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "complete_circuit",
+            "card": "complete_circuit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "insidious_will",
+            "card": "insidious_will",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_island_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_island_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_island_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_island_7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_island_8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "a_island_9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "a_island_10",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "a_island_11",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 10
+          },
+          {
+            "alias": "a_island_12",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 11
+          },
+          {
+            "alias": "a_island_13",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 12
+          },
+          {
+            "alias": "a_island_14",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 13
+          },
+          {
+            "alias": "a_island_15",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 14
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mental_note",
+            "description": "Player A casts Mental Note ({U}), triggering Octavia targeting Octavia."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "octavia",
+            "description": "Octavia's Magecraft trigger resolves on Octavia, leaving Mental Note on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "complete_circuit",
+            "description": "With Mental Note on the stack, Player A casts Complete the Circuit ({5}{U})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "octavia",
+            "description": "Octavia's Magecraft trigger from Complete the Circuit resolves on Octavia."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Complete the Circuit resolves, arming its copy-twice delayed trigger while Mental Note stays on the stack."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "insidious_will",
+            "mode": 2,
+            "target": "mental_note",
+            "description": "Player A casts Insidious Will in copy mode targeting Mental Note; Complete the Circuit's delayed trigger and Octavia's Magecraft trigger (targeting bears) both stack."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "insidious_will",
+              "mental_note"
+            ],
+            "description": "Complete the Circuit's trigger resolves, creating two copies of Insidious Will: the first legally targets original Insidious Will still on the stack (CR 115.5, 707.10c) and the second targets Mental Note, triggering Octavia twice (targeting crow and bears)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "crow",
+              "bears",
+              "mental_note"
+            ],
+            "description": "The Insidious Will copy targeting original Insidious Will creates another copy that exits onto Mental Note, and all Octavia Magecraft triggers resolve making Grizzly Bears and Storm Crow 8/8."
+          },
+          "checkpoint": {
+            "id": "insidious-will-copy-chain-buffs-board-to-8-8",
+            "assertions": [
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 8,
+                "toughness": 8
+              },
+              {
+                "kind": "object-stats",
+                "object": "crow",
+                "power": 8,
+                "toughness": 8
+              },
+              {
+                "kind": "object-zone",
+                "object": "insidious_will",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "mental_note",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spell-copy-legally-targets-original-retriggering-magecraft",
+          "rules": [
+            "115.5",
+            "707.10a",
+            "707.10c"
+          ],
+          "description": "A copy of Insidious Will is a distinct stack object that may legally target original Insidious Will, retriggering Octavia's Magecraft on every copy created."
+        }
+      ]
+    },
+    {
+      "id": "prismari-storm-unsubstantiate-bounces-prismari-and-recycles-electrodominance",
+      "name": "Prismari Storm copies of Unsubstantiate bounce Prismari, original Unsubstantiate, and original Electrodominance so a surviving X=7 copy recasts Prismari for free",
+      "summary": "Player A controls Prismari, the Inspiration (Ward—Pay 5 life; instant/sorcery spells have Storm). After Opt (storm 1) and Electrodominance with X=7 (creating a Storm copy retaining X=7 under CR 107.3i and 707.2), Player B casts Swords to Plowshares targeting Prismari and pays 5 life for Ward (storm 3). Player A casts Unsubstantiate; its three Storm copies (counting all players' prior spells per CR 702.40a) bounce Prismari, original Unsubstantiate, and original Electrodominance to hand so Swords fizzles (CR 608.2b), and the remaining X=7 Electrodominance copy deals 7 damage and free-casts Prismari back onto the battlefield (CR 118.9, 608.2g).",
+      "rules": [
+        "107.3i",
+        "118.9",
+        "608.2b",
+        "608.2g",
+        "702.21a",
+        "702.40a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "R": 2,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 9,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "prismari",
+            "card": "prismari",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "opt",
+            "card": "opt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "electrodominance",
+            "card": "electrodominance",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "unsubstantiate",
+            "card": "unsubstantiate",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swords",
+            "card": "swords",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_island_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_island_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_island_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "opt",
+            "description": "Player A casts Opt (storm count 0) and lets it resolve to increment storm count to 1."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Opt resolves."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "electrodominance",
+            "x_value": 7,
+            "target": "B",
+            "description": "Player A casts Electrodominance with X=7 targeting Player B; Prismari grants Storm (1 copy)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "B",
+            "description": "Electrodominance's Storm trigger resolves, placing 1 copy of Electrodominance (preserving X=7) targeting Player B on the stack."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "swords",
+            "target": "prismari",
+            "description": "Player B responds with Swords to Plowshares targeting Prismari, triggering Ward—Pay 5 life."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "pay",
+            "description": "Prismari's Ward trigger resolves; Player B pays 5 life (dropping from 20 to 15)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "unsubstantiate",
+            "target": "swords",
+            "description": "Player A casts Unsubstantiate targeting Swords to Plowshares; Prismari grants Storm with count 3 (Opt, Electrodominance, Swords)."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "prismari",
+              "unsubstantiate",
+              "electrodominance"
+            ],
+            "description": "Unsubstantiate's Storm trigger creates 3 copies targeting Prismari, original Unsubstantiate, and original Electrodominance."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "First Unsubstantiate Storm copy bounces Prismari to Player A's hand."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Second Unsubstantiate Storm copy bounces original Unsubstantiate to Player A's hand."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Third Unsubstantiate Storm copy bounces original Electrodominance to Player A's hand."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Swords to Plowshares fails to resolve under CR 608.2b because Prismari left the battlefield; Player A gains 0 life."
+          },
+          "checkpoint": {
+            "id": "prismari-saved-and-spells-recycled-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "prismari",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "unsubstantiate",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "electrodominance",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swords",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choice": "prismari",
+            "description": "The surviving Electrodominance Storm copy (X=7) resolves, dealing 7 damage to Player B (15 to 8) and casting Prismari (MV 7) from Player A's hand without paying its mana cost."
+          },
+          "checkpoint": {
+            "id": "electrodominance-copy-recasts-prismari-and-deals-seven",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "prismari",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 8
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "object-zone",
+                "object": "electrodominance",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "unsubstantiate",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "storm-bounces-originals-while-x7-copy-recasts-prismari",
+          "rules": [
+            "107.3i",
+            "118.9",
+            "608.2b",
+            "608.2g",
+            "702.40a",
+            "707.2"
+          ],
+          "description": "Storm copies of Unsubstantiate can bounce Prismari and the original spells to hand without removing already-stacked Storm copies, letting the X=7 Electrodominance copy free-cast Prismari."
+        }
+      ]
+    }
+  ]
+}

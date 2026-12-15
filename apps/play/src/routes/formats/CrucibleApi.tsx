@@ -14,7 +14,7 @@ const fields = [
   { value: "data.watchlist.entries", label: "Watchlist" },
   { value: "data.rotationQueue", label: "Rotation schedule" },
   { value: "data.announcements", label: "Announcements" },
-  { value: "data.upcomingEvents", label: "Upcoming tournaments" },
+  { value: "data.upcomingEvents", label: "Upcoming events" },
   { value: "data.weeklyEvents", label: "Weekly schedule" },
 ];
 
@@ -184,7 +184,7 @@ export function CrucibleApi({ api }: { api: Api }) {
     <section className={s.api}>
       <p>
         Get the current season, legal sets, rules, card lists, rotation,
-        announcements and upcoming tournaments. Event start times are in UTC.
+        announcements and upcoming events. Event start times are in UTC.
       </p>
       <div className={s.request}>
         <strong>GET</strong>

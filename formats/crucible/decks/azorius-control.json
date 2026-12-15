@@ -1,0 +1,35 @@
+{
+  "sourceDeckRef": "crucible:s1:azorius-control",
+  "name": "Azorius Sun Titan",
+  "tier": "competitive",
+  "archetypeTags": [
+    "control",
+    "draw",
+    "recursion"
+  ],
+  "cards": [
+    {"name": "Omenspeaker", "quantity": 4, "section": "main"},
+    {"name": "Sun Titan", "quantity": 3, "section": "main"},
+    {"name": "Preordain", "quantity": 4, "section": "main"},
+    {"name": "Mana Leak", "quantity": 4, "section": "main"},
+    {"name": "Cryptic Command", "quantity": 4, "section": "main"},
+    {"name": "Day of Judgment", "quantity": 3, "section": "main"},
+    {"name": "Oblivion Ring", "quantity": 3, "section": "main"},
+    {"name": "Jace Beleren", "quantity": 3, "section": "main"},
+    {"name": "Condemn", "quantity": 3, "section": "main"},
+    {"name": "Elspeth, Sun's Champion", "quantity": 2, "section": "main"},
+    {"name": "Negate", "quantity": 1, "section": "main"},
+    {"name": "Glacial Fortress", "quantity": 4, "section": "main"},
+    {"name": "Mystic Gate", "quantity": 4, "section": "main"},
+    {"name": "Temple of Enlightenment", "quantity": 4, "section": "main"},
+    {"name": "Mutavault", "quantity": 2, "section": "main"},
+    {"name": "Island", "quantity": 7, "section": "main"},
+    {"name": "Plains", "quantity": 5, "section": "main"},
+    {"name": "Flashfreeze", "quantity": 3, "section": "sideboard"},
+    {"name": "Negate", "quantity": 2, "section": "sideboard"},
+    {"name": "Celestial Purge", "quantity": 3, "section": "sideboard"},
+    {"name": "Sower of Temptation", "quantity": 2, "section": "sideboard"},
+    {"name": "Wispmare", "quantity": 2, "section": "sideboard"},
+    {"name": "Kitchen Finks", "quantity": 3, "section": "sideboard"}
+  ]
+}

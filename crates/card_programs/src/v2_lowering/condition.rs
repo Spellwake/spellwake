@@ -1030,6 +1030,14 @@ fn lower_match_object_ref(
                     && ctx.last_reveal_binding == ctx.last_moved_binding
                 {
                     Ok(MatchObjectRef::LastAffected)
+                } else if matches!(anaph, v2::AnaphoraRef::ThatLand)
+                    && ctx.in_trigger
+                    && ctx.trigger_has_object_subject
+                {
+                    // CR 603.4 / Emeria Shepherd: In a landfall trigger that also targets a
+                    // nonland permanent card, "that land" refers to the triggering land, not
+                    // the targeted nonland card.
+                    Ok(MatchObjectRef::TriggerSubject)
                 } else if ctx.has_object_target || ctx.has_spell_target {
                     Ok(MatchObjectRef::TargetObject)
                 } else if ctx.last_moved_binding.is_some() {
@@ -1096,6 +1104,11 @@ fn try_lower_subject_to_query_for_cond(
         ) => {
             if let Some(binding) = ctx.in_loop_object.or(ctx.last_moved_binding) {
                 Some(ObjectQuery::Bound(binding))
+            } else if matches!(subject, v2::SubjectRef::Anaphora(v2::AnaphoraRef::ThatLand))
+                && ctx.in_trigger
+                && ctx.trigger_has_object_subject
+            {
+                Some(ObjectQuery::TriggerSubject)
             } else if ctx.has_object_target {
                 Some(ObjectQuery::Targets)
             } else if ctx.in_trigger

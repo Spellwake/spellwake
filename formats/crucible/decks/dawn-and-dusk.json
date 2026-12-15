@@ -1,0 +1,28 @@
+{
+  "sourceDeckRef": "crucible:s1:dawn-and-dusk",
+  "name": "Dawn and Dusk",
+  "tier": "starter",
+  "archetypeTags": [
+    "midrange",
+    "lifegain",
+    "welcome"
+  ],
+  "cards": [
+    {"name": "Elite Vanguard", "quantity": 3, "section": "main"},
+    {"name": "Child of Night", "quantity": 3, "section": "main"},
+    {"name": "Ajani's Pridemate", "quantity": 3, "section": "main"},
+    {"name": "Stormfront Pegasus", "quantity": 3, "section": "main"},
+    {"name": "Barony Vampire", "quantity": 3, "section": "main"},
+    {"name": "Liliana's Specter", "quantity": 3, "section": "main"},
+    {"name": "Gravedigger", "quantity": 2, "section": "main"},
+    {"name": "Serra Angel", "quantity": 2, "section": "main"},
+    {"name": "Rotting Legion", "quantity": 2, "section": "main"},
+    {"name": "Ajani's Mantra", "quantity": 2, "section": "main"},
+    {"name": "Pacifism", "quantity": 3, "section": "main"},
+    {"name": "Assassinate", "quantity": 3, "section": "main"},
+    {"name": "Mighty Leap", "quantity": 2, "section": "main"},
+    {"name": "Plains", "quantity": 12, "section": "main"},
+    {"name": "Swamp", "quantity": 12, "section": "main"},
+    {"name": "Terramorphic Expanse", "quantity": 2, "section": "main"}
+  ]
+}

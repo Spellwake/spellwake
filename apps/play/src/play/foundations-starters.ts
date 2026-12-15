@@ -38,7 +38,7 @@ export const FOUNDATIONS_HALVES: readonly FoundationsHalfInfo[] = [
     manaSymbol: "U",
     archetype: "Skies & Tempo",
     basicLand: "Island",
-    signatureCards: ["Air Elemental", "Brineborn Cutthroat", "Sphinx of Forgotten Lore"],
+    signatureCards: ["Icewind Elemental", "Brineborn Cutthroat", "Sphinx of Forgotten Lore"],
     accentRgb: "116, 184, 240",
   },
   {

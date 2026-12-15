@@ -81,7 +81,15 @@ class Handler(BaseHTTPRequestHandler):
                 purchase = str(uuid.UUID(form['client_reference_id'][0]))
                 identifier = uuid.UUID(purchase).hex
                 key = self.headers.get('Idempotency-Key', '')
-                if key != 'spellwake-purchase-' + purchase or form['line_items[0][price]'] != ['price_synthetic'] or form['line_items[0][quantity]'] != ['1'] or form['payment_intent_data[metadata][spellwake_purchase_id]'] != [purchase] or len(form) != 8:
+                if (key != 'spellwake-purchase-' + purchase
+                        or form['line_items[0][price]'] != ['price_synthetic']
+                        or form['line_items[0][quantity]'] != ['1']
+                        or form['payment_intent_data[metadata][spellwake_purchase_id]'] != [purchase]
+                        or form.get('custom_text[submit][message]') != [
+                            'Original Spellwake artwork supporting free, ad-free servers. '
+                            'Unofficial Fan Content, not affiliated with or endorsed by Wizards of the Coast.'
+                        ]
+                        or len(form) != 9):
                     raise RuntimeError('Provider creation terms differ')
                 if key in provider.keys and provider.keys[key] != (identifier, body):
                     raise RuntimeError('Idempotency key parameters changed')
@@ -203,6 +211,7 @@ def main() -> None:
         bearer = object_json(signed)['access_token']
         free = [str(uuid.uuid4()) for _ in range(3)]
         cosmetic = str(uuid.uuid4())
+        realm.sql("UPDATE app.cosmetic_checkout SET provider='stripe'")
         for identifier, kind in zip(free, ('back', 'sleeve', 'dice'), strict=True):
             realm.sql(f"INSERT INTO app.cosmetic(id,kind,asset_ref,state,is_free) VALUES('{identifier}','{kind}','test-only:stripe','active',true)")
         realm.sql(f"INSERT INTO app.cosmetic(id,kind,asset_ref,state,is_free,display_name) VALUES('{cosmetic}','back','test-only:stripe-paid','active',false,'Owned qualification back')")

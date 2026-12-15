@@ -226,13 +226,13 @@ const ORIGINAL_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   },
   {
     id: "store-sleeve-cathedral-stained",
-    name: "Cathedral Stained Glass",
+    name: "Prism Mosaic",
     category: "Store Sleeve",
     price: "$4.49",
     finishKind: "premium-pbr",
-    premiumSlug: "cathedral_stained",
+    premiumSlug: "prism_mosaic",
     notes:
-      "Leaded gothic rose-window stained glass collector sleeve with deep relief caming and live iridescent thin-film glaze.",
+      "A wheel of rainbow glass set in two fine rings of lead.",
   },
   {
     id: "store-sleeve-verdant-sanctuary",
@@ -332,6 +332,15 @@ const PRINTED_BACKS = [
 
 export const LOCKED_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
   ...ORIGINAL_SLEEVE_AND_BACK_SPECS,
+  {
+    id: "store-sleeve-cathedral-rose",
+    name: "Cathedral Stained Glass",
+    category: "Store Sleeve",
+    price: "$4.49",
+    finishKind: "premium-pbr",
+    premiumSlug: "cathedral_stained",
+    notes: "A gilded rose window framed by five arches of jewel-toned glass.",
+  },
   ...PRINTED_BACKS.map(({ slug, name, price, notes }): CosmeticSleeve3DSpec => ({
     id: `store-back-${slug}`,
     name,
@@ -353,7 +362,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Initiate Compass Matte Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier I",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-01-initiate",
     notes:
       "Dusk-indigo micro-pebbled matte sleeve with parchment interior lip and debossed compass crest (Patreon Tier I).",
@@ -374,7 +383,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Adept Moonlit Rune Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier II",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-02-adept",
     notes:
       "Twilight-teal dual-matte sleeve with brushed-silver collar and etched silver rune circles (Patreon Tier II).",
@@ -395,7 +404,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Mage Stormglass Foil Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier III",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-03-mage",
     notes:
       "Midnight-cobalt satin-gloss sleeve with selective antique-brass and cyan-violet lightning foil (Patreon Tier III).",
@@ -416,7 +425,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Archmage Astral Astrolabe Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier IV",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-04-archmage",
     notes:
       "Obsidian-amethyst velvet-matte sleeve with prismatic foil-stamped planetary orbits and star glints (Patreon Tier IV).",
@@ -437,7 +446,7 @@ export const PATREON_SLEEVE_AND_BACK_SPECS: readonly CosmeticSleeve3DSpec[] = [
     name: "Benefactor Eternal Forge Sleeve",
     category: "Patreon Sleeve",
     price: "Patreon Tier V",
-    finishKind: "patreon-procedural",
+    finishKind: "patreon-print",
     patreonTier: "patreon-05-benefactor",
     notes:
       "Crushed burgundy-obsidian velvet sleeve with embossed 24k gold sovereign crown and sunburst (Patreon Tier V).",
@@ -474,6 +483,7 @@ export const STORE_SLEEVE_AND_BACK_CANONICAL_IDS: Readonly<
       `e0000005-0001-4000-8000-${String(index + 1).padStart(12, "0")}`,
     ],
   ),
+  ["store-sleeve-cathedral-rose", "e0000005-0001-4000-8000-000000000051"],
   ...PRINTED_BACKS.map(({ slug, uuid }) => [`store-back-${slug}`, uuid]),
 ]);
 
@@ -530,7 +540,7 @@ export function resolveDeckSleeve(deck: {
   return back?.finishKind === "bare-card" ? back : null;
 }
 
-/** Shop catalog items generated directly from the 53 locked 3D sleeve and card back specs. */
+/** Shop catalog items generated directly from the locked 3D sleeve and card back specs. */
 export const LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS: readonly ShopItem[] =
   LOCKED_SLEEVE_AND_BACK_SPECS.map((spec): ShopItem => {
     const isBack = spec.finishKind === "bare-card";

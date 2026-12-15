@@ -43,6 +43,7 @@ use spellwake_engine::{
     priority::{PriorityPhase, SeatId},
     program::{Program, ProgramKind},
     setup::GameSeed,
+    shuffle::EntropyTape,
     stack_window::WindowPhase,
     targets::TargetRef,
     toolbox::{PromptChoiceReply, ResolvedPromptDomain},
@@ -96,37 +97,54 @@ impl SplitMix64 {
 
 fn soak_vocab() -> Arc<CreatureTypeVocabulary> {
     let mut members = vec![
+        "Advisor",
         "Angel",
         "Assassin",
         "Bear",
         "Beast",
         "Berserker",
         "Bird",
+        "Borg",
         "Cleric",
+        "Crocodile",
         "Demon",
+        "Dinosaur",
+        "Doctor",
+        "Dog",
         "Dragon",
         "Druid",
         "Dryad",
         "Elemental",
         "Elephant",
         "Elf",
+        "Faerie",
         "Fish",
+        "Fox",
+        "Giant",
         "Gnome",
         "Goblin",
+        "Hero",
         "Horror",
         "Human",
         "Knight",
         "Monk",
+        "Mutant",
+        "Ninja",
         "Nymph",
         "Phyrexian",
+        "Praetor",
         "Scout",
         "Shaman",
         "Soldier",
         "Sphinx",
+        "Spider",
         "Spirit",
         "Vampire",
+        "Vulcan",
+        "Warlock",
         "Warrior",
         "Wizard",
+        "Zombie",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -853,9 +871,13 @@ fn build_decision_replies(
                 }));
             }
             LibraryChoiceKind::Search => {
-                let picked = lt.eligible_results().first().copied();
+                if let Some(picked) = lt.eligible_results().first().copied() {
+                    replies.push(DecisionReply::LibraryTop(LibraryTopReply::Search {
+                        selected: Some(picked),
+                    }));
+                }
                 replies.push(DecisionReply::LibraryTop(LibraryTopReply::Search {
-                    selected: picked,
+                    selected: None,
                 }));
             }
         },
@@ -1085,13 +1107,25 @@ fn build_decision_replies(
                     )));
                 }
             }
+            EntryTap::UnlessPayLife(_) => {
+                if rng.next_bool() {
+                    replies.push(DecisionReply::EntryChoice(EntryChoice::PayLife(true)));
+                    replies.push(DecisionReply::EntryChoice(EntryChoice::PayLife(false)));
+                } else {
+                    replies.push(DecisionReply::EntryChoice(EntryChoice::PayLife(false)));
+                    replies.push(DecisionReply::EntryChoice(EntryChoice::PayLife(true)));
+                }
+            }
             _ if !ec.card_names().is_empty() => {
                 let idx = rng.next_usize(ec.card_names().len());
                 replies.push(DecisionReply::EntryChoice(EntryChoice::CardName(
                     CardNameIndex(idx),
                 )));
             }
-            _ => {}
+            _ => {
+                replies.push(DecisionReply::EntryChoice(EntryChoice::OptionIndex(0)));
+                replies.push(DecisionReply::EntryChoice(EntryChoice::Reveal(None)));
+            }
         },
         RuleFrame::CounterReplacement(cr) => {
             let pick = rng.next_usize(cr.doublers() + 1);
@@ -1185,6 +1219,20 @@ fn build_decision_replies(
                 replies.push(DecisionReply::TokenDefender(
                     defs[rng.next_usize(defs.len())],
                 ));
+            }
+        }
+        RuleFrame::ManaColor(mc) => {
+            let colors: Vec<ManaType> = mc.colors().iter().copied().collect();
+            if !colors.is_empty() {
+                let pick = colors[rng.next_usize(colors.len())];
+                replies.push(DecisionReply::ManaColor(pick));
+            }
+        }
+        RuleFrame::ResolutionManaColor(rmc) => {
+            let colors: Vec<ManaType> = rmc.colors().iter().copied().collect();
+            if !colors.is_empty() {
+                let pick = colors[rng.next_usize(colors.len())];
+                replies.push(DecisionReply::ManaColor(pick));
             }
         }
         RuleFrame::CastRecovery(_) => {
@@ -1551,7 +1599,10 @@ fn run_single_soak_game(
         },
     )
     .expect("init soak game");
-    let initial_state = init_cand.into_state();
+    let entropy_words: Vec<u64> = (0..512).map(|_| rng.next_u64()).collect();
+    let initial_state = init_cand
+        .into_state()
+        .with_entropy(EntropyTape::new(entropy_words.clone()));
     let mut state = initial_state.clone();
     let mut transcript: Vec<GameInput> = Vec::with_capacity(max_plies);
     let mut actions_taken = 0usize;
@@ -1682,7 +1733,8 @@ fn run_single_soak_game(
         },
     )
     .expect("re-init replay game")
-    .into_state();
+    .into_state()
+    .with_entropy(EntropyTape::new(entropy_words));
     assert_eq!(
         replay, initial_state,
         "Initial GameState must be deterministic"
@@ -1880,6 +1932,395 @@ fn soak_deep_400_games_across_standard_modern_and_commander() {
         assert!(
             total_spells >= 200,
             "Deep 400-game soak cast {total_spells} spells"
+        );
+    });
+}
+
+const RECENT_MECHANICS_GAUNTLET_DECK_A: &[CardSpec] = &[
+    PLAINS,
+    PLAINS,
+    ISLAND,
+    ISLAND,
+    MOUNTAIN,
+    MOUNTAIN,
+    FOREST,
+    FOREST,
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "Hallowed Fountain",
+        type_line: "Land \u{2014} Plains Island",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "({T}: Add {W} or {U}.)\nAs this land enters, you may pay 2 life. If you don't, it enters tapped.",
+    },
+    CardSpec {
+        name: "Windbrisk Heights",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Hideaway 4 (When this land enters, look at the top four cards of your library, exile one face down, then put the rest on the bottom in a random order.)\nThis land enters tapped.\n{T}: Add {W}.\n{W}, {T}: You may play the exiled card without paying its mana cost if you attacked with three or more creatures this turn.",
+    },
+    CardSpec {
+        name: "Boseiju, Who Endures",
+        type_line: "Legendary Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "{T}: Add {G}.\nChannel \u{2014} {1}{G}, Discard this card: Destroy target artifact, enchantment, or nonbasic land an opponent controls. That player may search their library for a land card with a basic land type, put it onto the battlefield, then shuffle. This ability costs {1} less to activate for each legendary creature you control.",
+    },
+    CardSpec {
+        name: "Sol Ring",
+        type_line: "Artifact",
+        mana_cost: Some("{1}"),
+        pt: None,
+        oracle_text: "{T}: Add {C}{C}.",
+    },
+    CardSpec {
+        name: "Pentad Prism",
+        type_line: "Artifact",
+        mana_cost: Some("{2}"),
+        pt: None,
+        oracle_text: "Sunburst (This enters with a charge counter on it for each color of mana spent to cast it.)\nRemove a charge counter from this artifact: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "Llanowar Elves",
+        type_line: "Creature \u{2014} Elf Druid",
+        mana_cost: Some("{G}"),
+        pt: Some(("1", "1")),
+        oracle_text: "{T}: Add {G}.",
+    },
+    CardSpec {
+        name: "Isamaru, Hound of Konda",
+        type_line: "Legendary Creature \u{2014} Dog",
+        mana_cost: Some("{W}"),
+        pt: Some(("2", "2")),
+        oracle_text: "",
+    },
+    CardSpec {
+        name: "Wild Ride",
+        type_line: "Sorcery",
+        mana_cost: Some("{R}"),
+        pt: None,
+        oracle_text: "Target creature gets +3/+0 and gains haste until end of turn.\nHarmonize {4}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)",
+    },
+    CardSpec {
+        name: "Thunder Magic",
+        type_line: "Instant",
+        mana_cost: Some("{R}"),
+        pt: None,
+        oracle_text: "Tiered (Choose one additional cost.)\n\u{2022} Thunder \u{2014} {0} \u{2014} Thunder Magic deals 2 damage to target creature.\n\u{2022} Thundara \u{2014} {3} \u{2014} Thunder Magic deals 4 damage to target creature.\n\u{2022} Thundaga \u{2014} {5}{R} \u{2014} Thunder Magic deals 8 damage to target creature.",
+    },
+    CardSpec {
+        name: "White Mage's Staff",
+        type_line: "Artifact \u{2014} Equipment",
+        mana_cost: Some("{1}{W}"),
+        pt: None,
+        oracle_text: "Job select (When this Equipment enters, create a 1/1 colorless Hero creature token, then attach this to it.)\nEquipped creature gets +1/+1, has \"Whenever this creature attacks, you gain 1 life,\" and is a Cleric in addition to its other types.\nEquip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)",
+    },
+    CardSpec {
+        name: "Anafenza, Unyielding Lineage",
+        type_line: "Legendary Creature \u{2014} Spirit Soldier",
+        mana_cost: Some("{2}{W}"),
+        pt: Some(("2", "2")),
+        oracle_text: "Flash\nFirst strike\nWhenever another nontoken creature you control dies, Anafenza endures 2. (Put two +1/+1 counters on it or create a 2/2 white Spirit creature token.)",
+    },
+    CardSpec {
+        name: "Scarlet Spider, Ben Reilly",
+        type_line: "Legendary Creature \u{2014} Spider Human Hero",
+        mana_cost: Some("{1}{R}{G}"),
+        pt: Some(("4", "3")),
+        oracle_text: "Web-slinging {R}{G} (You may cast this spell for {R}{G} if you also return a tapped creature you control to its owner's hand.)\nTrample\nSensational Save \u{2014} If Scarlet Spider was cast using web-slinging, he enters with X +1/+1 counters on him, where X is the mana value of the returned creature.",
+    },
+    CardSpec {
+        name: "Repulsor Blast",
+        type_line: "Sorcery",
+        mana_cost: Some("{3}{R}"),
+        pt: None,
+        oracle_text: "Teamwork 2 (As an additional cost to cast this spell, you may tap any number of creatures you control with total power 2 or more.)\nRepulsor Blast deals 5 damage to target creature. If this spell was cast using teamwork, it also deals 2 damage to that creature's controller.",
+    },
+    CardSpec {
+        name: "Christine Chapel, Combat Medic",
+        type_line: "Legendary Creature \u{2014} Human Doctor",
+        mana_cost: Some("{3}{G}"),
+        pt: Some(("2", "2")),
+        oracle_text: "Strange new worlds \u{2014} When Christine Chapel enters, you gain life equal to the number of differently named lands you control.\nWhenever you gain life, put two +1/+1 counters on Christine Chapel.",
+    },
+    CardSpec {
+        name: "Protege's Awakening",
+        type_line: "Sorcery",
+        mana_cost: Some("{3}{U}"),
+        pt: None,
+        oracle_text: "Empower Jace 6. (Put six loyalty counters on a Jace token you control. If you don't control one, first create a blue Jace planeswalker token with \"[\u{2212}1]: Surveil 1\" and \"[\u{2212}3]: Draw a card.\")\nDraw a card.",
+    },
+    CardSpec {
+        name: "Doubling Season",
+        type_line: "Enchantment",
+        mana_cost: Some("{4}{G}"),
+        pt: None,
+        oracle_text: "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
+    },
+    CardSpec {
+        name: "Sunfall",
+        type_line: "Sorcery",
+        mana_cost: Some("{3}{W}{W}"),
+        pt: None,
+        oracle_text: "Exile all creatures. Incubate X, where X is the number of creatures exiled this way. (Create an Incubator token with X +1/+1 counters on it and \"{2}: Transform this token.\" It transforms into a 0/0 Phyrexian artifact creature.)",
+    },
+    CardSpec {
+        name: "Chaotic Transformation",
+        type_line: "Sorcery",
+        mana_cost: Some("{5}{R}"),
+        pt: None,
+        oracle_text: "Exile up to one target artifact, up to one target creature, up to one target enchantment, up to one target planeswalker, and/or up to one target land. For each permanent exiled this way, its controller reveals cards from the top of their library until they reveal a card that shares a card type with it, puts that card onto the battlefield, then shuffles.",
+    },
+];
+
+const RECENT_MECHANICS_GAUNTLET_DECK_B: &[CardSpec] = &[
+    PLAINS,
+    PLAINS,
+    ISLAND,
+    ISLAND,
+    SWAMP,
+    SWAMP,
+    FOREST,
+    FOREST,
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "City of Brass",
+        type_line: "Land",
+        mana_cost: None,
+        pt: None,
+        oracle_text: "Whenever this land becomes tapped, it deals 1 damage to you.\n{T}: Add one mana of any color.",
+    },
+    CardSpec {
+        name: "Sol Ring",
+        type_line: "Artifact",
+        mana_cost: Some("{1}"),
+        pt: None,
+        oracle_text: "{T}: Add {C}{C}.",
+    },
+    CardSpec {
+        name: "Pithing Needle",
+        type_line: "Artifact",
+        mana_cost: Some("{1}"),
+        pt: None,
+        oracle_text: "As this artifact enters, choose a card name.\nActivated abilities of sources with the chosen name can't be activated unless they're mana abilities.",
+    },
+    CardSpec {
+        name: "Trinisphere",
+        type_line: "Artifact",
+        mana_cost: Some("{3}"),
+        pt: None,
+        oracle_text: "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast.",
+    },
+    CardSpec {
+        name: "Dress Down",
+        type_line: "Enchantment",
+        mana_cost: Some("{1}{U}"),
+        pt: None,
+        oracle_text: "Flash\nWhen this enchantment enters, draw a card.\nCreatures lose all abilities.\nAt the beginning of the end step, sacrifice this enchantment.",
+    },
+    CardSpec {
+        name: "Rest in Peace",
+        type_line: "Enchantment",
+        mana_cost: Some("{1}{W}"),
+        pt: None,
+        oracle_text: "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead.",
+    },
+    CardSpec {
+        name: "Hushbringer",
+        type_line: "Creature \u{2014} Faerie",
+        mana_cost: Some("{1}{W}"),
+        pt: Some(("1", "2")),
+        oracle_text: "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+    },
+    CardSpec {
+        name: "Caustic Exhale",
+        type_line: "Instant",
+        mana_cost: Some("{B}"),
+        pt: None,
+        oracle_text: "As an additional cost to cast this spell, behold a Dragon or pay {1}. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)\nTarget creature gets -3/-3 until end of turn.",
+    },
+    CardSpec {
+        name: "Ice Magic",
+        type_line: "Instant",
+        mana_cost: Some("{1}{U}"),
+        pt: None,
+        oracle_text: "Tiered (Choose one additional cost.)\n\u{2022} Blizzard \u{2014} {0} \u{2014} Return target creature to its owner's hand.\n\u{2022} Blizzara \u{2014} {2} \u{2014} Target creature's owner puts it on their choice of the top or bottom of their library.\n\u{2022} Blizzaga \u{2014} {5}{U} \u{2014} Target creature's owner shuffles it into their library.",
+    },
+    CardSpec {
+        name: "Energize",
+        type_line: "Sorcery",
+        mana_cost: Some("{1}{U}"),
+        pt: None,
+        oracle_text: "Return target creature an opponent controls to its owner's hand.\nBeam me up {3}{U} (You may cast this card from your graveyard for {3}{U} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+    },
+    CardSpec {
+        name: "Donatello's Technique",
+        type_line: "Sorcery",
+        mana_cost: Some("{2}{U}"),
+        pt: None,
+        oracle_text: "Sneak {U} (You may cast this spell for {U} if you also return an unblocked attacker you control to hand during the declare blockers step.)\nDraw two cards.",
+    },
+    CardSpec {
+        name: "Turncoat Kunoichi",
+        type_line: "Creature \u{2014} Mutant Ninja Fox",
+        mana_cost: Some("{2}{W}"),
+        pt: Some(("3", "2")),
+        oracle_text: "Sneak {2}{W}{B} (You may cast this spell for {2}{W}{B} if you also return an unblocked attacker you control to hand during the declare blockers step. It enters tapped and attacking.)\nWhen this creature enters, choose target creature an opponent controls. Exile that creature until this creature leaves the battlefield. If this creature's sneak cost was paid, instead exile the chosen creature.",
+    },
+    CardSpec {
+        name: "Foot Mystic",
+        type_line: "Creature \u{2014} Human Ninja Warlock",
+        mana_cost: Some("{3}{B}"),
+        pt: Some(("2", "4")),
+        oracle_text: "Lifelink\nDisappear \u{2014} When this creature enters, if a permanent left the battlefield under your control this turn, create a 1/1 black Ninja creature token.",
+    },
+    CardSpec {
+        name: "Assault Drone",
+        type_line: "Artifact Creature \u{2014} Borg",
+        mana_cost: Some("{3}{B}"),
+        pt: Some(("2", "4")),
+        oracle_text: "Artifact creatures you control get +1/+0.",
+    },
+    CardSpec {
+        name: "Saavik, Stoic Student",
+        type_line: "Legendary Creature \u{2014} Vulcan Advisor",
+        mana_cost: Some("{4}{W}"),
+        pt: Some(("2", "2")),
+        oracle_text: "Flash\nFederation \u{2014} When Saavik enters, she deals X damage to target attacking or blocking creature an opponent controls, where X is the number of creature types among non-Borg creatures you control.",
+    },
+    CardSpec {
+        name: "Adorned Crocodile",
+        type_line: "Creature \u{2014} Crocodile",
+        mana_cost: Some("{4}{B}"),
+        pt: Some(("5", "3")),
+        oracle_text: "When this creature dies, create a 2/2 black Zombie Druid creature token.\nRenew \u{2014} {B}, Exile this card from your graveyard: Put a +1/+1 counter on target creature. Activate only as a sorcery.",
+    },
+    CardSpec {
+        name: "Angel of the Ruins",
+        type_line: "Artifact Creature \u{2014} Angel",
+        mana_cost: Some("{5}{W}{W}"),
+        pt: Some(("5", "7")),
+        oracle_text: "Flying\nWhen this creature enters, exile up to two target artifacts and/or enchantments.\nPlainscycling {2} ({2}, Discard this card: Search your library for a Plains card, reveal it, put it into your hand, then shuffle.)",
+    },
+    CardSpec {
+        name: "Counterspell",
+        type_line: "Instant",
+        mana_cost: Some("{U}{U}"),
+        pt: None,
+        oracle_text: "Counter target spell.",
+    },
+    CardSpec {
+        name: "Stifle",
+        type_line: "Instant",
+        mana_cost: Some("{U}"),
+        pt: None,
+        oracle_text: "Counter target activated or triggered ability.",
+    },
+];
+
+#[test]
+fn soak_recent_2025_2026_mechanics_and_staples_gauntlet_zero_errors_and_replay() {
+    with_large_stack(|| {
+        let vocab = soak_vocab();
+        let deck_a = compile_deck(&vocab, RECENT_MECHANICS_GAUNTLET_DECK_A);
+        let deck_b = compile_deck(&vocab, RECENT_MECHANICS_GAUNTLET_DECK_B);
+        let modern = compile_deck(&vocab, MODERN_INTERACTIVE_DECK);
+        let cmdr = compile_deck(&vocab, COMMANDER_POD_DECK);
+        let mut total_plies = 0usize;
+        let mut total_spells = 0usize;
+        let mut total_non_pass = 0usize;
+        for seed in 1u64..=10 {
+            let m = run_single_soak_game(
+                Arc::clone(&vocab),
+                &[&deck_a, &deck_b],
+                20,
+                40_000 + seed,
+                140,
+            );
+            assert!(
+                m.plies >= 10 || m.ended,
+                "Recent-mechanics 1v1 soak game {seed} stalled early ({} plies)",
+                m.plies
+            );
+            total_plies += m.plies;
+            total_non_pass += m.non_pass_actions;
+            total_spells += m.spells_cast;
+        }
+        for seed in 1u64..=4 {
+            let m = run_single_soak_game(
+                Arc::clone(&vocab),
+                &[&deck_a, &deck_b, &cmdr, &modern],
+                40,
+                50_000 + seed,
+                160,
+            );
+            assert!(
+                m.plies >= 20 || m.ended,
+                "Recent-mechanics 4P soak game {seed} stalled early ({} plies)",
+                m.plies
+            );
+            total_plies += m.plies;
+            total_non_pass += m.non_pass_actions;
+            total_spells += m.spells_cast;
+        }
+        eprintln!(
+            "[phase4 soak 2025-2026 mechanics gauntlet] 14 games (10 1v1 + 4 4P): plies={total_plies}, non_pass={total_non_pass}, spells_cast={total_spells}"
+        );
+        assert!(
+            total_plies >= 800,
+            "Expected >= 800 gauntlet soak plies, got {total_plies}"
+        );
+        assert!(
+            total_spells >= 10,
+            "Expected >= 10 gauntlet spells cast, got {total_spells}"
         );
     });
 }

@@ -1,4 +1,7 @@
-import type { DeckBracketBadge } from "@spellwake/application-contracts";
+import type {
+  DeckBracketBadge,
+  PrintingSummary,
+} from "@spellwake/application-contracts";
 import type { BoxAppearance } from "@spellwake/deck-box";
 import type { MtgColorFilterValue } from "../components/ColorSelector";
 import type {
@@ -58,6 +61,7 @@ export type DeckShelfSource =
       /** The format last chosen on this shelf, for the next new deck. */
       lastFormatId: string | null;
       rememberFormat: (formatId: string) => void;
+      importLoading: boolean;
       /** Saves an empty Untitled deck. The caller opens it in the builder. */
       createDeck: (formatId: string) => Promise<Outcome<{ deckId: string }>>;
       /**
@@ -135,6 +139,8 @@ export type DeckBuilderSource =
         formatId: string;
         mode: PlayMode;
         lines: readonly DeckLine[];
+        /** Exact saved printings, available before the printing picker loads. */
+        printings: readonly PrintingSummary[];
         appearance: DefaultSelection | null;
         faceCard: string | null;
         facePrintingId?: string | null;

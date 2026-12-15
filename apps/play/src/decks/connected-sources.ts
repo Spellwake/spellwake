@@ -302,6 +302,8 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     formats,
     lastFormatId,
     rememberFormat,
+    importLoading:
+      mode === "collection" && collectionCardsForImport.status === "loading",
     createDeck: async (formatId) => {
       const result = await submit(create, {
         kind: "create",
@@ -337,6 +339,14 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             return succeeded({ deckId: settled.ack.resourceId });
           if (settled.state === "unresolved") return failed(IMPORT_UNCONFIRMED);
           expected = settled;
+        }
+        // A deep link can open the dialog before the shelf has its inventory.
+        // Recover an existing import first, but never submit an unfiltered list.
+        if (mode === "collection") {
+          if (collectionCardsForImport.status !== "ready")
+            return failed("Your collection hasn’t loaded yet. Try again.");
+          if (collectionCardsForImport.failure)
+            return failed("Couldn’t load your full collection. Refresh and try again.");
         }
         const bearer = await ownerBearer(services, owner);
         const found = await importEntries(
@@ -865,6 +875,11 @@ export function useConnectedDeckBuilder(
           ownedCard.cost && ownedCard.cost.length > 0
             ? ownedCard.cost
             : (existing?.cost ?? []);
+        const isUb =
+          primary.isUniversesBeyond ??
+          ownedCard.isUniversesBeyond ??
+          existing?.isUniversesBeyond;
+        const isGc = ownedCard.isGameChanger ?? existing?.isGameChanger;
         map.set(key, {
           name: ownedCard.name,
           faceUrl: faceUrl || existing?.faceUrl || "",
@@ -893,6 +908,8 @@ export function useConnectedDeckBuilder(
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
               : (existing?.printing ?? null),
+          ...(typeof isUb === "boolean" ? { isUniversesBeyond: isUb } : {}),
+          ...(typeof isGc === "boolean" ? { isGameChanger: isGc } : {}),
         });
       }
     }
@@ -962,6 +979,9 @@ export function useConnectedDeckBuilder(
                 isUniversesBeyond:
                   primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond,
               }
+            : {}),
+          ...(ownedCard.isGameChanger != null
+            ? { isGameChanger: ownedCard.isGameChanger }
             : {}),
         };
         if (
@@ -1212,6 +1232,7 @@ export function useConnectedDeckBuilder(
         formatId: initialFormatId,
         mode: draftMode,
         lines: [],
+        printings: [],
         appearance: accountDefaults.defaults,
         faceCard: null,
       },
@@ -1387,6 +1408,7 @@ export function useConnectedDeckBuilder(
       formatId: opened.deck.format.id,
       mode: opened.deck.mode,
       lines,
+      printings: names.printings,
       appearance: resolveDefaultSelection(
         opened.deck.appearance,
         appearanceOptions.items.items,

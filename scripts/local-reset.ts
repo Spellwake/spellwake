@@ -11,7 +11,7 @@
  *      (or skips it with `--fresh-catalog` to re-sync Scryfall/MTGJSON from scratch).
  *   4. Ensures the private `native-game-artifacts` Storage bucket exists.
  *   5. Triggers `/v1/internal/reconcile` against the local API (when running) for
- *      points, brackets, and the AI deck pool.
+ *      points, brackets, Crucible legality, and the AI deck pool.
  *
  * Usage:
  *   bun run local:reset                     Wipe user data, replay migrations, restore catalog & reconcile
@@ -134,7 +134,7 @@ export function planReconcileDomains(params: {
   if (params.restoredCatalog) {
     return {
       inlineDomains: ["commander_brackets", "canlander_points"],
-      heavyDomains: ["ai_system_pool"],
+      heavyDomains: ["crucible_releases", "ai_system_pool"],
     };
   }
   return {
@@ -145,7 +145,7 @@ export function planReconcileDomains(params: {
       "mtgjson_sealed",
       "sealed_msrp",
     ],
-    heavyDomains: ["ai_system_pool"],
+    heavyDomains: ["crucible_releases", "ai_system_pool"],
   };
 }
 
@@ -277,7 +277,17 @@ async function restoreCatalog(
   await runCmd(["docker", "exec", container, "rm", "-f", containerDump], {
     quiet: true,
   });
-  return restore.exitCode === 0;
+  if (restore.exitCode !== 0) return false;
+
+  // Clearing app.format also clears formats added by migrations after the
+  // snapshot was taken. Without this row, welcome grants silently skip Crucible
+  // and the release reconciler cannot publish legality for the restored cards.
+  const registered = await queryScalar(
+    `INSERT INTO app.format (key, name, next_competitive_sequence, last_ranked_sequence)
+     VALUES ('crucible', 'Crucible', 1, 0) ON CONFLICT (key) DO NOTHING;`,
+    container,
+  );
+  return registered !== null;
 }
 
 async function ensurePrivateBucket(
@@ -314,9 +324,13 @@ async function ensurePrivateBucket(
 async function triggerReconcile(
   apiUrl: string,
   reconcileSecret: string,
-  domains: readonly string[],
+  plan: ReturnType<typeof planReconcileDomains>,
 ): Promise<boolean> {
-  for (const domain of domains) {
+  // Heavy syncs share a single permit. Dispatch them in one ordered request
+  // so the deck import waits for Crucible legality instead of being skipped.
+  const batches = [...plan.inlineDomains.map((name) => [name]), plan.heavyDomains];
+  for (const domains of batches) {
+    const domain = domains.join(", ");
     console.log(`[reset] Reconciling ${domain}...`);
     const res = await fetch(`${apiUrl}/v1/internal/reconcile`, {
       method: "POST",
@@ -324,7 +338,7 @@ async function triggerReconcile(
         "Content-Type": "application/json",
         "x-spellwake-reconcile": reconcileSecret,
       },
-      body: JSON.stringify({ domains: [domain] }),
+      body: JSON.stringify({ domains }),
     });
     const text = await res.text();
     if (!res.ok && res.status !== 202) {
@@ -430,10 +444,7 @@ async function main(): Promise<number> {
 
     if (apiHealthy) {
       const plan = planReconcileDomains({ restoredCatalog });
-      await triggerReconcile(apiUrl, reconcileSecret, [
-        ...plan.inlineDomains,
-        ...plan.heavyDomains,
-      ]);
+      await triggerReconcile(apiUrl, reconcileSecret, plan);
     } else {
       console.log(
         "[reset] Local API is not running at " +

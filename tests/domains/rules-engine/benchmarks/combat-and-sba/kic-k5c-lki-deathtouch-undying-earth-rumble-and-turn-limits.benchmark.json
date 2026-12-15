@@ -1,0 +1,1346 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/kic-k5c-lki-deathtouch-undying-earth-rumble-and-turn-limits",
+  "title": "Archetype of Finality Deathtouch LKI vs Live Characteristics, Mikaeus + Rat Colony Simultaneous SBA LKI, Earth Rumble Reflexive Fight, Azusa Land-Play Memory, and Control Magic Summoning Sickness",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k5c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:23Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.7a",
+        "summary": "Once activated or triggered, an ability exists on the stack independently of its source."
+      },
+      {
+        "rule": "302.6",
+        "summary": "A creature cannot attack or use tap/untap activated abilities unless it has been under its controller's control continuously since their most recent turn began, unless it has haste."
+      },
+      {
+        "rule": "305.2a",
+        "summary": "To determine whether a player may play a land, compare the total number of lands they can play this turn with the total number of lands they have already played this turn."
+      },
+      {
+        "rule": "305.2b",
+        "summary": "A player does not use up a specific additional-land source; replaying or replacing an additional-land permanent does not reset lands already played this turn."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of its previous existence."
+      },
+      {
+        "rule": "603.4",
+        "summary": "A triggered ability with an intervening 'if' clause checks that condition when the trigger event occurs; if false, the ability does not trigger."
+      },
+      {
+        "rule": "603.10a",
+        "summary": "Leaves-the-battlefield triggered abilities look back in time to the game state immediately before the event."
+      },
+      {
+        "rule": "603.12",
+        "summary": "A reflexive triggered ability ('When you do, ...') triggers only if the preceding action is actually performed, and its targets are chosen only when it is put onto the stack."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all targets of a spell or ability are illegal as it tries to resolve, the spell or ability doesn't resolve and none of its effects happen."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "If an effect needs characteristics of an object still in its expected zone, it uses live characteristics; if the object has left that zone, it uses last known information."
+      },
+      {
+        "rule": "613.1b",
+        "summary": "Layer 2 applies control-changing effects such as Control Magic."
+      },
+      {
+        "rule": "701.12a",
+        "summary": "A spell or ability may instruct two creatures to fight each other; each deals damage equal to its power to the other."
+      },
+      {
+        "rule": "701.66a",
+        "summary": "To earthbend N, target land you control becomes a 0/0 creature with haste that's still a land, gets N +1/+1 counters, and gains a delayed trigger returning it to the battlefield tapped when it dies or is exiled."
+      },
+      {
+        "rule": "702.2b",
+        "summary": "Any nonzero amount of damage dealt to a creature by a source with deathtouch is considered lethal damage."
+      },
+      {
+        "rule": "702.2c",
+        "summary": "If a damage source has left the battlefield before dealing damage, last known information determines whether it had deathtouch."
+      },
+      {
+        "rule": "702.93a",
+        "summary": "Undying triggers when a creature dies only if it had no +1/+1 counters on it."
+      },
+      {
+        "rule": "704.3",
+        "summary": "All applicable state-based actions are performed simultaneously as a single event."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "704.5h",
+        "summary": "A creature with toughness greater than 0 that has been dealt damage by a source with deathtouch since the last SBA check is destroyed as a state-based action."
+      },
+      {
+        "rule": "704.5q",
+        "summary": "If a permanent has both +1/+1 and -1/-1 counters on it, N of each are removed simultaneously as a state-based action."
+      },
+      {
+        "rule": "704.8",
+        "summary": "If an SBA moves a permanent off the battlefield simultaneously with other SBAs, its last known information comes from immediately before any of those SBAs were performed."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (QG99Zusw368-01, 9vHy9QcCouk-01, kjdzbmTY9mA-03, aU4Ai1gcC0s-02, 8xURfiaOAgM-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Archetype of Finality + Prodigal Pyromancer LKI vs live deathtouch, Mikaeus + Rat Colony simultaneous Black Sun's Zenith SBA LKI, Earth Rumble reflexive fight targeting a newly animated Forest versus fizzling on land removal, Azusa land-play count persistence across replay and Oracle of Mul Daya, and Control Magic summoning sickness under CR 302.6."
+  },
+  "required_capabilities": [
+    "combat.control-change-inflicts-summoning-sickness-302-6",
+    "combat.deathtouch-lki-vs-removing-granter-608-2h",
+    "lands.additional-land-count-persists-across-source-reset-305-2b",
+    "sba.mikaeus-simultaneous-undying-lki-704-8",
+    "triggers.earth-rumble-reflexive-fight-and-fizzle-603-12"
+  ],
+  "cards": {
+    "archetype_of_finality": {
+      "name": "Archetype of Finality",
+      "oracle_id": "eb4e9ce9-1917-46b1-b01c-645f5920ef9c",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Enchantment Creature — Gorgon",
+      "oracle_text": "Creatures you control have deathtouch.\nCreatures your opponents control lose deathtouch and can't have or gain deathtouch.",
+      "power": "2",
+      "toughness": "3"
+    },
+    "prodigal_pyromancer": {
+      "name": "Prodigal Pyromancer",
+      "oracle_id": "29b3cb3e-aeb1-43eb-8095-9f7881aa34bd",
+      "mana_cost": "{2}{R}",
+      "type_line": "Creature — Human Wizard",
+      "oracle_text": "{T}: This creature deals 1 damage to any target.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "mikaeus": {
+      "name": "Mikaeus, the Unhallowed",
+      "oracle_id": "5d27c63e-d1ef-48af-b51d-01ebc6daeac9",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Legendary Creature — Zombie Cleric",
+      "oracle_text": "Intimidate (This creature can't be blocked except by artifact creatures and/or creatures that share a color with it.)\nWhenever a Human deals damage to you, destroy it.\nOther non-Human creatures you control get +1/+1 and have undying. (When a creature with undying dies, if it had no +1/+1 counters on it, return it to the battlefield under its owner's control with a +1/+1 counter on it.)",
+      "power": "5",
+      "toughness": "5"
+    },
+    "rat_colony": {
+      "name": "Rat Colony",
+      "oracle_id": "ec77d23b-0165-450d-9aae-73b755163753",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Rat",
+      "oracle_text": "This creature gets +1/+0 for each other Rat you control.\nA deck can have any number of cards named Rat Colony.",
+      "power": "2",
+      "toughness": "1"
+    },
+    "black_suns_zenith": {
+      "name": "Black Sun's Zenith",
+      "oracle_id": "038c0165-32b6-4e81-8180-604b49905207",
+      "mana_cost": "{X}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Put X -1/-1 counters on each creature. Shuffle Black Sun's Zenith into its owner's library."
+    },
+    "earth_rumble": {
+      "name": "Earth Rumble",
+      "oracle_id": "f04a7763-5fba-42e5-a45a-b3dc2daba902",
+      "mana_cost": "{3}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "Earthbend 2. When you do, up to one target creature you control fights target creature an opponent controls. (To earthbend 2, target land you control becomes a 0/0 creature with haste that's still a land. Put two +1/+1 counters on it. When it dies or is exiled, return it to the battlefield tapped. Creatures that fight each deal damage equal to their power to the other.)"
+    },
+    "boomerang": {
+      "name": "Boomerang",
+      "oracle_id": "dc4a4996-108a-4aac-850f-2d9f76403446",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Return target permanent to its owner's hand."
+    },
+    "azusa": {
+      "name": "Azusa, Lost but Seeking",
+      "oracle_id": "6c2c8bf3-9bf8-4a86-89d3-3bb36260dc51",
+      "mana_cost": "{2}{G}",
+      "type_line": "Legendary Creature — Human Monk",
+      "oracle_text": "You may play two additional lands on each of your turns.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "oracle_of_mul_daya": {
+      "name": "Oracle of Mul Daya",
+      "oracle_id": "6c5b02eb-7829-436a-8555-fea200e4b67f",
+      "mana_cost": "{3}{G}",
+      "type_line": "Creature — Elf Shaman",
+      "oracle_text": "You may play an additional land on each of your turns.\nPlay with the top card of your library revealed.\nYou may play lands from the top of your library.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "control_magic": {
+      "name": "Control Magic",
+      "oracle_id": "cd0d7141-46d2-4aa3-bc77-6b3b4513803e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nYou control enchanted creature."
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "archetype-of-finality-pinger-lki-deathtouch-vs-removing-archetype",
+      "name": "Killing Prodigal Pyromancer leaves LKI deathtouch to kill Grizzly Bears, whereas killing Archetype of Finality saves Grizzly Bears",
+      "summary": "Player A controls Archetype of Finality (granting deathtouch) and two Prodigal Pyromancers. When Player B destroys Pyromancer 1 in response to its 1-damage ping, CR 113.7a, 608.2h, and 702.2c use LKI (it had deathtouch), destroying Grizzly Bears 1 via SBA 704.5h. When Player B destroys Archetype of Finality instead in response to Pyromancer 2's ping, Pyromancer 2 remains on the battlefield with live characteristics lacking deathtouch, so Grizzly Bears 2 survives with 1 damage marked.",
+      "rules": [
+        "113.7a",
+        "608.2h",
+        "702.2b",
+        "702.2c",
+        "704.5h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 6
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "archetype",
+            "card": "archetype_of_finality",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pyro_1",
+            "card": "prodigal_pyromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "pyro_2",
+            "card": "prodigal_pyromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "bears_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder_1",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder_2",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "pyro_1",
+            "target": "bears_1",
+            "ability": "ping",
+            "description": "Player A taps pyro_1 to deal 1 damage to bears_1 while Archetype of Finality grants deathtouch."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder_1",
+            "target": "pyro_1",
+            "description": "Player B responds by casting murder_1 targeting pyro_1 paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "murder_1 destroys pyro_1; pyro_1's ability still resolves using LKI with deathtouch (CR 608.2h, 702.2c), dealing 1 lethal deathtouch damage to bears_1 and destroying it via SBA 704.5h."
+          },
+          "checkpoint": {
+            "id": "removed-pinger-retains-deathtouch-lki",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "pyro_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "archetype",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "pyro_2",
+            "target": "bears_2",
+            "ability": "ping",
+            "description": "Player A taps pyro_2 to deal 1 damage to bears_2."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder_2",
+            "target": "archetype",
+            "description": "Player B responds by casting murder_2 targeting Archetype of Finality paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "murder_2 destroys Archetype of Finality; pyro_2 remains on the battlefield without deathtouch, so its live 1 damage leaves bears_2 alive with 1 damage marked."
+          },
+          "checkpoint": {
+            "id": "removing-archetype-strips-live-deathtouch-saving-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "archetype",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pyro_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears_2",
+                "damage": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "lki-preserves-granted-deathtouch-on-removed-source-not-live-source",
+          "rules": [
+            "113.7a",
+            "608.2h",
+            "702.2c",
+            "704.5h"
+          ],
+          "description": "Removing a pinger freezes its deathtouch in LKI, while removing Archetype of Finality leaves the surviving pinger checked by live characteristics without deathtouch."
+        }
+      ]
+    },
+    {
+      "id": "mikaeus-rat-colony-simultaneous-black-suns-zenith-lki-and-sba-704-8",
+      "name": "Black Sun's Zenith (X=5) wiping Mikaeus and two Rat Colonies returns the counterless Rat via LKI while the +1/+1 Rat stays dead under CR 704.8",
+      "summary": "Player A controls Mikaeus, the Unhallowed (granting non-Humans +1/+1 and Undying), a counterless Rat Colony, and a previously-undied Rat Colony with a +1/+1 counter. Black Sun's Zenith (X=5) places five -1/-1 counters on all three creatures. Simultaneous SBAs (CR 704.3, 704.5f, 704.5q) move all three to the graveyard and annihilate counters at once. Pre-SBA LKI (CR 603.10a, 704.8) sees both Rats with Mikaeus's Undying: the counterless Rat returns with a +1/+1 counter (3/2), whereas the +1/+1-countered Rat still had its +1/+1 counter in LKI and fails Undying (CR 702.93a).",
+      "rules": [
+        "603.4",
+        "603.10a",
+        "702.93a",
+        "704.3",
+        "704.5f",
+        "704.5q",
+        "704.8"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 7
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "mikaeus",
+            "card": "mikaeus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rat_fresh",
+            "card": "rat_colony",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rat_undied",
+            "card": "rat_colony",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 1
+            }
+          },
+          {
+            "alias": "bsz",
+            "card": "black_suns_zenith",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bsz",
+            "description": "Player B casts Black Sun's Zenith with X=5 paying {5}{B}{B}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Black Sun's Zenith places five -1/-1 counters on Mikaeus (0/0), rat_fresh (-1/-3), and rat_undied (0/-2), then shuffles into Player B's library."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "check-sba",
+            "actor": "game",
+            "description": "Simultaneous SBAs move Mikaeus, rat_fresh, and rat_undied to graveyard (CR 704.5f) while annihilating rat_undied's counters (CR 704.5q); pre-SBA LKI (CR 603.10a, 704.8) triggers Undying only for rat_fresh, not rat_undied."
+          },
+          "checkpoint": {
+            "id": "only-fresh-rat-triggers-undying",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mikaeus",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "rat_undied",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "rat_fresh",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "rat_undied",
+                "ability": "undying"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "rat_fresh",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "rat_fresh's Undying trigger resolves, returning rat_fresh to the battlefield with a +1/+1 counter (base 2/1 + 1/+1 counter = 3/2)."
+          },
+          "checkpoint": {
+            "id": "fresh-rat-returns-as-3-2-while-undied-rat-stays-dead",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "rat_fresh",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "rat_fresh",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "rat_fresh",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "object-zone",
+                "object": "rat_undied",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "pre-sba-lki-sees-mikaeus-undying-and-positive-counters",
+          "rules": [
+            "603.10a",
+            "702.93a",
+            "704.5f",
+            "704.5q",
+            "704.8"
+          ],
+          "description": "In a simultaneous wipe with Mikaeus and -1/-1 counters, pre-SBA LKI grants Undying to counterless Rats while keeping +1/+1 counters visible to suppress Undying on previously returned Rats."
+        }
+      ]
+    },
+    {
+      "id": "earth-rumble-reflexive-fight-targets-animated-forest-and-fizzles-if-land-removed",
+      "name": "Earth Rumble's reflexive fight trigger can target its newly earthbent Forest, while bouncing the targeted Forest fizzles the spell and suppresses the reflexive trigger",
+      "summary": "Earth Rumble ('Earthbend 2. When you do, up to one target creature you control fights target creature an opponent controls') uses a CR 603.12 reflexive trigger whose fight targets are chosen only after Earthbend 2 resolves. Thus the newly animated 2/2 Forest can legally fight an opposing Grizzly Bears (and return tapped via Earthbend when both die). If the targeted Forest is bounced by Boomerang before Earth Rumble resolves, Earth Rumble fizzles (CR 608.2b) and the reflexive fight trigger never fires.",
+      "rules": [
+        "400.7",
+        "603.12",
+        "608.2b",
+        "701.12a",
+        "701.66a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": false
+          },
+          {
+            "alias": "bears_a",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears_b2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "earth_rumble_1",
+            "card": "earth_rumble",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "earth_rumble_2",
+            "card": "earth_rumble",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "boomerang",
+            "card": "boomerang",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "earth_rumble_1",
+            "target": "forest_1",
+            "description": "Player A casts earth_rumble_1 targeting only forest_1 paying {3}{G} (fight targets are not chosen until the CR 603.12 reflexive trigger stacks)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "targets": [
+              "forest_1",
+              "bears_b1"
+            ],
+            "description": "earth_rumble_1 resolves, earthbending forest_1 into a 2/2 Land Creature; the reflexive trigger goes on the stack legally targeting the newly animated forest_1 and opposing bears_b1."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "The reflexive fight trigger resolves: 2/2 forest_1 and 2/2 bears_b1 fight and both die; Earthbend's delayed trigger returns forest_1 to the battlefield tapped with 0 counters."
+          },
+          "checkpoint": {
+            "id": "reflexive-fight-kills-bears-and-returns-forest-tapped",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears_b1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "forest_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "forest_1",
+                "counters": {
+                  "+1/+1": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "earth_rumble_2",
+            "target": "forest_2",
+            "description": "Player A casts earth_rumble_2 targeting forest_2 paying {3}{G}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "boomerang",
+            "target": "forest_2",
+            "description": "Player B responds with Boomerang targeting forest_2 paying {U}{U}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Boomerang returns forest_2 to Player A's hand; earth_rumble_2's sole target is illegal (CR 608.2b), so it fizzles and its reflexive fight trigger never fires even though Player A controls bears_a."
+          },
+          "checkpoint": {
+            "id": "bounced-forest-fizzles-earth-rumble-suppressing-fight",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "forest_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "earth_rumble_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears_b2",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears_b2",
+                "damage": 0
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "earth_rumble_2"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reflexive-trigger-targets-animated-land-and-requires-initial-resolution",
+          "rules": [
+            "603.12",
+            "608.2b",
+            "701.12a",
+            "701.66a"
+          ],
+          "description": "Earth Rumble's reflexive fight trigger can choose the land it just animated, and never triggers if the initial land target becomes illegal before resolution."
+        }
+      ]
+    },
+    {
+      "id": "azusa-land-play-count-persists-across-replay-and-oracle-of-mul-daya",
+      "name": "After playing 3 lands with Azusa, bouncing and recasting Azusa or replacing her with Oracle of Mul Daya does not reset land plays",
+      "summary": "Under CR 305.2a and 305.2b, the game compares total lands already played this turn against total currently permitted land plays rather than resetting per permanent. After Player A plays 3 lands with Azusa, Lost but Seeking, bouncing and recasting Azusa (still 3 max vs 3 played) and later replacing dead Azusa with Oracle of Mul Daya (2 max vs 3 played) both reject a 4th land play.",
+      "rules": [
+        "305.2a",
+        "305.2b",
+        "400.7"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 7,
+              "U": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "azusa",
+            "card": "azusa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "oracle",
+            "card": "oracle_of_mul_daya",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "boomerang",
+            "card": "boomerang",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forest_4",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_1",
+            "description": "Player A plays forest_1 (1 of 3 land plays used)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_2",
+            "description": "Player A plays forest_2 (2 of 3 land plays used)."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_3",
+            "description": "Player A plays forest_3 (3 of 3 land plays used)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "boomerang",
+            "target": "azusa",
+            "description": "Player A casts Boomerang targeting Azusa paying {U}{U}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Boomerang returns Azusa to Player A's hand."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "azusa",
+            "description": "Player A recasts Azusa, Lost but Seeking paying {2}{G}."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Azusa re-enters the battlefield as a new object (CR 400.7); total land plays permitted this turn is still 3 against 3 already played."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_4",
+            "description": "Player A attempts to play forest_4 after replaying Azusa; rejected under CR 305.2a-b."
+          },
+          "checkpoint": {
+            "id": "replaying-azusa-does-not-reset-land-plays",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "land-plays-exhausted-305-2b"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_4",
+                "zone": "HAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority to Player B."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "azusa",
+            "description": "Player B casts Murder destroying Azusa paying {1}{B}{B}."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder destroys Azusa."
+          }
+        },
+        {
+          "step": 12,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "oracle",
+            "description": "Player A casts Oracle of Mul Daya paying {3}{G}."
+          }
+        },
+        {
+          "step": 13,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Oracle of Mul Daya enters, setting total permitted land plays to 2 (1 + 1) while Player A has already played 3 lands this turn."
+          }
+        },
+        {
+          "step": 14,
+          "action": {
+            "kind": "play-land",
+            "actor": "A",
+            "source": "forest_4",
+            "description": "Player A attempts to play forest_4 after replacing Azusa with Oracle of Mul Daya; still rejected under CR 305.2a-b."
+          },
+          "checkpoint": {
+            "id": "replacing-azusa-with-oracle-does-not-grant-fourth-land-play",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "land-plays-exhausted-305-2b"
+              },
+              {
+                "kind": "object-zone",
+                "object": "forest_4",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "oracle",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "land-play-count-is-global-per-turn-not-per-source",
+          "rules": [
+            "305.2a",
+            "305.2b"
+          ],
+          "description": "The game remembers total lands already played this turn; replaying Azusa or replacing her with Oracle of Mul Daya never resets that count."
+        }
+      ]
+    },
+    {
+      "id": "control-magic-inflicts-summoning-sickness-until-new-controllers-next-turn",
+      "name": "Stealing an established Grizzly Bears with Control Magic prevents it from attacking until the new controller's next turn",
+      "summary": "Player B controls an established Grizzly Bears. On Player A's Turn 5 precombat main phase, Player A casts Control Magic to gain control of Grizzly Bears (Layer 2, CR 613.1b). Under CR 302.6, because Grizzly Bears has not been under Player A's control continuously since Player A's most recent turn began, it cannot attack on Turn 5 without haste; once Player A begins Turn 7, it can legally attack and deal 2 combat damage.",
+      "rules": [
+        "302.6",
+        "613.1b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "control_magic",
+            "card": "control_magic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "control_magic",
+            "target": "bears",
+            "description": "Player A casts Control Magic targeting Player B's established Grizzly Bears paying {2}{U}{U}."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Control Magic attaches to Grizzly Bears, changing its controller to Player A (CR 613.1b)."
+          },
+          "checkpoint": {
+            "id": "bears-controlled-by-player-a",
+            "assertions": [
+              {
+                "kind": "object-attached-to",
+                "object": "control_magic",
+                "target": "bears"
+              },
+              {
+                "kind": "object-controller",
+                "object": "bears",
+                "controller": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player A's Turn 5 Declare Attackers step."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "bears",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attempts to declare stolen Grizzly Bears as an attacker on Turn 5 without haste; rejected under CR 302.6."
+          },
+          "checkpoint": {
+            "id": "stolen-bears-cannot-attack-same-turn",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "summoning-sickness-after-control-change-302-6"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player B's Turn 6 (Player B draws b_lib_1)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Player A's Turn 7 Declare Attackers (Player A draws a_lib_1; bears has now been under Player A's control continuously since Turn 7 began)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "bears",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A legally declares Grizzly Bears attacking Player B on Turn 7."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "description": "Player B declares no blockers."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "source": "bears",
+            "target": "B",
+            "description": "Grizzly Bears deals 2 combat damage to Player B."
+          },
+          "checkpoint": {
+            "id": "stolen-bears-attacks-legally-on-next-turn",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": true
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 18
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "control-change-triggers-summoning-sickness-until-next-turn",
+          "rules": [
+            "302.6",
+            "613.1b"
+          ],
+          "description": "Changing control of a creature without haste prevents it from attacking until it has been under its new controller's control continuously since their most recent turn began."
+        }
+      ]
+    }
+  ]
+}

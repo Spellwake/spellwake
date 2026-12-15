@@ -47,6 +47,15 @@ type Target = {
   modelKind?: SealedProductModelKind;
   packCount?: number | null;
 };
+function openingTarget(pack: OwnedPack): Target {
+  return {
+    assetId: pack.id,
+    product: pack.product,
+    ...(pack.productLine ? { productLine: pack.productLine } : {}),
+    ...(pack.modelKind ? { modelKind: pack.modelKind } : {}),
+    ...(pack.packCount !== undefined ? { packCount: pack.packCount } : {}),
+  };
+}
 type Owner = { origin: string; accountId: string };
 
 /** Whether an earlier opening of this pack never got its answer. Reading it sends nothing. */
@@ -482,7 +491,7 @@ export function useConnectedPacks(): PacksSource {
     if (!owner || target) return;
     const waiting = packs.find((pack) => hasUnresolvedOpening(owner, pack.id));
     if (waiting) {
-      setTarget({ assetId: waiting.id, product: waiting.product });
+      setTarget(openingTarget(waiting));
       setStage("unconfirmed");
     }
   }, [owner, packs, target]);
@@ -636,13 +645,7 @@ export function useConnectedPacks(): PacksSource {
       // Open another starts from a resolved opening; anything unresolved blocks a new one.
       if (!pack || pack.available < 1 || (target && stage !== "opened")) return;
       setOutcomeId(null);
-      setTarget({
-        assetId: pack.id,
-        product: pack.product,
-        ...(pack.productLine ? { productLine: pack.productLine } : {}),
-        ...(pack.modelKind ? { modelKind: pack.modelKind } : {}),
-        ...(pack.packCount !== undefined ? { packCount: pack.packCount } : {}),
-      });
+      setTarget(openingTarget(pack));
       setStage("opening");
       setWantsSubmit(true);
     },

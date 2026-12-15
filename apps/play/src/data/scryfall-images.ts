@@ -9,6 +9,12 @@ const CARD_ID =
 /** "normal" is the printed card; "art_crop" is its artwork alone. */
 export type ScryfallImage = "normal" | "art_crop";
 
+/** Secret Lair uses the shared star symbol on the SVG CDN. */
+export function setSymbolImage(code: string): string {
+  const symbol = code === "sld" ? "star" : code;
+  return `https://svgs.scryfall.io/sets/${encodeURIComponent(symbol)}.svg`;
+}
+
 /** The image's address, or null for a reference that is not a Scryfall card ID. */
 export function scryfallImage(
   externalPrintingRef: string,

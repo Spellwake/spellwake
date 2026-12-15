@@ -82,4 +82,15 @@ describe("card-metadata-adapter", () => {
     expect(matchesBuilderTypeFilter(card, "Instant")).toBe(true);
     expect(matchesBuilderTypeFilter(card, "Creature")).toBe(false);
   });
+
+  test("forwards isGameChanger and isUniversesBeyond metadata flags", () => {
+    const gcCard = builderCardFromMetadata({
+      ...SAMPLE_META,
+      name: "The One Ring",
+      isGameChanger: true,
+      isUniversesBeyond: true,
+    });
+    expect(gcCard.isGameChanger).toBe(true);
+    expect(gcCard.isUniversesBeyond).toBe(true);
+  });
 });

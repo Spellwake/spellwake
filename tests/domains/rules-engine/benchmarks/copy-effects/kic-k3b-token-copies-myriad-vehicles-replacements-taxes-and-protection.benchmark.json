@@ -1,0 +1,1274 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3b-token-copies-myriad-vehicles-replacements-taxes-and-protection",
+  "title": "Spell-copy tokens (CR 111.13), Gala Greeters + Academy Manufactor, Divine Visitation vs Carrion Crow, Myriad Salvation Engine, Dracogenesis/Rooftop Storm taxes & Lavinia, and Akroma's Blessing shedding Darksteel Mutation",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3b-token-copies- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:17Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "111.13",
+        "summary": "A copy of a permanent spell becomes a token as it resolves; that token is NOT 'created' for any replacement effect or triggered ability referring to creating a token, though it does trigger enters-the-battlefield abilities."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "If an alternative cost is being paid to cast a spell (such as Dracogenesis or Rooftop Storm), any additional costs, cost increases (taxes), and cost reductions still apply to determine the total cost."
+      },
+      {
+        "rule": "506.3a",
+        "summary": "If an effect would put a noncreature permanent (such as an uncrewed Vehicle copy) onto the battlefield attacking, it enters the battlefield tapped as specified but is never considered an attacking permanent."
+      },
+      {
+        "rule": "508.4",
+        "summary": "A permanent put onto the battlefield attacking was never declared as an attacker and never triggers 'Whenever [this] attacks' abilities."
+      },
+      {
+        "rule": "509.1h",
+        "summary": "Once a creature has been declared as a blocker, gaining protection or changing characteristics does not remove it from combat or un-block the attacker."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost equals mana cost or alternative cost, plus additional costs and cost increases, minus cost reductions, then Trinisphere."
+      },
+      {
+        "rule": "608.3f",
+        "summary": "If the object resolving on the stack is a copy of a permanent spell, it enters the battlefield as a token under its controller's control."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects that modify an event as it happens."
+      },
+      {
+        "rule": "614.6",
+        "summary": "If an event is replaced, the modified event occurs with all unmodified attributes (such as 'tapped') still applying to the replacement objects, while replaced characteristics (such as Carrion Crow's enters-tapped ability) never apply."
+      },
+      {
+        "rule": "614.12",
+        "summary": "Replacement effects on a permanent entering the battlefield check the characteristics the permanent will have as it enters, after token-creation replacement effects like Divine Visitation have replaced what token is created."
+      },
+      {
+        "rule": "702.16c",
+        "summary": "A permanent with protection from a quality cannot be enchanted by Auras with that quality; any such Aura attached to it is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "702.16e",
+        "summary": "All damage that would be dealt to a permanent with protection from a quality by sources with that quality is prevented."
+      },
+      {
+        "rule": "702.116a",
+        "summary": "Myriad creates a token copy of the attacking creature tapped and attacking each other opponent when it attacks, exiling the tokens at end of combat."
+      },
+      {
+        "rule": "704.5m",
+        "summary": "If an Aura is attached to an illegal object or player (such as a creature that gained protection from the Aura's color), that Aura is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copy effects copy only Layer 1 copiable values, so Crew animation on a Vehicle is not copied onto Myriad tokens."
+      },
+      {
+        "rule": "707.10f",
+        "summary": "A copy of a permanent spell becomes a token as it resolves and enters the battlefield."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (FY_OnfMG3WM-02, _e4Jzuo5C4E-01, 99yUn93u63Y-02, Ixo5h0RSDEA-01, iMMw-UbSn6A-01, KPS7v32egAM-03) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering resolving creature spell copies triggering Anointer Priest but not Akim (CR 111.13), Gala Greeters + Academy Manufactor making all three replacement tokens enter tapped (CR 614.6), Divine Visitation replacing a Carrion Crow copy with an untapped Angel (CR 614.12), Myriad copying crewed Salvation Engine as an uncrewed nonattacking Vehicle (CR 707.2, 506.3a, 508.4), Dracogenesis and Rooftop Storm interacting with Sphere of Resistance taxes and Lavinia (CR 118.9d), and Akroma's Blessing shedding Darksteel Mutation mid-combat while keeping the blocker and preventing Sun Titan's damage (CR 702.16c, 702.16e, 509.1h)."
+  },
+  "required_capabilities": [
+    "casting.free-alternative-costs-still-pay-taxes-and-trigger-lavinia-118-9d",
+    "combat.protection-sheds-darksteel-mutation-keeping-blocker-702-16c",
+    "copy.myriad-vehicle-enters-uncrewed-nonattacking-506-3a",
+    "copy.spell-copy-token-triggers-etb-not-create-111-13",
+    "replacement.manufactor-preserves-tapped-modifier-and-visitation-drops-crow-tapped-614-6"
+  ],
+  "cards": {
+    "anointer_priest": {
+      "name": "Anointer Priest",
+      "oracle_id": "4e0b9273-6614-41a8-9738-959349c0717b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Whenever a creature token you control enters, you gain 1 life.\nEmbalm {3}{W} ({3}{W}, Exile this card from your graveyard: Create a token that's a copy of it, except it's a white Zombie Human Cleric with no mana cost. Embalm only as a sorcery.)",
+      "power": "1",
+      "toughness": "3"
+    },
+    "akim": {
+      "name": "Akim, the Soaring Wind",
+      "oracle_id": "2a20530b-d1d6-4dac-8d08-f583bea55e6e",
+      "mana_cost": "{2}{U}{R}{W}",
+      "type_line": "Legendary Creature — Bird Dinosaur",
+      "oracle_text": "Flying\nWhenever you create one or more tokens for the first time each turn, create a 1/1 white Bird creature token with flying.\n{3}{U}{R}{W}: Creature tokens you control gain double strike until end of turn.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "double_major": {
+      "name": "Double Major",
+      "oracle_id": "ece44a82-dcf0-4439-bdd9-a09c99a6f159",
+      "mana_cost": "{G}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Copy target creature spell you control, except it isn't legendary if the spell is legendary. (A copy of a creature spell becomes a token.)"
+    },
+    "gala_greeters": {
+      "name": "Gala Greeters",
+      "oracle_id": "cce081eb-8820-415a-a7b2-3c5b9d4a2601",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Elf Druid",
+      "oracle_text": "Alliance — Whenever another creature you control enters, choose one that hasn't been chosen this turn —\n• Put a +1/+1 counter on this creature.\n• Create a tapped Treasure token.\n• You gain 2 life.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "academy_manufactor": {
+      "name": "Academy Manufactor",
+      "oracle_id": "f36d1d8b-8303-44a9-ab56-531931641ea2",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Assembly-Worker",
+      "oracle_text": "If you would create a Clue, Food, or Treasure token, instead create one of each.",
+      "power": "1",
+      "toughness": "3"
+    },
+    "divine_visitation": {
+      "name": "Divine Visitation",
+      "oracle_id": "5917216f-5b42-41fa-8976-401bdbeb782e",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "If one or more creature tokens would be created under your control, that many 4/4 white Angel creature tokens with flying and vigilance are created instead."
+    },
+    "carrion_crow": {
+      "name": "Carrion Crow",
+      "oracle_id": "2f9de785-a80a-4356-a4b4-0e0243e8ea2d",
+      "mana_cost": "{2}{B}",
+      "type_line": "Creature — Zombie Bird",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)\nThis creature enters tapped.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "cackling_counterpart": {
+      "name": "Cackling Counterpart",
+      "oracle_id": "9e2adca5-f39c-4a09-bcce-8238ebac2c4a",
+      "mana_cost": "{1}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Create a token that's a copy of target creature you control.\nFlashback {5}{U}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "salvation_engine": {
+      "name": "Salvation Engine",
+      "oracle_id": "7903666e-7803-4cfc-9ed9-482a6b577c96",
+      "mana_cost": "{4}{W}",
+      "type_line": "Artifact — Vehicle",
+      "oracle_text": "Other artifact creatures you control get +2/+2.\nWhenever this Vehicle attacks, return up to one target artifact card from your graveyard to the battlefield.\nCrew 6",
+      "power": "6",
+      "toughness": "10"
+    },
+    "legion_loyalty": {
+      "name": "Legion Loyalty",
+      "oracle_id": "24e39d26-6a2b-461e-b194-bda575bcf898",
+      "mana_cost": "{6}{W}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Creatures you control have myriad. (Whenever a creature with myriad attacks, for each opponent other than defending player, you may create a token copy that's tapped and attacking that player or a planeswalker they control. Exile the tokens at end of combat.)"
+    },
+    "dreadmaw": {
+      "name": "Colossal Dreadmaw",
+      "oracle_id": "08c7db90-c0cf-4482-b7ee-bb033e5996d2",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)",
+      "power": "6",
+      "toughness": "6"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "dracogenesis": {
+      "name": "Dracogenesis",
+      "oracle_id": "9b06f2bf-146d-4b30-b467-e16f1a942253",
+      "mana_cost": "{6}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may cast Dragon spells without paying their mana costs."
+    },
+    "rooftop_storm": {
+      "name": "Rooftop Storm",
+      "oracle_id": "6835bf6d-7197-481b-ac26-276ce363b4ad",
+      "mana_cost": "{5}{U}",
+      "type_line": "Enchantment",
+      "oracle_text": "You may pay {0} rather than pay the mana cost for Zombie creature spells you cast."
+    },
+    "lavinia": {
+      "name": "Lavinia, Azorius Renegade",
+      "oracle_id": "81ba3a33-0e04-4f68-9a42-1dd717733b57",
+      "mana_cost": "{W}{U}",
+      "type_line": "Legendary Creature — Human Soldier",
+      "oracle_text": "Each opponent can't cast noncreature spells with mana value greater than the number of lands that player controls.\nWhenever an opponent casts a spell, if no mana was spent to cast it, counter that spell.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "sphere": {
+      "name": "Sphere of Resistance",
+      "oracle_id": "09c96077-3804-4f12-a613-5bebc5e0413f",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "Spells cost {1} more to cast."
+    },
+    "shivan_dragon": {
+      "name": "Shivan Dragon",
+      "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\n{R}: This creature gets +1/+0 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "walking_corpse": {
+      "name": "Walking Corpse",
+      "oracle_id": "fea95888-e16a-4209-9cd4-623f7f4d2f67",
+      "mana_cost": "{1}{B}",
+      "type_line": "Creature — Zombie",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "sun_titan": {
+      "name": "Sun Titan",
+      "oracle_id": "b2e950fb-cb7e-40a0-a311-5bbdd0477b29",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "darksteel_mutation": {
+      "name": "Darksteel Mutation",
+      "oracle_id": "05a4f8ff-49da-42af-add5-6248c4b0644b",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment — Aura",
+      "oracle_text": "Enchant creature\nEnchanted creature is an Insect artifact creature with base power and toughness 0/1 and has indestructible, and it loses all other abilities, card types, and creature types."
+    },
+    "akromas_blessing": {
+      "name": "Akroma's Blessing",
+      "oracle_id": "a3fc6888-0a4b-4e1d-b709-042b8b6b1a04",
+      "mana_cost": "{2}{W}",
+      "type_line": "Instant",
+      "oracle_text": "Choose a color. Creatures you control gain protection from the chosen color until end of turn.\nCycling {W} ({W}, Discard this card: Draw a card.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "copied-creature-spell-triggers-anointer-priest-but-not-akim-111-13",
+      "name": "A copied Grizzly Bears spell resolving into a token triggers Anointer Priest (enters) but does not trigger Akim, the Soaring Wind (not created, CR 111.13)",
+      "summary": "Player A casts Grizzly Bears and copies it on the stack with Double Major. Under CR 608.3f and 707.10f, the resolving spell copy enters the battlefield as a Grizzly Bears creature token, which triggers Anointer Priest ('Whenever a creature token you control enters, you gain 1 life'). Under CR 111.13, however, a permanent spell copy becoming a token is NOT 'created' for any triggered ability or replacement effect referring to creating tokens, so Akim, the Soaring Wind does not trigger and creates 0 Bird tokens.",
+      "rules": [
+        "111.13",
+        "608.3f",
+        "707.10f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "priest",
+            "card": "anointer_priest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "akim",
+            "card": "akim",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "double_major",
+            "card": "double_major",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "description": "Player A casts Grizzly Bears ({1}{G})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "double_major",
+            "target": "bears",
+            "description": "Holding priority, Player A casts Double Major ({G}{U}) copying the Grizzly Bears spell on the stack."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Double Major copies Grizzly Bears; the copy resolves as a Grizzly Bears creature token (triggering Anointer Priest for +1 life, NOT triggering Akim per CR 111.13); then original Grizzly Bears enters as a nontoken creature."
+          },
+          "checkpoint": {
+            "id": "priest-triggered-once-and-akim-did-not-trigger",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 21
+              },
+              {
+                "kind": "trigger-count",
+                "source": "priest",
+                "count": 1
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "akim"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Bird",
+                "count": 0
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "spell-copy-token-triggers-token-etb-but-not-token-creation",
+          "rules": [
+            "111.13",
+            "608.3f",
+            "707.10f"
+          ],
+          "description": "A resolving copy of a creature spell enters as a creature token (triggering Anointer Priest) without being created (so Akim, the Soaring Wind does not trigger)."
+        }
+      ]
+    },
+    {
+      "id": "spell-copy-triggers-gala-greeters-and-manufactor-makes-three-tapped-tokens",
+      "name": "A copied creature spell enters as a token bypassing token-creation rules (CR 111.13) yet triggers Gala Greeters, whose tapped Treasure mode is replaced by Academy Manufactor into tapped Clue, Food, and Treasure tokens",
+      "summary": "Player A copies Grizzly Bears on the stack with Double Major while controlling Gala Greeters and Academy Manufactor. The resolving Grizzly Bears spell copy enters as a creature token without being 'created' (CR 111.13), triggering Gala Greeters's Alliance enters ability. Choosing 'Create a tapped Treasure token' invokes Academy Manufactor's replacement effect (CR 614.1a, 614.6), which replaces the single Treasure with one Clue, one Food, and one Treasure while preserving the 'tapped' modifier on all three tokens. Original Grizzly Bears then resolves and triggers Gala Greeters's +1/+1 counter mode.",
+      "rules": [
+        "111.13",
+        "608.3f",
+        "614.1a",
+        "614.6",
+        "707.10f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "greeters",
+            "card": "gala_greeters",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "manufactor",
+            "card": "academy_manufactor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "double_major",
+            "card": "double_major",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "bears",
+            "description": "Player A casts Grizzly Bears ({1}{G})."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "double_major",
+            "target": "bears",
+            "description": "Holding priority, Player A casts Double Major ({G}{U}) targeting Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Double Major puts a copy of the Grizzly Bears spell onto the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "ability": "create-tapped-treasure",
+            "description": "The Grizzly Bears spell copy enters as a token (bypassing token creation per CR 111.13) and triggers Gala Greeters; Player A chooses 'Create a tapped Treasure token'."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Gala Greeters's trigger resolves under Academy Manufactor (CR 614.6): Player A creates 1 tapped Clue, 1 tapped Food, and 1 tapped Treasure token."
+          },
+          "checkpoint": {
+            "id": "manufactor-creates-tapped-clue-food-and-treasure",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Grizzly Bears",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Clue",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Food",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "ability": "put-plus-one-counter",
+            "description": "Original Grizzly Bears enters and triggers Gala Greeters again; Player A chooses the unused '+1/+1 counter' mode, making Gala Greeters 2/2."
+          },
+          "checkpoint": {
+            "id": "second-alliance-mode-adds-counter-and-original-bears-enters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "greeters",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "greeters",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "academy-manufactor-applies-tapped-modifier-to-all-three-replacement-tokens",
+          "rules": [
+            "111.13",
+            "614.1a",
+            "614.6"
+          ],
+          "description": "The resolving creature spell copy triggers Gala Greeters without being 'created', and Academy Manufactor replaces 'create a tapped Treasure token' with a tapped Clue, a tapped Food, and a tapped Treasure."
+        }
+      ]
+    },
+    {
+      "id": "divine-visitation-replacing-carrion-crow-copy-enters-untapped-angel",
+      "name": "Divine Visitation replacing Cackling Counterpart's copy of Carrion Crow creates an untapped 4/4 Angel because Carrion Crow's enters-tapped ability never applies",
+      "summary": "Player A controls Divine Visitation and Carrion Crow ('This creature enters tapped.') and casts Cackling Counterpart targeting Carrion Crow. Because Divine Visitation replaces the token-creation event itself (CR 614.1a, 614.6, 614.12) before the token enters the battlefield, the token created is a 4/4 white Angel with flying and vigilance rather than a Carrion Crow. Carrion Crow's own enters-tapped replacement ability never exists on the created token, so the 4/4 Angel enters untapped.",
+      "rules": [
+        "614.1a",
+        "614.6",
+        "614.12"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "visitation",
+            "card": "divine_visitation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "crow",
+            "card": "carrion_crow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "counterpart",
+            "card": "cackling_counterpart",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "counterpart",
+            "target": "crow",
+            "description": "Player A casts Cackling Counterpart targeting Carrion Crow while controlling Divine Visitation."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Divine Visitation replaces the Carrion Crow copy token with a 4/4 white Angel token with flying and vigilance; Carrion Crow's own 'This creature enters tapped' ability never applies, so the Angel enters untapped."
+          },
+          "checkpoint": {
+            "id": "untapped-4-4-angel-created-instead-of-carrion-crow",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Angel",
+                "count": 1
+              },
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Angel",
+                "power": 4,
+                "toughness": 4
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Carrion Crow",
+                "count": 0
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "replaced-token-never-inherits-original-enters-tapped-ability",
+          "rules": [
+            "614.1a",
+            "614.6",
+            "614.12"
+          ],
+          "description": "Replacing creation of a Carrion Crow copy token with a 4/4 Angel via Divine Visitation prevents Carrion Crow's own enters-tapped replacement effect from ever applying, so the Angel enters untapped."
+        }
+      ]
+    },
+    {
+      "id": "myriad-salvation-engine-copy-enters-uncrewed-nonattacking-no-attack-trigger",
+      "name": "Myriad copying crewed Salvation Engine creates an uncrewed noncreature Vehicle token that is not attacking (CR 506.3a) and never triggers its attacks ability (CR 508.4)",
+      "summary": "In a three-player game, Player A crews Salvation Engine (6/10) with Colossal Dreadmaw and attacks Player B while controlling Legion Loyalty (granting Myriad). Original Salvation Engine triggers once to return sol_ring from Player A's graveyard, and Myriad creates a token copy of Salvation Engine for Player C. Because Crew's animation is a non-copiable Layer 4 continuous effect (CR 707.2), the Myriad token enters as an uncrewed noncreature Artifact — Vehicle; under CR 506.3a it enters tapped but is NOT attacking (dealing 0 damage to Player C, while its static 'Other artifact creatures you control get +2/+2' buffs the crewed original to 8/12 so original Salvation Engine deals 8 damage to Player B), and under CR 508.4 it never triggers 'Whenever this Vehicle attacks', leaving sol_ring_2 in Player A's graveyard.",
+      "rules": [
+        "506.3a",
+        "508.4",
+        "702.116a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          },
+          {
+            "id": "C",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "engine",
+            "card": "salvation_engine",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "legion",
+            "card": "legion_loyalty",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "dreadmaw",
+            "card": "dreadmaw",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "sol_ring_2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "engine",
+            "ability": "crew-6",
+            "description": "Player A taps 6/6 Colossal Dreadmaw to pay Salvation Engine's Crew 6 cost."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Salvation Engine becomes a 6/10 Artifact Creature — Vehicle until end of turn and gains Myriad from Legion Loyalty."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "engine",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A declares crewed Salvation Engine attacking Player B, triggering both Salvation Engine's attack trigger (targeting sol_ring) and Myriad."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sol_ring",
+            "description": "Original Salvation Engine returns sol_ring from graveyard; Myriad creates an uncrewed noncreature Salvation Engine token (CR 707.2) that is not attacking (CR 506.3a) and never triggers its attack ability (CR 508.4)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Unblocked original Salvation Engine (8/12 with the uncrewed token's static +2/+2 anthem) deals 8 combat damage to Player B (20 -> 12); nonattacking Myriad Salvation Engine token deals 0 damage to Player C (remains at 20)."
+          },
+          "checkpoint": {
+            "id": "myriad-vehicle-uncrewed-nonattacking-and-only-original-triggered",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Salvation Engine",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "sol_ring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sol_ring_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 12
+              },
+              {
+                "kind": "player-life",
+                "player": "C",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "myriad-vehicle-copy-is-uncrewed-nonattacking-and-misses-attack-trigger",
+          "rules": [
+            "506.3a",
+            "508.4",
+            "702.116a",
+            "707.2"
+          ],
+          "description": "A Myriad copy of a crewed Salvation Engine enters uncrewed as a noncreature artifact (not attacking under CR 506.3a) and never triggers its 'Whenever this Vehicle attacks' ability (CR 508.4)."
+        }
+      ]
+    },
+    {
+      "id": "dracogenesis-and-rooftop-storm-still-pay-taxes-and-zero-mana-triggers-lavinia",
+      "name": "Free alternative costs from Dracogenesis and Rooftop Storm still pay Sphere of Resistance taxes (CR 118.9d), while spending 0 mana triggers Lavinia, Azorius Renegade to counter the spell",
+      "summary": "Player A controls Dracogenesis, Rooftop Storm, and two Islands while Player B controls Lavinia, Azorius Renegade. Casting Shivan Dragon via Dracogenesis spends 0 mana, triggering Lavinia to counter Shivan Dragon. Player A then casts Sphere of Resistance ({2}, legal under Lavinia with 2 lands) and casts Walking Corpse using Rooftop Storm's {0} alternative cost: under CR 118.9d and 601.2f, Sphere of Resistance's {1} tax still applies on top of {0} (total cost {1}). Paying {1} means mana WAS spent to cast Walking Corpse, so Lavinia does not trigger and Walking Corpse resolves.",
+      "rules": [
+        "118.9d",
+        "601.2f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "dracogenesis",
+            "card": "dracogenesis",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "rooftop_storm",
+            "card": "rooftop_storm",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "isl1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "isl2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "lavinia",
+            "card": "lavinia",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "shivan_dragon",
+            "card": "shivan_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "sphere",
+            "card": "sphere",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "walking_corpse",
+            "card": "walking_corpse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shivan_dragon",
+            "ability": "dracogenesis-free-cast",
+            "description": "Player A casts Shivan Dragon without paying its mana cost via Dracogenesis (0 mana spent), triggering Player B's Lavinia, Azorius Renegade."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lavinia's trigger counters Shivan Dragon because no mana was spent to cast it."
+          },
+          "checkpoint": {
+            "id": "zero-mana-dragon-countered-by-lavinia",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "shivan_dragon",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "lavinia",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "sphere",
+            "description": "Player A casts Sphere of Resistance ({2}, legal under Lavinia since Player A controls 2 Islands)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Sphere of Resistance enters the battlefield (all spells now cost {1} more to cast)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "walking_corpse",
+            "ability": "rooftop-storm-zero-plus-tax",
+            "description": "Player A casts Walking Corpse choosing Rooftop Storm's {0} alternative cost plus Sphere of Resistance's {1} tax (total cost {1}, CR 118.9d); spending {1} prevents Lavinia from triggering."
+          },
+          "checkpoint": {
+            "id": "rooftop-storm-still-pays-sphere-tax",
+            "assertions": [
+              {
+                "kind": "spell-total-cost",
+                "object": "walking_corpse",
+                "cost": "{1}"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "lavinia",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Walking Corpse resolves onto the battlefield uncountered."
+          },
+          "checkpoint": {
+            "id": "taxed-zombie-resolves-past-lavinia",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "walking_corpse",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "lavinia",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "free-alternative-costs-are-taxed-and-zero-mana-casts-trigger-lavinia",
+          "rules": [
+            "118.9d",
+            "601.2f"
+          ],
+          "description": "Cost increases apply on top of free alternative costs like Dracogenesis and Rooftop Storm; casting with 0 mana triggers Lavinia, whereas paying a tax satisfies Lavinia's mana-spent check."
+        }
+      ]
+    },
+    {
+      "id": "akromas-blessing-sheds-darksteel-mutation-mid-combat-keeping-blocker-and-preventing-damage",
+      "name": "Casting Akroma's Blessing choosing white after a Darksteel-Mutation blocker blocks Sun Titan sheds the white Aura, restores Grizzly Bears to 2/2 still blocking, and prevents Sun Titan's 6 combat damage",
+      "summary": "Player A's Grizzly Bears, currently turned into a 0/1 colorless Insect artifact creature by Player B's white Aura Darksteel Mutation, is declared blocking Player B's attacking 6/6 white Sun Titan. Before combat damage, Player A casts Akroma's Blessing choosing white, granting Grizzly Bears protection from white. Under CR 702.16c and 704.5m, Darksteel Mutation falls off into Player B's graveyard, restoring Grizzly Bears to a 2/2 green Bear. Under CR 509.1h, Grizzly Bears remains blocking Sun Titan; during combat damage, protection from white prevents all 6 damage from Sun Titan (CR 702.16e) while Grizzly Bears deals 2 damage to Sun Titan and Player A takes 0 damage.",
+      "rules": [
+        "509.1h",
+        "702.16c",
+        "702.16e",
+        "704.5m"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "sun_titan",
+            "card": "sun_titan",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mutation",
+            "card": "darksteel_mutation",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD",
+            "attached_to": "bears"
+          },
+          {
+            "alias": "blessing",
+            "card": "akromas_blessing",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "source": "sun_titan",
+            "targets": [
+              "A"
+            ],
+            "description": "Player B declares white 6/6 Sun Titan attacking Player A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "A",
+            "source": "bears",
+            "target": "sun_titan",
+            "description": "Player A declares mutated Grizzly Bears (currently a 0/1 Insect artifact creature) blocking Sun Titan."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blessing",
+            "ability": "choose-white",
+            "description": "Before combat damage, Player A casts Akroma's Blessing ({2}{W}) choosing white."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears gains protection from white; white Darksteel Mutation falls off to Player B's graveyard (CR 702.16c, 704.5m), restoring Grizzly Bears to a 2/2 green Bear while remaining blocking Sun Titan (CR 509.1h)."
+          },
+          "checkpoint": {
+            "id": "darksteel-mutation-shed-and-restored-bears-still-blocking",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mutation",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-types",
+                "object": "bears",
+                "types": [
+                  "Creature"
+                ]
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "bears",
+                "subtypes": [
+                  "Bear"
+                ]
+              },
+              {
+                "kind": "object-colors",
+                "object": "bears",
+                "colors": [
+                  "G"
+                ]
+              },
+              {
+                "kind": "combat-blocked-status",
+                "object": "sun_titan",
+                "blocked": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage resolves: protection from white prevents Sun Titan's 6 damage to Grizzly Bears (CR 702.16e), Grizzly Bears deals 2 damage to Sun Titan, and Player A takes 0 damage."
+          },
+          "checkpoint": {
+            "id": "sun-titan-damage-prevented-and-bears-deals-2",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "bears",
+                "damage": 0
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "sun_titan",
+                "damage": 2
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "protection-from-white-removes-darksteel-mutation-keeps-block-and-prevents-combat-damage",
+          "rules": [
+            "509.1h",
+            "702.16c",
+            "702.16e",
+            "704.5m"
+          ],
+          "description": "Granting protection from white after blocking causes white Darksteel Mutation to fall off via SBA, restores the blocker's characteristics without removing it from combat, and prevents all damage from white Sun Titan."
+        }
+      ]
+    }
+  ]
+}

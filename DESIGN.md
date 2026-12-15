@@ -234,8 +234,8 @@ Trade invitations contain an exchange icon, title, Trade and Decline. Game invit
 Every coin value in the application follows two strict rules:
 
 1. **Position & Alignment (Always Vertically Centered):**
-   - **Standalone numbers, table columns, balances, and ledger rows:** Place the approved `coin.svg` icon to the **left** of the number (`[coin] 500`, `Entries + [coin] 150 / player`).
-   - **Sentence-style CTA buttons:** Place `coin.svg` to the **right** of the number so it reads naturally as the word "coins" (`Buy 1 for 55 [coin]`, `Sell 1 for 48 [coin]`, `Join for 500 [coin]`).
+   - **Standalone numbers, table columns, balances, and ledger rows:** Place the approved `coin.webp` icon to the **left** of the number (`[coin] 500`, `Entries + [coin] 150 / player`).
+   - **Sentence-style CTA buttons:** Place `coin.webp` to the **right** of the number so it reads naturally as the word "coins" (`Buy 1 for 55 [coin]`, `Sell 1 for 48 [coin]`, `Join for 500 [coin]`).
    - In both positions, the coin icon is **always vertically centered** with its adjacent text (`display: inline-flex; align-items: center; line-height: 1`, `display: block` on `<img>`).
 2. **Semantic Color (`tone` prop on `<CoinAmount>` — never green or red on coin amounts):**
    - `gold` (`t.ink.gold`, default): balances, prizes, rewards, yields/profit, and marketplace prices.

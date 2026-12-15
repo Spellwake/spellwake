@@ -14,8 +14,10 @@ import {
   renderCardFrameSvg,
   resolveCollectorIcon,
   type CardFaceFrameInput,
+  type CardFaceRenderData,
   type CardFrameRenderInput,
 } from "./card-frame-svg";
+import { extractManaSymbolTokens, preloadManaSymbols } from "./mana-symbols";
 import {
   composeResolvedCardFrameCanvas,
   composeResolvedCardFrameUrl,
@@ -221,6 +223,53 @@ async function resolveCompositedLayer(
   };
 }
 
+function collectFaceManaTokens(face: CardFaceRenderData, tokens: Set<string>): void {
+  for (const field of [
+    face.manaCost,
+    face.oracleText,
+    face.prototypeManaCost,
+    face.reverseFaceHint?.manaHint,
+  ]) {
+    for (const tok of extractManaSymbolTokens(field)) {
+      tokens.add(tok);
+    }
+  }
+}
+
+/** Preloads every Scryfall symbol SVG referenced by a card render input into the runtime cache. */
+export async function preloadManaSymbolsForCardInput(
+  input: CardFrameRenderInput,
+): Promise<boolean> {
+  const tokens = new Set<string>();
+  if (input.kind === "stack_trigger") {
+    for (const tok of extractManaSymbolTokens(input.effect)) {
+      tokens.add(tok);
+    }
+  } else {
+    collectFaceManaTokens(input.face, tokens);
+    if (input.secondaryFace) {
+      collectFaceManaTokens(input.secondaryFace, tokens);
+    }
+    if (input.frameStyle === "full_art" && /\bbasic\b/i.test(input.face.typeLine) && /\bland\b/i.test(input.face.typeLine)) {
+      const typeLower = input.face.typeLine.toLowerCase();
+      tokens.add(
+        typeLower.includes("plains")
+          ? "{W}"
+          : typeLower.includes("island")
+            ? "{U}"
+            : typeLower.includes("swamp")
+              ? "{B}"
+              : typeLower.includes("mountain")
+                ? "{R}"
+                : typeLower.includes("forest")
+                  ? "{G}"
+                  : "{C}",
+      );
+    }
+  }
+  return preloadManaSymbols(tokens);
+}
+
 async function resolveInlineArtInput(
   input: CardFrameRenderInput,
   frameAssetBaseUrl?: string,
@@ -232,6 +281,7 @@ async function resolveInlineArtInput(
       input.embeddedFontCss !== undefined
         ? Promise.resolve(input.embeddedFontCss)
         : loadEmbeddedFontCss(fontBaseUrl),
+      preloadManaSymbolsForCardInput(input),
     ]);
     return { ...input, artUrl, embeddedFontCss };
   }
@@ -243,6 +293,7 @@ async function resolveInlineArtInput(
       ? Promise.resolve(input.embeddedFontCss)
       : loadEmbeddedFontCss(fontBaseUrl),
     inlineStaticAssetUrl(resolveCollectorIcon(input.collector)),
+    preloadManaSymbolsForCardInput(input),
   ]);
   return {
     ...input,
@@ -295,6 +346,7 @@ export async function renderCardFrameToCanvas(
           ? Promise.resolve(null)
           : loadEmbeddedFontRules(options.fontBaseUrl),
         inlineStaticAssetUrl(resolveCollectorIcon(input.collector)),
+        preloadManaSymbolsForCardInput(input),
       ]);
 
     if (frameCanvas) {

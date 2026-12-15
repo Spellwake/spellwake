@@ -532,7 +532,7 @@ impl AiRuntimeService {
                     Ok(NativeControllerViewOutcome::Stale) => return Some(Err(DriverStep::Progressed)),
                     Ok(NativeControllerViewOutcome::Unavailable) => return None,
                     Err(err) => {
-                        tracing::warn!(game = %game_id, seat = %seat.seat_id, error = %err, "AI controller_view failed");
+                        tracing::warn!(game = %game_id, seat = %seat.seat_id, error = ?err, "AI controller_view failed");
                         return None;
                     }
                 };

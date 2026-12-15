@@ -1359,16 +1359,34 @@ impl EffectWindow {
                     Some(definition),
                 )? {
                     if bonus_count > 0 {
-                        // CR 614.6: Bonus tokens created as part of a modified token-creation
-                        // event inherit its entry modifiers (such as entering tapped via Mobilize).
-                        bonus_groups.push((
-                            *owner_creator,
+                        // CR 616.1f / 614.6: Bonus tokens added to a modified token-creation
+                        // event (e.g. Peregrin Took adding a Food) can become newly applicable
+                        // to other token-creation replacement effects (e.g. Academy Manufactor
+                        // replacing that Food with Clue + Food + Treasure) in the same event,
+                        // and every resulting token inherits the event's entry modifiers.
+                        let replaced_bonus = match self.apply_token_creation_replacements(
+                            current,
                             *entering_ctrl,
                             bonus_count,
-                            bonus_prog,
-                            *enters_tapped,
-                            None,
-                        ));
+                            &bonus_prog,
+                        )? {
+                            super::event_replacement::TokenCreationReplacementOutcome::Tokens(
+                                pairs,
+                            ) => pairs,
+                            _ => vec![(bonus_prog, bonus_count)],
+                        };
+                        for (rep_prog, rep_count) in replaced_bonus {
+                            if rep_count > 0 {
+                                bonus_groups.push((
+                                    *owner_creator,
+                                    *entering_ctrl,
+                                    rep_count,
+                                    rep_prog,
+                                    *enters_tapped,
+                                    None,
+                                ));
+                            }
+                        }
                     }
                 }
             }
@@ -2997,19 +3015,23 @@ impl EffectWindow {
                     && creations[0].amount == crate::program::ValueExpr::Literal(1.into()) =>
             {
                 let req = creations[0].definition.program();
+                // CR 701.7a / CR 613.1d / CR 603.12a: Check the token's own materialized
+                // definition types/subtypes rather than Layer 4 static type additions (e.g.
+                // Ragost making all artifacts Foods does not make a Clue/Treasure count as a
+                // created Food for a singular reflexive trigger).
                 let count = created_lki
                     .iter()
                     .filter(|lki| {
-                        req.card_types.is_subset(&lki.current_types)
+                        req.card_types.is_subset(&lki.defined.types)
                             && req
                                 .creature_subtypes
-                                .is_subset(&lki.current_creature_subtypes)
+                                .is_subset(&lki.defined.creature_subtypes)
                             && req
                                 .artifact_subtypes
-                                .is_subset(&lki.current_artifact_subtypes)
+                                .is_subset(&lki.defined.artifact_subtypes)
                             && req
                                 .enchantment_subtypes
-                                .is_subset(&lki.current_enchantment_subtypes)
+                                .is_subset(&lki.defined.enchantment_subtypes)
                     })
                     .count();
                 Some((instruction, count))

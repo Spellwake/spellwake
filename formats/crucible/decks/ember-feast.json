@@ -1,0 +1,28 @@
+{
+  "sourceDeckRef": "crucible:s1:ember-feast",
+  "name": "Ember Feast",
+  "tier": "starter",
+  "archetypeTags": [
+    "aggro",
+    "sacrifice",
+    "welcome"
+  ],
+  "cards": [
+    {"name": "Goblin Balloon Brigade", "quantity": 3, "section": "main"},
+    {"name": "Child of Night", "quantity": 3, "section": "main"},
+    {"name": "Bloodthrone Vampire", "quantity": 3, "section": "main"},
+    {"name": "Goblin Piker", "quantity": 3, "section": "main"},
+    {"name": "Barony Vampire", "quantity": 3, "section": "main"},
+    {"name": "Reassembling Skeleton", "quantity": 2, "section": "main"},
+    {"name": "Canyon Minotaur", "quantity": 3, "section": "main"},
+    {"name": "Gravedigger", "quantity": 2, "section": "main"},
+    {"name": "Vulshok Berserker", "quantity": 2, "section": "main"},
+    {"name": "Act of Treason", "quantity": 3, "section": "main"},
+    {"name": "Fling", "quantity": 2, "section": "main"},
+    {"name": "Stabbing Pain", "quantity": 3, "section": "main"},
+    {"name": "Chandra's Outrage", "quantity": 2, "section": "main"},
+    {"name": "Swamp", "quantity": 12, "section": "main"},
+    {"name": "Mountain", "quantity": 12, "section": "main"},
+    {"name": "Terramorphic Expanse", "quantity": 2, "section": "main"}
+  ]
+}
