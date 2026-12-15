@@ -61,6 +61,7 @@ export type DeckShelfSource =
       /** The format last chosen on this shelf, for the next new deck. */
       lastFormatId: string | null;
       rememberFormat: (formatId: string) => void;
+      importLoading: boolean;
       /** Saves an empty Untitled deck. The caller opens it in the builder. */
       createDeck: (formatId: string) => Promise<Outcome<{ deckId: string }>>;
       /**

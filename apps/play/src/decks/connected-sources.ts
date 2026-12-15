@@ -302,6 +302,8 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
     formats,
     lastFormatId,
     rememberFormat,
+    importLoading:
+      mode === "collection" && collectionCardsForImport.status === "loading",
     createDeck: async (formatId) => {
       const result = await submit(create, {
         kind: "create",
@@ -337,6 +339,14 @@ export function useConnectedDeckShelf(mode: PlayMode): DeckShelfSource {
             return succeeded({ deckId: settled.ack.resourceId });
           if (settled.state === "unresolved") return failed(IMPORT_UNCONFIRMED);
           expected = settled;
+        }
+        // A deep link can open the dialog before the shelf has its inventory.
+        // Recover an existing import first, but never submit an unfiltered list.
+        if (mode === "collection") {
+          if (collectionCardsForImport.status !== "ready")
+            return failed("Your collection hasn’t loaded yet. Try again.");
+          if (collectionCardsForImport.failure)
+            return failed("Couldn’t load your full collection. Refresh and try again.");
         }
         const bearer = await ownerBearer(services, owner);
         const found = await importEntries(

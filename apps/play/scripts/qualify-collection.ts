@@ -580,9 +580,27 @@ await withPlayE2eRuntime(
           async () => {
             loseNextImportReply = true;
             const before = decks.size;
-            await page.goto(`${runtime.origin}/collection/decks`);
-            await page.getByRole("heading", { name: "Goblins" }).waitFor();
-            await page.getByRole("button", { name: "Import deck" }).click();
+            // The shelf can arrive before the player's available printings.
+            let releaseInventory!: () => void;
+            const inventory = new Promise<void>((resolve) => {
+              releaseInventory = resolve;
+            });
+            await page.route("**/v1/inventory*", async (route) => {
+              await inventory;
+              await route.fallback();
+            });
+            const openImport = page.getByRole("button", { name: "Import deck" });
+            try {
+              await page.goto(`${runtime.origin}/collection/decks`);
+              await page.getByRole("heading", { name: "Goblins" }).waitFor();
+              assertCondition(
+                await openImport.isDisabled(),
+                "Collection import must wait for available printings",
+              );
+            } finally {
+              releaseInventory();
+            }
+            await openImport.click();
             const dialog = page.getByRole("dialog", { name: "Import deck" });
             await dialog
               .getByRole("textbox", { name: "Deck list" })
