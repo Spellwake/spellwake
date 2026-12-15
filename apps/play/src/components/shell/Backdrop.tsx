@@ -190,7 +190,7 @@ function BackdropSurface({
  * seamlessly when swapped, pauses in hidden tabs, and applies a scrim sized
  * to its brightness so controls stay legible.
  */
-export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
+export function Backdrop({ art, still = false }: { art: BackdropArt | null; still?: boolean }): ReactElement {
   const [ready, setReady] = useState<ReadyBackdrop | null>(null);
   const [previous, setPrevious] = useState<ReadyBackdrop | null>(null);
   const [isPaused, setIsPaused] = useState(
@@ -226,7 +226,8 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
       }
       if (controller.signal.aborted) return;
       const scrim = scrimFor(loader);
-      const canvas = await prepareArtwork(loader, controller.signal);
+      // Avoid competing with the room renderer for GPU resources during load.
+      const canvas = still ? null : await prepareArtwork(loader, controller.signal);
       if (controller.signal.aborted) return;
       setReady({ art, scrim, canvas });
     };
@@ -252,7 +253,7 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
       loader.onload = null;
       loader.onerror = null;
     };
-  }, [art]);
+  }, [art, still]);
 
   const isReady = art !== null && ready?.art.url === art.url;
 
@@ -298,7 +299,8 @@ export function Backdrop({ art }: { art: BackdropArt | null }): ReactElement {
         <BackdropSurface
           key={ready.art.url}
           layer={ready}
-          className={s.art}
+          className={still ? s.previousArt : s.art}
+          style={still ? { objectPosition: `${ready.art.focus.x * 100}% ${ready.art.focus.y * 100}%` } : {}}
           isReady
         />
       )}

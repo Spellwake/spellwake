@@ -1384,6 +1384,8 @@ export function useConnectedMatch(
     const seatId = viewer?.["seatId"] ?? viewer?.["id"];
     return {
       status: "opening",
+      structure: matchMetaQuery.data?.structure,
+      formatName,
       matchId: sessionMatch,
       seatBadges,
       viewerSeatId: typeof seatId === "string" ? seatId : reservation.seats.find(seat =>

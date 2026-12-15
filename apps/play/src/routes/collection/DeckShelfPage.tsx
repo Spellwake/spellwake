@@ -26,6 +26,7 @@ import {
 } from "../../decks/deck-sources";
 import { ImportDeckDialog } from "../import/ImportDeckDialog";
 import type { QuestsSource } from "../../play/quest-sources";
+import { DECK_BOX_MODEL_URL } from "./SearchFrame";
 import { QuestStrip } from "./QuestStrip";
 
 const ALL_FORMATS = ALL_FORMATS_LABEL;
@@ -45,7 +46,7 @@ export type PlayProps = {
   onCreateTable: () => void;
   onClose: () => void;
 };
-export const DECK_BOX_MODEL_URL = `${import.meta.env.BASE_URL}models/deck-box-leather.glb?v=9c6e2b10`;
+
 
 /**
  * A mode's deck shelf. Collection and Open Play share this body inside

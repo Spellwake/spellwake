@@ -10,7 +10,7 @@ import type { SpectatorWindowPolicy } from "../../match/spectator-overlay";
 import { RequiredRoom } from "./RequiredRoom";
 import { FireflySwarmCanvas } from "./FireflySwarmCanvas";
 import { WatchGame, type ViewingSource } from "./WatchGame";
-import * as loadingStyles from "./match-loading.css";
+import * as loadingStyles from "./spectator-connecting.css";
 import * as s from "./replay.css";
 
 function SpectatorConnectingScreen({

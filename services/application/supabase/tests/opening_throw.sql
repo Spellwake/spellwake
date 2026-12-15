@@ -20,6 +20,12 @@ BEGIN
     RAISE EXCEPTION 'unexpected opening throw permissions';
   END IF;
 
+  IF has_function_privilege('anon', 'app.opening_load_status(uuid,integer)', 'EXECUTE') OR
+     NOT has_function_privilege('authenticated', 'app.opening_load_status(uuid,integer)', 'EXECUTE') OR
+     has_table_privilege('authenticated', 'app.opening_load', 'SELECT, INSERT, UPDATE, DELETE') THEN
+    RAISE EXCEPTION 'unexpected opening load permissions';
+  END IF;
+
   FOR i IN 1..3 LOOP
     INSERT INTO auth.users(id) VALUES(actors[i]);
     PERFORM test_fixture.seed_auth_authority(actors[i], gen_random_uuid());
@@ -51,6 +57,21 @@ BEGIN
   FOR i IN 1..3 LOOP
     PERFORM set_config('request.jwt.claims', test_fixture.claims_for_subject(actors[i])::text, true);
     SET LOCAL ROLE authenticated;
+    IF app.opening_load_status(game_one, -1) IS NOT NULL OR
+       app.opening_load_status(game_one, 101) IS NOT NULL OR
+       app.opening_load_status(gen_random_uuid(), 50) IS NOT NULL THEN
+      RAISE EXCEPTION 'invalid progress or game accepted';
+    END IF;
+    PERFORM app.opening_load_status(game_one, 70);
+    payload := app.opening_load_status(game_one, 20);
+    IF i = 3 THEN
+      IF payload IS NOT NULL THEN RAISE EXCEPTION 'nonparticipant saw progress'; END IF;
+    ELSIF payload->>'viewer' IS DISTINCT FROM seats[i]::text OR
+      payload->'progress'->>seats[i]::text IS DISTINCT FROM '70' OR
+      (i=2 AND payload->'progress'->>seats[1]::text IS DISTINCT FROM '100') THEN
+      RAISE EXCEPTION 'wrong seat, lost peer progress or regressed';
+    END IF;
+    PERFORM app.opening_load_status(game_one, 100);
     payload := app.opening_throw_status(game_one, false);
     IF i=1 AND payload->'thrown' IS DISTINCT FROM '[]'::jsonb THEN
       RAISE EXCEPTION 'reading released a die';
@@ -72,6 +93,9 @@ BEGIN
   PERFORM set_config('request.jwt.claims', test_fixture.claims_for_subject(actors[1])::text, true);
   IF app.opening_throw_status(game_one, true) IS NOT NULL THEN
     RAISE EXCEPTION 'accepted a throw after the choice';
+  END IF;
+  IF app.opening_load_status(game_one, 100) IS NOT NULL THEN
+    RAISE EXCEPTION 'accepted progress after the choice';
   END IF;
 END $test$;
 ROLLBACK;

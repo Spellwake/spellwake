@@ -23,6 +23,8 @@ import { useTableLineup } from "../../match/table-lineup";
 import { TableSeatAvatar } from "../events/TableAvatar";
 import type { TableRoom } from "./RequiredRoom";
 import { useTableRenderer, type TableRenderer } from "./use-table-renderer";
+import { MatchLoadingScreen } from "./MatchLoadingScreen";
+import { useOpeningLoad } from "./use-opening-load";
 import * as s from "./opening.css";
 import * as progress from "./match-progress.css";
 
@@ -270,20 +272,20 @@ function RollPrompt({ scene, anchor, onThrow }: {
  * Keep the same renderer through the roll, server admission and opening hand. */
 export function OpeningTable({
   room,
-  badges,
+  seatBadges: badges,
   opening,
   viewerSeatId,
-  onLoadProgress,
-  onLoaded,
+  title,
+  structure,
   refresh,
   children,
 }: {
   room: TableRoom;
-  badges?: ReadonlyMap<string, SeatBadgeDisplay> | undefined;
+  seatBadges?: ReadonlyMap<string, SeatBadgeDisplay> | undefined;
   opening: TableOpening;
   viewerSeatId?: string | undefined;
-  onLoadProgress: (progress: number) => void;
-  onLoaded: (gameId: string) => void;
+  title?: string | undefined;
+  structure?: string | undefined;
   refresh?: (() => void) | undefined;
   children:
     | ((
@@ -318,8 +320,10 @@ export function OpeningTable({
   const roll = !opening.fromPreviousGame;
   const { request, preferences, onFailure } = room;
   const { spikeFastMode, graphicsQuality, cameraAngle } = preferences;
+  const load = useOpeningLoad(opening, !!refresh && !children, motion && !spikeFastMode);
+  const { setLoaded, released: showTable } = load;
   const { host, renderer } = useTableRenderer({}, onFailure, {
-    onLoadProgress,
+    onLoadProgress: load.setFraction,
   });
   const scene = renderer?.scene;
   const [interactive] = useState(() =>
@@ -432,12 +436,7 @@ export function OpeningTable({
         .then((result) => {
           if (disposed) return;
           if (result.status === "fail") onFailure(result.reason);
-          else {
-            onLoaded(opening.gameId);
-            if (roll) scene.setOpeningRoll(seats, () => setSettled(true),
-              interactive ? setAnchor : undefined);
-            else setSettled(true);
-          }
+          else setLoaded(true);
         })
         .catch((error) => {
           if (!disposed) onFailure(error);
@@ -449,7 +448,15 @@ export function OpeningTable({
       disposed = true;
       scene.setOpeningRoll(null);
     };
-  }, [scene, renderer, request, onFailure, seats, roll, onLoaded, opening.gameId, interactive]);
+  }, [scene, renderer, request, onFailure, seats, roll, setLoaded]);
+  useLayoutEffect(() => {
+    if (!showTable || !scene || clearing.current) return;
+    if (!roll) {
+      setSettled(true);
+      return;
+    }
+    scene.setOpeningRoll(seats, () => setSettled(true), interactive ? setAnchor : undefined);
+  }, [showTable, scene, seats, roll, interactive]);
   useEffect(() => {
     if (!settled || !roll) return;
     const timer = window.setTimeout(
@@ -469,6 +476,16 @@ export function OpeningTable({
   }, [scene, shown, settled, live, boardReady, roll]);
   return (
     <>
+      <MatchLoadingScreen
+        ready={showTable}
+        opening={opening}
+        title={title}
+        structure={structure}
+        seatBadges={badges}
+        viewerSeatId={load.status?.viewer ?? viewerSeatId ?? opening.seats[viewerIndex]?.seatId}
+        viewerProgress={load.progress}
+        seatLoadProgress={load.status?.progress}
+      />
       {live && renderer ? (
         <div className={arrived ? s.liveTable : s.concealHud}>
           {children(renderer, setBoardReady, arrived, dealing)}

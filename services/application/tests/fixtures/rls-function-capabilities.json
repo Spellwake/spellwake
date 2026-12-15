@@ -1274,6 +1274,13 @@
     ]
   },
   {
+    "name": "opening_load_status",
+    "arguments": "p_game uuid, p_progress integer",
+    "roles": [
+      "authenticated"
+    ]
+  },
+  {
     "name": "opening_throw_status",
     "arguments": "p_game uuid, p_throw boolean",
     "roles": [

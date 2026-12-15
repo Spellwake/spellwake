@@ -1,6 +1,10 @@
 import { Suspense, lazy, type ReactElement } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
+import { useSetAtom } from "jotai";
+import { useAccount } from "../auth/AccountProvider";
+import { tableIntro } from "../match/table-intro";
+import { LENGTH_LABEL } from "../play/find-match";
 import { useConnectedIdentity } from "../account/connected-account";
 import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { useConnectedFindMatch } from "../play/connected-find-match";
@@ -29,33 +33,47 @@ function CollectionPlay({
 }: PlayProps): ReactElement {
   const navigate = useNavigate();
   const identity = useConnectedIdentity();
+  const { state } = useAccount();
+  const setIntro = useSetAtom(tableIntro);
   const motion = useRankedMotion();
   const find = useConnectedFindMatch(
     "collection",
     deck,
-    (found) =>
+    (found) => {
+      if (found.to === "table" && state.status === "ready" && state.session.accountId) {
+        const active = find.recoveredDeck ?? (find.terms ? deck : null);
+        setIntro({
+          mode: "ranked",
+          roomId: found.roomId,
+          accountId: state.session.accountId,
+          length: find.searchingLength ? LENGTH_LABEL[find.searchingLength] : null,
+          badge: { portrait: identity.portrait, sealId },
+          deck: active ? {
+            name: active.name,
+            appearance: active.appearance,
+            format: find.recoveredDeck?.format.name ?? deck.format,
+          } : null,
+        });
+      }
       // A seat that could not be readied is shown its room, where it can be.
       void navigate(
         found.to === "table"
           ? `/match?room=${found.roomId}`
           : `/collection/lobby?room=${found.roomId}`,
         { viewTransition: motion && found.to === "table" },
-      ),
+      );
+    },
   );
   const format = find.recoveredDeck?.format;
+  const sealId =
+    identity.formatRankSeals?.[format?.id ?? deck.formatId] ??
+    identity.formatRankSeals?.[(format?.name ?? deck.format).toLowerCase()] ??
+    DEFAULT_UNBADGED_SEAL_ID;
   return (
     <PlayDialog
       deck={deck}
       find={find}
-      player={{
-        portrait: identity.portrait,
-        formatRankSealId:
-          identity.formatRankSeals?.[format?.id ?? deck.formatId] ??
-          identity.formatRankSeals?.[
-            (format?.name ?? deck.format).toLowerCase()
-          ] ??
-          DEFAULT_UNBADGED_SEAL_ID,
-      }}
+      player={{ portrait: identity.portrait, formatRankSealId: sealId }}
       onCreateTable={onCreateTable}
       onClose={onClose}
     />
