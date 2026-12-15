@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
+import { TAGLINE } from "../../../scripts/product-copy";
 import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
 import {
   ActionButton,
@@ -189,9 +190,7 @@ export function SignInScreen({
           </button>
         }
       >
-        <p className={s.affiliationNotice}>
-          An unofficial digital tabletop for MTG.
-        </p>
+        <p className={s.affiliationNotice}>{TAGLINE}</p>
         <ProviderActions
           providers={PROVIDERS}
           disabled={isBusy}

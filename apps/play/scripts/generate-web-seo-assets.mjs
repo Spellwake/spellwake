@@ -4,6 +4,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { DESCRIPTION } from "./product-copy.ts";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("@playwright/test");
@@ -181,7 +182,7 @@ const ogHtml = `<!doctype html>
       <div class="mark">${logoSvg}</div>
       <div class="copy">
         <h1 class="title">Spellwake</h1>
-        <p class="tagline">Free, open source MTG for the community. Play any card in Open Play, or collect, trade, and compete with zero pay-to-win.</p>
+        <p class="tagline">${DESCRIPTION}</p>
         <div class="meta">
           <span class="pill">app.spellwake.com</span>
         </div>

@@ -158,11 +158,11 @@ function CommunityAgreement(): ReactElement {
           Two ways to play, both free
         </h4>
         <p className={s.body}>
-          Open Play lets you build and play with any supported Magic card
-          against friends or AI bots. Collection Play keeps the heart and soul
-          of a trading card game intact, bringing back trading to the first TCG:
-          earn coins through play, open packs from a shared finite supply, and
-          trade with other players with no way to buy your way ahead.
+          In Open Play, you can play any card against friends or AI bots.
+          Collection Play keeps the heart and soul of a trading card game
+          intact, bringing back trading to the first TCG: earn coins through
+          play, open packs from a shared finite supply, and trade with other
+          players with no way to buy your way ahead.
         </p>
       </section>
       <section
@@ -215,10 +215,10 @@ function CommunityAgreement(): ReactElement {
           Built for the community, yours to carry on
         </h4>
         <p className={s.body}>
-          We’re committed to making Spellwake’s core software open source under
-          the MIT license. Spellwake is for the Magic community — if we ever
-          lose our way or break your trust, you should be able to take it, build
-          something better, and keep these principles alive.
+          Spellwake’s core software, including our open-source rules engine, is
+          available under the MIT license. Spellwake is for the Magic community
+          — if we ever lose our way or break your trust, you should be able to
+          take it, build something better, and keep these principles alive.
         </p>
       </section>
     </>
@@ -379,7 +379,7 @@ function TermsAndConditions(): ReactElement {
         points={[
           "Play fairly: age 13+, one honest account, and no bots, exploits, or collusion.",
           "Virtual items only: coins, cards, packs, and stakes have no real-world cash value.",
-          "Independent fan project: unofficial Wizards Fan Content on Spellwake's own engine.",
+          "Spellwake is an unofficial fan project built on our open-source rules engine.",
         ]}
       />
       <section
@@ -515,11 +515,9 @@ function TermsAndConditions(): ReactElement {
           used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
         </p>
         <p className={s.body}>
-          Spellwake is an independent digital tabletop and is not affiliated
-          with, sponsored by, operated by, or acting on behalf of Wizards of the
-          Coast LLC or Hasbro, Inc. in any capacity. All gameplay simulation,
-          matchmaking, and tabletop software run on Spellwake’s own independent,
-          proprietary rules engine.
+          Spellwake is not affiliated with, sponsored by, operated by, or acting
+          on behalf of Wizards of the Coast LLC or Hasbro, Inc. in any capacity.
+          Our open-source rules engine powers gameplay on Spellwake.
         </p>
         <Address href={FAN_CONTENT_POLICY} />
       </section>
