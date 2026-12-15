@@ -1,5 +1,5 @@
 import { select, all, ease, clamp, chapterStage } from "./chapters";
-import { createRenderer } from "./render";
+import { createRenderer, SWEEP } from "./render";
 import { ambience } from "./sound";
 import { etchCard } from "./etching";
 
@@ -17,7 +17,10 @@ const progress = all("[data-jump]");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 const stage = chapterStage();
 const audio = ambience();
-const SWEEP = 8.37;
+const chrome=select(".interface");
+const world=select("#world");
+const skipButton=select("#skip");
+history.scrollRestoration="manual";
 const controls = ["Scroll", "Build", "Compete", "Enter", "Back to top"];
 const pointer = new Float32Array(18);
 let engine: ReturnType<typeof createRenderer> | undefined;
@@ -66,6 +69,7 @@ function jump(i: number) {
     p = target = 0;
     clockTime = time = 0;
     lastMove = -5000;
+    intensity=0;held=false;
     pointer.fill(0);
     film.pause();
     film.currentTime = 0;
@@ -107,7 +111,13 @@ function updateFilm() {
 }
 function updateControls() {
   const chapter = Math.round(p);
-  const value = time < SWEEP ? -1 : chapter;
+  const visibility=paused||menu.open?1:ease(6.49,7.11,time);
+  chrome.style.opacity=String(visibility);
+  chrome.style.visibility=visibility>0?"visible":"hidden";
+  chrome.inert=visibility<.55;
+  world.style.opacity=String(ease(.38,.94,time));
+  skipButton.hidden=time>=SWEEP;
+  const value = time < 6.49 ? -1 : chapter;
   if (active === value) return;
   if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
   active = value;
@@ -120,12 +130,15 @@ function pointerInput(e: PointerEvent) {
   if (e.target instanceof Element && e.target.closest("a,button,dialog")) return;
   x = (e.clientX - innerWidth * 0.5) / innerHeight;
   y = e.clientY / innerHeight - 0.5;
+  if(intensity<.001)for(let i=0;i<18;i+=3){pointer[i]=x;pointer[i+1]=y}
   lastMove = performance.now();
+  if(!reduced.matches)dirty=true;
 }
 addEventListener("pointermove", pointerInput, { passive: true });
 addEventListener(
   "pointerdown",
   (e) => {
+    if(e.target instanceof Element && e.target.closest("a,button,dialog"))return;
     pointerInput(e);
     held = true;
   },
@@ -143,13 +156,14 @@ document.addEventListener("pointerleave", () => {
 });
 function wake(dt: number, now: number) {
   const recent = now - lastMove;
-  const strength = (held ? 1.45 : 1 - ease(170, 990, recent)) * (reduced.matches ? 0 : 1);
+  const lingering=(time<5.36||p>3.1)&&lastMove>=0?.40:0;
+  const strength = (held ? 1.32 : Math.max(lingering,1 - ease(250, 1320, recent))) * (reduced.matches ? 0 : 1);
   intensity += (strength - intensity) * (1 - Math.exp(-dt * 16));
   for (let i = 5; i > 0; i--) {
     const n = i * 3;
     for (let j = 0; j < 2; j++)
       pointer[n + j] += (pointer[n + j - 3] - pointer[n + j]) * (1 - Math.exp(-dt * 30));
-    pointer[n + 2] = pointer[n - 1] * 0.78;
+    pointer[n + 2] = pointer[n - 1] * 0.84;
   }
   const mix = 1 - Math.exp(-dt * 8);
   px += ((recent > 2300 ? 0 : (x * innerHeight) / innerWidth) - px) * mix;
@@ -182,9 +196,10 @@ reduced.addEventListener("change", () => {
   if (paused) skip();
   updatePause();
 });
+skipButton.addEventListener("click",()=>{skip();updateFilm();updateControls();select(".brand").focus({preventScroll:true})});
 pause.addEventListener("click", togglePause);
 advance.addEventListener("click", () => {
-  if (time < SWEEP) {
+  if (time < 6.49) {
     skip();
     updateFilm();
   } else jump((Math.round(p) + 1) % 5);
@@ -258,27 +273,26 @@ function animate(now: number) {
   if (!ready || document.hidden) return;
   const resting = stopped();
   const movement = Math.abs(target - p);
-  if (!dirty && movement === 0 && (resting || (time === SWEEP && p === 0))) return;
+  if (!dirty && movement === 0 && (resting || (time === SWEEP && p === 0 && !displayed))) return;
   p = movement < 0.0003 || reduced.matches || resting ? target : p + (target - p) * (1 - Math.exp(-dt * 10));
   if (!resting) {
     clockTime += dt;
     const before = time;
-    const pace = time > 3.87 && time < 4.45 ? 0.46 : 1;
-    time = Math.min(SWEEP, time + dt * pace);
+    time = Math.min(SWEEP, time + dt);
     if (before < 3.67 && time >= 3.67) audio.accent(220, 2.3);
-    if (before < 4.71 && time >= 4.71) audio.accent(55, 3.1);
+    if (before < 4.98 && time >= 4.98) audio.accent(55, 3.1);
     wake(dt, now);
   }
   updateControls();
   updateFilm();
   const finish = stage(p, clockTime, px, py, reduced.matches);
   const useGL = engine && !reduced.matches;
-  const opacity = useGL ? (p === 0 ? ease(7.12, 8.13, time) : 0) : 1 - ease(0.03, 0.84, p);
+  const opacity = useGL ? (p === 0 && time>=SWEEP ? 1 : 0) : 1 - ease(0.03, 0.84, p);
   film.style.opacity = String(opacity);
   filmLight.style.opacity = String(0.38 * ease(7.12, 8.13, time) * (1 - ease(0, 0.28, p)));
   mark.style.opacity = String(useGL ? 0 : finish);
   const shouldDraw =
-    !!useGL && ((p === 0 && time < SWEEP) || (p > 0 && p < 0.95) || finish > 0 || (p > 2.12 && p < 2.88));
+    !!useGL && ((p === 0 && time>.38 && (time < SWEEP || intensity>.002 || pointer[17]>.002)) || (p > 0 && p < 0.95) || finish > 0 || (p > 2.12 && p < 2.88));
   if (shouldDraw !== displayed) {
     displayed = shouldDraw;
     canvas.style.display = displayed ? "block" : "none";
@@ -289,6 +303,7 @@ function animate(now: number) {
     } catch (err) {
       console.warn("Playing the native video.", err);
       fallback();
+      return;
     }
   dirty = false;
 }

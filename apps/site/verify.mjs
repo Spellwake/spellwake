@@ -36,7 +36,8 @@ try {
     const press = async (selector) => (mobile ? page.tap(selector) : page.click(selector));
     if (mode === "desktop" || mobile) {
       await page.waitForFunction(() => document.querySelector("#weave").width > 300);
-      await press("#advance");
+      assert.equal(await page.isVisible(".interface"),false);
+      await page.keyboard.press("Escape");
     }
     await page.waitForFunction(() => document.querySelector("#film").style.opacity === "1");
     const playing = () => page.evaluate(() => !document.querySelector("#film").paused);
@@ -80,7 +81,7 @@ try {
     await press(".again");
     if (mode === "desktop" || mobile) {
       await page.waitForFunction(() => document.querySelector("#advance span").textContent === "Skip intro");
-      await press("#advance");
+      await page.keyboard.press("Escape");
     }
     await page.waitForFunction(() => !document.querySelector("#film").paused);
     assert.ok(

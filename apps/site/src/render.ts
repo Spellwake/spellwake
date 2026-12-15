@@ -1,7 +1,9 @@
-import { makeStrands, shards } from "./fields";
+import { count, cutFilm, labelTargets, ribbonRanges } from "./fields";
+import { inkFragment } from "./ink";
 import { strandVertex, colorFragment, fullVertex, glowFragment, atmosphereFragment } from "./threads";
 import { glassVertex, glassFragment } from "./glass";
 
+export const SWEEP=8.1;
 export type Scene = {
   time: number;
   clockTime: number;
@@ -69,32 +71,26 @@ export function createRenderer(
     composite = program(fullVertex, atmosphereFragment);
   const glass = program(glassVertex, glassFragment),
     blur = program(fullVertex, glowFragment);
-  function mesh(vertices: Float32Array, components: number, indices?: Uint32Array) {
-    const vao = gl!.createVertexArray();
-    gl!.bindVertexArray(vao);
-    gl!.bindBuffer(gl!.ARRAY_BUFFER, gl!.createBuffer());
-    gl!.bufferData(gl!.ARRAY_BUFFER, vertices, gl!.STATIC_DRAW);
-    gl!.enableVertexAttribArray(0);
-    gl!.enableVertexAttribArray(1);
-    gl!.vertexAttribPointer(0, 4, gl!.FLOAT, false, components * 4, 0);
-    gl!.vertexAttribPointer(1, components - 4, gl!.FLOAT, false, components * 4, 16);
-    if (indices) {
-      gl!.bindBuffer(gl!.ELEMENT_ARRAY_BUFFER, gl!.createBuffer());
-      gl!.bufferData(gl!.ELEMENT_ARRAY_BUFFER, indices, gl!.STATIC_DRAW);
-    }
-    gl!.bindVertexArray(null);
-    return () => {
-      gl!.bindVertexArray(vao);
-      if (indices) gl!.drawElements(gl!.LINE_STRIP, indices.length, gl!.UNSIGNED_INT, 0);
-      else gl!.drawArrays(gl!.TRIANGLES, 0, vertices.length / components);
-      gl!.bindVertexArray(null);
-    };
-  }
-  const { vertices, indices, raster } = makeStrands(mark, still, compact);
-  const drawThreads = mesh(vertices, 8, indices);
-  const ratio = still.naturalWidth / still.naturalHeight;
-  const drawGlass = mesh(shards(ratio, compact), 6);
-  function texture() {
+
+ const ink=program(fullVertex,inkFragment);
+ const vao=gl.createVertexArray();
+ gl.bindVertexArray(vao);
+ const geometry=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,geometry);
+ gl.bufferData(gl.ARRAY_BUFFER,cutFilm(),gl.STATIC_DRAW);
+ for(let i=0;i<3;i++){
+    gl.enableVertexAttribArray(i);
+    gl.vertexAttribPointer(i,4,gl.FLOAT,false,48,i*16);
+    gl.vertexAttribDivisor(i,1);
+ }
+ const labels=gl.createBuffer();
+ gl.bindBuffer(gl.ARRAY_BUFFER,labels);
+ gl.enableVertexAttribArray(3);
+ gl.vertexAttribPointer(3,2,gl.FLOAT,false,8,0);
+ gl.vertexAttribDivisor(3,1);
+ gl.bindVertexArray(null);
+ const ratio=still.naturalWidth/still.naturalHeight;
+   function texture() {
     const map = gl!.createTexture()!;
     gl!.bindTexture(gl!.TEXTURE_2D, map);
     for (const param of [gl!.TEXTURE_MAG_FILTER, gl!.TEXTURE_MIN_FILTER])
@@ -104,14 +100,13 @@ export function createRenderer(
     return map;
   }
   const filmTexture = texture();
-  const logo = texture();
-  // Filter coverage with the pigment to keep tapered tips sharp at small sizes.
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, raster);
-  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  gl.generateMipmap(gl.TEXTURE_2D);
-  function buffer() {
+
+ const paths=texture();
+ const pathData=ribbonRanges(mark);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,pathData.rows,2,0,gl.RGBA,gl.FLOAT,pathData.paths);
+   function buffer() {
     const map = texture(),
       fb = gl!.createFramebuffer();
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, fb);
@@ -130,7 +125,12 @@ export function createRenderer(
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
     gl.viewport(0, 0, w, h);
   };
+  function layout(){
+   gl!.bindBuffer(gl!.ARRAY_BUFFER,labels);
+   gl!.bufferData(gl!.ARRAY_BUFFER,labelTargets(),gl!.STATIC_DRAW);
+  }
   function resize() {
+    layout();
     const dpr = Math.min(
       devicePixelRatio,
       compact ? 1.75 : 1.5,
@@ -156,6 +156,7 @@ export function createRenderer(
     }
   }
   resize();
+  void document.fonts.ready.then(layout);
   gl.clearColor(0, 0, 0, 0);
   const fullscreen = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
   const mask = gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT;
@@ -167,40 +168,58 @@ export function createRenderer(
       pass.use();
       for (const [k, v] of Object.entries({ time, clockTime, chapter, finish, aspect })) pass.scalar(k, v);
       pass.pair("extent", filmHeight * ratio, filmHeight);
+      pass.array("pointer[0]",pointer);
     };
     bind(null, width, height);
     gl!.clear(mask);
-    if (chapter > 0 && chapter < 0.95) {
-      common(glass);
-      glass.sample("movie", filmTexture);
-      const live = film.readyState >= 2;
-      const now = live ? film.currentTime : -2;
-      if (now !== lastFrame) {
+    const atFilm=chapter===0 && time>=SWEEP;
+    const shattering=chapter>0 && chapter<.95;
+    if (atFilm || shattering || (chapter===0 && time>5.17)) {
+      const pass=atFilm ? ink : glass;
+      common(pass);
+      pass.sample("movie", filmTexture);
+      const live=film.readyState>=2;
+      const frame=live ? film.getVideoPlaybackQuality?.().totalVideoFrames || film.currentTime : -2;
+      if (frame !== lastFrame) {
         gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, live ? film : still);
-        lastFrame = now;
+        lastFrame=frame;
       }
+      if(atFilm){
+        // Limit the edge detector to the bounding box of the pointer trail.
+        const xs=[pointer[0]],ys=[pointer[1]];
+        for(let j=3;j<pointer.length;j+=3){
+         if(pointer[j+2]>.002){xs.push(pointer[j]);ys.push(pointer[j+1]);}
+        }
+        const left=Math.floor((Math.min(...xs)-.22)*height+width/2);
+        const bottom=Math.floor((.5-Math.max(...ys)-.22)*height);
+        gl!.enable(gl!.SCISSOR_TEST);
+        gl!.scissor(left,bottom,Math.ceil((Math.max(...xs)+.22)*height+width/2)-left,Math.ceil((.72-Math.min(...ys))*height)-bottom);
+        fullscreen();
+        gl!.disable(gl!.SCISSOR_TEST);
+        return;
+      }
+      glass.sample("paths",paths,2);
       gl!.enable(gl!.DEPTH_TEST);
       gl!.enable(gl!.BLEND);
       gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
-      drawGlass();
+      gl!.bindVertexArray(vao);
+      gl!.drawArraysInstanced(gl!.TRIANGLES,0,6,count);
+      gl!.bindVertexArray(null);
       gl!.disable(gl!.BLEND);
       gl!.disable(gl!.DEPTH_TEST);
+      if(shattering||time>=6.15)return;
     }
-    if (
-      (chapter > 0.9 && finish === 0 && (chapter <= 2.12 || chapter >= 2.88)) ||
-      (chapter === 0 && time > 8.4)
-    )
-      return;
     bind(lines.fb, width, height);
     gl!.clear(gl!.COLOR_BUFFER_BIT);
     common(silk);
-    silk.array("pointer[0]", pointer);
-    silk.sample("logo", logo, 2);
+    silk.sample("paths",paths,2);
     gl!.enable(gl!.BLEND);
-    gl!.blendFunc(gl!.ONE, gl!.ONE);
-    drawThreads();
+    gl!.blendFunc(gl!.ONE,gl!.ONE);
+    gl!.bindVertexArray(vao);
+    gl!.drawArraysInstanced(gl!.LINE_STRIP,0,9,chapter>2&&chapter<3?6000:count);
+    gl!.bindVertexArray(null);
     gl!.disable(gl!.BLEND);
-    blur.use();
+        blur.use();
     bind(soft.fb, smallW, smallH);
     blur.sample("image", lines.map);
     blur.pair("direction", 1.22 / smallW, 0);
@@ -213,8 +232,7 @@ export function createRenderer(
     common(composite);
     composite.sample("lines", lines.map);
     composite.sample("glow", glow.map, 1);
-    composite.sample("logo", logo, 2);
-    composite.array("pointer[0]", pointer);
+
     gl!.enable(gl!.BLEND);
     gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);
     fullscreen();

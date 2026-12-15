@@ -1,50 +1,102 @@
+import {flow} from "./threads"
+import {labelCount} from "./fields"
+
 export const glassVertex = `#version 300 es
 precision highp float;
-layout(location=0) in vec4 shape;
-layout(location=1) in vec2 params;
-uniform float chapter,aspect;
+${flow}
+layout(location=1) in vec4 top;
+layout(location=2) in vec4 bottom;
+layout(location=3) in vec2 label;
 uniform vec2 extent;
 out vec2 uv;
-out float edge;
-flat out float shine,fade;
-mat2 turn(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
+flat out vec3 pigment;
+flat out float fade,printed;
 void main(){
- uv=shape.xy;
- edge=params.y;
- float s=params.x;
- vec2 pivot=(shape.zw-.5)*extent;
- vec3 point=vec3((uv-shape.zw)*extent,0.);
- float delay=.15*length(pivot)+.12*s;
- float t=smoothstep(.018+delay,.75+.17*s,chapter);
- float lift=sin(t*1.571);
- float a=fract(s*71.7)-.5,b=fract(s*39.6)-.5;
- point.yz=turn(5.4*a*t)*point.yz;
- point.xz=turn(6.4*b*t)*point.xz;
- point.xy=turn((s-.35)*2.7*t)*point.xy;
- point.xy+=pivot*(1.+1.35*t)+vec2(.74*a,(b-.51)*.87)*t;
- point.z+=t*(s*1.8-.48);
- float depth=max(.12,1.-point.z);
- shine=pow(max(0.,cos(lift*(7.+s*5.)-2.5)),12.)*lift;
- fade=(1.-smoothstep(.49,1.,t))*(1.-smoothstep(.78,.94,chapter));
- gl_Position=vec4(point.xy*vec2(2./aspect,-2.),point.z*-.06,depth);
+ // Two triangles per cell, with exactly shared corners at rest.
+ bool second=gl_VertexID>=3;
+ vec2 a=top.xy, b=second?bottom.xy:top.zw, c=second?bottom.zw:bottom.xy;
+ vec2 vertex=gl_VertexID%3==0?a:(gl_VertexID%3==1?b:c);
+ vec2 viewport=vec2(aspect,min(1.,extent.y));
+ vec2 centerUV=(a+b+c)/3.;
+ vec2 destination=centerUV*viewport;
+ uv=.5+vertex*viewport/extent;
+ float u=second?.75:.25;
+ float noise=fract(seed.w*13.6+u*.953);
+ float turn=fract(seed.x*5.63+u*.71);
+ float depth=fract(seed.y*7.1+u*.81);
+ float spinAmount=0.,scale=1.,z=0.;
+ vec2 pos;
+ pigment=amber(.23+.7*noise);
+ if(chapter>0.){
+   // A shallow radial ripple passes through the film, without an updraft.
+   float delay=length(centerUV)*.29+.118*noise;
+   float t=smoothstep(.006+delay,.595+delay,chapter);
+   float lift=sin(t*1.5708);
+   vec2 radial=destination/max(.006,length(destination));
+   vec2 drift=polar(tau*turn)*vec2(.24,.154);
+   pos=destination+(radial*(.08+.24*depth)+drift)*lift;
+   pos+=polar(tau*seed.z+lift*2.)*sin(t*3.14159)*.05;
+   z=(depth-.41)*lift*.32;
+   spinAmount=lift*(3.+turn*4.);
+   scale=1.-.82*smoothstep(0.,.95,t);
+   fade=1.-smoothstep(.13,.97,t);
+   printed=1.-.92*smoothstep(.0,.70,t);
+   pigment*=.32+.72*pow(noise,4.)+.53*pow(abs(cos(t*17.+seed.z*5.)),14.);
+ }else{
+   float take=handoff();
+   float start=5.68+.42*seed.w+.20*noise;
+   float form=smoothstep(start,7.37+.48*noise+.18*seed.y,time);
+   float v,lane;
+   vec2 point=launch(ribbon(u,v,lane),u);
+   float split=smoothstep(5.27,6.11,time);
+   point+=polar(tau*turn+split*.86)*split*(.025+.15*noise);
+   // The path bends in depth, then straightens as its texture locks in.
+   pos=mix(point,destination,form);
+   pos+=polar(turn*tau+form*.95)*.123*sin(form*3.14159);
+   pos=avoid(pos,.18,.105*(1.-form));
+   z=(depth-.55)*.38*split*(1.-form);
+   scale=mix(.15+.31*noise,1.,smoothstep(.53,1.,form));
+   fade=take;
+   printed=smoothstep(.22,.95,form);
+   spinAmount=(1.-form)*(3.1+turn*4.2);
+   pigment*=.62+.45*pow(noise,4.)+.43*pow(abs(cos(time*6.+turn*18.)),12.);
+   // Some of the pairs briefly trace the real header and footer. Re-seed
+   // their film locations invisibly while the last gaps are closing.
+   if(gl_InstanceID<${labelCount}){
+     float stencil=smoothstep(5.40+.28*turn,6.34+.30*noise,time);
+     if(time<7.13){
+       pos=mix(point,label,stencil);
+       scale=mix(scale,.42,stencil);
+       spinAmount*=1.-stencil;
+       z*=1.-stencil;
+       printed=0.;
+       fade*=1.-smoothstep(6.67,7.13,time);
+       pigment=mix(pigment,vec3(1.,.84,.54),stencil);
+     }else fade*=smoothstep(7.13,7.64,time);
+   }
+ }
+ vec2 local=(vertex-centerUV)*viewport;
+ local.x*=cos(spinAmount*(.67+depth));
+ local.y*=cos(spinAmount*(.91+noise));
+ local=spin(spinAmount*(1.-2.*turn))*local*scale;
+ pos=(pos+local)/max(.6,1.-z);
+ gl_Position=vec4(pos*vec2(2./aspect,-2.),-z,1.);
 }
 `;
+
 export const glassFragment = `#version 300 es
 precision highp float;
 in vec2 uv;
-in float edge;
-flat in float shine,fade;
-uniform float chapter,aspect;
+flat in vec3 pigment;
+flat in float printed,fade;
+uniform float aspect;
 uniform sampler2D movie;
 out vec4 pixel;
 void main(){
+ if(fade<.002)discard;
  vec3 image=texture(movie,uv).rgb;
- float rim=1.-smoothstep(0.,fwidth(edge)*1.25,edge);
- vec3 light=mix(vec3(1.,.90,.70),vec3(.88,.52,.24),uv.y);
- float crack=smoothstep(.008,.18,chapter)*(1.-smoothstep(.26,.72,chapter));
- vec3 value=image+light*(shine*.88+crack*rim*.81);
- float border=min(uv.y/.12,(1.-uv.y)/.11);
- float opacity=fade*mix(clamp(border,0.,1.),1.,aspect<=1.?1.:smoothstep(0.,.23,chapter));
- pixel=vec4(value*opacity,opacity);
+ float mask=aspect<=1.?1.:clamp(min(uv.y/.12,(1.-uv.y)/.11),0.,1.);
+ float alpha=fade*mix(1.,mask,printed);
+ pixel=vec4(mix(pigment,image,printed)*alpha,alpha);
 }
 `;
