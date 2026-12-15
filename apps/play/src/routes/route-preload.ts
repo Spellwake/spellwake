@@ -48,6 +48,7 @@ export const routeLoaders = {
   deckBuilder: loadWithRetry(() => import("./builder/DeckBuilderPage")),
   moderation: loadWithRetry(() => import("./moderation/ModerationPage")),
   crucibleFormat: loadWithRetry(() => import("./formats/CrucibleFormatPage")),
+  policy: loadWithRetry(() => import("./policy/PolicyCommitmentDialog")),
 } as const;
 
 const warmedChunks = new Set<keyof typeof routeLoaders>();

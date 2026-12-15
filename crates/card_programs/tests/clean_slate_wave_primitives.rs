@@ -18927,6 +18927,11 @@ fn mana_spend_cast_create_creature_token_aura_rider() {
 
 #[test]
 fn goblin_game_secret_item_choice_unique_and_tied_fewest() {
+    let hide = |count: i64| {
+        DecisionReply::PromptChoice(spellwake_engine::toolbox::PromptChoiceReply::Number(
+            count.into(),
+        ))
+    };
     let vocab = test_vocab();
     let goblin_game = compile_normal(
         &vocab,
@@ -18937,7 +18942,7 @@ fn goblin_game_secret_item_choice_unique_and_tied_fewest() {
         "Each player hides at least one item, then all players reveal them simultaneously. Each player loses life equal to the number of items they revealed. The player who revealed the fewest items then loses half their life, rounded up. If two or more players are tied for fewest, each loses half their life, rounded up.",
     );
 
-    // Case 1: Unique fewest (Alice hides 2 -> idx 1, Bob hides 5 -> idx 4).
+    // Case 1: Unique fewest (Alice hides 2, Bob hides 5).
     // Alice: 20 - 2 = 18, then loses ceil(18/2) = 9 -> 9.
     // Bob: 20 - 5 = 15, unaffected by fewest penalty -> 15.
     let mut g1 = start_game(
@@ -18976,12 +18981,12 @@ fn goblin_game_secret_item_choice_unique_and_tied_fewest() {
         g1.pending_decision().is_some(),
         "Goblin Game must prompt Alice to secretly choose an item count >= 1"
     );
-    g1 = reply(&g1, DecisionReply::OptionIndex(1)); // 1 + 1 = 2
+    g1 = reply(&g1, hide(2));
     assert!(
         g1.pending_decision().is_some(),
         "Goblin Game must prompt Bob to secretly choose an item count >= 1"
     );
-    g1 = reply(&g1, DecisionReply::OptionIndex(4)); // 1 + 4 = 5
+    g1 = reply(&g1, hide(5));
     assert_eq!(g1.execution().life_total(ALICE), Some(&9.into()));
     assert_eq!(g1.execution().life_total(BOB), Some(&15.into()));
 
@@ -19024,9 +19029,9 @@ fn goblin_game_secret_item_choice_unique_and_tied_fewest() {
     g2 = pass(&g2);
     g2 = pass(&g2);
     g2 = pass(&g2);
-    g2 = reply(&g2, DecisionReply::OptionIndex(1)); // Alice: 2
-    g2 = reply(&g2, DecisionReply::OptionIndex(1)); // Bob: 2
-    g2 = reply(&g2, DecisionReply::OptionIndex(4)); // Carol: 5
+    g2 = reply(&g2, hide(2)); // Alice
+    g2 = reply(&g2, hide(2)); // Bob
+    g2 = reply(&g2, hide(5)); // Carol
     assert_eq!(g2.execution().life_total(ALICE), Some(&9.into()));
     assert_eq!(g2.execution().life_total(BOB), Some(&9.into()));
     assert_eq!(g2.execution().life_total(carol), Some(&15.into()));

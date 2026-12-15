@@ -1322,6 +1322,19 @@
     }
   },
   {
+    "relation": "cosmetic_checkout",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "singleton",
+        "provider"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "cosmetic_grant",
     "kind": "table",
     "reads": {
@@ -1334,7 +1347,8 @@
         "purchase_id",
         "patreon_payment_id",
         "state",
-        "provider_event_id"
+        "provider_event_id",
+        "kofi_item_id"
       ],
       "service_role": [
         "id",
@@ -1344,7 +1358,8 @@
         "purchase_id",
         "patreon_payment_id",
         "state",
-        "provider_event_id"
+        "provider_event_id",
+        "kofi_item_id"
       ],
       "supabase_auth_admin": []
     }
@@ -1798,6 +1813,26 @@
         "sideboard_decision_id",
         "sideboard_fingerprint"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "discord_announcement_channel",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "discord_announcement_delivery",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },
@@ -2656,6 +2691,83 @@
         "token_hash",
         "state"
       ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "kofi_listing",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "id",
+        "code",
+        "cosmetic_id",
+        "cents",
+        "listed_at",
+        "retired_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "kofi_order",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "transaction_ref",
+        "message_id",
+        "paid_at",
+        "currency",
+        "total_cents",
+        "items",
+        "state",
+        "account_id",
+        "claim_hash",
+        "claim_until",
+        "mail_sent_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "kofi_order_item",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "id",
+        "transaction_ref",
+        "listing_id"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "kofi_reversal",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [
+        "transaction_ref",
+        "evidence_ref",
+        "recorded_at"
+      ],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "kofi_start",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
       "supabase_auth_admin": []
     }
   },
@@ -3584,7 +3696,27 @@
     }
   },
   {
+    "relation": "opening_load",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "service_role": [],
+      "authenticated": [],
+      "anon": []
+    }
+  },
+  {
     "relation": "opening_throw",
+    "kind": "table",
+    "reads": {
+      "supabase_auth_admin": [],
+      "service_role": [],
+      "authenticated": [],
+      "anon": []
+    }
+  },
+  {
+    "relation": "opening_wait",
     "kind": "table",
     "reads": {
       "supabase_auth_admin": [],

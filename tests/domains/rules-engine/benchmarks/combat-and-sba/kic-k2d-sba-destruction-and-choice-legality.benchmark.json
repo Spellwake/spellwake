@@ -1,0 +1,1031 @@
+{
+  "schema_version": 1,
+  "id": "combat-and-sba/kic-k2d-sba-destruction-and-choice-legality",
+  "title": "SBA destruction, choice legality & triggers: Karmic Justice vs Lightning Bolt planeswalker SBA, Drop of Honey tied indestructible filtering (CR 608.2d), Demon of Dark Schemes stealing Persist before resolution, and Ovika + Dramatic Reversal + Shared Animosity combat math",
+  "category": "combat-and-sba",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2d- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:12Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "120.3c",
+        "summary": "Damage dealt to a planeswalker causes that many loyalty counters to be removed from it; the damage itself does not destroy the planeswalker."
+      },
+      {
+        "rule": "202.3a",
+        "summary": "The mana value of a spell is derived from its mana cost; Ovika creates X Phyrexian Goblin tokens equal to the spell's mana value."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object; moving a creature out of the graveyard before its Persist trigger resolves causes Persist to fail to find it."
+      },
+      {
+        "rule": "508.1m",
+        "summary": "Abilities that trigger whenever a creature attacks (such as Shared Animosity) trigger once for each attacking creature and count other attacking creatures sharing a creature type."
+      },
+      {
+        "rule": "509.1a",
+        "summary": "Only untapped creatures controlled by the defending player can be declared as blockers."
+      },
+      {
+        "rule": "601.2c",
+        "summary": "Casting a targeted destroy spell (such as Murder) only checks targeting legality, so an indestructible creature may still be legally targeted."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Cast triggers (such as Ovika, Enigma Goliath) trigger when the spell finishes being cast and resolve before the spell itself."
+      },
+      {
+        "rule": "603.3b",
+        "summary": "Simultaneous triggered abilities controlled by different players are placed on the stack in APNAP order."
+      },
+      {
+        "rule": "608.2d",
+        "summary": "When a resolving spell or ability offers an untargeted choice (such as Drop of Honey's tiebreaker), the player cannot choose an option that is illegal or impossible, such as destroying an indestructible creature."
+      },
+      {
+        "rule": "609.3",
+        "summary": "If an effect attempts to do something impossible (like Murder destroying an indestructible target), the spell still resolves and does as much as possible."
+      },
+      {
+        "rule": "701.7a",
+        "summary": "Only an effect explicitly instructing destruction destroys a permanent; state-based graveyard placement of a 0-loyalty planeswalker is not spell destruction."
+      },
+      {
+        "rule": "702.10b",
+        "summary": "Tokens granted haste until end of turn can attack during the same turn they enter."
+      },
+      {
+        "rule": "702.12b",
+        "summary": "Effects that say 'destroy' do not destroy a permanent with indestructible."
+      },
+      {
+        "rule": "702.79a",
+        "summary": "Persist triggers when a creature with no -1/-1 counters dies and attempts to return that card from the graveyard with a -1/-1 counter."
+      },
+      {
+        "rule": "704.5a",
+        "summary": "A player with 0 or less life loses the game as a state-based action."
+      },
+      {
+        "rule": "704.5i",
+        "summary": "A planeswalker with loyalty 0 is put into its owner's graveyard as a state-based action (not destroyed by the damage source)."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (Nm6YhpTyLKM-01, KBbJjLlR3H4-01, bCXa9ek8wlw-01, lKnFWD_ZzGM-02) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering Karmic Justice ignoring damage-based planeswalker SBA removal while triggering on Vindicate, Drop of Honey refusing an impossible indestructible tiebreaker choice under CR 608.2d vs Murder legally targeting indestructible, Demon of Dark Schemes reanimating Kitchen Finks tapped before Persist resolves, and Ovika + Dramatic Reversal + Shared Animosity hasty Goblin combat math."
+  },
+  "required_capabilities": [
+    "combat.ovika-cast-tokens-and-shared-animosity-attack-boost",
+    "resolution.impossible-choice-filtered-drop-of-honey-608-2d",
+    "triggers.karmic-justice-ignores-damage-sba-triggers-on-destroy-704-5i",
+    "triggers.steal-graveyard-card-tapped-before-persist-resolves-400-7"
+  ],
+  "cards": {
+    "karmic_justice": {
+      "name": "Karmic Justice",
+      "oracle_id": "9ea58595-fcb9-455c-9558-b6a3fb2b83c5",
+      "mana_cost": "{2}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a spell or ability an opponent controls destroys a noncreature permanent you control, you may destroy target permanent that opponent controls."
+    },
+    "jace": {
+      "name": "Jace, the Mind Sculptor",
+      "oracle_id": "7f77a84e-5a4b-4834-aefa-3cecc175ae8e",
+      "mana_cost": "{2}{U}{U}",
+      "type_line": "Legendary Planeswalker — Jace",
+      "oracle_text": "+2: Look at the top card of target player's library. You may put that card on the bottom of that player's library.\n0: Draw three cards, then put two cards from your hand on top of your library in any order.\n−1: Return target creature to its owner's hand.\n−12: Exile all cards from target player's library, then that player shuffles their hand into their library.",
+      "loyalty": "3"
+    },
+    "lightning_bolt": {
+      "name": "Lightning Bolt",
+      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Lightning Bolt deals 3 damage to any target."
+    },
+    "vindicate": {
+      "name": "Vindicate",
+      "oracle_id": "63c1ac21-e3d8-40c2-8c09-3f31c52992ef",
+      "mana_cost": "{1}{W}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Destroy target permanent."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "drop_of_honey": {
+      "name": "Drop of Honey",
+      "oracle_id": "383e9005-5869-4d1d-917d-30e5f214fbd9",
+      "mana_cost": "{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "At the beginning of your upkeep, destroy the creature with the least power. It can't be regenerated. If two or more creatures are tied for least power, you choose one of them.\nWhen there are no creatures on the battlefield, sacrifice this enchantment."
+    },
+    "darksteel_myr": {
+      "name": "Darksteel Myr",
+      "oracle_id": "f90fe86c-5cca-483b-93c2-6e856fa01c88",
+      "mana_cost": "{3}",
+      "type_line": "Artifact Creature — Myr",
+      "oracle_text": "Indestructible (Damage and effects that say \"destroy\" don't destroy this creature. If its toughness is 0 or less, it still dies.)",
+      "power": "0",
+      "toughness": "1"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "demon_of_dark_schemes": {
+      "name": "Demon of Dark Schemes",
+      "oracle_id": "2b2f2abd-6c0f-49a5-a44b-f366614c944d",
+      "mana_cost": "{3}{B}{B}{B}",
+      "type_line": "Creature — Demon",
+      "oracle_text": "Flying\nWhen this creature enters, all other creatures get -2/-2 until end of turn.\nWhenever another creature dies, you get {E} (an energy counter).\n{2}{B}, Pay {E}{E}{E}{E}: Put target creature card from a graveyard onto the battlefield tapped under your control.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "woodweavers_puzzleknot": {
+      "name": "Woodweaver's Puzzleknot",
+      "oracle_id": "3334b218-01e3-47a3-8a28-5cc2decbedea",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "When this artifact enters, you gain 3 life and get {E}{E}{E} (three energy counters).\n{2}{G}, Sacrifice this artifact: You gain 3 life and get {E}{E}{E}."
+    },
+    "kitchen_finks": {
+      "name": "Kitchen Finks",
+      "oracle_id": "5470dcfa-4eff-43da-abf7-19922841f719",
+      "mana_cost": "{1}{G/W}{G/W}",
+      "type_line": "Creature — Ouphe",
+      "oracle_text": "When this creature enters, you gain 2 life.\nPersist (When this creature dies, if it had no -1/-1 counters on it, return it to the battlefield under its owner's control with a -1/-1 counter on it.)",
+      "power": "3",
+      "toughness": "2"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "ovika": {
+      "name": "Ovika, Enigma Goliath",
+      "oracle_id": "b05a2b5f-1b5c-4f1b-8a6b-525c5c8b8ba1",
+      "mana_cost": "{5}{U}{R}",
+      "type_line": "Legendary Creature — Phyrexian Nightmare",
+      "oracle_text": "Flying\nWard—{3}, Pay 3 life.\nWhenever you cast a noncreature spell, create X 1/1 red Phyrexian Goblin creature tokens, where X is the mana value of that spell. They gain haste until end of turn.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "dramatic_reversal": {
+      "name": "Dramatic Reversal",
+      "oracle_id": "da46904c-8fb8-44c2-b2ab-775a1cc12ec3",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Untap all nonland permanents you control."
+    },
+    "shared_animosity": {
+      "name": "Shared Animosity",
+      "oracle_id": "a27445db-33f2-4571-98b5-83206b797484",
+      "mana_cost": "{2}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "Whenever a creature you control attacks, it gets +1/+0 until end of turn for each other attacking creature that shares a creature type with it."
+    },
+    "arcane_signet": {
+      "name": "Arcane Signet",
+      "oracle_id": "0bc7f093-bef0-4f1a-852c-4b75ebf54838",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add one mana of any color in your commander's color identity."
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "karmic-justice-ignores-bolt-planeswalker-sba-triggers-on-vindicate",
+      "name": "Lightning Bolt killing a 3-loyalty Jace via SBA does not trigger Karmic Justice, whereas Vindicate destroying Sol Ring does",
+      "summary": "Player A controls Karmic Justice, Jace, the Mind Sculptor (at 3 loyalty), and Sol Ring. Player B casts Lightning Bolt targeting Jace: Bolt deals 3 damage removing 3 loyalty counters (CR 120.3c), and state-based action CR 704.5i puts Jace into the graveyard rather than Bolt destroying it, so Karmic Justice does NOT trigger. When Player B then casts Vindicate targeting Player A's noncreature Sol Ring, Vindicate directly destroys it (CR 701.7a), triggering Karmic Justice to destroy Player B's Sol Ring.",
+      "rules": [
+        "120.3c",
+        "701.7a",
+        "704.5i"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "R": 1,
+              "W": 1,
+              "B": 1,
+              "C": 1
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "karmic_justice",
+            "card": "karmic_justice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jace",
+            "card": "jace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "loyalty": 3
+            }
+          },
+          {
+            "alias": "sol_ring_a",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "sol_ring_b",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bolt",
+            "card": "lightning_bolt",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "vindicate",
+            "card": "vindicate",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "bolt",
+            "target": "jace",
+            "description": "Player B casts Lightning Bolt targeting Player A's 3-loyalty Jace, the Mind Sculptor."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Lightning Bolt deals 3 damage to Jace, removing 3 loyalty counters; SBA CR 704.5i puts Jace in the graveyard without Karmic Justice triggering."
+          },
+          "checkpoint": {
+            "id": "bolt-sba-removal-does-not-trigger-karmic-justice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "jace",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-not-fired",
+                "source": "karmic_justice"
+              },
+              {
+                "kind": "object-zone",
+                "object": "sol_ring_b",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "vindicate",
+            "target": "sol_ring_a",
+            "description": "Player B casts Vindicate directly destroying Player A's noncreature Sol Ring."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "sol_ring_b",
+            "description": "Vindicate destroys sol_ring_a, triggering Karmic Justice targeting and destroying Player B's sol_ring_b."
+          },
+          "checkpoint": {
+            "id": "vindicate-triggers-karmic-justice",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "sol_ring_a",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "karmic_justice",
+                "count": 1
+              },
+              {
+                "kind": "object-zone",
+                "object": "sol_ring_b",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "damage-sba-is-not-spell-destruction-for-karmic-justice",
+          "rules": [
+            "120.3c",
+            "701.7a",
+            "704.5i"
+          ],
+          "description": "Damage-driven state-based actions never satisfy 'a spell or ability destroys a permanent', whereas direct destroy spells like Vindicate do."
+        }
+      ]
+    },
+    {
+      "id": "drop-of-honey-cannot-choose-tied-indestructible-unlike-targeted-murder",
+      "name": "Drop of Honey's untargeted tiebreaker must choose destructible Ornithopter over indestructible Darksteel Myr (CR 608.2d), whereas targeted Murder can legally target Darksteel Myr",
+      "summary": "At Player A's upkeep, Darksteel Myr (0/1 Indestructible) and Ornithopter (0/2) are tied for least power (0). Under CR 608.2d and 702.12b, Drop of Honey's untargeted resolution choice cannot select an impossible destruction option, so Player A must destroy Ornithopter instead of Darksteel Myr. In Precombat Main, however, Player A may legally cast targeted Murder targeting Darksteel Myr (CR 601.2c), which resolves doing nothing to the indestructible creature (CR 609.3).",
+      "rules": [
+        "601.2c",
+        "608.2d",
+        "609.3",
+        "702.12b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "UPKEEP",
+        "objects": [
+          {
+            "alias": "drop_of_honey",
+            "card": "drop_of_honey",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "myr",
+            "card": "darksteel_myr",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "thopter",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "myr",
+            "description": "Drop of Honey's upkeep trigger resolves: choosing indestructible Darksteel Myr is impossible under CR 608.2d, so destructible Ornithopter must be destroyed instead."
+          },
+          "checkpoint": {
+            "id": "drop-of-honey-destroys-ornithopter-not-myr",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "thopter",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Precombat Main."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "myr",
+            "description": "Player A legally casts Murder targeting indestructible Darksteel Myr."
+          },
+          "checkpoint": {
+            "id": "murder-legally-targets-indestructible-myr",
+            "assertions": [
+              {
+                "kind": "choice-accepted",
+                "actor": "A"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder resolves, fails to destroy indestructible Darksteel Myr under CR 702.12b / 609.3, and goes to graveyard."
+          },
+          "checkpoint": {
+            "id": "myr-survives-murder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "myr",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "murder",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "untargeted-choice-excludes-impossible-indestructible-unlike-targeting",
+          "rules": [
+            "601.2c",
+            "608.2d",
+            "609.3",
+            "702.12b"
+          ],
+          "description": "CR 608.2d bars choosing an indestructible creature for an untargeted destroy tiebreaker when a destructible option exists, whereas targeted destroy spells may still legally target indestructible creatures."
+        }
+      ]
+    },
+    {
+      "id": "demon-of-dark-schemes-steals-kitchen-finks-before-persist-resolves",
+      "name": "Demon of Dark Schemes reanimates opposing Kitchen Finks tapped before Persist resolves, blanking Persist and barring surprise blocking",
+      "summary": "On Player B's Declare Attackers step, Player B attacks with Grizzly Bears while controlling Kitchen Finks (Persist). Player A sacrifices Woodweaver's Puzzleknot for 3 energy (+3 life), then casts Murder on Kitchen Finks. Under APNAP (CR 603.3b), active Player B's Persist stacks below Player A's Demon of Dark Schemes death trigger, so Demon resolves first for the 4th energy. With Persist still on the stack, Player A activates Demon of Dark Schemes ({2}{B}, Pay 4 energy) to put Kitchen Finks onto the battlefield tapped under Player A's control with no -1/-1 counter (+2 life). Persist then fails to find the card (CR 400.7), and tapped Kitchen Finks cannot block Grizzly Bears (CR 509.1a).",
+      "rules": [
+        "400.7",
+        "509.1a",
+        "603.3b",
+        "702.79a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 1,
+              "B": 3,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "demon",
+            "card": "demon_of_dark_schemes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "puzzleknot",
+            "card": "woodweavers_puzzleknot",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "finks",
+            "card": "kitchen_finks",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bear",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "B",
+            "attackers": [
+              "bear->A"
+            ],
+            "description": "Player B declares Grizzly Bears attacking Player A."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "puzzleknot",
+            "ability": "Sacrifice this artifact",
+            "description": "Player A sacrifices Woodweaver's Puzzleknot for {2}{G} to gain 3 life and 3 energy counters."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Puzzleknot resolves; Player A has 23 life and 3 energy."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "finks",
+            "description": "Player A casts Murder targeting Player B's Kitchen Finks."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Murder destroys Kitchen Finks; APNAP puts Player B's Persist on the bottom and Player A's Demon energy trigger on top."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Demon of Dark Schemes's death trigger resolves first, giving Player A a 4th energy counter while Persist remains on the stack."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "demon",
+            "ability": "{2}{B}, Pay {E}{E}{E}{E}",
+            "target": "finks",
+            "description": "Before Persist resolves, Player A activates Demon of Dark Schemes paying {2}{B} and 4 energy targeting Kitchen Finks in Player B's graveyard."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Demon's ability puts Kitchen Finks onto the battlefield tapped under Player A's control (no -1/-1 counter, +2 life to 25); Persist then resolves doing nothing because Finks already left the graveyard."
+          },
+          "checkpoint": {
+            "id": "finks-stolen-tapped-without-minus-counter-and-persist-blanked",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "finks",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-controller",
+                "object": "finks",
+                "controller": "A"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "finks",
+                "tapped": true
+              },
+              {
+                "kind": "object-counters",
+                "object": "finks",
+                "counters": {
+                  "-1/-1": 0
+                }
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 25
+              }
+            ]
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "A",
+            "blocks": [
+              {
+                "blocker": "finks",
+                "attacker": "bear"
+              }
+            ],
+            "description": "Player A attempts to surprise-block Grizzly Bears with the newly reanimated tapped Kitchen Finks."
+          },
+          "checkpoint": {
+            "id": "tapped-finks-cannot-block",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "Kitchen Finks entered tapped and cannot legally be declared as a blocker"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "reanimating-before-persist-blanks-persist-and-enters-tapped",
+          "rules": [
+            "400.7",
+            "509.1a",
+            "603.3b",
+            "702.79a"
+          ],
+          "description": "Moving a creature out of the graveyard before Persist resolves prevents Persist from returning it, and Demon of Dark Schemes puts it in tapped so it cannot block."
+        }
+      ]
+    },
+    {
+      "id": "ovika-dramatic-reversal-shared-animosity-hasty-goblin-attack-math",
+      "name": "Dramatic Reversal untaps mana rocks for Shared Animosity while Ovika creates 5 hasty Phyrexian Goblins that attack as 5/1s for 25 lethal damage",
+      "summary": "Player A controls Ovika, Enigma Goliath plus tapped Sol Ring and Arcane Signet. Casting Dramatic Reversal (MV 2) triggers Ovika to create 2 hasty 1/1 Phyrexian Goblin tokens (CR 202.3a, 603.2) and untaps both mana rocks. Tapping them for {C}{C}{R} to cast Shared Animosity (MV 3) creates 3 more hasty 1/1 Phyrexian Goblins (5 total). Attacking with all 5 hasty Goblins (CR 702.10b) triggers Shared Animosity five times (CR 508.1m), giving each Goblin +4/+0 (5/1) for 25 lethal combat damage.",
+      "rules": [
+        "202.3a",
+        "508.1m",
+        "603.2",
+        "702.10b",
+        "704.5a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "ovika",
+            "card": "ovika",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "is_commander": true
+          },
+          {
+            "alias": "sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "arcane_signet",
+            "card": "arcane_signet",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "tapped": true
+          },
+          {
+            "alias": "dramatic_reversal",
+            "card": "dramatic_reversal",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "shared_animosity",
+            "card": "shared_animosity",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "dramatic_reversal",
+            "description": "Player A casts Dramatic Reversal (MV 2), triggering Ovika for 2 hasty 1/1 Phyrexian Goblins."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ovika creates 2 hasty Phyrexian Goblin tokens, then Dramatic Reversal untaps Sol Ring and Arcane Signet."
+          },
+          "checkpoint": {
+            "id": "two-goblins-and-rocks-untapped",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "count": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "sol_ring",
+                "tapped": false
+              },
+              {
+                "kind": "object-tapped",
+                "object": "arcane_signet",
+                "tapped": false
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "sol_ring",
+            "ability": "Add {C}{C}",
+            "description": "Player A taps Sol Ring for {C}{C}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "arcane_signet",
+            "ability": "Add {R}",
+            "description": "Player A taps Arcane Signet for {R}."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "shared_animosity",
+            "description": "Player A casts Shared Animosity (MV 3), triggering Ovika for 3 more hasty 1/1 Phyrexian Goblins."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ovika creates 3 more hasty Phyrexian Goblin tokens (5 total), then Shared Animosity enters the battlefield."
+          },
+          "checkpoint": {
+            "id": "five-hasty-goblins-ready-for-combat",
+            "assertions": [
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "count": 5
+              },
+              {
+                "kind": "object-zone",
+                "object": "shared_animosity",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_ATTACKERS",
+            "description": "Advance to Declare Attackers."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "Phyrexian Goblin#1->B",
+              "Phyrexian Goblin#2->B",
+              "Phyrexian Goblin#3->B",
+              "Phyrexian Goblin#4->B",
+              "Phyrexian Goblin#5->B"
+            ],
+            "description": "Player A attacks Player B with all 5 hasty Phyrexian Goblins, triggering Shared Animosity 5 times (+4/+0 each)."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "All five Shared Animosity triggers resolve, making each Phyrexian Goblin a 5/1."
+          },
+          "checkpoint": {
+            "id": "five-goblins-boosted-to-5-1",
+            "assertions": [
+              {
+                "kind": "token-stats",
+                "controller": "A",
+                "name": "Phyrexian Goblin",
+                "power": 5,
+                "toughness": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "All 5 unblocked 5/1 Goblins deal 25 combat damage to Player B."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage and SBAs resolve; Player B loses at -5 life."
+          },
+          "checkpoint": {
+            "id": "twenty-five-lethal-goblin-damage",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": -5
+              },
+              {
+                "kind": "player-alive",
+                "player": "B",
+                "alive": false
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "ovika-hasty-tokens-join-shared-animosity-attack",
+          "rules": [
+            "202.3a",
+            "508.1m",
+            "702.10b"
+          ],
+          "description": "Tokens created by Ovika on casting Dramatic Reversal and Shared Animosity all have haste and count each other for Shared Animosity's attack trigger."
+        }
+      ]
+    }
+  ]
+}

@@ -1453,7 +1453,9 @@ fn lower_triggered_body_inner(
             };
             let mut options = Vec::with_capacity(modes.len());
             let mut labels = Vec::with_capacity(modes.len());
+            let mode_flow_snap = ctx.snapshot_mode_flow_state();
             for (idx, m) in modes.iter().enumerate() {
+                ctx.restore_mode_flow_state(&mode_flow_snap);
                 let mb = lower_effect_body(&m.body, ctx)?;
                 if mb.instructions.is_empty() || mb.triggered_modes().is_some() {
                     return Err(LoweringError::Unsupported(
@@ -1468,6 +1470,7 @@ fn lower_triggered_body_inner(
                 labels.push(format!("mode_{}", idx + 1));
                 options.push(mb);
             }
+            ctx.restore_mode_flow_state(&mode_flow_snap);
             let bind_to = ctx.alloc_binding()?;
             let mut instructions = Vec::with_capacity(prefix_ins.len() + 1 + suffix_ins.len());
             instructions.extend(prefix_ins);
@@ -1537,17 +1540,9 @@ fn lower_triggered_body_inner(
             Some(Box::new(sb))
         };
         let mut options = Vec::with_capacity(modes.len());
-        let saved_moved = ctx.last_moved_binding;
-        let saved_unchosen = ctx.last_unchosen_binding;
-        let saved_hand = ctx.last_put_into_hand_binding;
-        let saved_ante = ctx.last_antecedent_is_source;
-        let saved_player = ctx.last_player_target;
+        let mode_flow_snap = ctx.snapshot_mode_flow_state();
         for m in modes {
-            ctx.last_moved_binding = saved_moved;
-            ctx.last_unchosen_binding = saved_unchosen;
-            ctx.last_put_into_hand_binding = saved_hand;
-            ctx.last_antecedent_is_source = saved_ante;
-            ctx.last_player_target = saved_player;
+            ctx.restore_mode_flow_state(&mode_flow_snap);
             let mut mb = lower_effect_body(&m.body, ctx)?;
             if mb.instructions.is_empty() || mb.triggered_modes().is_some() {
                 return Err(LoweringError::Unsupported(
@@ -1559,11 +1554,7 @@ fn lower_triggered_body_inner(
             }
             options.push(mb);
         }
-        ctx.last_moved_binding = saved_moved;
-        ctx.last_unchosen_binding = saved_unchosen;
-        ctx.last_put_into_hand_binding = saved_hand;
-        ctx.last_antecedent_is_source = saved_ante;
-        ctx.last_player_target = saved_player;
+        ctx.restore_mode_flow_state(&mode_flow_snap);
         return Ok(ExecutableBody::with_triggered_modes(TriggeredModes {
             minimum: modal_spec.min,
             maximum: modal_spec.max,
@@ -2773,6 +2764,7 @@ fn trigger_event_captures_subject_player(event: &EngineTriggerEvent) -> bool {
                 | BlockTriggerKind::BlocksOrBlockedByMatching(_)
                 | BlockTriggerKind::BlocksOrBlockedByEach { .. }
                 | BlockTriggerKind::BlockedByEach { .. }
+                | BlockTriggerKind::Unblocked
                 | BlockTriggerKind::BecomesBlocked {
                     capture_defender: true,
                 }
@@ -3253,6 +3245,13 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::PutHatStickerOn { .. }
         | EngineTriggerEvent::DrawsSpecificCard { .. } => true,
         EngineTriggerEvent::CounterTrackMoved { player, .. } => player.is_some(),
+        EngineTriggerEvent::BlocksOrBlocked { kind, .. } => matches!(
+            kind,
+            BlockTriggerKind::Unblocked
+                | BlockTriggerKind::BecomesBlocked {
+                    capture_defender: true
+                }
+        ),
         EngineTriggerEvent::Enters { .. }
         | EngineTriggerEvent::LeavesBattlefield { .. }
         | EngineTriggerEvent::LeavesBattlefieldWithoutDying { .. }
@@ -3260,7 +3259,6 @@ fn trigger_event_has_participant(event: &EngineTriggerEvent) -> bool {
         | EngineTriggerEvent::Exiled { .. }
         | EngineTriggerEvent::ReturnedToHand { .. }
         | EngineTriggerEvent::PutIntoLibrary { .. }
-        | EngineTriggerEvent::BlocksOrBlocked { .. }
         | EngineTriggerEvent::CountersChanged { .. }
         | EngineTriggerEvent::DoorUnlocked { .. }
         | EngineTriggerEvent::EntersWithoutBeingPlayed { .. }

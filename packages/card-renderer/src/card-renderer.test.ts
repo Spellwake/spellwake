@@ -3,7 +3,12 @@ import {
   CARD_HEIGHT,
   CARD_WIDTH,
   MEASURED_FRAME_GEOMETRY,
+  SCRYFALL_SYMBOL_URLS,
+  clearManaSymbolSvgCache,
+  extractManaSymbolTokens,
   lookupManaSymbolSvg,
+  manaSymbolUrl,
+  registerManaSymbolSvg,
   renderCardFrameSvg,
   resolveCardFrameSpec,
   type CardFaceFrameInput,
@@ -39,11 +44,12 @@ describe("@spellwake/card-renderer standalone contract", () => {
     expect(svg).toContain(">1/1<");
   });
 
-  test("exposes pixel-measured geometry and full mana symbol table including {½} and {∞}", () => {
+  test("exposes pixel-measured geometry and full Scryfall mana symbol URL table including {½} and {∞}", () => {
     expect(MEASURED_FRAME_GEOMETRY.leveler.bands).toHaveLength(2);
     expect(MEASURED_FRAME_GEOMETRY.prototype.ptCenter).toHaveLength(2);
-    expect(lookupManaSymbolSvg("{½}")).toContain("<svg");
-    expect(lookupManaSymbolSvg("{∞}")).toContain("<svg");
+    expect(Object.keys(SCRYFALL_SYMBOL_URLS)).toHaveLength(84);
+    expect(manaSymbolUrl("{½}")).toBe("https://svgs.scryfall.io/card-symbols/HALF.svg");
+    expect(manaSymbolUrl("{∞}")).toBe("https://svgs.scryfall.io/card-symbols/INFINITY.svg");
   });
 
   test("renders 5-pointed star SVG polygons for variable * P/T values across layouts", () => {
@@ -125,5 +131,34 @@ describe("@spellwake/card-renderer standalone contract", () => {
     });
     expect(svg).toContain(">9<");
     expect(svg).not.toContain(">2/1<");
+  });
+
+  test("extracts canonical tokens and embeds runtime-cached Scryfall SVGs on render", () => {
+    clearManaSymbolSvgCache();
+    expect(extractManaSymbolTokens("Pay {2}{u/w}{half}: Add {C}.")).toEqual([
+      "{2}",
+      "{W/U}",
+      "{½}",
+      "{C}",
+    ]);
+    expect(lookupManaSymbolSvg("{W}")).toBeNull();
+    registerManaSymbolSvg(
+      "{W}",
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" fill="#F8F6D8"/></svg>',
+    );
+    expect(lookupManaSymbolSvg("{w}")).toContain("<svg");
+    const svg = renderCardFrameSvg({
+      kind: "card_face",
+      layout: "normal",
+      rarity: "common",
+      face: {
+        name: "Sunbeam",
+        manaCost: "{W}",
+        typeLine: "Instant",
+        oracleText: "Gain 1 life.",
+      },
+    });
+    expect(svg).toContain('fill="#F8F6D8"');
+    clearManaSymbolSvgCache();
   });
 });

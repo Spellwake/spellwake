@@ -93,7 +93,28 @@ impl EffectWindow {
             let Some(front) = current.front_program(&self.programs) else {
                 continue;
             };
-            let can_flip = front.flip_back.is_some() && !current.transformed();
+            let effective_prog = self.copiable_program(id).unwrap_or(front);
+            let can_flip = (front.flip_back.is_some() || effective_prog.flip_back.is_some())
+                && !current.transformed();
+            // CR 701.27f: If an activated or non-delayed triggered ability of a permanent
+            // instructs it to transform, it does so only if it hasn't transformed since that
+            // ability was put onto the stack.
+            if !can_flip && let Some(e) = entry {
+                let same_source_non_delayed = match e.kind() {
+                    crate::stack_window::StackKind::ActivatedAbility { source } => {
+                        source.id() == id
+                    }
+                    crate::stack_window::StackKind::TriggeredAbility { source } => {
+                        source.id() == id && e.triggered_ability_id().is_some()
+                    }
+                    _ => false,
+                };
+                if same_source_non_delayed
+                    && current.last_transformed_at() != e.source_last_transformed_at
+                {
+                    continue;
+                }
+            }
             let can_transform_modal = front
                 .modal_back
                 .as_deref()

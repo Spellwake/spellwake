@@ -3,6 +3,7 @@ import {
   describePodBracketMismatch,
   evaluateClientBracketPreview,
   isCommanderFormatLabel,
+  isPermanentFastManaCard,
   toPublicBracketBadge,
 } from "./commander-brackets";
 
@@ -24,6 +25,8 @@ describe("commander-brackets", () => {
     expect(clash.label).toBe("Bracket 3: Clash");
     expect(clash.includesUb).toBe(true);
     expect(clash.publicTags).toContain("Includes UB");
+    expect(clash.gameChangerCards).toEqual(["Rhystic Study", "The One Ring"]);
+    expect(clash.permanentFastManaCards).toEqual([]);
 
     // 4..=6 Game Changers -> Bracket 4 (High-Power); 7+ -> Bracket 5 (Unlimited).
     const sixGcs = evaluateClientBracketPreview([
@@ -56,6 +59,10 @@ describe("commander-brackets", () => {
     expect(oneFastMana.permanentFastManaCount).toBe(1);
     expect(oneFastMana.deterministicFloor).toBe(4);
     expect(oneFastMana.publicTags).toContain("Permanent Fast Mana");
+    expect(oneFastMana.permanentFastManaCards).toEqual(["Ancient Tomb"]);
+    expect(oneFastMana.gameChangerCards).toEqual(["Ancient Tomb"]);
+    expect(isPermanentFastManaCard("Ancient Tomb")).toBe(true);
+    expect(isPermanentFastManaCard("Sol Ring")).toBe(false);
 
     const fourFastMana = evaluateClientBracketPreview([
       { name: "Ancient Tomb", quantity: 1, isGameChanger: true },
@@ -73,6 +80,9 @@ describe("commander-brackets", () => {
     ]);
     expect(highPowerCombo.deterministicFloor).toBe(4);
     expect(highPowerCombo.publicTags).toContain("2-Card Combo");
+    expect(highPowerCombo.twoCardComboPairs).toEqual([
+      ["Thassa's Oracle", "Demonic Consultation"],
+    ]);
 
     const formerlyLateCombo = evaluateClientBracketPreview([
       { name: "Exquisite Blood", quantity: 1 },

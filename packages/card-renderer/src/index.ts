@@ -10,15 +10,22 @@ export {
 export { MEASURED_FRAME_GEOMETRY } from "./card-frame-geometry.generated";
 
 export {
-  SCRYFALL_SYMBOL_SVGS,
+  SCRYFALL_SYMBOL_BASE_URL,
+  SCRYFALL_SYMBOL_URLS,
+  clearManaSymbolSvgCache,
+  extractManaSymbolTokens,
+  fetchManaSymbolSvg,
+  isKnownManaSymbolToken,
   lookupManaSymbolSvg,
   manaSymbolDataUrl,
+  manaSymbolUrl,
   normalizeManaSymbolToken,
+  preloadManaSymbols,
+  registerManaSymbolSvg,
 } from "./mana-symbols";
 
 export {
   CARD_HEIGHT,
-  CARD_WATERMARK_IDS,
   DRAGONFIRE_PATH,
   CARD_WIDTH,
   computeSagaChapterLayout,
@@ -41,7 +48,6 @@ export {
   type CardRarityKind,
   type CardReverseFaceHint,
   type CardSecurityStamp,
-  type CardWatermarkId,
   type CompositedFrameGeometry,
   type FramePalette,
   type RectTuple,
@@ -71,6 +77,7 @@ export {
 } from "./card-frame-compositor";
 
 export {
+  preloadManaSymbolsForCardInput,
   renderCardFrameToCanvas,
   renderCardFrameToPngBytes,
   renderCardFrameToPreviewBlob,

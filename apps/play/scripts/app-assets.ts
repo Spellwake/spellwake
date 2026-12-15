@@ -1,3 +1,5 @@
+import { midnightPrintAssets } from "@spellwake/game-scene/midnight-prints";
+import { patreonPrintAssets } from "@spellwake/game-scene/patreon-prints";
 import { PLAYMAT_EFFECT_MAPS } from "spellwake-renderer-benchmark/playmat-effects";
 import { cardBackPrintAssets } from "@spellwake/game-scene/card-back-prints";
 import { ART_PLAYMAT_MAPS, MATERIAL_PLAYMATS, playmatMaterialPaths } from "spellwake-renderer-benchmark/playmats";
@@ -58,6 +60,8 @@ const playmatMaterials = ["pm_neoprene_jersey", "pm_casino_felt", "pm_edge_merro
 
 export const appAssets = [
   ...sleeveAssets,
+  ...midnightPrintAssets,
+  ...patreonPrintAssets,
   "cosmetics/wear/paper.webp",
   "cosmetics/wear/film.webp",
   ...cardBackPrintAssets,
@@ -97,15 +101,11 @@ export const appAssets = [
   "models/sealed/starter_kit_box.glb",
   "models/sealed/theme_booster.glb",
   "models/sealed/vintage_deck_box.glb",
-  "cosmetics/sleeves/clear.svg",
   "cosmetics/sleeves/clear.webp",
   ...(
     [
-      "ruby_mirror_gloss",
       "emerald_dual_matte",
-      "gunmetal_brass",
       "prismatic_holo",
-      "gilded_foil_obsidian",
     ] as const
   ).flatMap(
     (id) =>
@@ -146,11 +146,11 @@ export const appAssets = [
   "cosmetics/pets/thistle/model.bin",
   "cosmetics/pets/thistle/shadow.bin",
   "cosmetics/pets/hollow/flow.bin",
-  "cosmetics/pets/morrow/model.bin",
+  "cosmetics/pets/bracken/model.bin",
   "cosmetics/pets/opal/model.bin",
   "cosmetics/pets/vesper/model.bin",
   ...siteBrandAssets,
-  "coin.svg",
+  "coin.webp",
   "models/deck-box-leather.glb",
   // What the deck box paints its faces from; without them every box is blank.
   "materials/leather-color.jpg",

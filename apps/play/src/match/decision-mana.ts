@@ -1,4 +1,4 @@
-import { lookupManaSymbolSvg } from "@spellwake/card-renderer/mana-symbols";
+import { isKnownManaSymbolToken } from "@spellwake/card-renderer/mana-symbols";
 import { manaSymbols } from "./seat-counters";
 
 const symbols = Object.values(manaSymbols);
@@ -9,7 +9,7 @@ export function attackCostLabel(generic: number, white: number, life: number) {
   const token = `{${generic}}`;
   const genericCost = generic === 0
     ? ""
-    : lookupManaSymbolSvg(token) ? token : `${generic} generic mana`;
+    : isKnownManaSymbolToken(token) ? token : `${generic} generic mana`;
   const whiteCost = white > 10 ? `${white} × {W}` : "{W}".repeat(white);
   const parts = genericCost.endsWith("}") && whiteCost.startsWith("{")
     ? [genericCost + whiteCost]

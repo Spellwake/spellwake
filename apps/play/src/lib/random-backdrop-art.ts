@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { BackdropArt } from "./backdrop-art";
 
 const RANDOM_NONBASIC_LAND_QUERY =
-  "t:land -t:basic is:hires -is:ub -is:funny -is:digital game:paper";
+  "t:land -t:basic is:hires -is:ub -e:sld -is:funny -is:digital game:paper";
 
 const DAILY_BACKDROP_STORAGE_KEY = "spellwake:daily-backdrop:v1";
 

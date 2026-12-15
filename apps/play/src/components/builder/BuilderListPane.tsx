@@ -54,6 +54,8 @@ export type BuilderListItem = {
   /** Explicit numeric mana value when known (falls back to deriving from `cost`). */
   manaValue?: number | null;
   invalidMark?: ReactNode;
+  /** Optional non-error status badge (e.g. Commander Game Changer) shown in the same slot when valid. */
+  statusMark?: ReactNode;
   ariaLabel: string;
 };
 
@@ -211,8 +213,10 @@ const MemoStackCard = memo(function MemoStackCard({
           </button>
         </span>
       )}
-      {entry.invalidMark && (
-        <span className={s.stackInvalid}>{entry.invalidMark}</span>
+      {(entry.invalidMark ?? entry.statusMark) && (
+        <span className={s.stackInvalid}>
+          {entry.invalidMark ?? entry.statusMark}
+        </span>
       )}
     </div>
   );
@@ -301,7 +305,10 @@ const MemoListRow = memo(function MemoListRow({
       ) : (
         <span className={s.thumb} aria-hidden="true" />
       )}
-      <span className={s.cardName}>{entry.name}</span>
+      <span className={s.cardNameGroup}>
+        <span className={s.cardName}>{entry.name}</span>
+        {!entry.invalidMark && entry.statusMark}
+      </span>
       <span className={s.cardType}>{entry.subLabel ?? ""}</span>
       <span className={s.rowEnd}>
         {entry.invalidMark ?? <CardCostPips cost={entry.cost} />}

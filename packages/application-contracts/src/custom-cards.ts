@@ -129,35 +129,6 @@ export const CUSTOM_CARD_SECURITY_STAMPS = [
 export const customCardSecurityStampSchema = z.enum(CUSTOM_CARD_SECURITY_STAMPS);
 export type CustomCardSecurityStamp = z.infer<typeof customCardSecurityStampSchema>;
 
-export const CUSTOM_CARD_WATERMARKS = [
-  "azorius",
-  "bolt",
-  "boros",
-  "colorpie",
-  "crest",
-  "dimir",
-  "dragon",
-  "dungeons",
-  "flame",
-  "golgari",
-  "gruul",
-  "izzet",
-  "mirran",
-  "orzhov",
-  "palm",
-  "phyrexian",
-  "planeswalker",
-  "rakdos",
-  "selesnya",
-  "simic",
-  "firenation",
-  "kolaghan",
-  "snowflake",
-  "sphere",
-] as const;
-export const customCardWatermarkSchema = z.enum(CUSTOM_CARD_WATERMARKS);
-export type CustomCardWatermark = z.infer<typeof customCardWatermarkSchema>;
-
 export const ENCHANTMENT_SUBTYPES = [
   "Background",
   "Cartouche",
@@ -448,7 +419,6 @@ export const customCardFileV1Schema = z
       .refine((xs) => new Set(xs).size === xs.length)
       .optional(),
     securityStamp: customCardSecurityStampSchema.optional(),
-    watermark: customCardWatermarkSchema.nullable().optional(),
     setCode: safeDisplayText(8).nullable().optional(),
     collectorNumber: safeDisplayText(16).nullable().optional(),
     collectorTotal: safeDisplayText(16).nullable().optional(),

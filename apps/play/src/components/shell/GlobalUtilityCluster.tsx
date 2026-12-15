@@ -5,13 +5,17 @@ import {
   type Ref,
   type RefObject,
 } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import {
+  ArrowUpRight,
   CircleAlert,
   CircleUserRound,
+  Discord,
   Handshake,
   LogOut,
   MessageSquare,
   Palette,
+  Patreon,
 } from "@spellwake/ui/icons";
 import {
   designPixels,
@@ -27,8 +31,22 @@ const VIEW_PROFILE = "view-profile";
 const COSMETICS = "cosmetics";
 const POLICY = "policy-commitment";
 const REPORT_BUG = "report-bug";
+const DISCORD = "discord";
+const PATREON = "patreon";
 const SIGN_OUT = "sign-out";
 const LEAVE_TABLE = "leave-table";
+
+export const DISCORD_INVITE_URL = "https://discord.gg/KBquKDGFuA";
+export const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/membership";
+
+async function openExternalUrl(url: string): Promise<void> {
+  try {
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await openUrl(url);
+  } catch {
+    window.open(url, "_blank", "noopener,noreferrer");
+  }
+}
 
 /**
  * Canonical account menu commands shared by the application header and the
@@ -39,11 +57,14 @@ export function buildAccountCommands({
   canSignOut,
   canLeaveTable,
   commandNotifications,
+  useNativeExternalLinks = false,
 }: {
   username: string | null;
   canSignOut?: boolean;
   canLeaveTable?: boolean;
   commandNotifications?: Partial<Record<string, boolean>> | undefined;
+  /** When true (Tauri desktop), external links invoke the native opener instead of anchor navigation. */
+  useNativeExternalLinks?: boolean;
 }): MenuCommand[] {
   return [
     {
@@ -63,15 +84,30 @@ export function buildAccountCommands({
       ...(commandNotifications?.[COSMETICS] ? { hasNotification: true } : {}),
     },
     {
+      id: REPORT_BUG,
+      label: "Report bug",
+      leading: <CircleAlert />,
+    },
+    {
       id: POLICY,
       label: "Policy & Terms",
       leading: <Handshake />,
       ...(commandNotifications?.[POLICY] ? { hasNotification: true } : {}),
     },
     {
-      id: REPORT_BUG,
-      label: "Report bug",
-      leading: <CircleAlert />,
+      id: DISCORD,
+      label: "Discord",
+      leading: <Discord />,
+      trailing: <ArrowUpRight />,
+      dividerBefore: true,
+      ...(useNativeExternalLinks ? {} : { href: DISCORD_INVITE_URL }),
+    },
+    {
+      id: PATREON,
+      label: "Patreon",
+      leading: <Patreon />,
+      trailing: <ArrowUpRight />,
+      ...(useNativeExternalLinks ? {} : { href: PATREON_MEMBERSHIP_URL }),
     },
     ...(canLeaveTable
       ? [
@@ -79,6 +115,7 @@ export function buildAccountCommands({
             id: LEAVE_TABLE,
             label: "Leave table",
             leading: <LogOut />,
+            dividerBefore: true,
           },
         ]
       : []),
@@ -88,6 +125,7 @@ export function buildAccountCommands({
             id: SIGN_OUT,
             label: "Sign out",
             leading: <LogOut />,
+            dividerBefore: !canLeaveTable,
           },
         ]
       : []),
@@ -142,6 +180,7 @@ export function GlobalUtilityCluster({
     onOpenPolicy,
     onOpenReportBug,
   } = bindings;
+  const useNativeExternalLinks = isTauri();
   return (
     <div className={s.headerActions}>
       {children}
@@ -174,6 +213,7 @@ export function GlobalUtilityCluster({
           canSignOut: onSignOut !== null,
           canLeaveTable: onLeaveTable !== null,
           commandNotifications: accountCommandNotifications,
+          useNativeExternalLinks,
         })}
         onCommand={(command) => {
           if (command === SIGN_OUT) onSignOut?.();
@@ -182,6 +222,10 @@ export function GlobalUtilityCluster({
           else if (command === COSMETICS) onOpenCosmetics();
           else if (command === POLICY) onOpenPolicy();
           else if (command === REPORT_BUG) onOpenReportBug();
+          else if (command === DISCORD && useNativeExternalLinks)
+            void openExternalUrl(DISCORD_INVITE_URL);
+          else if (command === PATREON && useNativeExternalLinks)
+            void openExternalUrl(PATREON_MEMBERSHIP_URL);
         }}
         trigger={
           <button

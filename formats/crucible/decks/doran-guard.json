@@ -1,0 +1,38 @@
+{
+  "sourceDeckRef": "crucible:s1:doran-guard",
+  "name": "Doran and the Flock",
+  "tier": "competitive",
+  "archetypeTags": [
+    "midrange",
+    "treefolk",
+    "toughness"
+  ],
+  "cards": [
+    {"name": "Treefolk Harbinger", "quantity": 4, "section": "main"},
+    {"name": "Birds of Paradise", "quantity": 4, "section": "main"},
+    {"name": "Doran, the Siege Tower", "quantity": 4, "section": "main"},
+    {"name": "Nyx-Fleece Ram", "quantity": 4, "section": "main"},
+    {"name": "Courser of Kruphix", "quantity": 4, "section": "main"},
+    {"name": "Kitchen Finks", "quantity": 3, "section": "main"},
+    {"name": "Chameleon Colossus", "quantity": 2, "section": "main"},
+    {"name": "Thoughtseize", "quantity": 4, "section": "main"},
+    {"name": "Nameless Inversion", "quantity": 3, "section": "main"},
+    {"name": "Profane Command", "quantity": 2, "section": "main"},
+    {"name": "Hero's Downfall", "quantity": 2, "section": "main"},
+    {"name": "Murmuring Bosk", "quantity": 4, "section": "main"},
+    {"name": "Reflecting Pool", "quantity": 4, "section": "main"},
+    {"name": "Twilight Mire", "quantity": 3, "section": "main"},
+    {"name": "Wooded Bastion", "quantity": 2, "section": "main"},
+    {"name": "Fetid Heath", "quantity": 2, "section": "main"},
+    {"name": "Temple of Malady", "quantity": 2, "section": "main"},
+    {"name": "Forest", "quantity": 4, "section": "main"},
+    {"name": "Swamp", "quantity": 2, "section": "main"},
+    {"name": "Plains", "quantity": 1, "section": "main"},
+    {"name": "Cloudthresher", "quantity": 3, "section": "sideboard"},
+    {"name": "Gaddock Teeg", "quantity": 2, "section": "sideboard"},
+    {"name": "Unravel the Aether", "quantity": 3, "section": "sideboard"},
+    {"name": "Faerie Macabre", "quantity": 2, "section": "sideboard"},
+    {"name": "Shriekmaw", "quantity": 2, "section": "sideboard"},
+    {"name": "Duress", "quantity": 3, "section": "sideboard"}
+  ]
+}

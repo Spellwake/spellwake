@@ -1,3 +1,4 @@
+import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { formatOption } from "../../data/formats";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { AnimatePresence, motion } from "motion/react";
@@ -149,8 +150,6 @@ type StructureChoice =
   | "swiss"
   | "single_elimination"
   | "round_robin";
-
-const COIN_ICON_SRC = `${import.meta.env.BASE_URL}coin.svg`;
 
 const VISIBILITY_OPTIONS: readonly SelectOption[] = [
   { value: "open", label: "Open" },

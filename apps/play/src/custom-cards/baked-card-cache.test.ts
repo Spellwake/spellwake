@@ -23,7 +23,7 @@ describe("baked custom card image cache", () => {
       return new Blob([`fake-png-${renderCalls}`], { type: "image/png" });
     };
 
-    const printing = createDefaultPrinting({ frameStyle: "modern", watermark: "izzet" });
+    const printing = createDefaultPrinting({ frameStyle: "modern" });
     const faces = [
       {
         ...createEmptyDraftFace("Storm Conduit"),

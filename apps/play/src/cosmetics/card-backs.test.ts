@@ -12,11 +12,11 @@ import {
 } from "./sleeve-catalog";
 
 describe("equipped reverses", () => {
-  test("45 sleeves cover 18 backs except for the transparent holder", () => {
+  test("46 sleeves cover 18 backs except for the transparent holder", () => {
     const specs = [...LOCKED_SLEEVE_AND_BACK_SPECS, ...PATREON_SLEEVE_AND_BACK_SPECS];
     const sleeves = specs.filter((spec) => spec.finishKind !== "bare-card");
     const backs = specs.filter((spec) => spec.finishKind === "bare-card");
-    expect(sleeves).toHaveLength(45);
+    expect(sleeves).toHaveLength(46);
     expect(backs).toHaveLength(18);
     for (const back of backs) {
       expect(resolveDeckSleeve({ sleeveId: null, backId: back.id })).toBe(back);
@@ -25,6 +25,26 @@ describe("equipped reverses", () => {
         expect(visible).toBe(sleeve.finishKind === "clear-rigid-toploader" ? back : sleeve);
       }
     }
+  });
+
+  test("rainbow glass retains its UUID and the rose window is a separate listing", async () => {
+    const sql = await Bun.file(new URL(
+      "../../../../services/application/supabase/migrations/20261215100000_premium_glass_sleeves.sql",
+      import.meta.url,
+    )).text();
+    for (const [suffix, slug, name] of [
+      ["035", "prism_mosaic", "Prism Mosaic"],
+      ["051", "cathedral_stained", "Cathedral Stained Glass"],
+    ] as const) {
+      const uuid = "e0000005-0001-4000-8000-000000000" + suffix;
+      const spec = resolveSleeve3DSpec(uuid)!;
+      expect(spec).toMatchObject({ name, premiumSlug: slug, price: "$4.49" });
+      expect(resolveSleeveFinish(spec.id)).toBe("smooth");
+      expect(resolveDeckSleeve({ sleeveId: uuid, backId: null })).toBe(spec);
+      for (const value of [uuid, spec.id, name, spec.notes!]) expect(sql).toContain(value);
+    }
+    expect(sql).toContain("449, 'mythic'");
+    expect(resolveSleeve3DSpec("e0000005-0001-4000-8000-000000000038")).toBeNull();
   });
 
   test("the 37 paid UUIDs match the canonical store migration", async () => {
@@ -48,7 +68,7 @@ describe("equipped reverses", () => {
     const prints = LOCKED_SLEEVE_AND_BACK_SPECS.filter((spec) => isCardBackPrint(spec.defaultBackStyle));
     expect(prints).toHaveLength(10);
     const ids = Object.values(STORE_SLEEVE_AND_BACK_CANONICAL_IDS);
-    expect(new Set(ids).size).toBe(47);
+    expect(new Set(ids).size).toBe(48);
     const assets = new Set<string>();
     const tiers: Record<string, string> = { "$1.49": "uncommon", "$1.99": "rare", "$2.49": "mythic" };
     for (const spec of prints) {
@@ -117,11 +137,11 @@ describe("resolveSleeveFinish", () => {
   });
 });
 
-describe("locked 53-item store catalog + 10 Patreon exclusives", () => {
-  test("contains all 53 store/default items plus 10 Patreon exclusive specs", () => {
+describe("locked 54-item store catalog + 10 Patreon exclusives", () => {
+  test("contains all 54 store/default items plus 10 Patreon exclusive specs", () => {
     expect(CLASSIC_SOLID_SLEEVE_COLORS).toHaveLength(12);
-    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(53);
-    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(53);
+    expect(LOCKED_SLEEVE_AND_BACK_SPECS).toHaveLength(54);
+    expect(LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS).toHaveLength(54);
     expect(PATREON_SLEEVE_AND_BACK_SPECS).toHaveLength(10);
 
     const freeItems = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.filter((i) => i.isOwned);
@@ -140,7 +160,7 @@ describe("locked 53-item store catalog + 10 Patreon exclusives", () => {
     const premiumPbrSpecs = LOCKED_SLEEVE_AND_BACK_SPECS.filter(
       (s) => s.finishKind === "premium-pbr",
     );
-    expect(premiumPbrSpecs).toHaveLength(11);
+    expect(premiumPbrSpecs).toHaveLength(12);
     expect(premiumPbrSpecs.map((s) => s.premiumSlug)).toEqual([
       "ruby_mirror_gloss",
       "emerald_dual_matte",
@@ -150,9 +170,10 @@ describe("locked 53-item store catalog + 10 Patreon exclusives", () => {
       "celestial_astrolabe",
       "blood_ruby_lacquer",
       "obsidian_kintsugi",
-      "cathedral_stained",
+      "prism_mosaic",
       "verdant_sanctuary",
       "opaline_nacre",
+      "cathedral_stained",
     ]);
 
     const gildedBack = LOCKED_SLEEVE_AND_BACK_SHOP_ITEMS.find(
@@ -223,7 +244,7 @@ describe("locked 53-item store catalog + 10 Patreon exclusives", () => {
     for (const [id, tier, badge] of patreonSleeves) {
       const spec = resolveSleeve3DSpec(id);
       expect(spec).not.toBeNull();
-      expect(spec?.finishKind).toBe("patreon-procedural");
+      expect(spec?.finishKind).toBe("patreon-print");
       expect(spec?.patreonTier).toBe(tier);
       expect(spec?.category).toBe("Patreon Sleeve");
       expect(spec?.price).toBe(badge);

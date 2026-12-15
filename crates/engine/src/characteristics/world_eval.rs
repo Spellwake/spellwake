@@ -2753,7 +2753,14 @@ fn matches_world_clause_with_loop(
             && ctx
                 .state
                 .permanent_counter_count(id, CounterKind::Time)
-                .is_positive())
+                .is_positive()
+            && (matches!(
+                p.printed_text.exile_action,
+                Some(
+                    crate::program::ExileAction::Suspend { .. }
+                        | crate::program::ExileAction::SuspendX { .. }
+                )
+            ) || ctx.state.granted_suspend.contains(&id)))
     {
         return false;
     }

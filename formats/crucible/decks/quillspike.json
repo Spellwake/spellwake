@@ -1,0 +1,34 @@
+{
+  "sourceDeckRef": "crucible:s1:quillspike",
+  "name": "Quillspike Harvest",
+  "tier": "competitive",
+  "archetypeTags": [
+    "combo",
+    "persist",
+    "sacrifice"
+  ],
+  "cards": [
+    {"name": "Birds of Paradise", "quantity": 4, "section": "main"},
+    {"name": "Devoted Druid", "quantity": 4, "section": "main"},
+    {"name": "Quillspike", "quantity": 4, "section": "main"},
+    {"name": "Fauna Shaman", "quantity": 4, "section": "main"},
+    {"name": "Kitchen Finks", "quantity": 4, "section": "main"},
+    {"name": "Murderous Redcap", "quantity": 3, "section": "main"},
+    {"name": "Shriekmaw", "quantity": 2, "section": "main"},
+    {"name": "Chameleon Colossus", "quantity": 1, "section": "main"},
+    {"name": "Thoughtseize", "quantity": 4, "section": "main"},
+    {"name": "Rite of Consumption", "quantity": 3, "section": "main"},
+    {"name": "Nameless Inversion", "quantity": 3, "section": "main"},
+    {"name": "Twilight Mire", "quantity": 4, "section": "main"},
+    {"name": "Temple of Malady", "quantity": 4, "section": "main"},
+    {"name": "Reflecting Pool", "quantity": 3, "section": "main"},
+    {"name": "Forest", "quantity": 8, "section": "main"},
+    {"name": "Swamp", "quantity": 5, "section": "main"},
+    {"name": "Duress", "quantity": 3, "section": "sideboard"},
+    {"name": "Faerie Macabre", "quantity": 3, "section": "sideboard"},
+    {"name": "Naturalize", "quantity": 3, "section": "sideboard"},
+    {"name": "Cloudthresher", "quantity": 2, "section": "sideboard"},
+    {"name": "Profane Command", "quantity": 2, "section": "sideboard"},
+    {"name": "Doom Blade", "quantity": 2, "section": "sideboard"}
+  ]
+}

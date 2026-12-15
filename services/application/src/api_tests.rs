@@ -1088,7 +1088,7 @@ async fn account_summary_and_library_preserve_caller_scope_and_reject_bad_balanc
     }
     backend.finish();
 }
-fn config(base: &str) -> ApiConfig {
+pub(super) fn config(base: &str) -> ApiConfig {
     ApiConfig::new(
         base.into(),
         KEY.into(),

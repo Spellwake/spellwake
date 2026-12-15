@@ -740,7 +740,14 @@ impl EffectWindow {
                             player,
                             is_final_draw,
                         )? {
-                            self.execute_inline_replacement_body(&rep, cause, append)?;
+                            let prior_inline_draws =
+                                std::mem::take(&mut self.inline_replacement_draw_events);
+                            let res = self.execute_inline_replacement_body(&rep, cause, append);
+                            work.journal
+                                .events
+                                .append(&mut self.inline_replacement_draw_events);
+                            self.inline_replacement_draw_events = prior_inline_draws;
+                            res?;
                         }
                     }
                     OptionalEffectChoice::Decline => {
@@ -1194,7 +1201,14 @@ impl EffectWindow {
                         player,
                         is_final_draw,
                     )? {
-                        self.execute_inline_replacement_body(&rep, cause, append)?;
+                        let prior_inline_draws =
+                            std::mem::take(&mut self.inline_replacement_draw_events);
+                        let res = self.execute_inline_replacement_body(&rep, cause, append);
+                        work.journal
+                            .events
+                            .append(&mut self.inline_replacement_draw_events);
+                        self.inline_replacement_draw_events = prior_inline_draws;
+                        res?;
                     }
                     continue;
                 }

@@ -127,7 +127,19 @@ export function pageTitleFor(pathname: string, isEntering = false): string {
   const [first, second, third] = segments;
 
   if (first?.toLowerCase() === "crucible") {
-    return "Crucible \u2013 Where worlds collide.";
+    return "Crucible \u2013 Where worlds collide";
+  }
+  if (first === "agreement") {
+    return "Spellwake \u2013 Community Agreement";
+  }
+  if (first === "privacy") {
+    return "Spellwake \u2013 Privacy Policy";
+  }
+  if (first === "terms") {
+    return "Spellwake \u2013 Terms & Conditions";
+  }
+  if (first === "policy") {
+    return "Spellwake \u2013 Policy & Terms";
   }
 
   let section: string | null = null;

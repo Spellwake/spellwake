@@ -7,11 +7,13 @@ import {
   CARD_WIDTH,
   computeSagaChapterLayout,
   supportsNyxFrame,
-  SCRYFALL_SYMBOL_SVGS,
+  SCRYFALL_SYMBOL_URLS,
+  clearManaSymbolSvgCache,
   fitSingleLineFontSize,
-  lookupManaSymbolSvg,
+  manaSymbolUrl,
   measureCardTextWidth,
   parseManaTokens,
+  registerManaSymbolSvg,
   renderCardFrameSvg,
   resolveCardFrameSpec,
   resolveFramePalette,
@@ -67,11 +69,6 @@ describe("frame registration and printing metadata", () => {
         leftAsset: "showcase/" + showcaseFamily + "/card/U.webp",
         rightAsset: "showcase/" + showcaseFamily + "/card/R.webp",
       });
-    }
-    for (const watermark of ["kolaghan", "firenation"]) {
-      expect(resolveCardFrameSpec({ ...input, watermark }).layers).toContainEqual(
-        expect.objectContaining({ kind: "watermark", asset: "watermarks/" + watermark + ".webp" }),
-      );
     }
   });
 
@@ -144,14 +141,6 @@ describe("frame registration and printing metadata", () => {
       .toMatchObject({ asset: "extended/base/U.webp" });
     expect(resolveCardFrameSpec({ ...station, frameStyle: "borderless" }).layers[0])
       .toMatchObject({ asset: "borderless/base/U.webp" });
-  });
-
-  test("generic watermarks have independent silhouettes and artwork inputs", () => {
-    for (const watermark of ["flame", "sphere"] as const) {
-      expect(resolveCardFrameSpec({ ...spell, watermark }).layers).toContainEqual(
-        expect.objectContaining({ kind: "watermark", asset: "builtin:" + watermark }),
-      );
-    }
   });
 
   test("imported Nyx metadata is canonical before validation and the toggle follows compatible layouts", () => {
@@ -432,12 +421,12 @@ describe("unified 300-DPI SVG card frame engine", () => {
     }));
   });
 
-  test("bundles all 84 clean Scryfall vector symbols", () => {
-    expect(Object.keys(SCRYFALL_SYMBOL_SVGS).length).toBe(84);
-    expect(lookupManaSymbolSvg("{U}")).toContain("<svg");
-    expect(lookupManaSymbolSvg("{R}")).toContain("<svg");
-    expect(lookupManaSymbolSvg("{T}")).toContain("<svg");
-    expect(lookupManaSymbolSvg("{W/U}")).toContain("<svg");
+  test("maps all 84 canonical Scryfall vector symbols to CDN URLs without bundling SVGs", () => {
+    expect(Object.keys(SCRYFALL_SYMBOL_URLS).length).toBe(84);
+    expect(manaSymbolUrl("{U}")).toBe("https://svgs.scryfall.io/card-symbols/U.svg");
+    expect(manaSymbolUrl("{R}")).toBe("https://svgs.scryfall.io/card-symbols/R.svg");
+    expect(manaSymbolUrl("{T}")).toBe("https://svgs.scryfall.io/card-symbols/T.svg");
+    expect(manaSymbolUrl("{W/U}")).toBe("https://svgs.scryfall.io/card-symbols/WU.svg");
   });
 
   test("resolves dual-color and explicit accent override palettes cleanly", () => {
@@ -542,6 +531,10 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(fullCardArtTrigger).toContain("https://example.invalid/soul-warden-card.jpg");
     expect(fullCardArtTrigger).toContain("width=\"1158.2\"");
 
+    registerManaSymbolSvg(
+      "{W}",
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="#F8F6D8"/></svg>',
+    );
     const longMultiParagraphTrigger = renderCardFrameSvg({
       kind: "stack_trigger",
       name: "Omnath, Locus of Creation and Storms",
@@ -551,6 +544,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
       illustrated: true,
       frameAccent: "gold",
     });
+    clearManaSymbolSvgCache();
     expect(longMultiParagraphTrigger).toContain("font-size=\"38\"");
     expect(longMultiParagraphTrigger).toContain("First line of effect.");
     expect(longMultiParagraphTrigger).toContain("Second line with");
@@ -718,7 +712,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
       kind: "card_face",
       layout: "normal",
       rarity: "rare",
-      watermark: "crest",
       face: {
         name: "Smuggler's Copter",
         manaCost: "{2}",
@@ -731,14 +724,8 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(vehicle.isVehicle).toBe(true);
     expect(vehicle.primaryColor).toBe("vehicle");
     expect(vehicle.layers[0]).toEqual({ kind: "image", asset: "modern/base/vehicle.webp" });
-    expect(vehicle.layers[1]).toMatchObject({
-      kind: "watermark",
-      asset: "watermarks/crest.webp",
-      tintLeft: "#8f7a62",
-      opacity: 0.34,
-    });
-    expect(vehicle.layers[2]).toEqual({ kind: "image", asset: "holo-arch/vehicle.webp" });
-    expect(vehicle.layers[3]).toEqual({
+    expect(vehicle.layers[1]).toEqual({ kind: "image", asset: "holo-arch/vehicle.webp" });
+    expect(vehicle.layers[2]).toEqual({
       kind: "image",
       asset: "pt/vehicle.webp",
       rect: [793, 1317, 214, 106],
@@ -952,7 +939,7 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(pwSvg).toContain(">\u22122<");
   });
 
-  test("wires Adventure/Split single-sided two-face inputs without swapping, plus collector, watermark, set symbol, and per-face accents", () => {
+  test("wires Adventure/Split single-sided two-face inputs without swapping, plus collector, set symbol, and per-face accents", () => {
     const creatureFace = {
       ...createEmptyDraftFace("Bonecrusher Giant"),
       manaCost: "{2}{R}",
@@ -975,7 +962,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
       collectorNumber: "115",
       frameStyle: "modern",
       borderColor: "black",
-      watermark: "flame",
       frameAccent: "R",
       frameAccents: ["R", "U"],
       artist: "Victor Adame Minguez",
@@ -993,7 +979,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(advInput.faceIndex).toBe(0);
     expect(advInput.face.name).toBe("Bonecrusher Giant");
     expect(advInput.secondaryFace?.name).toBe("Stomp");
-    expect(advInput.watermark).toBe("flame");
     expect(advInput.collector).toEqual({
       setCode: "CST",
       number: "115",
@@ -1057,7 +1042,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
         frameStyle: "showcase",
         showcaseFamily: "ring",
         borderColor: "gold",
-        watermark: "dragon",
         setCode: "myx",
         collectorNumber: "042",
         setSymbolIconId: "crown",
@@ -1084,7 +1068,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(importedResult.printing.collectorNumber).toBe("042");
     expect(importedResult.printing.frameStyle).toBe("showcase");
     expect(importedResult.printing.borderColor).toBe("gold");
-    expect(importedResult.printing.watermark).toBe("dragon");
     expect(importedResult.printing.showcaseFamily).toBe("ring");
     expect(importedResult.printing.frameAccents).toEqual(["W", "B"]);
     expect(importedResult.printing.artDataUrls).toEqual([
@@ -1127,7 +1110,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(cloned[0]!.id).not.toBe(importedResult.printing.id);
     expect(cloned[0]!.frameStyle).toBe("showcase");
     expect(cloned[0]!.borderColor).toBe("gold");
-    expect(cloned[0]!.watermark).toBe("dragon");
     expect(cloned[0]!.showcaseFamily).toBe("ring");
     expect(cloned[0]!.frameAccents).toEqual(["W", "B"]);
     expect(cloned[0]!.artDataUrls).toEqual([null, "data:image/png;base64,BBBB"]);
@@ -1386,10 +1368,9 @@ describe("unified 300-DPI SVG card frame engine", () => {
     expect(mixedClassSvg).toContain("Discard a card:");
     expect(mixedClassSvg).toContain("Level 2");
 
-    // 2-color Room door resolves gold base + rotated -90 watermark in both doors
+    // 2-color Room door resolves gold base
     const goldRoomSpec = resolveCardFrameSpec({
       ...roomInput,
-      watermark: "izzet",
       face: {
         ...roomInput.face,
         manaCost: "{U}{R}",
@@ -1401,9 +1382,6 @@ describe("unified 300-DPI SVG card frame engine", () => {
       rightAsset: "room/base/U.webp",
       splitX: 776,
     });
-    const roomWatermarks = goldRoomSpec.layers.filter((l) => l.kind === "watermark");
-    expect(roomWatermarks).toHaveLength(2);
-    expect(roomWatermarks[0]?.rotationDeg).toBe(-90);
 
     // Omen (inferred from secondaryFace typeLine even when Scryfall reports layout="adventure")
     const omenInput = {
@@ -1705,11 +1683,11 @@ describe("unified 300-DPI SVG card frame engine", () => {
 
   test("resolves and renders Batch C treatments, stamps, DFC hints, eras, and {½}/{∞} symbols", () => {
     // {½} and {∞} symbols + ASCII aliases
-    expect(lookupManaSymbolSvg("{½}")).toContain("<svg");
-    expect(lookupManaSymbolSvg("{1/2}")).toBe(lookupManaSymbolSvg("{½}"));
-    expect(lookupManaSymbolSvg("{half}")).toBe(lookupManaSymbolSvg("{½}"));
-    expect(lookupManaSymbolSvg("{∞}")).toContain("<svg");
-    expect(lookupManaSymbolSvg("{infinity}")).toBe(lookupManaSymbolSvg("{∞}"));
+    expect(manaSymbolUrl("{½}")).toBe("https://svgs.scryfall.io/card-symbols/HALF.svg");
+    expect(manaSymbolUrl("{1/2}")).toBe(manaSymbolUrl("{½}"));
+    expect(manaSymbolUrl("{half}")).toBe(manaSymbolUrl("{½}"));
+    expect(manaSymbolUrl("{∞}")).toBe("https://svgs.scryfall.io/card-symbols/INFINITY.svg");
+    expect(manaSymbolUrl("{infinity}")).toBe(manaSymbolUrl("{∞}"));
 
     // Snow + Devoid + Miracle + Companion + Universes Beyond frame routing
     const snowSpec = resolveCardFrameSpec({
@@ -1984,11 +1962,9 @@ describe("unified 300-DPI SVG card frame engine", () => {
       kind: "card_face",
       layout: "conspiracy",
       rarity: "rare",
-      watermark: "crest",
       face: { name: "Backup Plan", manaCost: null, typeLine: "Conspiracy", oracleText: "Draw an additional hand of seven cards." },
     });
     expect(conspSpec.layers[0]).toEqual({ kind: "image", asset: "conspiracy/base.webp" });
-    expect(conspSpec.layers.some((l) => l.kind === "watermark" && l.asset === "watermarks/crest.webp")).toBe(true);
 
     // Printing builder forwards frameEffects, securityStamp, alias, and collector metadata
     const printing = createDefaultPrinting({

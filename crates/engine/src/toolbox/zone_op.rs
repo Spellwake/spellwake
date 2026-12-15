@@ -202,6 +202,11 @@ pub enum ZoneDest {
         delayed_return: Option<DelayedReturnTiming>,
         link_group: Option<LinkedExileGroup>,
     },
+    /// CR 614.1a / 608.2n: Exile a spell on the stack instead of putting it into a graveyard as it
+    /// resolves, optionally scheduling follow-up effects when it is exiled that way (e.g. Feather).
+    ExileOnResolve {
+        on_exiled: Option<Box<crate::program::ExecutableBody>>,
+    },
     Hand,
     /// Move selected object(s) to the command zone (e.g. Leadership Vacuum, Hellkite Courser).
     Command,
@@ -906,6 +911,11 @@ impl ZoneOpSpec {
                 _ => false,
             },
             ZoneDest::SwapZones { other } => other.uses_target(),
+            ZoneDest::ExileOnResolve { on_exiled } => on_exiled.as_deref().is_some_and(|b| {
+                b.instructions
+                    .iter()
+                    .any(crate::program::Instruction::uses_mode_target)
+            }),
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand
@@ -1020,6 +1030,7 @@ impl ZoneOpSpec {
             } => chooser.validate_vocabulary(vocabulary)?,
             ZoneDest::LookOnly { viewer } => viewer.validate_vocabulary(vocabulary)?,
             ZoneDest::SwapZones { other } => other.validate_vocabulary(vocabulary)?,
+            ZoneDest::ExileOnResolve { .. } => {}
             ZoneDest::None
             | ZoneDest::Graveyard { .. }
             | ZoneDest::Hand

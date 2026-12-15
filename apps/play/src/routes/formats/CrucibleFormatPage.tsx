@@ -26,6 +26,7 @@ import {
   type CrucibleManifest,
 } from "../../data/crucible-manifest";
 import { scryfallImage } from "../../data/scryfall-images";
+import { setDisplayName } from "../../league/event-calendar";
 import { seasonCodeOf } from "../../league/league-sources";
 import { CardFace } from "../cards/CardFace";
 import { resolveFormatShowcaseCard } from "../packs/pack-assets";
@@ -34,8 +35,9 @@ import * as s from "./crucible.css";
 
 const tabs = [
   { value: "overview", label: "Overview" },
-  { value: "banlist", label: "Banlist" },
+  { value: "philosophy", label: "Philosophy" },
   { value: "rotation", label: "Rotation" },
+  { value: "banlist", label: "Banlist" },
   { value: "updates", label: "Updates" },
   { value: "events", label: "Organized Play" },
 ] as const;
@@ -186,6 +188,61 @@ function Overview({ manifest }: SectionProps) {
   );
 }
 
+function Philosophy() {
+  return (
+    <>
+      <section className={s.philosophy}>
+        <h2 className={s.heading}>
+          Philosophy <Divider />
+        </h2>
+        <p>
+          Crucible is a curated, rotating 60-card format built around the size
+          and pace of &ldquo;golden age&rdquo; Standard. With six to eight sets
+          drawn from different eras of Magic so unfamiliar mechanics and
+          archetypes collide. Every card uses its paper-true Oracle text, with
+          no digital-only cards or rebalances.
+        </p>
+      </section>
+      <section className={s.philosophy}>
+        <h3 className={s.subheading}>
+          Principles <Divider />
+        </h3>
+        <ul className={s.principles}>
+          <li>
+            <strong>Uncharted pairings.</strong> We generally pair blocks and
+            core sets that were never legal in Standard together, creating
+            archetypes that never existed in paper.
+          </li>
+          <li>
+            <strong>Deliberate mana.</strong> We are careful about mana bases,
+            especially fetchlands alongside fetchable untapped duals, so
+            splashing carries a real cost and color identity matters.
+          </li>
+          <li>
+            <strong>New life for classic sets.</strong> In massive eternal
+            pools, many older blocks and mechanics rarely see the light of day.
+            A tighter, curated pool lets overlooked sets shine in unexpected
+            combinations.
+          </li>
+        </ul>
+      </section>
+      <section className={s.philosophy}>
+        <h3 className={s.subheading}>
+          Stewardship <Divider />
+        </h3>
+        <p>
+          Crucible is curated and maintained by <strong>Spellwake</strong>. Each
+          quarter, one block rotates out and a new one enters for a full year,
+          keeping the metagame moving without constant churn. The public
+          Watchlist signals cards under active review, and banlist changes take
+          effect immediately alongside a written rationale when a card warps
+          competitive play.
+        </p>
+      </section>
+    </>
+  );
+}
+
 function CardArt({ printingId }: { printingId?: string | undefined }) {
   const src = printingId && scryfallImage(printingId, "art_crop");
   const [failed, setFailed] = useState(false);
@@ -225,7 +282,7 @@ function Banlist({ manifest }: SectionProps) {
       {manifest.banlist.entries.length > 0 ? (
         <CardList list={manifest.banlist} />
       ) : (
-        <EmptyCardList>No cards are banned this season</EmptyCardList>
+        <EmptyCardList>No cards are banned yet</EmptyCardList>
       )}
     </section>
   );
@@ -245,7 +302,7 @@ function Watchlist({ manifest, linked }: SectionProps & { linked: boolean }) {
       {manifest.watchlist.entries.length ? (
         <CardList list={manifest.watchlist} />
       ) : (
-        <EmptyCardList>No cards are watchlisted this season</EmptyCardList>
+        <EmptyCardList>No cards are watchlisted yet</EmptyCardList>
       )}
     </section>
   );
@@ -440,6 +497,67 @@ const tournamentTime = new Intl.DateTimeFormat(undefined, {
   timeZoneName: "short",
 });
 
+function crucibleEventDisplay(
+  event: NonNullable<CrucibleManifest["upcomingEvents"]>[number],
+  manifest: CrucibleManifest,
+): {
+  label: string;
+  sets: readonly { code: string; name: string }[];
+} {
+  const rawTitle = event.title?.trim() ?? "";
+  const stripped = rawTitle.replace(/^crucible\b[\s·:-]*/i, "").trim();
+  const baseLabel = stripped || "Tournament";
+  const primaryCode = event.setCode?.trim().toUpperCase();
+  if (!primaryCode || primaryCode === "MYSTERY" || primaryCode === "CHAOS") {
+    return {
+      label: primaryCode === "CHAOS" ? `${baseLabel} · Chaos Mix` : baseLabel,
+      sets: [],
+    };
+  }
+
+  const activeSetByCode = new Map(
+    manifest.activeBlocks
+      .flatMap((block) => block.sets)
+      .map((set) => [set.code.toUpperCase(), set] as const),
+  );
+  const resolveSet = (code: string) => ({
+    code,
+    name: activeSetByCode.get(code)?.name ?? setDisplayName(code) ?? code,
+  });
+
+  const orderedCodes: string[] = [];
+  if (event.packMix && event.packMix.length > 0) {
+    for (const raw of event.packMix) {
+      const code = raw.trim().toUpperCase();
+      if (code && !orderedCodes.includes(code)) orderedCodes.push(code);
+    }
+    orderedCodes.sort((a, b) => {
+      const aDate = activeSetByCode.get(a)?.releasedAt ?? "";
+      const bDate = activeSetByCode.get(b)?.releasedAt ?? "";
+      return aDate && bDate ? aDate.localeCompare(bDate) : 0;
+    });
+  } else {
+    const block = manifest.activeBlocks.find((b) =>
+      b.sets.some((set) => set.code.toUpperCase() === primaryCode),
+    );
+    const idx =
+      block?.sets.findIndex((set) => set.code.toUpperCase() === primaryCode) ??
+      -1;
+    if (block && idx > 0) {
+      for (const set of block.sets.slice(0, idx + 1)) {
+        orderedCodes.push(set.code.toUpperCase());
+      }
+    } else {
+      orderedCodes.push(primaryCode);
+    }
+  }
+
+  return {
+    label: baseLabel,
+    sets: orderedCodes.map(resolveSet),
+  };
+}
+
 function OrganizedPlay({
   manifest,
   destination,
@@ -463,7 +581,7 @@ function OrganizedPlay({
               }}
             />
           )}
-          <h3 className={s.title}>Upcoming tournaments</h3>
+          <h3 className={s.title}>Upcoming events</h3>
           <ActionButton
             emphasis="primary"
             onClick={() =>
@@ -474,17 +592,41 @@ function OrganizedPlay({
           </ActionButton>
         </div>
         {upcoming?.length ? (
-          <ul
-            className={s.schedule}
-            aria-label="Tournaments in your local time"
-          >
+          <ul className={s.schedule} aria-label="Events in your local time">
             {upcoming.map((event) => {
               const start = new Date(event.startsAt);
+              const { label, sets } = crucibleEventDisplay(event, manifest);
               return (
-                <li className={s.event} key={event.startsAt}>
-                  <span>{tournamentDay.format(start)}</span>
+                <li
+                  className={s.event}
+                  key={`${event.startsAt}-${event.title ?? event.formatKey ?? "crucible"}`}
+                >
+                  <span className={s.eventName}>
+                    <span>{label}</span>
+                    {sets.length > 0 && (
+                      <>
+                        <span className={s.eventDash} aria-hidden="true">
+                          &ndash;
+                        </span>
+                        <span className={s.eventSets}>
+                          {sets.map((set) => (
+                            <SetBadge
+                              key={set.code}
+                              setCode={set.code}
+                              setName={set.name}
+                              variant="icon"
+                              size="md"
+                            />
+                          ))}
+                        </span>
+                      </>
+                    )}
+                  </span>
                   <time dateTime={event.startsAt}>
-                    {event.state === "open" && "Open now · "}
+                    {event.state === "open" && (
+                      <span className={s.openNow}>Open now · </span>
+                    )}
+                    {tournamentDay.format(start)} ·{" "}
                     {tournamentTime.format(start)}
                   </time>
                 </li>
@@ -494,10 +636,10 @@ function OrganizedPlay({
         ) : (
           <p className={s.schedule} role="status">
             {upcoming
-              ? "No upcoming tournaments."
+              ? "No upcoming events."
               : pending
-                ? "Loading tournaments…"
-                : "The tournament calendar is temporarily unavailable."}
+                ? "Loading events…"
+                : "The event calendar is temporarily unavailable."}
           </p>
         )}
       </section>
@@ -695,11 +837,6 @@ export function CrucibleFormatPage(): ReactElement {
                     <ChevronRight size="1em" aria-hidden="true" />
                   </time>
                 </button>
-                {!api.body && api.showFallback && (
-                  <span className={s.fallback} role="status">
-                    Showing saved schedule
-                  </span>
-                )}
               </div>
             </div>
           </div>
@@ -713,6 +850,7 @@ export function CrucibleFormatPage(): ReactElement {
             }
           >
             {current.value === "overview" && <Overview manifest={manifest} />}
+            {current.value === "philosophy" && <Philosophy />}
             {current.value === "banlist" && (
               <>
                 <Banlist manifest={manifest} />

@@ -86,6 +86,8 @@ const crucibleSourceManifestSchema = z.object({
   weeklyEvents: z.array(
     z.object({
       slotKey: z.string(),
+      title: z.string().optional(),
+      formatKey: z.string().optional(),
       day: z.string(),
       timeEt: z.string(),
       regionalLabel: z.string(),
@@ -172,6 +174,10 @@ const cruciblePublicManifestSchema = z.object({
       z.object({
         startsAt: z.iso.datetime({ offset: true }),
         state: z.enum(["scheduled", "open"]),
+        title: z.string().optional(),
+        formatKey: z.string().optional(),
+        setCode: z.string().optional(),
+        packMix: z.array(z.string()).optional(),
       }),
     )
     .nullish(),

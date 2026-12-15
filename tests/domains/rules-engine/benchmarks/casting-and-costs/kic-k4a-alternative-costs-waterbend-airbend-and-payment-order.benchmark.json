@@ -1,0 +1,1704 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/kic-k4a-alternative-costs-waterbend-airbend-and-payment-order",
+  "title": "Hama waterbend + sacrifice CR 601.2h payment order, Airbend alternative/additional/X costs, Iroh Flashback vs Flare CR 118.9a exclusivity, Hidetsugu and Kairi dies trigger above Flare of Malice, and CR 601.2d nonzero target division",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k4a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:18Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "107.3b",
+        "summary": "If a spell is cast for an alternative cost that does not include X, the value of X in its mana cost is 0."
+      },
+      {
+        "rule": "118.8",
+        "summary": "Mandatory additional costs on a spell must still be paid when casting it."
+      },
+      {
+        "rule": "118.9a",
+        "summary": "Only one alternative cost can be applied to any one spell as it is being cast."
+      },
+      {
+        "rule": "118.9d",
+        "summary": "Additional costs, cost increases, and cost reductions still apply when casting a spell for an alternative cost."
+      },
+      {
+        "rule": "302.6",
+        "summary": "Summoning sickness only restricts attacking and activating abilities with the {T} or {Q} symbol, not tapping a creature to pay a waterbend cost."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of its previous existence."
+      },
+      {
+        "rule": "601.2b",
+        "summary": "During spell announcement, the player chooses at most one alternative cost and decides whether to pay optional additional costs."
+      },
+      {
+        "rule": "601.2d",
+        "summary": "When dividing or distributing an effect among targets, each chosen target must receive at least 1 of the divided quantity."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost starts from mana cost or alternative cost, adds additional costs and increases, subtracts reductions, and applies Trinisphere last."
+      },
+      {
+        "rule": "601.2h",
+        "summary": "The player pays all components of the total cost in any order before the spell becomes cast."
+      },
+      {
+        "rule": "601.2i",
+        "summary": "A spell becomes cast once all casting steps finish; abilities that triggered during cost payment go on the stack above that spell."
+      },
+      {
+        "rule": "603.3",
+        "summary": "Triggered abilities that triggered while paying casting costs are placed on the stack above the newly cast spell when a player would next receive priority."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If all of a spell's targets are illegal when it tries to resolve, the spell does not resolve and is put into its owner's graveyard."
+      },
+      {
+        "rule": "701.21a",
+        "summary": "Sacrificing a permanent moves it directly to its owner's graveyard."
+      },
+      {
+        "rule": "702.34a",
+        "summary": "Flashback is an alternative cost that permits casting a card from the graveyard and exiles it if it would leave the stack."
+      },
+      {
+        "rule": "704.5f",
+        "summary": "A creature with toughness 0 or less is put into its owner's graveyard as a state-based action."
+      },
+      {
+        "rule": "733.1",
+        "summary": "If a player attempts an illegal spell cast or cannot pay its costs, the game reverses to the moment before the attempt."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (1U-61b39QEA-02, 1V6JtOdWlE4-01, CV2FkI3vUs4-01, pVNjzbnqGDs-01, 1wrZ0rqIgMM-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering CR 601.2h payment ordering between Hama's waterbend alternative cost and Blood Divination's mandatory sacrifice, Airbend's {2} alternative cost with Ivy Elemental (X=0), Gyrus (2 mana spent), Demon of Catastrophes (mandatory sacrifice), and Solitude (no competing Evoke), Iroh's Flashback rejecting Flare of Cultivation's alternative cost under CR 118.9a, Hidetsugu and Kairi dying to pay Flare of Malice's alternative cost to stack its dies trigger above Flare and fizzle Swords to Plowshares via Breach the Multiverse, and CR 601.2d nonzero target division with CR 601.2f Trinisphere ordering."
+  },
+  "required_capabilities": [
+    "casting.airbend-alternative-cost-x-zero-and-mana-spent-107-3b",
+    "casting.alternative-cost-exclusivity-flashback-flare-118-9a",
+    "casting.cost-sacrifice-dies-trigger-stacks-above-spell-601-2h",
+    "casting.nonzero-target-division-and-trinisphere-order-601-2d",
+    "casting.waterbend-tap-before-sacrifice-601-2h"
+  ],
+  "cards": {
+    "hama": {
+      "name": "Hama, the Bloodbender",
+      "oracle_id": "ef80e174-78e8-412d-a6fe-89c7af746669",
+      "mana_cost": "{2}{U/B}{U/B}{U/B}",
+      "type_line": "Legendary Creature — Human Warlock",
+      "oracle_text": "When Hama enters, target opponent mills three cards. Exile up to one noncreature, nonland card from that player's graveyard. For as long as you control Hama, you may cast the exiled card during your turn by waterbending {X} rather than paying its mana cost, where X is its mana value. (While paying a waterbend cost, you can tap your artifacts and creatures to help. Each one pays for {1}.)",
+      "power": "3",
+      "toughness": "3"
+    },
+    "blood_divination": {
+      "name": "Blood Divination",
+      "oracle_id": "c1cf9d74-e700-456a-9e5a-1c4df22db268",
+      "mana_cost": "{3}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nDraw three cards."
+    },
+    "appa": {
+      "name": "Appa, Steadfast Guardian",
+      "oracle_id": "03c141ca-11e4-4927-a6bd-980ee1203c73",
+      "mana_cost": "{2}{W}{W}",
+      "type_line": "Legendary Creature — Bison Ally",
+      "oracle_text": "Flash\nFlying\nWhen Appa enters, airbend any number of other target nonland permanents you control. (Exile them. While each one is exiled, its owner may cast it for {2} rather than its mana cost.)\nWhenever you cast a spell from exile, create a 1/1 white Ally creature token.",
+      "power": "3",
+      "toughness": "4"
+    },
+    "ivy_elemental": {
+      "name": "Ivy Elemental",
+      "oracle_id": "38517711-e570-4337-b269-addcf8bfdd74",
+      "mana_cost": "{X}{G}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "gyrus": {
+      "name": "Gyrus, Waker of Corpses",
+      "oracle_id": "2deae472-3cfe-4d7b-b9cf-a045f07a002e",
+      "mana_cost": "{X}{B}{R}{G}",
+      "type_line": "Legendary Creature — Hydra",
+      "oracle_text": "Gyrus enters with a number of +1/+1 counters on it equal to the amount of mana spent to cast it.\nWhenever Gyrus attacks, you may exile target creature card with lesser power from your graveyard. If you do, create a token that's a copy of that card and that's tapped and attacking. Exile the token at end of combat.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "demon_of_catastrophes": {
+      "name": "Demon of Catastrophes",
+      "oracle_id": "2e0b838d-c858-4aa5-999e-c4ef9d29571b",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Creature — Demon",
+      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nFlying, trample",
+      "power": "6",
+      "toughness": "6"
+    },
+    "solitude": {
+      "name": "Solitude",
+      "oracle_id": "dcb9c2a7-ae54-4ddc-a567-640bf4bf4366",
+      "mana_cost": "{3}{W}{W}",
+      "type_line": "Creature — Elemental Incarnation",
+      "oracle_text": "Flash\nLifelink\nWhen this creature enters, exile up to one other target creature. That creature's controller gains life equal to its power.\nEvoke—Exile a white card from your hand.",
+      "power": "3",
+      "toughness": "2"
+    },
+    "iroh": {
+      "name": "Iroh, Grand Lotus",
+      "oracle_id": "ee8e6ef3-eb96-48bd-8619-8a9112b3d4f0",
+      "mana_cost": "{3}{G}{U}{R}",
+      "type_line": "Legendary Creature — Human Noble Ally",
+      "oracle_text": "Firebending 2\nDuring your turn, each non-Lesson instant and sorcery card in your graveyard has flashback. The flashback cost is equal to that card's mana cost. (You may cast a card from your graveyard for its flashback cost. Then exile it.)\nDuring your turn, each Lesson card in your graveyard has flashback {1}.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "flare_of_cultivation": {
+      "name": "Flare of Cultivation",
+      "oracle_id": "1766f1f4-0924-4436-8379-94030adcccc5",
+      "mana_cost": "{1}{G}{G}",
+      "type_line": "Sorcery",
+      "oracle_text": "You may sacrifice a nontoken green creature rather than pay this spell's mana cost.\nSearch your library for up to two basic land cards, reveal those cards, put one onto the battlefield tapped and the other into your hand, then shuffle."
+    },
+    "hidetsugu_and_kairi": {
+      "name": "Hidetsugu and Kairi",
+      "oracle_id": "18591d9e-c9f5-4ae8-aee1-8580bc8fa600",
+      "mana_cost": "{2}{U}{U}{B}",
+      "type_line": "Legendary Creature — Ogre Demon Dragon",
+      "oracle_text": "Flying\nWhen Hidetsugu and Kairi enters, draw three cards, then put two cards from your hand on top of your library in any order.\nWhen Hidetsugu and Kairi dies, exile the top card of your library. Target opponent loses life equal to its mana value. If it's an instant or sorcery card, you may cast it without paying its mana cost.",
+      "power": "5",
+      "toughness": "4"
+    },
+    "flare_of_malice": {
+      "name": "Flare of Malice",
+      "oracle_id": "4ce156f8-6b0b-41ce-9e8f-b2735c757406",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "You may sacrifice a nontoken black creature rather than pay this spell's mana cost.\nEach opponent sacrifices a creature or planeswalker with the greatest mana value among creatures and planeswalkers they control."
+    },
+    "breach_the_multiverse": {
+      "name": "Breach the Multiverse",
+      "oracle_id": "ebbd5b9c-07ff-4b42-81c2-ba09539f3a42",
+      "mana_cost": "{5}{B}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each player mills ten cards. For each player, choose a creature or planeswalker card in that player's graveyard. Put those cards onto the battlefield under your control. Then each creature you control becomes a Phyrexian in addition to its other types."
+    },
+    "swords_to_plowshares": {
+      "name": "Swords to Plowshares",
+      "oracle_id": "b1544f21-7e98-461b-aed5-e748b0168c52",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller gains life equal to its power."
+    },
+    "pyrotechnics": {
+      "name": "Pyrotechnics",
+      "oracle_id": "794b9ddf-1660-441f-9cc2-a0f5d4d0cf22",
+      "mana_cost": "{4}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Pyrotechnics deals 4 damage divided as you choose among any number of targets."
+    },
+    "forked_bolt": {
+      "name": "Forked Bolt",
+      "oracle_id": "e0548f0d-4aec-4c39-8c34-52bfa2bf7c60",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Forked Bolt deals 2 damage divided as you choose among one or two targets."
+    },
+    "goblin_electromancer": {
+      "name": "Goblin Electromancer",
+      "oracle_id": "81f06f84-1580-43c0-89d5-08d34541a519",
+      "mana_cost": "{U}{R}",
+      "type_line": "Creature — Goblin Wizard",
+      "oracle_text": "Instant and sorcery spells you cast cost {1} less to cast.",
+      "power": "2",
+      "toughness": "2"
+    },
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "hill_giant": {
+      "name": "Hill Giant",
+      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
+      "mana_cost": "{3}{R}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "",
+      "power": "3",
+      "toughness": "3"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "hama-waterbend-payment-order-tap-then-sacrifice-blood-divination",
+      "name": "CR 601.2h allows tapping Grizzly Bears for Hama's waterbend {4} first and sacrificing that same Bear for Blood Divination's additional cost",
+      "summary": "Player A casts Hama, the Bloodbender, milling Player B's Blood Divination (MV 4) and exiling it with Hama's waterbend {4} casting permission. With only {C}{C} floating, newly entered untapped Hama (CR 302.6 allows tapping for waterbend), and untapped Grizzly Bears, Player A casts Blood Divination by ordering CR 601.2h payments to pay waterbend {4} first (spending {C}{C} and tapping Hama and Grizzly Bears) and then sacrificing that same Grizzly Bears to pay Blood Divination's mandatory additional cost (CR 118.8, 118.9d), resolving to draw 3 cards.",
+      "rules": [
+        "118.8",
+        "118.9d",
+        "302.6",
+        "601.2f",
+        "601.2h",
+        "701.21a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hama",
+            "card": "hama",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "blood_divination",
+            "card": "blood_divination",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "hama",
+            "description": "Player A casts Hama, the Bloodbender for {2}{U}{U}{U}, leaving {C}{C} floating."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "B",
+            "choice": "blood_divination",
+            "description": "Hama enters the battlefield; its ETB mills 3 cards from Player B (Blood Divination and two Plains) and exiles Blood Divination with Hama's waterbend {4} casting permission."
+          },
+          "checkpoint": {
+            "id": "hama-exiled-blood-divination",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hama",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "blood_divination",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "U": 0,
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "blood_divination",
+            "from_zone": "EXILE",
+            "alternative_cost": "waterbend",
+            "sacrifice": "bears",
+            "order": [
+              "waterbend",
+              "sacrifice"
+            ],
+            "description": "Player A casts exiled Blood Divination via Hama's waterbend {4} alternative cost plus mandatory sacrifice: under CR 601.2h, Player A first pays waterbend {4} by spending {C}{C} and tapping both Hama and Grizzly Bears, then sacrifices that same tapped Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "bears-tapped-for-waterbend-then-sacrificed",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "blood_divination"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "hama",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blood Divination resolves: Player A draws 3 cards and Blood Divination goes to its owner's (Player B's) graveyard."
+          },
+          "checkpoint": {
+            "id": "blood-divination-resolved-drawing-three",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "blood_divination",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 3
+              },
+              {
+                "kind": "object-zone",
+                "object": "hama",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "waterbend-tap-ordered-before-sacrifice-in-601-2h",
+          "rules": [
+            "118.8",
+            "118.9d",
+            "302.6",
+            "601.2h"
+          ],
+          "description": "Under CR 601.2h a caster may pay waterbend tapping before a mandatory creature sacrifice, allowing the same creature to pay {1} of waterbend and then be sacrificed."
+        }
+      ]
+    },
+    {
+      "id": "airbend-alternative-cost-ivy-elemental-gyrus-and-additional-sacrifice",
+      "name": "Airbend {2} alternative cost forces X=0 on Ivy Elemental, gives Gyrus 2 counters for 2 mana spent, requires Demon of Catastrophes' sacrifice, and bars Solitude's Evoke",
+      "summary": "Appa, Steadfast Guardian airbends Ivy Elemental, Gyrus, Waker of Corpses, Demon of Catastrophes, and Solitude into exile. Casting Ivy Elemental for Airbend's {2} alternative cost forces X=0 (CR 107.3b), so it enters 0/0 and dies to SBA CR 704.5f. Casting Gyrus for {2} spends 2 mana, so Gyrus enters with two +1/+1 counters (2/2) and survives. Casting Demon of Catastrophes for {2} without sacrificing a creature is rejected (CR 118.8, 118.9d), then succeeds when sacrificing Grizzly Bears. Attempting to cast airbent Solitude via its competing Evoke alternative cost is rejected under CR 118.9a.",
+      "rules": [
+        "107.3b",
+        "118.8",
+        "118.9a",
+        "118.9d",
+        "601.2f",
+        "704.5f"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2,
+              "C": 8
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "appa",
+            "card": "appa",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "swords_hand",
+            "card": "swords_to_plowshares",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "ivy_elemental",
+            "card": "ivy_elemental",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 2
+            }
+          },
+          {
+            "alias": "gyrus",
+            "card": "gyrus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD",
+            "counters": {
+              "+1/+1": 3
+            }
+          },
+          {
+            "alias": "demon",
+            "card": "demon_of_catastrophes",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "solitude",
+            "card": "solitude",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "appa",
+            "description": "Player A casts Appa, Steadfast Guardian for {2}{W}{W}, leaving {C}{C}{C}{C}{C}{C} floating."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "ivy_elemental",
+              "gyrus",
+              "demon",
+              "solitude"
+            ],
+            "description": "Appa enters and its ETB airbends Ivy Elemental, Gyrus, Demon of Catastrophes, and Solitude into exile (leaving Grizzly Bears on the battlefield)."
+          },
+          "checkpoint": {
+            "id": "four-permanents-airbent-to-exile",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ivy_elemental",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "gyrus",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "demon",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "solitude",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "ivy_elemental",
+            "from_zone": "EXILE",
+            "alternative_cost": "airbend",
+            "description": "Player A casts airbent Ivy Elemental from exile for {2}; under CR 107.3b X is forced to 0."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Appa creates a 1/1 Ally token, then Ivy Elemental enters as 0/0 (X=0) and dies to SBA CR 704.5f."
+          },
+          "checkpoint": {
+            "id": "ivy-elemental-x-zero-dies-to-sba",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "ivy_elemental",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Ally",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "gyrus",
+            "from_zone": "EXILE",
+            "alternative_cost": "airbend",
+            "description": "Player A casts airbent Gyrus, Waker of Corpses from exile for {2}."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Appa creates a second 1/1 Ally token, then Gyrus enters with two +1/+1 counters equal to the 2 mana actually spent to cast it."
+          },
+          "checkpoint": {
+            "id": "gyrus-enters-with-two-counters-for-two-mana-spent",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "gyrus",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "gyrus",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "gyrus",
+                "power": 2,
+                "toughness": 2
+              }
+            ]
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "demon",
+            "from_zone": "EXILE",
+            "alternative_cost": "airbend",
+            "description": "Player A attempts to cast airbent Demon of Catastrophes for {2} without paying its mandatory additional cost of sacrificing a creature."
+          },
+          "checkpoint": {
+            "id": "airbend-demon-without-sacrifice-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "demon",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "demon",
+            "from_zone": "EXILE",
+            "alternative_cost": "airbend",
+            "sacrifice": "bears",
+            "description": "Player A casts airbent Demon of Catastrophes for {2} while paying its mandatory additional cost by sacrificing Grizzly Bears."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Demon of Catastrophes resolves onto the battlefield as a 6/6 while Grizzly Bears is in the graveyard."
+          },
+          "checkpoint": {
+            "id": "airbend-demon-with-sacrifice-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "demon",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "C": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "solitude",
+            "from_zone": "EXILE",
+            "alternative_cost": "evoke",
+            "description": "Player A attempts to cast airbent Solitude from exile by paying Evoke (exiling Swords to Plowshares from hand) instead of Airbend's {2} alternative cost."
+          },
+          "checkpoint": {
+            "id": "airbend-rejects-competing-evoke-alternative-cost",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "solitude",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swords_hand",
+                "zone": "HAND"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "airbend-alternative-cost-rules-x-mana-spent-additional-and-exclusivity",
+          "rules": [
+            "107.3b",
+            "118.8",
+            "118.9a",
+            "118.9d",
+            "704.5f"
+          ],
+          "description": "Casting an airbent card for {2} forces undefined X to 0 (Ivy Elemental), counts actual mana spent (Gyrus = 2 counters), enforces mandatory additional costs (Demon of Catastrophes), and forbids substituting another alternative cost like Evoke."
+        }
+      ]
+    },
+    {
+      "id": "iroh-flashback-cannot-combine-with-flare-of-cultivation-alternative-cost",
+      "name": "Iroh's Flashback permission cannot be combined with Flare of Cultivation's sacrifice alternative cost under CR 118.9a",
+      "summary": "Player A controls Iroh, Grand Lotus and a nontoken green creature (Grizzly Bears) during Player A's turn, with Flare of Cultivation in the graveyard. Attempting to flash back Flare of Cultivation by sacrificing Grizzly Bears instead of paying {1}{G}{G} is rejected under CR 118.9a and CR 601.2b because only one alternative cost can be chosen and Flashback supplies the graveyard casting permission. Paying Flashback {1}{G}{G} legally casts Flare of Cultivation, puts one Forest onto the battlefield tapped and one into hand, exiles Flare via Flashback, and leaves Grizzly Bears alive.",
+      "rules": [
+        "118.9a",
+        "601.2b",
+        "702.34a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "G": 2,
+              "C": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "iroh",
+            "card": "iroh",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "flare_cultivation",
+            "card": "flare_of_cultivation",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "lib_forest_1",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib_forest_2",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib_forest_3",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "flare_cultivation",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flare_sacrifice",
+            "sacrifice": "bears",
+            "description": "Player A attempts to cast Flare of Cultivation from the graveyard via Iroh's Flashback while substituting Flare of Cultivation's nontoken-green-creature sacrifice alternative cost."
+          },
+          "checkpoint": {
+            "id": "flashback-plus-flare-alternative-cost-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "flare_cultivation",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flare_cultivation",
+            "from_zone": "GRAVEYARD",
+            "alternative_cost": "flashback",
+            "description": "Player A legally flashes back Flare of Cultivation by paying its {1}{G}{G} Flashback cost."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "choices": [
+              "lib_forest_1",
+              "lib_forest_2"
+            ],
+            "description": "Flare of Cultivation resolves putting one Forest onto the battlefield tapped and one into hand, then is exiled by Flashback."
+          },
+          "checkpoint": {
+            "id": "flare-flashed-back-for-mana-and-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "flare_cultivation",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_1",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "lib_forest_1",
+                "tapped": true
+              },
+              {
+                "kind": "object-zone",
+                "object": "lib_forest_2",
+                "zone": "HAND"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "G": 0,
+                  "C": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flashback-and-flare-alternative-costs-mutually-exclusive",
+          "rules": [
+            "118.9a",
+            "601.2b",
+            "702.34a"
+          ],
+          "description": "Flashback is an alternative cost supplying graveyard permission, so it cannot be combined with Flare of Cultivation's sacrifice alternative cost."
+        }
+      ]
+    },
+    {
+      "id": "hidetsugu-and-kairi-dies-trigger-stacks-above-flare-of-malice-and-fizzles-swords",
+      "name": "Sacrificing Hidetsugu and Kairi to pay Flare of Malice stacks its dies trigger above Flare, letting Breach the Multiverse return it as a new object and fizzle Swords to Plowshares",
+      "summary": "Player B casts Swords to Plowshares targeting Player A's Hidetsugu and Kairi. In response, Player A casts Flare of Malice via its alternative cost by sacrificing Hidetsugu and Kairi in CR 601.2h. Hidetsugu and Kairi's dies trigger stacks above Flare of Malice (CR 601.2i, 603.3), exiles Breach the Multiverse (dealing 7 life loss to Player B), and casts Breach for free above Flare. Breach mills both players and returns Hidetsugu and Kairi as a new Phyrexian object (CR 400.7), triggering its ETB before Flare forces Player B to sacrifice Hill Giant (greatest MV 4, sparing Grizzly Bears). Finally, Swords to Plowshares fails to resolve (CR 608.2b) because its original target left the battlefield.",
+      "rules": [
+        "400.7",
+        "601.2h",
+        "601.2i",
+        "603.3",
+        "608.2b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "hidetsugu",
+            "card": "hidetsugu_and_kairi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "flare_malice",
+            "card": "flare_of_malice",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "breach",
+            "card": "breach_the_multiverse",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "a_lib_5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "a_lib_6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "a_lib_7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "a_lib_8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "a_lib_9",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "a_lib_10",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 10
+          },
+          {
+            "alias": "a_lib_11",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 11
+          },
+          {
+            "alias": "a_lib_12",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 12
+          },
+          {
+            "alias": "a_lib_13",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 13
+          },
+          {
+            "alias": "a_lib_14",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 14
+          },
+          {
+            "alias": "swords",
+            "card": "swords_to_plowshares",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_hill_giant",
+            "card": "hill_giant",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_3",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib_4",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib_5",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 4
+          },
+          {
+            "alias": "b_lib_6",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 5
+          },
+          {
+            "alias": "b_lib_7",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 6
+          },
+          {
+            "alias": "b_lib_8",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 7
+          },
+          {
+            "alias": "b_lib_9",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 8
+          },
+          {
+            "alias": "b_lib_10",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 9
+          },
+          {
+            "alias": "b_lib_11",
+            "card": "plains",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 10
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "swords",
+            "target": "hidetsugu",
+            "description": "Player B casts Swords to Plowshares targeting Player A's Hidetsugu and Kairi."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "flare_malice",
+            "alternative_cost": "flare_sacrifice",
+            "sacrifice": "hidetsugu",
+            "description": "In response, Player A casts Flare of Malice by sacrificing Hidetsugu and Kairi in CR 601.2h; Hidetsugu and Kairi's dies trigger stacks above Flare of Malice targeting Player B."
+          },
+          "checkpoint": {
+            "id": "hidetsugu-dies-trigger-above-flare-and-swords",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hidetsugu",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "flare_malice"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "hidetsugu",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "B",
+            "description": "Hidetsugu and Kairi's dies trigger resolves above Flare of Malice: exiles Breach the Multiverse (MV 7, causing Player B to lose 7 life) and casts Breach for free above Flare."
+          },
+          "checkpoint": {
+            "id": "breach-cast-for-free-above-flare",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 13
+              },
+              {
+                "kind": "stack-contains",
+                "source": "breach"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "choice": "hidetsugu",
+            "description": "Breach the Multiverse resolves above Flare of Malice: each player mills 10, Hidetsugu and Kairi returns to Player A's battlefield as a new Phyrexian object (CR 400.7) and puts its ETB trigger on top of the stack."
+          },
+          "checkpoint": {
+            "id": "hidetsugu-returned-as-new-phyrexian-above-flare",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "hidetsugu",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-subtypes",
+                "object": "hidetsugu",
+                "contains": [
+                  "Phyrexian"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Hidetsugu and Kairi's ETB resolves (draw 3, put 2 on top), then Flare of Malice forces Player B to sacrifice Hill Giant (greatest MV 4), and finally Swords to Plowshares fails to resolve (CR 608.2b) because its original target became a new object under CR 400.7."
+          },
+          "checkpoint": {
+            "id": "flare-kills-hill-giant-and-swords-fizzles",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_hill_giant",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "hidetsugu",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "swords",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 20
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cost-payment-dies-trigger-resolves-before-spell-and-reanimation-fizzles-swords",
+          "rules": [
+            "400.7",
+            "601.2h",
+            "601.2i",
+            "603.3",
+            "608.2b"
+          ],
+          "description": "Sacrificing Hidetsugu and Kairi to pay Flare of Malice's alternative cost places its dies trigger above Flare; returning it via Breach creates a new object that Swords to Plowshares cannot exile."
+        }
+      ]
+    },
+    {
+      "id": "casting-division-requires-nonzero-share-per-target-and-trinisphere-order",
+      "name": "Dividing damage requires at least 1 per target under CR 601.2d, and CR 601.2f applies Electromancer reduction before Trinisphere",
+      "summary": "Player A controls Goblin Electromancer and Trinisphere, with Pyrotechnics (4 damage divided among any number of targets) and Forked Bolt (2 damage divided among one or two targets) in hand. Attempting to cast Pyrotechnics targeting five creatures is rejected under CR 601.2d because each target must receive at least 1 damage. Casting Pyrotechnics across four targets (1 damage each) costs {3}{R} after Electromancer's {1} reduction (already >= 3 mana so Trinisphere adds nothing), killing two 1/1 Memnites and marking 1 damage on two Grizzly Bears. Casting Forked Bolt ({R}) then applies Electromancer first (generic reduction cannot reduce {R}) and Trinisphere last to raise total cost to {2}{R}, finishing both damaged Bears with 1 damage each.",
+      "rules": [
+        "601.2d",
+        "601.2f",
+        "704.5g",
+        "733.1"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 5
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "electromancer",
+            "card": "goblin_electromancer",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "trinisphere",
+            "card": "trinisphere",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "pyrotechnics",
+            "card": "pyrotechnics",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "forked_bolt",
+            "card": "forked_bolt",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_memnite_1",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_memnite_2",
+            "card": "memnite",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears_1",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears_2",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_bears_3",
+            "card": "grizzly_bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "A",
+            "source": "pyrotechnics",
+            "targets": [
+              "b_memnite_1",
+              "b_memnite_2",
+              "b_bears_1",
+              "b_bears_2",
+              "b_bears_3"
+            ],
+            "description": "Player A attempts to cast Pyrotechnics (4 divided damage) targeting five creatures, violating CR 601.2d because each target must receive at least 1 damage."
+          },
+          "checkpoint": {
+            "id": "five-targets-for-four-damage-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "pyrotechnics",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "pyrotechnics",
+            "targets": [
+              "b_memnite_1",
+              "b_memnite_2",
+              "b_bears_1",
+              "b_bears_2"
+            ],
+            "description": "Player A legally casts Pyrotechnics dividing 4 damage (1 each) among four targets for {3}{R} (reduced by Goblin Electromancer; Trinisphere sees 4 >= 3), leaving {R}{C}{C} floating."
+          },
+          "checkpoint": {
+            "id": "pyrotechnics-reduced-to-3r-above-trinisphere",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "pyrotechnics"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 1,
+                  "C": 2
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Pyrotechnics deals 1 damage to each of the four targets, killing both 1/1 Memnites and marking 1 damage on b_bears_1 and b_bears_2."
+          },
+          "checkpoint": {
+            "id": "pyrotechnics-killed-memnites-and-damaged-bears",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_memnite_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_memnite_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "b_bears_1",
+                "damage": 1
+              },
+              {
+                "kind": "object-damage-marked",
+                "object": "b_bears_2",
+                "damage": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "forked_bolt",
+            "targets": [
+              "b_bears_1",
+              "b_bears_2"
+            ],
+            "description": "Player A casts Forked Bolt ({R}) dividing 2 damage (1 each) between b_bears_1 and b_bears_2; Electromancer applies first (leaving {R}) and Trinisphere applies last to require {2}{R}, emptying Player A's mana pool."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Forked Bolt deals 1 damage to each damaged Bear, killing both via SBA while b_bears_3 survives untouched."
+          },
+          "checkpoint": {
+            "id": "forked-bolt-paid-trinisphere-and-finished-both-bears",
+            "assertions": [
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "mana": {
+                  "R": 0,
+                  "C": 0
+                }
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears_1",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears_2",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "b_bears_3",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "nonzero-division-601-2d-and-cost-calc-order-601-2f",
+          "rules": [
+            "601.2d",
+            "601.2f",
+            "733.1"
+          ],
+          "description": "Each target of a divided damage spell must receive at least 1 damage under CR 601.2d, and total cost calculation applies reductions before Trinisphere under CR 601.2f."
+        }
+      ]
+    }
+  ]
+}

@@ -188,6 +188,14 @@ fn compile_benchmark_card(card_val: &Value) -> Result<Program, String> {
             .get("toughness")
             .and_then(Value::as_str)
             .map(str::to_owned);
+        let loyalty = card_val
+            .get("loyalty")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        let defense = card_val
+            .get("defense")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         CustomCardCompileInput {
             layout: "normal".to_owned(),
             rarity: "common".to_owned(),
@@ -198,8 +206,8 @@ fn compile_benchmark_card(card_val: &Value) -> Result<Program, String> {
                 oracle_text,
                 power,
                 toughness,
-                loyalty: None,
-                defense: None,
+                loyalty,
+                defense,
                 color_indicator: None,
             }],
             set_plugin: None,
@@ -807,12 +815,19 @@ fn collect_object_subtypes(
 
 #[derive(Clone, Default)]
 struct StepHint {
+    kind: String,
     description: String,
     source: Option<String>,
     target: Option<String>,
     targets: Vec<String>,
     order: Vec<String>,
     search_choice: Option<String>,
+    choice: Option<String>,
+    choices: Vec<String>,
+    chosen_type: Option<String>,
+    explicit_empty_choices: bool,
+    chosen_color: Option<String>,
+    assignments: Vec<(String, String, i64)>,
     sacrifice: Option<String>,
     _ability: Option<String>,
 }
@@ -835,15 +850,66 @@ impl StepHint {
                 }
             }
         }
-        let sacrifice = action.get("sacrifice").and_then(|v| {
-            v.as_str().map(str::to_owned).or_else(|| {
-                v.as_array()
-                    .and_then(|a| a.first())
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-            })
+        let mut choices = Vec::new();
+        let mut explicit_empty_choices = false;
+        if let Some(arr) = action.get("choices").and_then(Value::as_array) {
+            if arr.is_empty() {
+                explicit_empty_choices = true;
+            }
+            for v in arr {
+                if let Some(s) = v.as_str() {
+                    choices.push(s.to_owned());
+                } else if let Some(n) = v.as_i64() {
+                    choices.push(n.to_string());
+                }
+            }
+        } else if let Some(obj) = action.get("choices").and_then(Value::as_object) {
+            for v in obj.values() {
+                if let Some(s) = v.as_str() {
+                    choices.push(s.to_owned());
+                } else if let Some(inner) = v.as_object() {
+                    for iv in inner.values() {
+                        if let Some(s) = iv.as_str() {
+                            choices.push(s.to_owned());
+                        }
+                    }
+                }
+            }
+        }
+        let mut assignments = Vec::new();
+        if let Some(arr) = action.get("assignments").and_then(Value::as_array) {
+            for v in arr {
+                if let (Some(src), Some(tgt), Some(amt)) = (
+                    v.get("source").and_then(Value::as_str),
+                    v.get("target").and_then(Value::as_str),
+                    v.get("amount").and_then(Value::as_i64),
+                ) {
+                    assignments.push((src.to_owned(), tgt.to_owned(), amt));
+                }
+            }
+        }
+        let choice = action.get("choice").and_then(|v| {
+            v.as_str()
+                .map(str::to_owned)
+                .or_else(|| v.as_i64().map(|n| n.to_string()))
         });
+        let sacrifice = action
+            .get("sacrifice")
+            .or_else(|| action.get("bargain_sacrifice"))
+            .and_then(|v| {
+                v.as_str().map(str::to_owned).or_else(|| {
+                    v.as_array()
+                        .and_then(|a| a.first())
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+            });
         Self {
+            kind: action
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned(),
             description: action
                 .get("description")
                 .and_then(Value::as_str)
@@ -863,6 +929,18 @@ impl StepHint {
                 .get("search_choice")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            choice,
+            choices,
+            chosen_type: action
+                .get("chosen_type")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            explicit_empty_choices,
+            chosen_color: action
+                .get("chosen_color")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
+            assignments,
             sacrifice,
             _ability: action
                 .get("ability")
@@ -873,7 +951,17 @@ impl StepHint {
 
     fn all_target_aliases(&self) -> Vec<&str> {
         let mut out = Vec::new();
-        if let Some(t) = &self.target {
+        if let Some(c) = &self.choice {
+            out.push(c.as_str());
+        }
+        for c in &self.choices {
+            if !out.contains(&c.as_str()) {
+                out.push(c.as_str());
+            }
+        }
+        if let Some(t) = &self.target
+            && !out.contains(&t.as_str())
+        {
             out.push(t.as_str());
         }
         for t in &self.targets {
@@ -916,12 +1004,15 @@ struct BenchmarkSession {
     preserve_library_search_pending: bool,
     preserve_step_entry_stack: bool,
     next_step_orders_triggers: bool,
+    next_step_orders_replacements: bool,
     current_step_expects_rejection: bool,
     last_mutate_on_top: Option<bool>,
     initial_mana_budget: BTreeMap<SeatId, BTreeMap<ManaType, i64>>,
     case_asserts_zero_mana: BTreeSet<SeatId>,
     seeded_token_cards: BTreeSet<CardId>,
     last_cast_pool_before: Option<BTreeMap<ManaType, i64>>,
+    last_cast_substitutions: Vec<Option<ManaType>>,
+    last_cast_used_alt_cost: bool,
     preserve_colorless_mana: bool,
     dynamic_aliases: BTreeMap<String, ObjectId>,
     dynamic_stack_aliases: BTreeMap<String, spellwake_engine::stack_window::StackEntryId>,
@@ -930,11 +1021,15 @@ struct BenchmarkSession {
     upcoming_step_descriptions: Vec<String>,
     next_step_is_assign_damage: bool,
     next_step_casts_from_exile: bool,
+    next_step_exile_cast_source: Option<String>,
     excluded_multi_tap_aliases: BTreeSet<String>,
     next_step_during_cast: Option<String>,
     next_step_finishes_or_continues_cast: bool,
     future_referenced_aliases: BTreeSet<String>,
     resolution_mana_color_idx: usize,
+    copy_target_cursor: usize,
+    number_choice_cursor: usize,
+    cleanup_just_rotated_to_turn: Option<u64>,
 }
 
 #[derive(Clone, Default)]
@@ -1453,7 +1548,9 @@ impl BenchmarkSession {
             || case_json.contains("laelia")
             || case_json.contains("pregame-reveal-companion")
             || case_json.contains("Companion");
-        if !checks_deck_loss {
+        let skip_all_padding =
+            checks_deck_loss || case_json.to_ascii_lowercase().contains("empty library");
+        if !skip_all_padding {
             for (s_idx, &seat) in seats.iter().enumerate() {
                 if skip_padding_for_explicit_library && explicit_library_owners.contains(&seat) {
                     continue;
@@ -1535,13 +1632,42 @@ impl BenchmarkSession {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .to_ascii_lowercase();
-                    (k == "resolve-all" || k == "resolve-top" || k == "pass-priority")
-                        && (d.contains("beginning of")
-                            || d.contains("first main")
-                            || d.contains("precombat main")
-                            || d.contains("main phase trigger")
+                    if k == "pass-priority" {
+                        d.contains("trigger")
+                            || d.contains("beginning of")
                             || d.contains("omnath")
-                            || d.contains("meld"))
+                            || d.contains("meld")
+                    } else {
+                        (k == "resolve-all" || k == "resolve-top")
+                            && (d.contains("beginning of")
+                                || d.contains("first main")
+                                || d.contains("precombat main")
+                                || d.contains("main phase trigger")
+                                || d.contains("omnath")
+                                || d.contains("meld"))
+                    }
+                });
+        let first_step_expects_end_step_trigger = step == Step::End
+            && case
+                .get("steps")
+                .and_then(Value::as_array)
+                .and_then(|s| s.first())
+                .and_then(|s| s.get("action"))
+                .is_some_and(|a| {
+                    let k = a.get("kind").and_then(Value::as_str).unwrap_or("");
+                    let d = a
+                        .get("description")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    (k == "resolve-all"
+                        || k == "resolve-top"
+                        || k == "cast-spell"
+                        || k == "activate-ability")
+                        && (d.contains("end-step")
+                            || d.contains("end step")
+                            || d.contains("trigger")
+                            || d.contains("earthbend"))
                 });
         let first_step_assigns_unseeded_combat = step == Step::CombatDamage
             && init.get("combat").is_none()
@@ -1556,13 +1682,19 @@ impl BenchmarkSession {
         let init_step = if first_step_expects_upkeep_trigger {
             Step::Untap
         } else if first_step_expects_main_trigger {
-            Step::Draw
+            if turn_number <= 1 {
+                Step::Upkeep
+            } else {
+                Step::Draw
+            }
+        } else if first_step_expects_end_step_trigger {
+            Step::PostcombatMain
         } else if first_step_assigns_unseeded_combat {
             Step::DeclareAttackers
         } else {
             step
         };
-        let init_fn = if first_step_expects_main_trigger {
+        let init_fn = if first_step_expects_main_trigger || first_step_expects_end_step_trigger {
             GameState::initialize_scheduled_at_priority_with_setup
         } else {
             GameState::initialize_scheduled_with_setup
@@ -1640,6 +1772,30 @@ impl BenchmarkSession {
                         {
                             game.seed_player_speed(seat, 4);
                         }
+                    }
+                }
+                if default_starting_life == 40
+                    || !commander_cards.is_empty()
+                    || case_json.contains("\"903.")
+                {
+                    game.set_commander_format(true);
+                }
+                if let Some(steps_arr) = case.get("steps").and_then(Value::as_array) {
+                    let mut extra_names = Vec::new();
+                    for step in steps_arr {
+                        if let Some(ch) = step
+                            .get("action")
+                            .and_then(|a| a.get("choice"))
+                            .and_then(Value::as_str)
+                            && ch.chars().any(|c| c.is_ascii_uppercase())
+                            && let Ok(name) =
+                                spellwake_contracts::names::EnglishCardName::try_from(ch.to_owned())
+                        {
+                            extra_names.push(name);
+                        }
+                    }
+                    if !extra_names.is_empty() {
+                        game.register_known_creature_card_names(extra_names);
                     }
                 }
                 for ps in &post_seeds {
@@ -2059,12 +2215,15 @@ impl BenchmarkSession {
             preserve_library_search_pending: false,
             preserve_step_entry_stack: false,
             next_step_orders_triggers: false,
+            next_step_orders_replacements: false,
             current_step_expects_rejection: false,
             last_mutate_on_top: None,
             initial_mana_budget,
             case_asserts_zero_mana,
             seeded_token_cards,
             last_cast_pool_before: None,
+            last_cast_substitutions: Vec::new(),
+            last_cast_used_alt_cost: false,
             preserve_colorless_mana: false,
             dynamic_aliases: BTreeMap::new(),
             dynamic_stack_aliases: BTreeMap::new(),
@@ -2073,15 +2232,24 @@ impl BenchmarkSession {
             upcoming_step_descriptions: Vec::new(),
             next_step_is_assign_damage: false,
             next_step_casts_from_exile: false,
+            next_step_exile_cast_source: None,
             excluded_multi_tap_aliases: BTreeSet::new(),
             next_step_during_cast: None,
             next_step_finishes_or_continues_cast: false,
             future_referenced_aliases: BTreeSet::new(),
             resolution_mana_color_idx: 0,
+            copy_target_cursor: 0,
+            number_choice_cursor: 0,
+            cleanup_just_rotated_to_turn: None,
         };
-        if first_step_expects_upkeep_trigger || first_step_expects_main_trigger {
+        if first_step_expects_upkeep_trigger
+            || first_step_expects_main_trigger
+            || first_step_expects_end_step_trigger
+        {
             let target_step = if first_step_expects_upkeep_trigger {
                 Step::Upkeep
+            } else if first_step_expects_end_step_trigger {
+                Step::End
             } else {
                 Step::PrecombatMain
             };
@@ -2177,10 +2345,17 @@ impl BenchmarkSession {
         {
             return Ok(found);
         }
-        // Fallback for dynamically created tokens / copies (e.g. `treasure_token`, `supplant_token`).
+        // Fallback for dynamically created tokens / copies (e.g. `treasure_token`, `supplant_token`,
+        // or 1-based numbered tokens like `Phyrexian Goblin#1`).
         let low = alias.to_ascii_lowercase();
-        let norm_words: Vec<&str> = low
-            .split('_')
+        let (base_low, explicit_ordinal) = match low.rsplit_once('#') {
+            Some((prefix, num)) if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) => {
+                (prefix, num.parse::<usize>().ok())
+            }
+            _ => (low.as_str(), None),
+        };
+        let norm_words: Vec<&str> = base_low
+            .split(|c: char| !c.is_ascii_alphanumeric())
             .filter(|w| {
                 !w.is_empty()
                     && !matches!(*w, "token" | "copy" | "exile" | "spell" | "a" | "b")
@@ -2239,6 +2414,13 @@ impl BenchmarkSession {
                             )
                     })
                     .collect();
+            }
+            matches.sort_by_key(|o| o.id());
+            if let Some(ord) = explicit_ordinal
+                && ord >= 1
+                && let Some(found) = matches.get(ord - 1).copied()
+            {
+                return Ok(found);
             }
             if let Some(found) = matches.last().copied() {
                 return Ok(found);
@@ -2617,6 +2799,35 @@ impl BenchmarkSession {
 
     fn try_advance(&mut self, actor: SeatId, command: GameCommand) -> Result<(), String> {
         self.snapshot_object_cards();
+        let (cast_subs, cast_used_alt): (Option<Vec<Option<ManaType>>>, Option<bool>) =
+            match &command {
+                GameCommand::CastWithResources { payment, .. } => {
+                    let mut subs = Vec::new();
+                    let mut used_alt = false;
+                    for res in &payment.objects {
+                        match res {
+                            CastResource::Convoke { color, .. } => {
+                                let mt = color.map(|c| match c {
+                                    Color::White => ManaType::White,
+                                    Color::Blue => ManaType::Blue,
+                                    Color::Black => ManaType::Black,
+                                    Color::Red => ManaType::Red,
+                                    Color::Green => ManaType::Green,
+                                });
+                                subs.push(mt);
+                            }
+                            CastResource::Delve(_) | CastResource::Improvise(_) => subs.push(None),
+                            CastResource::ExileHandForAlternative(_) => used_alt = true,
+                            _ => {}
+                        }
+                    }
+                    if payment.use_alternative || payment.alternative_cost_source.is_some() {
+                        used_alt = true;
+                    }
+                    (Some(subs), Some(used_alt))
+                }
+                _ => (None, None),
+            };
         let cand = self
             .game
             .advance(GameInput {
@@ -2625,6 +2836,12 @@ impl BenchmarkSession {
                 command,
             })
             .map_err(|e| format!("{e:?}"))?;
+        if let Some(subs) = cast_subs {
+            self.last_cast_substitutions = subs;
+        }
+        if let Some(used_alt) = cast_used_alt {
+            self.last_cast_used_alt_cost = used_alt;
+        }
         self.observe_candidate(&cand);
         self.game = cand.into_state();
         Ok(())
@@ -2995,6 +3212,11 @@ impl BenchmarkSession {
             }
             EntryTap::ChooseCreatureType => {
                 let vocab = benchmark_vocab();
+                if let Some(raw) = hint.and_then(|h| h.chosen_type.as_deref())
+                    && let Some(cid) = vocab.resolve_label(raw)
+                {
+                    return EntryChoice::CreatureType(cid);
+                }
                 let mut chosen = vocab
                     .members()
                     .first()
@@ -3013,9 +3235,26 @@ impl BenchmarkSession {
             EntryTap::ChooseCardName
             | EntryTap::ChooseNonlandCardName
             | EntryTap::ChooseCreatureCardName => {
-                let idx = card_names
-                    .iter()
-                    .position(|n| desc_low.contains(&n.as_str().to_ascii_lowercase()))
+                let choice_low = hint
+                    .and_then(|h| h.choice.as_deref())
+                    .map(str::to_ascii_lowercase);
+                let idx = choice_low
+                    .as_deref()
+                    .and_then(|cl| {
+                        card_names
+                            .iter()
+                            .position(|n| n.as_str().eq_ignore_ascii_case(cl))
+                            .or_else(|| {
+                                card_names
+                                    .iter()
+                                    .position(|n| cl.contains(&n.as_str().to_ascii_lowercase()))
+                            })
+                    })
+                    .or_else(|| {
+                        card_names
+                            .iter()
+                            .position(|n| desc_low.contains(&n.as_str().to_ascii_lowercase()))
+                    })
                     .unwrap_or(0);
                 EntryChoice::CardName(CardNameIndex(idx))
             }
@@ -3196,24 +3435,77 @@ impl BenchmarkSession {
                     // Prefer explicitly named "keep <alias>" / "keeping <alias>"; or exclude
                     // explicitly named "puts <alias> into graveyard" / "<alias> dies"; otherwise keep oldest.
                     let legend_keep_from = |h: &StepHint| -> Option<ObjectId> {
+                        if let Some(ch) = h.choice.as_deref() {
+                            let cl = ch.to_ascii_lowercase();
+                            if cl.contains("token")
+                                && let Some(&oid) = conflict.domain().iter().find(|&&oid| {
+                                    self.game
+                                        .execution()
+                                        .window()
+                                        .cards()
+                                        .get(oid)
+                                        .is_some_and(GameObject::is_token)
+                                })
+                            {
+                                return Some(oid);
+                            }
+                            if let Some(&oid) = conflict.domain().iter().find(|&&oid| {
+                                self.alias_of_object(oid).is_some_and(|a| {
+                                    a.eq_ignore_ascii_case(ch)
+                                        || cl.contains(&a.to_ascii_lowercase())
+                                })
+                            }) {
+                                return Some(oid);
+                            }
+                        }
                         let hd = h.description.to_ascii_lowercase();
                         let keep_clause = hd
                             .find("keeping ")
                             .map(|i| &hd[i + 8..])
+                            .or_else(|| hd.find("keeps ").map(|i| &hd[i + 6..]))
                             .or_else(|| hd.find("keep ").map(|i| &hd[i + 5..]));
                         if let Some(clause) = keep_clause {
-                            let end = clause
+                            let mut end = clause
                                 .find(&[')', ',', ';', '.'][..])
                                 .unwrap_or(clause.len());
+                            for sep in [
+                                " and ",
+                                " while ",
+                                " instead of ",
+                                " putting ",
+                                " sending ",
+                                " binning ",
+                            ] {
+                                if let Some(pos) = clause[..end].find(sep) {
+                                    end = pos;
+                                }
+                            }
                             let sub = clause[..end].trim();
                             // Match explicit numbered aliases like "deadpool #2" -> "deadpool_2".
                             let normalized = sub.replace(" #", "_");
-                            if let Some(&oid) = conflict.domain().iter().find(|&&oid| {
-                                self.alias_of_object(oid).is_some_and(|a| {
+                            if let Some((_, oid)) = conflict
+                                .domain()
+                                .iter()
+                                .filter_map(|&oid| {
+                                    let a = self.alias_of_object(oid)?;
                                     let al = a.to_ascii_lowercase();
-                                    sub.contains(&al) || normalized.contains(&al)
+                                    let pos = sub.find(&al).or_else(|| normalized.find(&al))?;
+                                    Some((pos, oid))
                                 })
-                            }) {
+                                .min_by_key(|&(pos, _)| pos)
+                            {
+                                return Some(oid);
+                            }
+                            if sub.contains("token")
+                                && let Some(&oid) = conflict.domain().iter().find(|&&oid| {
+                                    self.game
+                                        .execution()
+                                        .window()
+                                        .cards()
+                                        .get(oid)
+                                        .is_some_and(GameObject::is_token)
+                                })
+                            {
                                 return Some(oid);
                             }
                             if sub.contains("original") {
@@ -3231,10 +3523,33 @@ impl BenchmarkSession {
                                 let victim = conflict.domain().iter().copied().find(|&oid| {
                                     self.alias_of_object(oid).is_some_and(|a| {
                                         let al = a.to_ascii_lowercase();
-                                        desc_low.contains(&format!("puts {al} into graveyard"))
+                                        let dies_not_trigger = {
+                                            let pat = format!("{al} dies");
+                                            desc_low.match_indices(&pat).any(|(pos, _)| {
+                                                let rest = &desc_low[pos + pat.len()..];
+                                                !rest.starts_with(" trigger")
+                                                    && !rest.starts_with(" ability")
+                                            })
+                                        };
+                                        let enters_and_dies = desc_low
+                                            .find(&format!("{al} enters"))
+                                            .is_some_and(|pos| {
+                                                desc_low[pos..].contains("dies to legend")
+                                                    || desc_low[pos..].contains("and dies")
+                                            });
+                                        desc_low.contains(&format!("puts {al} into"))
                                             || desc_low
-                                                .contains(&format!("put {al} into graveyard"))
-                                            || desc_low.contains(&format!("{al} dies"))
+                                                .contains(&format!("puts original {al} into"))
+                                            || desc_low.contains(&format!("put {al} into"))
+                                            || desc_low
+                                                .contains(&format!("sends {al} to graveyard"))
+                                            || desc_low.contains(&format!(
+                                                "sends original {al} to graveyard"
+                                            ))
+                                            || desc_low.contains(&format!("bins {al}"))
+                                            || desc_low.contains(&format!("bins original {al}"))
+                                            || dies_not_trigger
+                                            || enters_and_dies
                                             || desc_low.contains(&format!("sacrifices {al}"))
                                     })
                                 });
@@ -3265,7 +3580,7 @@ impl BenchmarkSession {
             },
             RuleFrame::Triggers(order) => {
                 let mut ordered = order.instances().to_vec();
-                let prose_order: Vec<String> = if hint.is_some_and(|h| h.order.is_empty())
+                let mut prose_order: Vec<String> = if hint.is_some_and(|h| h.order.is_empty())
                     && ordered.len() > 1
                     && let Some(pos) = desc_low.find(" above ")
                 {
@@ -3281,8 +3596,38 @@ impl BenchmarkSession {
                         .next()
                         .unwrap_or(after)
                         .trim();
-                    vec![top_clause.to_owned(), bot_clause.to_owned()]
-                } else if hint.is_none_or(|h| h.order.is_empty())
+                    let waiting: Vec<_> = self.game.execution().waiting_triggers().collect();
+                    let matches_clause =
+                        |tid: spellwake_engine::occurrence::TriggerInstanceId, clause: &str| {
+                            waiting.iter().find(|w| w.id == tid).is_some_and(|wi| {
+                                wi.source.object.card_id().is_some_and(|cid| {
+                                    self.card_aliases
+                                        .get(&cid)
+                                        .is_some_and(|a| clause.contains(&a.to_ascii_lowercase()))
+                                        || self.card_names.get(&cid).is_some_and(|n| {
+                                            clause.contains(&n.to_ascii_lowercase())
+                                        })
+                                })
+                            })
+                        };
+                    let top_hits = ordered
+                        .iter()
+                        .filter(|&&tid| matches_clause(tid, top_clause))
+                        .count();
+                    let bot_hits = ordered
+                        .iter()
+                        .filter(|&&tid| matches_clause(tid, bot_clause))
+                        .count();
+                    if top_hits > 0 && bot_hits > 0 {
+                        vec![top_clause.to_owned(), bot_clause.to_owned()]
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    Vec::new()
+                };
+                if prose_order.is_empty()
+                    && hint.is_none_or(|h| h.order.is_empty())
                     && ordered.len() > 1
                     && !self.upcoming_step_descriptions.is_empty()
                 {
@@ -3330,10 +3675,8 @@ impl BenchmarkSession {
                         }
                     }
                     scored.sort_by_key(|(pos, _)| *pos);
-                    scored.into_iter().map(|(_, k)| k).collect()
-                } else {
-                    Vec::new()
-                };
+                    prose_order = scored.into_iter().map(|(_, k)| k).collect();
+                }
                 let eff_order: &[String] = if let Some(h) = hint
                     && !h.order.is_empty()
                 {
@@ -3393,8 +3736,73 @@ impl BenchmarkSession {
                                     )
                             )
                         });
+                        let saga_chapter: Option<u8> = {
+                            let eval_ch = self
+                                .game
+                                .execution()
+                                .evaluated_characteristics()
+                                .ok()
+                                .and_then(|ev| {
+                                    ev.get(wi.source.object.id()).and_then(|v| {
+                                        v.printed_text
+                                            .triggered
+                                            .iter()
+                                            .find(|t| t.id == wi.definition)
+                                            .and_then(|t| match &t.condition.event {
+                                                spellwake_engine::program::TriggerEvent::CountersChanged {
+                                                    kind:
+                                                        spellwake_engine::program::CounterTriggerKind::SagaChapter(
+                                                            n,
+                                                        ),
+                                                    ..
+                                                } => Some(*n),
+                                                _ => None,
+                                            })
+                                    })
+                                });
+                            eval_ch.or_else(|| {
+                                self.game
+                                    .execution()
+                                    .copiable_program(wi.source.object.id())
+                                    .and_then(|p| {
+                                        p.triggered
+                                            .iter()
+                                            .chain(
+                                                p.transform_back
+                                                    .iter()
+                                                    .flat_map(|b| b.triggered.iter()),
+                                            )
+                                            .find(|t| t.id == wi.definition)
+                                            .and_then(|t| match &t.condition.event {
+                                                spellwake_engine::program::TriggerEvent::CountersChanged {
+                                                    kind:
+                                                        spellwake_engine::program::CounterTriggerKind::SagaChapter(
+                                                            n,
+                                                        ),
+                                                    ..
+                                                } => Some(*n),
+                                                _ => None,
+                                            })
+                                    })
+                            })
+                        };
                         for (idx, label) in eff_order.iter().enumerate() {
                             let low = label.to_ascii_lowercase();
+                            if let Some(ch) = saga_chapter {
+                                let ch_roman = match ch {
+                                    1 => "chapter-i",
+                                    2 => "chapter-ii",
+                                    3 => "chapter-iii",
+                                    4 => "chapter-iv",
+                                    5 => "chapter-v",
+                                    6 => "chapter-vi",
+                                    _ => "",
+                                };
+                                let ch_num = format!("chapter-{ch}");
+                                if low == ch_roman || low == ch_num {
+                                    return eff_order.len() - idx;
+                                }
+                            }
                             if low.contains("persist") && is_persist {
                                 return eff_order.len() - idx;
                             }
@@ -3413,15 +3821,25 @@ impl BenchmarkSession {
                                 return eff_order.len() - idx;
                             }
                         }
+                        // First pass: exact alias matches across all of `eff_order` so numbered
+                        // duplicate aliases (e.g. `rift_1`, `rift_2`, `rift_3`) never collide on
+                        // the shared first word of their card name (`"rift"`).
+                        if !alias.is_empty() {
+                            for (idx, label) in eff_order.iter().enumerate() {
+                                let low = label.to_ascii_lowercase();
+                                if low.contains(&alias) {
+                                    return eff_order.len() - idx;
+                                }
+                            }
+                        }
                         for (idx, label) in eff_order.iter().enumerate() {
                             let low = label.to_ascii_lowercase();
-                            if (!alias.is_empty() && low.contains(&alias))
-                                || (!card_name.is_empty()
-                                    && (low.contains(&card_name)
-                                        || card_name
-                                            .split(&[' ', ','][..])
-                                            .next()
-                                            .is_some_and(|w| w.len() >= 4 && low.contains(w))))
+                            if !card_name.is_empty()
+                                && (low.contains(&card_name)
+                                    || card_name
+                                        .split(&[' ', ','][..])
+                                        .next()
+                                        .is_some_and(|w| w.len() >= 4 && low.contains(w)))
                             {
                                 return eff_order.len() - idx;
                             }
@@ -3444,14 +3862,89 @@ impl BenchmarkSession {
             RuleFrame::TriggerTarget(frame) => {
                 self.last_choice_accepted = Some(chooser);
                 if let Some(modal) = frame.modal() {
-                    let chosen_modes: Vec<CastMode> = modal
-                        .modes
-                        .iter()
-                        .take(usize::from(modal.minimum.max(1)))
-                        .map(|m| CastMode {
-                            mode: m.index,
-                            target: m.targets.first().copied(),
-                            targets: Vec::new(),
+                    let min_need = usize::from(modal.minimum.max(1));
+                    let modal_hint_low = format!(
+                        "{} {} {}",
+                        hint.and_then(|h| h._ability.as_deref()).unwrap_or(""),
+                        hint.and_then(|h| h.choice.as_deref()).unwrap_or(""),
+                        desc_low
+                    )
+                    .to_ascii_lowercase();
+                    let trig_modal_bodies: Option<Vec<ExecutableBody>> = self
+                        .game
+                        .execution()
+                        .waiting_triggers()
+                        .find(|w| w.id == frame.instance())
+                        .and_then(|w| w.body.triggered_modes())
+                        .map(|m| m.options.clone());
+                    let mut picked_indices: Vec<usize> = Vec::new();
+                    let next_hint = self.next_step_hint.as_ref();
+                    if let Some(ref bodies) = trig_modal_bodies
+                        && !modal_hint_low.trim().is_empty()
+                    {
+                        for (pos, m) in modal.modes.iter().enumerate() {
+                            if picked_indices.len() >= min_need {
+                                break;
+                            }
+                            if let Some(body) = bodies.get(usize::from(m.index))
+                                && Self::mode_body_matches_hint(body, &modal_hint_low)
+                            {
+                                picked_indices.push(pos);
+                            }
+                        }
+                    }
+                    // If prose/next step explicitly names a target (e.g. Junji targeting
+                    // Sister Hospitaller in graveyard), prefer modes whose legal targets
+                    // include that target over untargeted modes.
+                    if picked_indices.len() < min_need {
+                        let wants_target = modal_hint_low.contains("target")
+                            || next_hint.is_some_and(|nh| !nh.all_target_aliases().is_empty());
+                        if wants_target {
+                            for (pos, m) in modal.modes.iter().enumerate() {
+                                if picked_indices.len() >= min_need {
+                                    break;
+                                }
+                                if !picked_indices.contains(&pos)
+                                    && !m.targets.is_empty()
+                                    && (self.pick_target_from_hint(&m.targets, hint).is_some()
+                                        || next_hint.is_some_and(|nh| {
+                                            self.pick_target_from_hint(&m.targets, Some(nh))
+                                                .is_some()
+                                        }))
+                                {
+                                    picked_indices.push(pos);
+                                }
+                            }
+                        }
+                    }
+                    for pos in 0..modal.modes.len() {
+                        if picked_indices.len() >= min_need {
+                            break;
+                        }
+                        if !picked_indices.contains(&pos) {
+                            picked_indices.push(pos);
+                        }
+                    }
+                    let chosen_modes: Vec<CastMode> = picked_indices
+                        .into_iter()
+                        .map(|pos| {
+                            let m = &modal.modes[pos];
+                            let target = if m.targets.is_empty() {
+                                None
+                            } else {
+                                self.pick_target_from_hint(&m.targets, hint)
+                                    .or_else(|| {
+                                        next_hint.and_then(|nh| {
+                                            self.pick_target_from_hint(&m.targets, Some(nh))
+                                        })
+                                    })
+                                    .or_else(|| m.targets.first().copied())
+                            };
+                            CastMode {
+                                mode: m.index,
+                                target,
+                                targets: Vec::new(),
+                            }
                         })
                         .collect();
                     DecisionReply::TriggerModes(chosen_modes)
@@ -3543,7 +4036,14 @@ impl BenchmarkSession {
                         }
                         // Pass 2: prose scanning fallback (stop after alias pass if any matched).
                         if picked.is_empty() {
-                            for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
+                            for h in [
+                                hint,
+                                self.last_step_hint.as_ref(),
+                                self.next_step_hint.as_ref(),
+                            ]
+                            .into_iter()
+                            .flatten()
+                            {
                                 if picked.len() >= cap || h.description.is_empty() {
                                     continue;
                                 }
@@ -3853,9 +4353,64 @@ impl BenchmarkSession {
                             _ => false,
                         })
                     });
+                    let self_target_hint = if desc_low.contains("targeting itself")
+                        || desc_low.contains("target itself")
+                        || desc_low.contains("bounces itself")
+                        || desc_low.contains("returns itself")
+                    {
+                        self.game
+                            .execution()
+                            .window()
+                            .entries()
+                            .iter()
+                            .find(|e| e.id() == frame.entry())
+                            .and_then(|e| match e.kind() {
+                                StackKind::TriggeredAbility { source } => {
+                                    let tr = TargetRef::Object(source.id());
+                                    frame.domain().contains(&tr).then_some(tr)
+                                }
+                                _ => None,
+                            })
+                            .or_else(|| {
+                                self.game
+                                    .execution()
+                                    .waiting_triggers()
+                                    .find(|w| w.id == frame.instance())
+                                    .and_then(|w| {
+                                        let tr = TargetRef::Object(w.source.object.id());
+                                        frame.domain().contains(&tr).then_some(tr)
+                                    })
+                            })
+                    } else {
+                        None
+                    };
                     let allow_repeat_target = desc_low.contains("both targeting ")
                         || desc_low.contains("all targeting ")
-                        || desc_low.contains("each targeting ");
+                        || desc_low.contains("each targeting ")
+                        || desc_low.contains("aims i-iii at ")
+                        || desc_low.contains("aims ") && desc_low.contains(" at the token")
+                        || hint.is_some_and(|h| {
+                            h.targets.is_empty()
+                                && h.target
+                                    .as_deref()
+                                    .and_then(|t| self.resolve_target(t).ok())
+                                    .is_some_and(|tr| frame.domain().contains(&tr))
+                        });
+                    let token_target_hint = if desc_low.contains("at the token")
+                        || desc_low.contains("targeting the token")
+                    {
+                        frame.domain().iter().copied().find(|&tr| {
+                            matches!(tr, TargetRef::Object(oid) if self
+                                .game
+                                .execution()
+                                .window()
+                                .cards()
+                                .get(oid)
+                                .is_some_and(GameObject::is_token))
+                        })
+                    } else {
+                        None
+                    };
                     let unpicked_domain: Vec<TargetRef> = if allow_repeat_target {
                         frame.domain().to_vec()
                     } else {
@@ -3866,9 +4421,135 @@ impl BenchmarkSession {
                             .filter(|t| !self.chosen_trigger_targets_this_step.contains(t))
                             .collect()
                     };
-                    let target = next_trigger_hint
-                        .and_then(|nh| self.pick_target_from_hint(frame.domain(), Some(nh)))
+                    let trigger_src_keys: Vec<String> = self
+                        .game
+                        .execution()
+                        .waiting_triggers()
+                        .find(|w| w.id == frame.instance())
+                        .map(|w| {
+                            let mut keys = Vec::new();
+                            let src_oid = w.source.object.id();
+                            if let Some(al) = self.alias_of_object(src_oid) {
+                                keys.push(al.to_ascii_lowercase());
+                            }
+                            if let Some(cid) = w.source.object.card_id()
+                                && let Some(name) = self.card_names.get(&cid)
+                            {
+                                keys.push(name.to_ascii_lowercase());
+                            }
+                            keys
+                        })
+                        .unwrap_or_default();
+                    let next_choice_target = self
+                        .next_step_hint
+                        .as_ref()
+                        .filter(|nh| {
+                            !matches!(
+                                nh.kind.as_str(),
+                                "cast-spell"
+                                    | "cast-from-library"
+                                    | "activate-ability"
+                                    | "activate-mana-ability"
+                                    | "attempt-illegal-cast"
+                                    | "attempt-illegal-activation"
+                            )
+                        })
+                        .and_then(|nh| {
+                            let pool = if !unpicked_domain.is_empty() {
+                                unpicked_domain.as_slice()
+                            } else {
+                                frame.domain()
+                            };
+                            let nh_desc = nh.description.to_ascii_lowercase();
+                            if !trigger_src_keys.is_empty() && !nh_desc.is_empty() {
+                                for raw_clause in nh_desc.split(&['.', ';', ','][..]) {
+                                    for clause in raw_clause.split(" and ") {
+                                        if trigger_src_keys
+                                            .iter()
+                                            .any(|k| clause.contains(k.as_str()))
+                                        {
+                                            for c in nh
+                                                .choices
+                                                .iter()
+                                                .chain(&nh.targets)
+                                                .chain(&nh.target)
+                                            {
+                                                if let Ok(tr) = self.resolve_target(c)
+                                                    && pool.contains(&tr)
+                                                {
+                                                    let c_low = c.to_ascii_lowercase();
+                                                    let name_match = match tr {
+                                                        TargetRef::Object(oid) => self
+                                                            .game
+                                                            .execution()
+                                                            .window()
+                                                            .cards()
+                                                            .get(oid)
+                                                            .and_then(GameObject::card_id)
+                                                            .and_then(|cid| {
+                                                                self.card_names.get(&cid)
+                                                            })
+                                                            .is_some_and(|n| {
+                                                                clause.contains(
+                                                                    &n.to_ascii_lowercase(),
+                                                                )
+                                                            }),
+                                                        TargetRef::Player(s) => self
+                                                            .seat_names
+                                                            .get(&s)
+                                                            .is_some_and(|sn| {
+                                                                clause.contains(&format!(
+                                                                    "player {}",
+                                                                    sn.to_ascii_lowercase()
+                                                                ))
+                                                            }),
+                                                        _ => false,
+                                                    };
+                                                    if clause.contains(&c_low) || name_match {
+                                                        return Some(tr);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            for c in nh.choices.iter().chain(&nh.targets).chain(&nh.target) {
+                                if let Ok(tr) = self.resolve_target(c)
+                                    && pool.contains(&tr)
+                                {
+                                    return Some(tr);
+                                }
+                            }
+                            None
+                        });
+                    let explicit_alias_target = [hint, self.last_step_hint.as_ref()]
+                        .into_iter()
+                        .flatten()
+                        .find_map(|h| {
+                            let pool = if !unpicked_domain.is_empty() {
+                                unpicked_domain.as_slice()
+                            } else {
+                                frame.domain()
+                            };
+                            for alias in h.all_target_aliases() {
+                                if let Ok(tr) = self.resolve_target(alias)
+                                    && pool.contains(&tr)
+                                {
+                                    return Some(tr);
+                                }
+                            }
+                            None
+                        });
+                    let target = self_target_hint
+                        .or(token_target_hint)
+                        .or_else(|| {
+                            next_trigger_hint
+                                .and_then(|nh| self.pick_target_from_hint(frame.domain(), Some(nh)))
+                        })
                         .or(next_explicit_target)
+                        .or(explicit_alias_target)
+                        .or(next_choice_target)
                         .or_else(|| self.pick_target_from_hint(&unpicked_domain, hint))
                         .or_else(|| self.pick_target_from_hint(frame.domain(), hint))
                         .or_else(|| {
@@ -4076,7 +4757,15 @@ impl BenchmarkSession {
                         && (desc_low.contains("decline")
                             || desc_low.contains("choose not to")
                             || desc_low.contains("is offered a free cast")
-                            || is_assault_suit_donation);
+                            || is_assault_suit_donation
+                            || ((hint
+                                .and_then(|h| h.choice.as_deref())
+                                .is_some_and(|c| c.eq_ignore_ascii_case("put-onto-battlefield"))
+                                || desc_low.contains("remains in the library"))
+                                && !desc_low.contains("put into graveyard")))
+                        && !(desc_low.contains("and instead puts")
+                            && hint.is_some_and(|h| h.choice.is_some())
+                            && self.last_choice_accepted == Some(chooser));
                     if should_decline {
                         if frame.options().contains(&OptionalEffectChoice::Decline) {
                             DecisionReply::OptionalEffect(OptionalEffectChoice::Decline)
@@ -4105,6 +4794,13 @@ impl BenchmarkSession {
                 }
             }
             RuleFrame::EntryChoice(frame) => {
+                if frame.rule() == EntryTap::ChooseCreatureType
+                    && let Some(raw) = hint.and_then(|h| h.chosen_type.as_deref())
+                    && benchmark_vocab().resolve_label(raw).is_none()
+                {
+                    self.last_action_rejected = Some(format!("invalid creature type '{raw}'"));
+                    return Ok(false);
+                }
                 self.last_choice_accepted = Some(chooser);
                 let ec = self.pick_entry_choice(
                     frame.rule(),
@@ -4200,7 +4896,12 @@ impl BenchmarkSession {
                             let after = hd
                                 .find("copy of ")
                                 .map(|i| &hd[i + 8..])
-                                .or_else(|| hd.find("copying ").map(|i| &hd[i + 8..]))?;
+                                .or_else(|| hd.find("copying ").map(|i| &hd[i + 8..]))
+                                .or_else(|| {
+                                    hd.contains("copy replacement")
+                                        .then(|| hd.find("chooses ").map(|i| &hd[i + 8..]))
+                                        .flatten()
+                                })?;
                             let end = after.find(&['.', ';', ',', '('][..]).unwrap_or(after.len());
                             let sub = after[..end].trim();
                             let eval_opt = self.game.execution().evaluated_characteristics().ok();
@@ -4254,11 +4955,8 @@ impl BenchmarkSession {
                         } else if let Some(picked) = hint
                             .and_then(copy_phrase_donor)
                             .or_else(|| self.last_step_hint.as_ref().and_then(copy_phrase_donor))
+                            .or_else(|| self.pick_object_from_hint(pool, hint))
                         {
-                            DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(
-                                picked,
-                            )))
-                        } else if let Some(picked) = self.pick_object_from_hint(pool, hint) {
                             DecisionReply::ZoneReplacement(ZoneReplacementReply::EntryCopy(Some(
                                 picked,
                             )))
@@ -4391,21 +5089,97 @@ impl BenchmarkSession {
                                     .or_else(|| elig.first().copied())
                             };
                             if frame.is_split_search() {
+                                let second = if desc_low.contains("fail to find")
+                                    || desc_low.contains("find nothing")
+                                {
+                                    None
+                                } else {
+                                    let rest: Vec<ObjectId> = elig
+                                        .iter()
+                                        .copied()
+                                        .filter(|&id| Some(id) != picked)
+                                        .collect();
+                                    let from_choices = hint.and_then(|h| {
+                                        h.choices
+                                            .iter()
+                                            .filter_map(|c| self.object_of(c).ok().map(|o| o.id()))
+                                            .find(|id| rest.contains(id))
+                                    });
+                                    from_choices.or_else(|| rest.first().copied())
+                                };
                                 DecisionReply::LibraryTop(LibraryTopReply::SearchSplit {
                                     battlefield: picked,
-                                    hand: None,
+                                    hand: second,
                                 })
                             } else if frame.is_hand_graveyard_search() {
+                                let second = if desc_low.contains("fail to find")
+                                    || desc_low.contains("find nothing")
+                                {
+                                    None
+                                } else {
+                                    let rest: Vec<ObjectId> = elig
+                                        .iter()
+                                        .copied()
+                                        .filter(|&id| Some(id) != picked)
+                                        .collect();
+                                    let from_choices = hint.and_then(|h| {
+                                        h.choices
+                                            .iter()
+                                            .filter_map(|c| self.object_of(c).ok().map(|o| o.id()))
+                                            .find(|id| rest.contains(id))
+                                    });
+                                    from_choices.or_else(|| rest.first().copied())
+                                };
                                 DecisionReply::LibraryTop(LibraryTopReply::SearchHandGraveyard {
                                     hand: picked,
-                                    graveyard: None,
+                                    graveyard: second,
                                 })
                             } else if frame.is_battlefield_batch_search()
                                 || frame.is_exile_batch_search()
-                                || frame.is_bounded_batch_search()
                             {
                                 DecisionReply::LibraryTop(LibraryTopReply::SearchBattlefield {
                                     selected_in_timestamp_order: picked.into_iter().collect(),
+                                })
+                            } else if frame.is_bounded_batch_search() {
+                                let limit = frame.search_batch_limit().max(1);
+                                let mut batch: Vec<ObjectId> = Vec::new();
+                                let mut had_explicit_aliases = false;
+                                if !(desc_low.contains("fail to find")
+                                    || desc_low.contains("find nothing"))
+                                {
+                                    if let Some(h) = hint {
+                                        for alias in h.all_target_aliases() {
+                                            if batch.len() >= limit {
+                                                break;
+                                            }
+                                            if let Ok(obj) = self.object_of(alias)
+                                                && elig.contains(&obj.id())
+                                                && !batch.contains(&obj.id())
+                                            {
+                                                batch.push(obj.id());
+                                                had_explicit_aliases = true;
+                                            }
+                                        }
+                                    }
+                                    if batch.is_empty()
+                                        && let Some(p) = picked
+                                    {
+                                        batch.push(p);
+                                    }
+                                    if !had_explicit_aliases {
+                                        for &oid in elig {
+                                            if batch.len() >= limit {
+                                                break;
+                                            }
+                                            if !batch.contains(&oid) {
+                                                batch.push(oid);
+                                            }
+                                        }
+                                    }
+                                }
+                                DecisionReply::LibraryTop(LibraryTopReply::SearchWithEntryColors {
+                                    selected: batch,
+                                    colors: Vec::new(),
                                 })
                             } else {
                                 DecisionReply::LibraryTop(LibraryTopReply::Search {
@@ -4421,14 +5195,45 @@ impl BenchmarkSession {
                 let dom = frame.domain();
                 let need = frame.required().min(dom.len());
                 let mut selected = Vec::new();
-                if let Some(picked) = self.pick_object_from_hint(dom, hint) {
+                for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
+                    for alias in h.all_target_aliases() {
+                        if selected.len() >= need {
+                            break;
+                        }
+                        if let Ok(obj) = self.object_of(alias)
+                            && dom.contains(&obj.id())
+                            && !selected.contains(&obj.id())
+                        {
+                            selected.push(obj.id());
+                        }
+                    }
+                }
+                if selected.len() < need
+                    && let Some(picked) = self.pick_object_from_hint(dom, hint)
+                    && !selected.contains(&picked)
+                {
                     selected.push(picked);
                 }
-                for &oid in dom {
-                    if selected.len() >= need {
-                        break;
-                    }
-                    if !selected.contains(&oid) {
+                let cards = self.game.execution().window().cards();
+                for prefer_unreferenced in [true, false] {
+                    for &oid in dom {
+                        if selected.len() >= need {
+                            break;
+                        }
+                        if selected.contains(&oid) {
+                            continue;
+                        }
+                        let is_hand_card = cards
+                            .get(oid)
+                            .is_some_and(|o| matches!(o.zone(), ObjectZone::Hand(_)));
+                        if prefer_unreferenced
+                            && is_hand_card
+                            && self
+                                .alias_of_object(oid)
+                                .is_some_and(|a| self.future_referenced_aliases.contains(&a))
+                        {
+                            continue;
+                        }
                         selected.push(oid);
                     }
                 }
@@ -4535,6 +5340,34 @@ impl BenchmarkSession {
                                 } => {
                                     is_doubler = true;
                                 }
+                                spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: spellwake_engine::characteristics::StaticModifierRule::DoubleActorPlacedCounters,
+                                    ..
+                                } if view.controller == Some(chooser) => {
+                                    is_doubler = true;
+                                }
+                                spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                                    rule: spellwake_engine::characteristics::StaticModifierRule::HalveOpponentCounters,
+                                    ..
+                                } if view.controller != Some(chooser) => {
+                                    is_adder = true;
+                                }
+                                spellwake_engine::characteristics::StaticContinuousAbility::Modifier {
+                                    rule:
+                                        spellwake_engine::characteristics::StaticModifierRule::ModifyCounters {
+                                            add,
+                                            multiply,
+                                            ..
+                                        },
+                                    ..
+                                } => {
+                                    if *multiply > 1 {
+                                        is_doubler = true;
+                                    }
+                                    if *add > 0 {
+                                        is_adder = true;
+                                    }
+                                }
                                 spellwake_engine::characteristics::StaticContinuousAbility::EventReplacement {
                                     event: spellwake_engine::characteristics::ReplaceableEvent::PutCounters { .. },
                                     action: spellwake_engine::characteristics::StaticReplacementAction::ModifyAmount {
@@ -4586,19 +5419,87 @@ impl BenchmarkSession {
             }
             RuleFrame::CopyTargets(frame) => {
                 self.last_choice_accepted = Some(chooser);
-                if let Some(h) = hint
-                    && let Some(t) = h
-                        .targets
-                        .get(frame.target_ordinal())
-                        .map(String::as_str)
-                        .or_else(|| {
-                            (frame.target_ordinal() == 0)
-                                .then_some(h.target.as_deref())
-                                .flatten()
+                let orig_target = self
+                    .game
+                    .execution()
+                    .window()
+                    .entries()
+                    .iter()
+                    .find(|e| e.id() == frame.original())
+                    .and_then(|e| {
+                        e.targets()
+                            .targets()
+                            .get(frame.target_ordinal())
+                            .map(|t| t.choice().target)
+                    });
+                let orig_is_stack = matches!(orig_target, Some(TargetRef::Stack(_)));
+                let explicit_list: Vec<&str> = if let Some(h) = hint {
+                    if !h.choices.is_empty() {
+                        h.choices.iter().map(String::as_str).collect()
+                    } else if !h.targets.is_empty() {
+                        h.targets.iter().map(String::as_str).collect()
+                    } else if let Some(t) = h.target.as_deref().or(h.choice.as_deref()) {
+                        vec![t]
+                    } else {
+                        Vec::new()
+                    }
+                } else {
+                    Vec::new()
+                };
+                let mut picked_reply: Option<DecisionReply> = None;
+                if !explicit_list.is_empty() {
+                    let start = if explicit_list.len() > 1 {
+                        self.copy_target_cursor.min(explicit_list.len() - 1)
+                    } else {
+                        0
+                    };
+                    let mut chosen_idx = None;
+                    let orig_allows_permanent = self
+                        .game
+                        .execution()
+                        .window()
+                        .entries()
+                        .iter()
+                        .find(|e| e.id() == frame.original())
+                        .and_then(|e| match e.kind() {
+                            StackKind::CardSpell(oid) => Some(*oid),
+                            _ => None,
                         })
-                    && let Ok(tr) = self.resolve_target(t)
-                {
-                    DecisionReply::CopyTargets(CopyTargetChoice::Change(tr))
+                        .and_then(|oid| self.game.execution().copiable_program(oid))
+                        .is_some_and(|p| match &p.kind {
+                            ProgramKind::Spell(s) => matches!(
+                                s.body.target,
+                                BodyTarget::SpellOrPermanent { .. }
+                                    | BodyTarget::Object { .. }
+                                    | BodyTarget::AnyTarget(_)
+                            ),
+                            _ => false,
+                        });
+                    for (idx, &t) in explicit_list.iter().enumerate().skip(start) {
+                        if let Ok(tr) = self.resolve_target(t) {
+                            if orig_is_stack
+                                && !orig_allows_permanent
+                                && !matches!(tr, TargetRef::Stack(_))
+                            {
+                                continue;
+                            }
+                            chosen_idx = Some((idx, tr));
+                            break;
+                        }
+                    }
+                    if let Some((idx, tr)) = chosen_idx {
+                        self.copy_target_cursor = idx + 1;
+                        if Some(tr) == orig_target {
+                            picked_reply =
+                                Some(DecisionReply::CopyTargets(CopyTargetChoice::Retain));
+                        } else {
+                            picked_reply =
+                                Some(DecisionReply::CopyTargets(CopyTargetChoice::Change(tr)));
+                        }
+                    }
+                }
+                if let Some(reply) = picked_reply {
+                    reply
                 } else {
                     // Only retarget from prose when the step explicitly requests redirecting /
                     // choosing new targets; otherwise retain the original target(s) (CR 707.10c).
@@ -4746,7 +5647,76 @@ impl BenchmarkSession {
                     }
                     None
                 });
-                let idx = seat_vote_idx
+                let ring_bearer_idx = if let Some(pos) = desc_low.find("ring-bearer") {
+                    let clause = &desc_low[..pos];
+                    let start = clause
+                        .rfind(&['.', ';', ','][..])
+                        .map(|i| i + 1)
+                        .unwrap_or(0);
+                    let sub = &clause[start..];
+                    labels
+                        .iter()
+                        .position(|l| {
+                            let first = l
+                                .to_ascii_lowercase()
+                                .split(&[' ', ','][..])
+                                .next()
+                                .unwrap_or("")
+                                .to_owned();
+                            first.len() >= 4 && sub.contains(&first)
+                        })
+                        .or_else(|| {
+                            // Anaphoric Ring-bearer phrasing (e.g. "choosing that token as
+                            // Ring-bearer" / "making it the new Ring-bearer"): prefer the
+                            // label of a controlled token creature on the battlefield.
+                            if sub.contains("token") || sub.contains("making it") {
+                                let token_names: Vec<String> = self
+                                    .game
+                                    .execution()
+                                    .window()
+                                    .cards()
+                                    .iter()
+                                    .filter(|o| {
+                                        o.zone() == ObjectZone::Battlefield
+                                            && o.controller() == Some(chooser)
+                                            && o.is_token()
+                                    })
+                                    .filter_map(|o| {
+                                        self.game
+                                            .execution()
+                                            .evaluated_characteristics()
+                                            .ok()
+                                            .and_then(|ev| ev.get(o.id()).cloned())
+                                            .and_then(|v| {
+                                                v.current_names
+                                                    .iter()
+                                                    .next()
+                                                    .map(|n| n.as_str().to_ascii_lowercase())
+                                            })
+                                    })
+                                    .collect();
+                                labels.iter().position(|l| {
+                                    let ll = l.to_ascii_lowercase();
+                                    token_names.iter().any(|tn| tn == &ll)
+                                })
+                            } else {
+                                None
+                            }
+                        })
+                } else {
+                    None
+                };
+                let idx = ring_bearer_idx
+                    .or(seat_vote_idx)
+                    .or_else(|| {
+                        hint.and_then(|h| h.choice.as_deref()).and_then(|ch| {
+                            let cl = ch.to_ascii_lowercase();
+                            labels.iter().position(|l| {
+                                let ll = l.to_ascii_lowercase();
+                                ll == cl || ll.contains(&cl) || cl.contains(&ll)
+                            })
+                        })
+                    })
                     .or_else(|| {
                         labels
                             .iter()
@@ -4799,20 +5769,60 @@ impl BenchmarkSession {
                             }
                         }
                         let wants_zero = *min == 0
-                            && (desc_low.contains("discard 0")
+                            && (hint.is_some_and(|h| {
+                                h.explicit_empty_choices
+                                    || h.choice
+                                        .as_deref()
+                                        .is_some_and(|c| c.eq_ignore_ascii_case("decline"))
+                            }) || desc_low.contains("decline")
+                                || desc_low.contains("discard 0")
                                 || desc_low.contains("discards 0")
                                 || desc_low.contains("choose 0")
                                 || desc_low.contains("chooses 0")
+                                || desc_low.contains("tap 0")
+                                || desc_low.contains("taps 0")
+                                || desc_low.contains("0 creatures")
                                 || desc_low.contains("0 cards")
                                 || desc_low.contains("is offered a free cast"));
+                        let is_discard_prompt = desc_low.contains("discard")
+                            && !candidates.is_empty()
+                            && candidates.iter().all(|&id| {
+                                matches!(
+                                    self.game
+                                        .execution()
+                                        .window()
+                                        .cards()
+                                        .get(id)
+                                        .map(GameObject::zone),
+                                    Some(ObjectZone::Hand(_))
+                                )
+                            });
+                        let protected_from_discard = |id: ObjectId| -> bool {
+                            is_discard_prompt
+                                && self
+                                    .alias_of_object(id)
+                                    .is_some_and(|a| self.future_referenced_aliases.contains(&a))
+                        };
                         let mut sel = Vec::new();
                         let cap = if wants_zero { 0 } else { (*max).max(*min) };
-                        for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
+                        // Pass 1: Explicit structured aliases across both `hint` and
+                        // `self.last_step_hint` before prose description scanning (for discard
+                        // prompts, skip `last_step_hint` targets and future-referenced hand cards).
+                        let pass1_hints: Vec<&StepHint> = if is_discard_prompt {
+                            hint.into_iter().collect()
+                        } else {
+                            [hint, self.last_step_hint.as_ref()]
+                                .into_iter()
+                                .flatten()
+                                .collect()
+                        };
+                        for h in pass1_hints {
                             if let Some(sac) = h.sacrifice.as_deref()
                                 && sel.len() < cap
                                 && let Ok(obj) = self.object_of(sac)
                                 && candidates.contains(&obj.id())
                                 && !sel.contains(&obj.id())
+                                && !protected_from_discard(obj.id())
                             {
                                 sel.push(obj.id());
                             }
@@ -4823,9 +5833,21 @@ impl BenchmarkSession {
                                 if let Ok(obj) = self.object_of(alias)
                                     && candidates.contains(&obj.id())
                                     && !sel.contains(&obj.id())
+                                    && !protected_from_discard(obj.id())
                                 {
                                     sel.push(obj.id());
                                 }
+                            }
+                        }
+                        // Pass 2: Prose scanning fallback when structured aliases did not fill `cap`.
+                        for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
+                            if sel.len() >= cap
+                                || is_discard_prompt
+                                    && !self.future_referenced_aliases.is_empty()
+                                    && !h.description.to_ascii_lowercase().contains("discards ")
+                                    && !h.description.to_ascii_lowercase().contains("discard ")
+                            {
+                                break;
                             }
                             let h_desc_low = h.description.to_ascii_lowercase();
                             if !h_desc_low.is_empty() && sel.len() < cap {
@@ -4880,6 +5902,8 @@ impl BenchmarkSession {
                                     "swaps text boxes with ",
                                     "exchanges text boxes with ",
                                     "enters with ",
+                                    "discards ",
+                                    "discard ",
                                     "and puts ",
                                     "puts ",
                                 ]
@@ -4980,12 +6004,21 @@ impl BenchmarkSession {
                         {
                             sel.push(p);
                         }
-                        for &c in candidates {
-                            if sel.len() >= *min {
-                                break;
-                            }
-                            if !sel.contains(&c) {
-                                sel.push(c);
+                        for prefer_unreferenced in [true, false] {
+                            for &c in candidates {
+                                if sel.len() >= *min {
+                                    break;
+                                }
+                                if prefer_unreferenced
+                                    && self.alias_of_object(c).is_some_and(|a| {
+                                        self.future_referenced_aliases.contains(&a)
+                                    })
+                                {
+                                    continue;
+                                }
+                                if !sel.contains(&c) {
+                                    sel.push(c);
+                                }
                             }
                         }
                         PromptChoiceReply::Objects(sel)
@@ -4996,7 +6029,49 @@ impl BenchmarkSession {
                         let need = usize::from(*min).min(candidates.len());
                         PromptChoiceReply::Players(candidates[..need].to_vec())
                     }
-                    ResolvedPromptDomain::Options { labels, min, .. } => {
+                    ResolvedPromptDomain::Options {
+                        labels, min, max, ..
+                    } => {
+                        let multi_selected: Option<Vec<u8>> = if *max > 1 {
+                            let mut multi_indices: Vec<u8> = Vec::new();
+                            let cap = usize::from(*max);
+                            for h in [hint, self.last_step_hint.as_ref()].into_iter().flatten() {
+                                for ch in &h.choices {
+                                    if multi_indices.len() >= cap {
+                                        break;
+                                    }
+                                    let cl = ch.to_ascii_lowercase();
+                                    let expanded = match cl.as_str() {
+                                        "w" => "white",
+                                        "u" => "blue",
+                                        "b" => "black",
+                                        "r" => "red",
+                                        "g" => "green",
+                                        other => other,
+                                    };
+                                    if let Some(pos) = labels.iter().position(|l| {
+                                        l.eq_ignore_ascii_case(&cl)
+                                            || l.eq_ignore_ascii_case(expanded)
+                                    }) {
+                                        let pos_u8 = pos as u8;
+                                        if !multi_indices.contains(&pos_u8) {
+                                            multi_indices.push(pos_u8);
+                                        }
+                                    }
+                                }
+                                if !multi_indices.is_empty() {
+                                    break;
+                                }
+                            }
+                            if multi_indices.len() >= usize::from(*min) && !multi_indices.is_empty()
+                            {
+                                Some(multi_indices)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
                         let positive_desc = Self::positive_choice_clause(&desc_low);
                         let queued_idx = if let Some((q_actor, q_order, _)) =
                             &self.queued_replacement_order
@@ -5031,6 +6106,24 @@ impl BenchmarkSession {
                                 }
                             }
                         }
+                        let hint_choice_idx = if queued_idx.is_none()
+                            && let Some(ch) = hint.and_then(|h| h.choice.as_deref())
+                        {
+                            let cl = ch.to_ascii_lowercase();
+                            labels
+                                .iter()
+                                .position(|l| l.eq_ignore_ascii_case(&cl))
+                                .or_else(|| {
+                                    labels.iter().position(|l| {
+                                        let ll = l.to_ascii_lowercase();
+                                        cl.split(|c: char| !c.is_ascii_alphanumeric())
+                                            .any(|w| w == ll)
+                                    })
+                                })
+                        } else {
+                            None
+                        };
+                        let queued_idx = queued_idx.or(hint_choice_idx);
                         let is_binary_yes_no = labels.len() == 2
                             && labels[0].eq_ignore_ascii_case("yes")
                             && labels[1].eq_ignore_ascii_case("no");
@@ -5170,28 +6263,82 @@ impl BenchmarkSession {
                                 }
                             })
                             .unwrap_or(0) as u8;
-                        let count = usize::from(*min).max(1);
-                        PromptChoiceReply::Options(vec![idx; count])
+                        if let Some(idxs) = multi_selected {
+                            PromptChoiceReply::Options(idxs)
+                        } else {
+                            let count = usize::from(*min).max(1);
+                            PromptChoiceReply::Options(vec![idx; count])
+                        }
                     }
                     ResolvedPromptDomain::Number { min, max } => {
-                        let pick_max = hint
-                            .map(|h| h.description.to_ascii_lowercase())
-                            .or_else(|| {
-                                self.last_step_hint
-                                    .as_ref()
-                                    .map(|h| h.description.to_ascii_lowercase())
-                            })
-                            .is_some_and(|d| {
-                                !d.contains("decline")
-                                    && !d.contains("draw 0")
-                                    && (d.contains("delayed")
-                                        || d.contains("up to")
-                                        || d.contains("draw"))
-                            });
-                        if pick_max && max > min {
-                            PromptChoiceReply::Number(max.clone())
+                        let hinted_num: Option<i64> = hint.and_then(|h| {
+                            if !h.choices.is_empty() {
+                                let idx = self
+                                    .number_choice_cursor
+                                    .min(h.choices.len().saturating_sub(1));
+                                self.number_choice_cursor += 1;
+                                h.choices
+                                    .get(idx)
+                                    .and_then(|s| s.trim().parse::<i64>().ok())
+                            } else {
+                                h.choice
+                                    .as_deref()
+                                    .and_then(|s| s.trim().parse::<i64>().ok())
+                            }
+                        });
+                        if let Some(val) = hinted_num {
+                            let clamped = RulesInteger::from(val).max(min.clone()).min(max.clone());
+                            PromptChoiceReply::Number(clamped)
                         } else {
-                            PromptChoiceReply::Number(min.clone())
+                            let desc_opt = hint
+                                .map(|h| h.description.to_ascii_lowercase())
+                                .or_else(|| {
+                                    self.last_step_hint
+                                        .as_ref()
+                                        .map(|h| h.description.to_ascii_lowercase())
+                                });
+                            // Parse explicit numeric counts in prose such as "puts 3 additional
+                            // lore counters on it" before falling back to bare "lore" / pick_max.
+                            let prose_num: Option<i64> = desc_opt.as_deref().and_then(|d| {
+                                let tokens: Vec<&str> = d.split_whitespace().collect();
+                                for win in tokens.windows(2) {
+                                    if matches!(win[1], "additional" | "more" | "extra")
+                                        && let Ok(n) = win[0]
+                                            .trim_matches(|c: char| !c.is_ascii_digit())
+                                            .parse::<i64>()
+                                    {
+                                        return Some(n);
+                                    }
+                                }
+                                for win in tokens.windows(2) {
+                                    if matches!(win[1], "lore")
+                                        && let Ok(n) = win[0]
+                                            .trim_matches(|c: char| !c.is_ascii_digit())
+                                            .parse::<i64>()
+                                    {
+                                        return Some(n);
+                                    }
+                                }
+                                None
+                            });
+                            if let Some(n) = prose_num {
+                                let clamped =
+                                    RulesInteger::from(n).max(min.clone()).min(max.clone());
+                                PromptChoiceReply::Number(clamped)
+                            } else {
+                                let pick_max = desc_opt.is_some_and(|d| {
+                                    !d.contains("decline")
+                                        && !d.contains("draw 0")
+                                        && (d.contains("delayed")
+                                            || d.contains("up to")
+                                            || d.contains("draw"))
+                                });
+                                if pick_max && max > min {
+                                    PromptChoiceReply::Number(max.clone())
+                                } else {
+                                    PromptChoiceReply::Number(min.clone())
+                                }
+                            }
                         }
                     }
                     ResolvedPromptDomain::Color { allowed } => {
@@ -5353,6 +6500,28 @@ impl BenchmarkSession {
                     }
                     ResolvedPromptDomain::CreatureType { allowed } => {
                         let vocab = benchmark_vocab();
+                        if let Some(raw) = hint.and_then(|h| h.chosen_type.as_deref()) {
+                            match vocab.resolve_label(raw) {
+                                Some(cid) if allowed.is_empty() || allowed.contains(&cid) => {
+                                    return Ok(self
+                                        .try_advance(
+                                            chooser,
+                                            GameCommand::Reply {
+                                                decision: pending.id(),
+                                                choice: DecisionReply::PromptChoice(
+                                                    PromptChoiceReply::CreatureType(cid),
+                                                ),
+                                            },
+                                        )
+                                        .is_ok());
+                                }
+                                _ => {
+                                    self.last_action_rejected =
+                                        Some(format!("invalid creature type '{raw}'"));
+                                    return Ok(false);
+                                }
+                            }
+                        }
                         let mut combined_text = String::new();
                         if let Some(h) = self.last_step_hint.as_ref() {
                             combined_text.push_str(&h.description);
@@ -5597,21 +6766,44 @@ impl BenchmarkSession {
                 }
             }
             RuleFrame::ManaColor(frame) => {
-                let hinted_color = [
-                    ("{w}", ManaType::White),
-                    ("{u}", ManaType::Blue),
-                    ("{b}", ManaType::Black),
-                    ("{r}", ManaType::Red),
-                    ("{g}", ManaType::Green),
-                    ("white", ManaType::White),
-                    ("blue", ManaType::Blue),
-                    ("black", ManaType::Black),
-                    ("red", ManaType::Red),
-                    ("green", ManaType::Green),
-                ]
-                .into_iter()
-                .find(|(pat, mt)| desc_low.contains(pat) && frame.colors().contains(mt))
-                .map(|(_, mt)| mt);
+                let explicit_color = hint
+                    .and_then(|h| h.chosen_color.as_deref())
+                    .and_then(|c| match c.trim().to_ascii_uppercase().as_str() {
+                        "W" | "WHITE" => Some(ManaType::White),
+                        "U" | "BLUE" => Some(ManaType::Blue),
+                        "B" | "BLACK" => Some(ManaType::Black),
+                        "R" | "RED" => Some(ManaType::Red),
+                        "G" | "GREEN" => Some(ManaType::Green),
+                        _ => None,
+                    })
+                    .filter(|mt| frame.colors().contains(mt));
+                let ability_hint = hint
+                    .and_then(|h| h._ability.as_deref())
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
+                let color_haystack = format!("{ability_hint} {desc_low}");
+                let hinted_color = explicit_color.or_else(|| {
+                    [
+                        ("{w}", ManaType::White),
+                        ("{u}", ManaType::Blue),
+                        ("{b}", ManaType::Black),
+                        ("{r}", ManaType::Red),
+                        ("{g}", ManaType::Green),
+                        ("add-w", ManaType::White),
+                        ("add-u", ManaType::Blue),
+                        ("add-b", ManaType::Black),
+                        ("add-r", ManaType::Red),
+                        ("add-g", ManaType::Green),
+                        ("white", ManaType::White),
+                        ("blue", ManaType::Blue),
+                        ("black", ManaType::Black),
+                        ("red", ManaType::Red),
+                        ("green", ManaType::Green),
+                    ]
+                    .into_iter()
+                    .find(|(pat, mt)| color_haystack.contains(pat) && frame.colors().contains(mt))
+                    .map(|(_, mt)| mt)
+                });
                 let mt = hinted_color
                     .or_else(|| frame.colors().iter().next().copied())
                     .unwrap_or(ManaType::Blue);
@@ -5682,6 +6874,26 @@ impl BenchmarkSession {
             }
             RuleFrame::CreatureType(frame) => {
                 let vocab = benchmark_vocab();
+                if let Some(raw) = hint.and_then(|h| h.chosen_type.as_deref()) {
+                    match vocab.resolve_label(raw) {
+                        Some(cid) if !frame.excluding().contains(&cid) => {
+                            self.last_choice_accepted = Some(chooser);
+                            self.try_advance(
+                                chooser,
+                                GameCommand::Reply {
+                                    decision: pending.id(),
+                                    choice: DecisionReply::CreatureType(cid),
+                                },
+                            )?;
+                            return Ok(true);
+                        }
+                        _ => {
+                            self.last_action_rejected =
+                                Some(format!("invalid creature type '{raw}'"));
+                            return Ok(false);
+                        }
+                    }
+                }
                 let combined_desc = format!(
                     "{} {}",
                     self.last_step_hint
@@ -6079,9 +7291,46 @@ impl BenchmarkSession {
                 let mut all_assignments = Vec::new();
                 for domain in frame.domains() {
                     let power = ri_i64(domain.power());
-                    // First check explicit `order: ["target:amt", ...]` entries on the step action.
+                    // First check explicit `assignments: [{source, target, amount}, ...]` then `order: ["target:amt", ...]`.
                     let mut explicit_allocs: Vec<(DamageRecipient, i64)> = Vec::new();
                     if let Some(h) = hint
+                        && !h.assignments.is_empty()
+                    {
+                        for (src_alias, tgt_alias, amt) in &h.assignments {
+                            let src_matches = self
+                                .object_of(src_alias)
+                                .is_ok_and(|o| o.id() == domain.source())
+                                || self
+                                    .alias_of_object(domain.source())
+                                    .is_some_and(|a| a.eq_ignore_ascii_case(src_alias));
+                            if !src_matches {
+                                continue;
+                            }
+                            let matched =
+                                domain.recipients().iter().copied().find(|&rec| match rec {
+                                    DamageRecipient::Creature(id)
+                                    | DamageRecipient::Planeswalker(id)
+                                    | DamageRecipient::Battle(id) => {
+                                        self.object_of(tgt_alias).is_ok_and(|o| o.id() == id)
+                                            || self
+                                                .alias_of_object(id)
+                                                .is_some_and(|a| a.eq_ignore_ascii_case(tgt_alias))
+                                    }
+                                    DamageRecipient::Player(s) => {
+                                        self.players.get(tgt_alias).is_some_and(|&ps| ps == s)
+                                            || self
+                                                .seat_names
+                                                .get(&s)
+                                                .is_some_and(|n| n.eq_ignore_ascii_case(tgt_alias))
+                                    }
+                                });
+                            if let Some(rec) = matched {
+                                explicit_allocs.push((rec, *amt));
+                            }
+                        }
+                    }
+                    if explicit_allocs.is_empty()
+                        && let Some(h) = hint
                         && !h.order.is_empty()
                     {
                         let mut parsed_order: Vec<(DamageRecipient, i64)> = Vec::new();
@@ -6237,12 +7486,21 @@ impl BenchmarkSession {
                 DecisionReply::AssignCombatDamage(all_assignments)
             }
             RuleFrame::DamageSourceChoice(frame) => {
-                let first = *frame
+                let obj_ids: Vec<ObjectId> = frame
                     .sources()
-                    .first()
+                    .iter()
+                    .filter_map(|s| match *s {
+                        spellwake_engine::damage::DamageSourceId::Object(id) => Some(id),
+                        _ => None,
+                    })
+                    .collect();
+                let chosen = self
+                    .pick_object_from_hint(&obj_ids, hint)
+                    .map(spellwake_engine::damage::DamageSourceId::Object)
+                    .or_else(|| frame.sources().first().copied())
                     .ok_or_else(|| "empty DamageSourceChoice".to_owned())?;
                 self.last_choice_accepted = Some(chooser);
-                DecisionReply::ChooseDamageSource(first)
+                DecisionReply::ChooseDamageSource(chosen)
             }
             other => {
                 return Err(format!("unhandled pending decision: {other:?}"));
@@ -6281,6 +7539,16 @@ impl BenchmarkSession {
                     GameCommand::Reply {
                         decision: dec_id,
                         choice: fb,
+                    },
+                )?;
+            } else if matches!(pending.frame(), RuleFrame::CopyTargets(_))
+                && !self.current_step_expects_rejection
+            {
+                self.try_advance(
+                    chooser,
+                    GameCommand::Reply {
+                        decision: dec_id,
+                        choice: DecisionReply::CopyTargets(CopyTargetChoice::Retain),
                     },
                 )?;
             } else if self.current_step_expects_rejection
@@ -6326,6 +7594,25 @@ impl BenchmarkSession {
             if self.game.pending_decision().is_some() {
                 if self.preserve_library_search_pending && self.is_pending_library_search() {
                     break;
+                }
+                if self.next_step_casts_from_exile
+                    && let Some(RuleFrame::OptionalEffect(f)) =
+                        self.game.pending_decision().map(|d| d.frame())
+                    && let Some(offer) = f.exile_cast()
+                {
+                    let matches_next =
+                        self.next_step_exile_cast_source
+                            .as_deref()
+                            .is_none_or(|next_src| {
+                                self.object_of(next_src)
+                                    .is_ok_and(|o| o.id() == offer.spell)
+                                    || self
+                                        .alias_of_object(offer.spell)
+                                        .is_some_and(|a| a.eq_ignore_ascii_case(next_src))
+                            });
+                    if matches_next {
+                        break;
+                    }
                 }
                 if !self.handle_pending_decision(hint)? {
                     break;
@@ -6651,7 +7938,17 @@ impl BenchmarkSession {
                 combined_hint.contains("mayhem")
             }
             Some(ConditionalCastCost::Awaken { .. }) => combined_hint.contains("awaken"),
-            Some(ConditionalCastCost::Harmonize(_)) => combined_hint.contains("harmonize"),
+            Some(ConditionalCastCost::Harmonize(_)) => {
+                combined_hint.contains("harmonize") || action.get("harmonize_tap").is_some()
+            }
+            Some(ConditionalCastCost::WebSlinging(_)) => {
+                combined_hint.contains("web-slinging")
+                    || combined_hint.contains("web slinging")
+                    || action.get("web_slinging_return").is_some()
+            }
+            Some(ConditionalCastCost::Sneak { .. }) => {
+                combined_hint.contains("sneak") || action.get("sneak_return").is_some()
+            }
             Some(ConditionalCastCost::ControlsCommander(_)) => {
                 combined_hint.contains("commander")
                     || combined_hint.contains("free")
@@ -6670,17 +7967,104 @@ impl BenchmarkSession {
             .cards()
             .get(spell_obj)
             .is_some_and(|o| matches!(o.zone(), ObjectZone::Graveyard(_)));
+        let spell_in_exile_for_alt = self
+            .game
+            .execution()
+            .window()
+            .cards()
+            .get(spell_obj)
+            .is_some_and(|o| o.zone() == ObjectZone::Exile);
+        let alt_cost_field = action
+            .get("alternative_cost")
+            .and_then(Value::as_str)
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        let is_external_or_zone_alt = matches!(
+            alt_cost_field.as_str(),
+            "airbend"
+                | "beam-me-up"
+                | "flashback"
+                | "freecast"
+                | "omniscience"
+                | "fist-of-suns"
+                | "waterbend"
+        );
+        let has_escape_alt = matches!(
+            prog.conditional_cost,
+            Some(ConditionalCastCost::Escape { .. })
+        ) || self
+            .game
+            .execution()
+            .evaluated_characteristics()
+            .ok()
+            .and_then(|ev| ev.get(spell_obj).cloned())
+            .is_some_and(|v| {
+                v.keywords
+                    .iter()
+                    .any(|kw| matches!(kw, KeywordAbility::EscapeEqualToManaCost { .. }))
+            });
         let mentions_evoke = combined_hint.contains(" evoke")
             || combined_hint.starts_with("evoke")
             || ab_hint.contains("evoke");
-        if cc_matches_hint
-            || ab_hint.contains("alternative")
-            || desc_low.contains("alternative cost")
-            || desc_low.contains("escape")
-            || (spell_in_gy_for_alt && combined_hint.contains("mayhem"))
-            || mentions_evoke
+        if alt_cost_field == "waterbend" {
+            cp.use_alternative = true;
+            if let Ok(eval_wb) = self.game.execution().evaluated_characteristics() {
+                let spell_mv = ri_i64(&prog.mana_value()).max(0) as usize;
+                let avail_mana: usize = self
+                    .mana_pool_snapshot(actor)
+                    .values()
+                    .map(|&n| n.max(0) as usize)
+                    .sum();
+                let need_helpers = spell_mv.saturating_sub(avail_mana);
+                if need_helpers > 0 {
+                    let mut picked = 0usize;
+                    for obj in self.game.execution().window().cards().iter() {
+                        if picked >= need_helpers {
+                            break;
+                        }
+                        if obj.zone() == ObjectZone::Battlefield
+                            && obj.controller() == Some(actor)
+                            && obj.tapped() == Some(false)
+                            && eval_wb.get(obj.id()).is_some_and(|v| {
+                                !v.cant_become_tapped_except_attacking
+                                    && (v.has_type(CardType::Artifact) || v.is_creature())
+                            })
+                        {
+                            cp.objects.push(CastResource::ExtraCost(obj.id()));
+                            picked += 1;
+                        }
+                    }
+                }
+            }
+        }
+        if !is_external_or_zone_alt
+            && (cc_matches_hint
+                || (!alt_cost_field.is_empty() && prog.conditional_cost.is_some())
+                || (ab_hint.contains("alternative") && prog.conditional_cost.is_some())
+                || (desc_low.contains("alternative cost")
+                    && !(spell_in_exile_for_alt && prog.conditional_cost.is_none()))
+                || (spell_in_gy_for_alt && has_escape_alt && desc_low.contains("escape"))
+                || (spell_in_gy_for_alt && combined_hint.contains("mayhem"))
+                || mentions_evoke)
         {
             cp.use_alternative = true;
+        }
+        if prog.gift.is_some()
+            && (ab_hint.contains("gift")
+                || desc_low.contains("promising ")
+                || desc_low.contains("gift"))
+        {
+            let gift_opp = self
+                .players
+                .iter()
+                .find(|(name, seat)| {
+                    **seat != actor
+                        && (desc_low.contains(&format!("player {}", name.to_ascii_lowercase()))
+                            || desc_low.contains(&format!("to {}", name.to_ascii_lowercase())))
+                })
+                .map(|(_, &seat)| seat)
+                .or_else(|| self.players.values().copied().find(|&s| s != actor));
+            cp.gift_recipient = gift_opp;
         }
 
         // Check battlefield alternative_cost_source (e.g. granted Evoke, Omniscience, Rooftop Storm)
@@ -6710,7 +8094,19 @@ impl BenchmarkSession {
                     && p.continuous
                         .iter()
                         .chain(&p.additional_battlefield_abilities)
-                        .any(|s| matches!(s, StaticContinuousAbility::CostModifier { .. }))
+                        .any(|s| {
+                            matches!(
+                                s,
+                                StaticContinuousAbility::CostModifier { modifier, .. }
+                                    if !matches!(
+                                        modifier,
+                                        spellwake_engine::characteristics::SpellCostModifier::Discount { .. }
+                                            | spellwake_engine::characteristics::SpellCostModifier::Increase { .. }
+                                            | spellwake_engine::characteristics::SpellCostModifier::IncreaseExceptType { .. }
+                                            | spellwake_engine::characteristics::SpellCostModifier::MinimumSpellCost(_)
+                                    )
+                            )
+                        })
                 {
                     found_alt_src = Some(o.id());
                     break;
@@ -6772,7 +8168,10 @@ impl BenchmarkSession {
             prog
         };
 
-        if let Some(sac_v) = action.get("sacrifice") {
+        if let Some(sac_v) = action
+            .get("sacrifice")
+            .or_else(|| action.get("bargain_sacrifice"))
+        {
             let mut sac_aliases = Vec::new();
             if let Some(s) = sac_v.as_str() {
                 sac_aliases.push(s);
@@ -6792,6 +8191,11 @@ impl BenchmarkSession {
                     Some(ConditionalCastCost::Emerge { .. })
                 );
             let has_extra_sac = !eff_prog.extra_cast_costs.is_empty()
+                || (cp.use_alternative
+                    && matches!(
+                        &eff_prog.conditional_cost,
+                        Some(ConditionalCastCost::Alternative { extra, .. }) if !extra.is_empty()
+                    ))
                 || eff_prog.additional_cast_costs.iter().any(|ac| {
                     matches!(
                         ac,
@@ -6819,6 +8223,50 @@ impl BenchmarkSession {
                     cp.objects.push(res);
                 }
             }
+        }
+
+        if let Some(ws_alias) = action.get("web_slinging_return").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(ws_alias)
+        {
+            cp.use_alternative = true;
+            cp.objects.push(CastResource::WebSlinging(obj.id()));
+        }
+        if let Some(sn_alias) = action.get("sneak_return").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(sn_alias)
+        {
+            cp.use_alternative = true;
+            cp.objects.push(CastResource::Sneak(obj.id()));
+        }
+        if let Some(harm_alias) = action.get("harmonize_tap").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(harm_alias)
+        {
+            cp.use_alternative = true;
+            cp.objects.push(CastResource::TapCreatureForSpell(obj.id()));
+        }
+        if let Some(tw_v) = action.get("teamwork_tap") {
+            if let Some(s) = tw_v.as_str()
+                && let Ok(obj) = self.object_of(s)
+            {
+                cp.objects.push(CastResource::TapCreatureForSpell(obj.id()));
+            } else if let Some(arr) = tw_v.as_array() {
+                for v in arr {
+                    if let Some(s) = v.as_str()
+                        && let Ok(obj) = self.object_of(s)
+                    {
+                        cp.objects.push(CastResource::TapCreatureForSpell(obj.id()));
+                    }
+                }
+            }
+        }
+        if let Some(beh_alias) = action.get("behold_object").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(beh_alias)
+        {
+            cp.objects.push(CastResource::ExtraCost(obj.id()));
+        }
+        if let Some(bounce_alias) = action.get("bounce").and_then(Value::as_str)
+            && let Ok(obj) = self.object_of(bounce_alias)
+        {
+            cp.objects.push(CastResource::ExtraCost(obj.id()));
         }
 
         // Delve graveyard exile resources (CR 702.66a).
@@ -6930,32 +8378,75 @@ impl BenchmarkSession {
             }
         }
 
-        // ExileHandForAlternative (e.g. Force of Will / Force of Negation / Pitch spells).
-        if cp.use_alternative
-            && let Some(ConditionalCastCost::ExileHandCards { count, color, .. }) =
+        // ExileHandForAlternative / ConditionalCastCost::Alternative ExileObjects (e.g. Force of Will).
+        if cp.use_alternative {
+            if let Some(ConditionalCastCost::ExileHandCards { count, color, .. }) =
                 &eff_prog.conditional_cost
-        {
-            let need = usize::from(*count);
-            let eval = self.game.execution().evaluated_characteristics().ok();
-            let mut hand_cands: Vec<ObjectId> = self
-                .game
-                .execution()
-                .window()
-                .cards()
-                .iter()
-                .filter(|o| {
-                    o.zone() == ObjectZone::Hand(actor)
-                        && o.id() != spell_obj
-                        && eval
-                            .as_ref()
-                            .and_then(|ev| ev.get(o.id()))
-                            .is_none_or(|v| v.current_colors.contains(color))
-                })
-                .map(GameObject::id)
-                .collect();
-            hand_cands.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
-            for oid in hand_cands.into_iter().take(need) {
-                cp.objects.push(CastResource::ExileHandForAlternative(oid));
+            {
+                let need = usize::from(*count);
+                let eval = self.game.execution().evaluated_characteristics().ok();
+                let mut hand_cands: Vec<ObjectId> = self
+                    .game
+                    .execution()
+                    .window()
+                    .cards()
+                    .iter()
+                    .filter(|o| {
+                        o.zone() == ObjectZone::Hand(actor)
+                            && o.id() != spell_obj
+                            && eval
+                                .as_ref()
+                                .and_then(|ev| ev.get(o.id()))
+                                .is_none_or(|v| v.current_colors.contains(color))
+                    })
+                    .map(GameObject::id)
+                    .collect();
+                hand_cands.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
+                for oid in hand_cands.into_iter().take(need) {
+                    cp.objects.push(CastResource::ExileHandForAlternative(oid));
+                }
+            } else if let Some(ConditionalCastCost::Alternative { extra, .. }) =
+                &eff_prog.conditional_cost
+            {
+                for ec in extra {
+                    if let ExtraActivationCost::ExileObjects {
+                        zone: spellwake_engine::activated::CostExileZone::Hand,
+                        count,
+                        ..
+                    } = ec
+                    {
+                        let need = count.map_or(1usize, |n| usize::from(n.get()));
+                        let mut chosen_pitch: Vec<ObjectId> = Vec::new();
+                        if let Some(ch) = action.get("choice").and_then(Value::as_str)
+                            && let Ok(o) = self.object_of(ch)
+                            && o.zone() == ObjectZone::Hand(actor)
+                            && o.id() != spell_obj
+                        {
+                            chosen_pitch.push(o.id());
+                        }
+                        let mut hand_cands: Vec<ObjectId> = self
+                            .game
+                            .execution()
+                            .window()
+                            .cards()
+                            .iter()
+                            .filter(|o| o.zone() == ObjectZone::Hand(actor) && o.id() != spell_obj)
+                            .map(GameObject::id)
+                            .collect();
+                        hand_cands.sort_by_key(|&id| !self.object_matches_hint(id, &desc_low));
+                        for oid in hand_cands {
+                            if chosen_pitch.len() >= need {
+                                break;
+                            }
+                            if !chosen_pitch.contains(&oid) {
+                                chosen_pitch.push(oid);
+                            }
+                        }
+                        for oid in chosen_pitch.into_iter().take(need) {
+                            cp.objects.push(CastResource::ExtraCost(oid));
+                        }
+                    }
+                }
             }
         }
 
@@ -7033,18 +8524,44 @@ impl BenchmarkSession {
             }
         }
 
-        // Convoke creatures (when spell has Convoke and hint mentions convoke).
+        // Convoke creatures (when spell has Convoke or battlefield grants Convoke and hint mentions convoke).
+        let eval_for_convoke = self.game.execution().evaluated_characteristics().ok();
+        let has_granted_convoke = eval_for_convoke.as_ref().is_some_and(|ev| {
+            ev.objects.values().any(|o| {
+                o.zone == ObjectZone::Battlefield
+                    && o.controller == Some(actor)
+                    && o.printed_text
+                        .continuous
+                        .iter()
+                        .chain(&o.printed_text.additional_battlefield_abilities)
+                        .any(|ab| {
+                            (o.abilities.continuous == Some(ab.id())
+                                || o.abilities
+                                    .additional_battlefield_abilities
+                                    .contains(&ab.id()))
+                                && matches!(
+                                    ab,
+                                    StaticContinuousAbility::CastPermission {
+                                        permission:
+                                            spellwake_engine::characteristics::CastPermissionRule::GrantSpellKeyword {
+                                                keyword: KeywordAbility::Convoke,
+                                                ..
+                                            },
+                                        ..
+                                    }
+                                )
+                        })
+            })
+        });
         let has_convoke = eff_prog.printed_keywords.contains(&KeywordAbility::Convoke)
-            || self
-                .game
-                .execution()
-                .evaluated_characteristics()
-                .ok()
-                .and_then(|ev| ev.get(spell_obj).cloned())
+            || has_granted_convoke
+            || eval_for_convoke
+                .as_ref()
+                .and_then(|ev| ev.get(spell_obj))
                 .is_some_and(|v| v.has_keyword(KeywordAbility::Convoke));
         if has_convoke && combined_hint.contains("convoke") {
-            let eval = self.game.execution().evaluated_characteristics().ok();
-            let mut convoke_cands: Vec<ObjectId> = self
+            let eval = eval_for_convoke.as_ref();
+            let convoke_cands: Vec<ObjectId> = self
                 .game
                 .execution()
                 .window()
@@ -7055,28 +8572,80 @@ impl BenchmarkSession {
                         && o.controller() == Some(actor)
                         && o.tapped() != Some(true)
                         && eval
-                            .as_ref()
                             .and_then(|ev| ev.get(o.id()))
                             .is_some_and(|v| v.has_type(CardType::Creature))
                 })
                 .map(GameObject::id)
                 .collect();
+            let spell_is_untargeted = match &eff_prog.kind {
+                ProgramKind::Permanent(_) => true,
+                ProgramKind::Spell(s) => s.body.target == BodyTarget::None,
+            };
+            let explicit_target_creatures: Vec<ObjectId> = if spell_is_untargeted {
+                action
+                    .get("targets")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .filter_map(|al| self.object_of(al).ok().map(GameObject::id))
+                            .filter(|id| convoke_cands.contains(id))
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
             let explicitly_named: Vec<ObjectId> = convoke_cands
                 .iter()
                 .copied()
                 .filter(|&id| self.object_matches_hint(id, &desc_low))
                 .collect();
-            let chosen_convoke = if !explicitly_named.is_empty() {
+            let chosen_convoke = if !explicit_target_creatures.is_empty() {
+                explicit_target_creatures
+            } else if !explicitly_named.is_empty() {
                 explicitly_named
             } else {
-                convoke_cands.truncate(1);
                 convoke_cands
             };
+            let base_mc = eff_prog
+                .printed_mana_cost()
+                .cloned()
+                .unwrap_or_else(ManaCost::free);
+            let mut rem_req: BTreeMap<Color, i64> = BTreeMap::new();
+            for (&mt, amt) in &base_mc.required {
+                if let Some(c) = match mt {
+                    ManaType::White => Some(Color::White),
+                    ManaType::Blue => Some(Color::Blue),
+                    ManaType::Black => Some(Color::Black),
+                    ManaType::Red => Some(Color::Red),
+                    ManaType::Green => Some(Color::Green),
+                    ManaType::Colourless => None,
+                } {
+                    rem_req.insert(c, ri_i64(amt));
+                }
+            }
+            let mut rem_generic = ri_i64(&base_mc.generic) + chosen_x.unwrap_or(0);
             for creature in chosen_convoke {
-                cp.objects.push(CastResource::Convoke {
-                    creature,
-                    color: None,
+                let matched_color = eval.and_then(|ev| ev.get(creature)).and_then(|v| {
+                    v.current_colors
+                        .iter()
+                        .copied()
+                        .find(|c| rem_req.get(c).copied().unwrap_or(0) > 0)
                 });
+                if let Some(c) = matched_color {
+                    *rem_req.entry(c).or_insert(0) -= 1;
+                    cp.objects.push(CastResource::Convoke {
+                        creature,
+                        color: Some(c),
+                    });
+                } else if rem_generic > 0 {
+                    rem_generic -= 1;
+                    cp.objects.push(CastResource::Convoke {
+                        creature,
+                        color: None,
+                    });
+                }
             }
         }
 
@@ -7165,6 +8734,8 @@ impl BenchmarkSession {
                 let expr = s.body.target_division_expr()?;
                 if expr.is_chosen_x() {
                     chosen_x.and_then(|x| u16::try_from(x.max(0)).ok())
+                } else if let spellwake_engine::program::ValueExpr::Literal(n) = expr {
+                    n.to_usize().and_then(|v| u16::try_from(v).ok())
                 } else {
                     None
                 }
@@ -7253,7 +8824,26 @@ impl BenchmarkSession {
             && let Some(modes) = &s.modes
         {
             let total_modes = 1 + modes.additional.len();
-            let explicit_modes = parse_mode_indices_from_text(&combined_hint, total_modes);
+            let mut explicit_modes: Vec<usize> = Vec::new();
+            if let Some(arr) = action.get("modes").and_then(Value::as_array) {
+                for v in arr {
+                    if let Some(u) = v.as_u64().and_then(|n| usize::try_from(n).ok())
+                        && u < total_modes
+                    {
+                        explicit_modes.push(u);
+                    }
+                }
+            } else if let Some(u) = action
+                .get("mode")
+                .and_then(Value::as_u64)
+                .and_then(|n| usize::try_from(n).ok())
+                && u < total_modes
+            {
+                explicit_modes.push(u);
+            }
+            if explicit_modes.is_empty() {
+                explicit_modes = parse_mode_indices_from_text(&combined_hint, total_modes);
+            }
             let cond_max = modes.conditional_maximum.as_ref().map_or(0, |(_, m)| *m);
             let max_modes =
                 usize::from(modes.maximum.max(modes.minimum).max(cond_max).max(1)).min(total_modes);
@@ -7553,6 +9143,13 @@ impl BenchmarkSession {
                 let is_creature = eff_prog.has_type(CardType::Creature);
                 let is_artifact = eff_prog.has_type(CardType::Artifact);
                 let is_enchantment = eff_prog.has_type(CardType::Enchantment);
+                let is_commander = self
+                    .game
+                    .execution()
+                    .evaluated_characteristics()
+                    .ok()
+                    .and_then(|ev| ev.get(spell_obj).and_then(|v| v.commander_owner))
+                    == Some(actor);
                 let mut rem_restricted = restricted_entries;
                 for spend_unit in &mp.spend {
                     let mut rem = ri_i64(&spend_unit.amount);
@@ -7561,6 +9158,7 @@ impl BenchmarkSession {
                             continue;
                         }
                         let eligible = match r {
+                            spellwake_engine::mana::ManaRestriction::CommanderSpell => is_commander,
                             spellwake_engine::mana::ManaRestriction::InstantOrSorcerySpell => {
                                 is_inst_or_sorc
                             }
@@ -7638,7 +9236,8 @@ impl BenchmarkSession {
             || !cp.restricted_mana.is_empty()
             || !cp.target_division.is_empty()
             || cp.graveyard_permission.is_some()
-            || cp.use_granted_flashback;
+            || cp.use_granted_flashback
+            || cp.gift_recipient.is_some();
 
         if is_modal {
             GameCommand::CastWithResources {
@@ -7667,7 +9266,89 @@ impl BenchmarkSession {
                 cp.permanent_targets = base_targets.to_vec();
                 None
             } else if is_multi_target {
-                cp.slot_targets = base_targets.iter().copied().map(|t| vec![t]).collect();
+                if let Some(BodyTarget::MultiTarget(spec)) = spell_bt
+                    && spec.slots.len() > base_targets.len()
+                {
+                    let mut slots_vec: Vec<Vec<TargetRef>> = vec![Vec::new(); spec.slots.len()];
+                    let eval_mt = self.game.execution().evaluated_characteristics().ok();
+                    for &t in base_targets {
+                        let mut placed = false;
+                        for (si, slot) in spec.slots.iter().enumerate() {
+                            if !slots_vec[si].is_empty() {
+                                continue;
+                            }
+                            let matches_slot = match (&slot.kind, t) {
+                                (
+                                    spellwake_engine::program::SingleTargetKind::Object {
+                                        zone,
+                                        filter,
+                                    },
+                                    TargetRef::Object(oid),
+                                ) => {
+                                    let zone_ok = self
+                                        .game
+                                        .execution()
+                                        .window()
+                                        .cards()
+                                        .get(oid)
+                                        .is_some_and(|o| match zone {
+                                            TargetZone::Battlefield => {
+                                                o.zone() == ObjectZone::Battlefield
+                                            }
+                                            TargetZone::AnyGraveyard { opponents_only, .. } => {
+                                                if *opponents_only {
+                                                    matches!(
+                                                        o.zone(),
+                                                        ObjectZone::Graveyard(s) if s != actor
+                                                    )
+                                                } else {
+                                                    matches!(o.zone(), ObjectZone::Graveyard(_))
+                                                }
+                                            }
+                                            TargetZone::OwnGraveyard => {
+                                                o.zone() == ObjectZone::Graveyard(actor)
+                                            }
+                                            TargetZone::Exile { .. } => {
+                                                o.zone() == ObjectZone::Exile
+                                            }
+                                            TargetZone::Stack => o.zone() == ObjectZone::Stack,
+                                            _ => true,
+                                        });
+                                    zone_ok
+                                        && eval_mt.as_ref().is_none_or(|_| {
+                                            self.game.execution().object_matches_filter_preview(
+                                                *filter,
+                                                oid,
+                                                actor,
+                                                Some(spell_obj),
+                                            )
+                                        })
+                                }
+                                (
+                                    spellwake_engine::program::SingleTargetKind::Player { .. },
+                                    TargetRef::Player(_),
+                                ) => true,
+                                (spellwake_engine::program::SingleTargetKind::AnyTarget(_), _) => {
+                                    true
+                                }
+                                _ => false,
+                            };
+                            if matches_slot {
+                                slots_vec[si].push(t);
+                                placed = true;
+                                break;
+                            }
+                        }
+                        if !placed
+                            && let Some(empty_slot) = slots_vec.iter_mut().find(|v| v.is_empty())
+                        {
+                            empty_slot.push(t);
+                        }
+                    }
+                    cp.slot_targets = slots_vec;
+                } else {
+                    cp.slot_targets = base_targets.iter().copied().map(|t| vec![t]).collect();
+                }
                 None
             } else if base_targets.len() == 1 {
                 Some(base_targets[0])
@@ -7910,6 +9591,24 @@ impl BenchmarkSession {
                     candidates.push((c, sides.clone()));
                 }
             }
+            // When exile-cast permission allows spending mana as though it were mana of any type
+            // or sets an exile alternative cost (e.g. Airbend {2}, Black Cat, Thief of Sanity),
+            // also probe pure-generic costs up to pool_total.
+            let total_mv = ri_i64(&vc.generic) + req_sum;
+            for g in [total_mv, 2, 1, 3, 4, 5, 6, 7, 8, 9, 10] {
+                if g > 0 && g <= pool_total {
+                    let flex_cost = ManaCost {
+                        generic: g.into(),
+                        required: BTreeMap::new(),
+                    };
+                    if !candidates
+                        .iter()
+                        .any(|(ec, es)| ec == &flex_cost && es == &sides)
+                    {
+                        candidates.push((flex_cost, sides.clone()));
+                    }
+                }
+            }
         }
         let zero = ManaCost {
             generic: 0.into(),
@@ -8110,12 +9809,26 @@ impl BenchmarkSession {
                 {
                     is_flashback_extra_x = true;
                 }
+            } else if from_graveyard
+                && !cp.use_alternative
+                && let Some(
+                    spellwake_engine::program::GraveyardSelfCast::WithAlternativeCost {
+                        mana, ..
+                    }
+                    | spellwake_engine::program::GraveyardSelfCast::ConditionalAlternative {
+                        mana,
+                        ..
+                    },
+                ) = &prog.graveyard_self_cast
+            {
+                primary_cost = mana.clone();
             }
             if let Some(x) = chosen_x
                 && primary_cost != *base_cost
                 && !is_flashback_extra_x
+                && prog.x_mana_symbols > 0
             {
-                let x_syms = i64::from(prog.x_mana_symbols.max(1));
+                let x_syms = i64::from(prog.x_mana_symbols);
                 primary_cost.generic = primary_cost.generic.plus(&RulesInteger::from(x * x_syms));
             }
             if let ProgramKind::Spell(s) = &prog.kind
@@ -8716,7 +10429,15 @@ impl BenchmarkSession {
                     && (self.game.pending_decision().is_some()
                         || !self.game.execution().window().entries().is_empty())
                 {
+                    let before_turn_all = self.game.turn().map(|t| t.position().number);
                     self.resolve_stack(false, Some(&hint))?;
+                    if let (Some(bt), Some(at)) = (
+                        before_turn_all,
+                        self.game.turn().map(|t| t.position().number),
+                    ) && at > bt
+                    {
+                        self.cleanup_just_rotated_to_turn = Some(at);
+                    }
                     return Ok(());
                 }
                 if from_exile
@@ -8753,13 +10474,23 @@ impl BenchmarkSession {
                 self.pass_until_actor_has_priority(actor)?;
                 let land = self.object_of(src)?.id();
                 let res = self.try_advance(actor, GameCommand::PlayLand { land });
-                if let Err(e) = res {
-                    if self.current_step_expects_rejection
-                        || desc.to_ascii_lowercase().contains("attempt")
-                    {
-                        self.last_action_rejected = Some(e);
-                    } else {
-                        return Err(e);
+                match res {
+                    Ok(()) => {
+                        for _ in 0..16 {
+                            if self.game.pending_decision().is_none() {
+                                break;
+                            }
+                            self.handle_pending_decision(Some(&hint))?;
+                        }
+                    }
+                    Err(e) => {
+                        if self.current_step_expects_rejection
+                            || desc.to_ascii_lowercase().contains("attempt")
+                        {
+                            self.last_action_rejected = Some(e);
+                        } else {
+                            return Err(e);
+                        }
                     }
                 }
             }
@@ -8945,17 +10676,48 @@ impl BenchmarkSession {
                         )
                     {
                         let dlow = desc.to_ascii_lowercase();
+                        let ch_low = action
+                            .get("choice")
+                            .and_then(Value::as_str)
+                            .map(str::to_ascii_lowercase)
+                            .unwrap_or_default();
                         let mut cp = CastingPayment::default();
                         if dlow.contains("back face")
                             || prog.modal_back.as_deref().is_some_and(|b| {
                                 b.names.iter().any(|n| {
                                     let nl = n.as_str().to_ascii_lowercase();
                                     let head = nl.split(',').next().unwrap_or(&nl).trim();
-                                    !head.is_empty() && dlow.contains(head)
+                                    !head.is_empty() && (dlow.contains(head) || ch_low.contains(head))
                                 })
                             })
                         {
                             cp.modal_back = true;
+                        }
+                        if prog.adventure.as_deref().is_some_and(|adv| {
+                            adv.names.iter().any(|n| {
+                                let nl = n.as_str().to_ascii_lowercase();
+                                !nl.is_empty() && (dlow.contains(&nl) || ch_low.contains(&nl))
+                            })
+                        }) {
+                            cp.adventure = true;
+                        }
+                        if let Some(split) = prog.split.as_deref() {
+                            if dlow.contains("fused")
+                                || dlow.contains("fuse ")
+                                || ch_low.contains("fused")
+                            {
+                                cp.fused = true;
+                            } else if split.left.names.iter().any(|n| {
+                                let nl = n.as_str().to_ascii_lowercase();
+                                ch_low == nl || (!nl.is_empty() && ch_low.contains(&nl))
+                            }) {
+                                cp.split_half = Some(SplitHalf::Left);
+                            } else if split.right.names.iter().any(|n| {
+                                let nl = n.as_str().to_ascii_lowercase();
+                                ch_low == nl || (!nl.is_empty() && ch_low.contains(&nl))
+                            }) {
+                                cp.split_half = Some(SplitHalf::Right);
+                            }
                         }
                         if (dlow.contains("overload")
                             && !dlow.contains("un-overload")
@@ -8967,10 +10729,37 @@ impl BenchmarkSession {
                         {
                             cp.use_alternative = true;
                         }
-                        let target = offer.targets.as_deref().and_then(|ts| {
-                            self.pick_target_from_hint(ts, Some(&hint))
-                                .or_else(|| ts.first().copied())
-                        });
+                        if let Some(arr) = action.get("targets").and_then(Value::as_array) {
+                            let resolved_ts: Vec<TargetRef> = arr
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .filter_map(|s| self.resolve_target(s).ok())
+                                .collect();
+                            if resolved_ts.len() >= 2 {
+                                cp.fixed_targets = resolved_ts[1..].to_vec();
+                            }
+                        }
+                        let target = offer
+                            .targets
+                            .as_deref()
+                            .and_then(|ts| {
+                                self.pick_target_from_hint(ts, Some(&hint))
+                                    .or_else(|| ts.first().copied())
+                            })
+                            .or_else(|| {
+                                action
+                                    .get("target")
+                                    .and_then(Value::as_str)
+                                    .and_then(|s| self.resolve_target(s).ok())
+                            })
+                            .or_else(|| {
+                                action
+                                    .get("targets")
+                                    .and_then(Value::as_array)
+                                    .and_then(|arr| arr.first())
+                                    .and_then(Value::as_str)
+                                    .and_then(|s| self.resolve_target(s).ok())
+                            });
                         let reply = match offer.ability {
                             spellwake_engine::effects::ExileCastAbility::Suspend => {
                                 DecisionReply::SuspendCast {
@@ -9016,7 +10805,15 @@ impl BenchmarkSession {
                 {
                     // Resolution-time library cast (e.g. Powerbalance / Etali): resolve the top
                     // trigger/spell with this step's hint so its resolution cast chooses `src`.
+                    let before_turn_top = self.game.turn().map(|t| t.position().number);
                     self.resolve_stack(true, Some(&hint))?;
+                    if let (Some(bt), Some(at)) = (
+                        before_turn_top,
+                        self.game.turn().map(|t| t.position().number),
+                    ) && at > bt
+                    {
+                        self.cleanup_just_rotated_to_turn = Some(at);
+                    }
                     return Ok(());
                 }
                 let is_mid_search_cast = self.is_pending_library_search()
@@ -9053,10 +10850,43 @@ impl BenchmarkSession {
                 }
                 let spell_obj = self.object_of(src)?.id();
                 let base_cost = program_casting_cost(&prog);
-                let chosen_x = parse_x_from_text(desc);
+                let prog_accepts_cast_x = prog.x_mana_symbols > 0
+                    || prog
+                        .extra_cast_costs
+                        .iter()
+                        .any(ExtraActivationCost::uses_chosen_x)
+                    || prog
+                        .flashback_extra_costs
+                        .iter()
+                        .any(ExtraActivationCost::uses_chosen_x)
+                    || prog
+                        .split
+                        .as_deref()
+                        .is_some_and(|s| s.left.x_mana_symbols > 0 || s.right.x_mana_symbols > 0)
+                    || prog
+                        .adventure
+                        .as_deref()
+                        .is_some_and(|a| a.x_mana_symbols > 0)
+                    || prog
+                        .transform_back
+                        .as_deref()
+                        .is_some_and(|b| b.x_mana_symbols > 0)
+                    || prog
+                        .modal_back
+                        .as_deref()
+                        .is_some_and(|b| b.x_mana_symbols > 0);
+                let chosen_x = action.get("x_value").and_then(Value::as_i64).or_else(|| {
+                    if prog_accepts_cast_x {
+                        parse_x_from_text(desc)
+                    } else {
+                        None
+                    }
+                });
                 let mut total_cost = base_cost.clone();
-                if let Some(x) = chosen_x {
-                    let x_syms = i64::from(prog.x_mana_symbols.max(1));
+                if let Some(x) = chosen_x
+                    && prog.x_mana_symbols > 0
+                {
+                    let x_syms = i64::from(prog.x_mana_symbols);
                     total_cost.generic = total_cost.generic.plus(&RulesInteger::from(x * x_syms));
                 }
 
@@ -9109,6 +10939,8 @@ impl BenchmarkSession {
 
                 let pool_before = self.mana_pool_snapshot(actor);
                 self.last_cast_pool_before = None;
+                self.last_cast_substitutions.clear();
+                self.last_cast_used_alt_cost = false;
                 // CR 601.2g + 601.2h phased cast when attempting to sacrifice a mana source that
                 // must first be tapped in 601.2g (e.g. Hickory Woodlot + Crop Rotation).
                 if kind == "attempt-illegal-cast"
@@ -9137,12 +10969,29 @@ impl BenchmarkSession {
                         }
                     }
                 }
-                // CR 601.2g + 601.2h phased cast when spell has Convoke and a controlled creature
-                // has a RemoveSelfCounters mana ability (e.g. Workhorse + Chord of Calling):
-                // remove all counters in 601.2g (no SBAs) then tap the 0/0 creature for Convoke in 601.2h.
+                // CR 601.2g + 601.2h phased cast when spell has Convoke or Waterbend and a
+                // controlled creature has a RemoveSelfCounters mana ability (e.g. Workhorse +
+                // Chord of Calling or Workhorse + Benevolent River Spirit): remove all counters
+                // in 601.2g (no SBAs) then tap the 0/0 creature in 601.2h before SBAs kill it.
+                let waterbend_extra_mana = prog.extra_cast_costs.iter().find_map(|c| match c {
+                    ExtraActivationCost::Waterbend { mana, .. } => Some(mana.clone()),
+                    _ => None,
+                });
+                let total_with_wb = if let Some(ref wb) = waterbend_extra_mana {
+                    let mut c = total_cost.clone();
+                    c.generic = c.generic.plus(&wb.generic);
+                    for (&mt, amt) in &wb.required {
+                        let e = c.required.entry(mt).or_insert_with(|| 0.into());
+                        *e = e.plus(amt);
+                    }
+                    c
+                } else {
+                    total_cost.clone()
+                };
                 if kind == "cast-spell"
-                    && prog.printed_keywords.contains(&KeywordAbility::Convoke)
-                    && self.build_mana_payment(actor, &total_cost).is_err()
+                    && (prog.printed_keywords.contains(&KeywordAbility::Convoke)
+                        || waterbend_extra_mana.is_some())
+                    && self.build_mana_payment(actor, &total_with_wb).is_err()
                     && let Ok(eval_pre) = self.game.execution().evaluated_characteristics()
                 {
                     let mut remove_counter_sources: Vec<(
@@ -9177,25 +11026,46 @@ impl BenchmarkSession {
                         }
                     }
                     if !remove_counter_sources.is_empty() {
-                        let convoke_res: Vec<CastResource> = remove_counter_sources
-                            .iter()
-                            .map(|(oid, _)| CastResource::Convoke {
-                                creature: *oid,
-                                color: None,
-                            })
-                            .collect();
+                        let phased_res: Vec<CastResource> = if waterbend_extra_mana.is_some() {
+                            remove_counter_sources
+                                .iter()
+                                .map(|(oid, _)| CastResource::ExtraCost(*oid))
+                                .collect()
+                        } else {
+                            remove_counter_sources
+                                .iter()
+                                .map(|(oid, _)| CastResource::Convoke {
+                                    creature: *oid,
+                                    color: None,
+                                })
+                                .collect()
+                        };
                         if self
-                            .open_phased_cast_for_alias(actor, src, action, convoke_res)
+                            .open_phased_cast_for_alias(actor, src, action, phased_res)
                             .is_ok()
                         {
                             if let Some(pending) = self.game.pending_decision()
                                 && let RuleFrame::CastRecovery(frame) = pending.frame()
                             {
-                                let locked = frame.mana_cost().clone();
-                                self.auto_tap_mana_sources_if_needed(actor, &locked);
+                                let mut needed = frame.mana_cost().clone();
+                                if let Some(ref wb) = waterbend_extra_mana {
+                                    let wb_rem = wb
+                                        .generic
+                                        .minus(&RulesInteger::from_usize(
+                                            remove_counter_sources.len(),
+                                        ))
+                                        .max(0.into());
+                                    needed.generic = needed.generic.plus(&wb_rem);
+                                    for (&mt, amt) in &wb.required {
+                                        let e =
+                                            needed.required.entry(mt).or_insert_with(|| 0.into());
+                                        *e = e.plus(amt);
+                                    }
+                                }
+                                self.auto_tap_mana_sources_if_needed(actor, &needed);
                                 for (oid, mref) in &remove_counter_sources {
                                     for _ in 0..8 {
-                                        if self.build_mana_payment(actor, &locked).is_ok() {
+                                        if self.build_mana_payment(actor, &needed).is_ok() {
                                             break;
                                         }
                                         if self
@@ -9274,9 +11144,16 @@ impl BenchmarkSession {
                         let diff = before - after;
                         if diff > 0 {
                             total_spent_amt += diff;
-                            if *mt != ManaType::Colourless {
-                                spent_req.insert(*mt, diff.into());
-                            }
+                            spent_req.insert(*mt, diff.into());
+                        }
+                    }
+                    // CR 601.2h: Payment substitutions (Convoke / Delve / Improvise) pay part of
+                    // the spell's locked CR 601.2f total cost without drawing from the mana pool.
+                    for sub_mt in std::mem::take(&mut self.last_cast_substitutions) {
+                        total_spent_amt += 1;
+                        if let Some(mt) = sub_mt {
+                            let cur = spent_req.entry(mt).or_insert_with(|| 0.into());
+                            *cur = cur.plus(&1.into());
                         }
                     }
                     // Compare actual spent mana against printed + paid additional required colors
@@ -9309,10 +11186,19 @@ impl BenchmarkSession {
                             }
                             None
                         });
-                    let mut combined_req = cast_face_cost
-                        .map(|c| c.required.clone())
-                        .unwrap_or_else(|| base_cost.required.clone());
                     let desc_low_cast = desc.to_ascii_lowercase();
+                    let mut combined_req = if desc_low_cast.contains("without paying") {
+                        BTreeMap::new()
+                    } else if self.last_cast_used_alt_cost
+                        && let Some(cc) = &prog.conditional_cost
+                        && let Some(alt_mana) = conditional_cost_mana(cc)
+                    {
+                        alt_mana.required.clone()
+                    } else {
+                        cast_face_cost
+                            .map(|c| c.required.clone())
+                            .unwrap_or_else(|| base_cost.required.clone())
+                    };
                     if desc_low_cast.contains("kick")
                         || desc_low_cast.contains("entwine")
                         || desc_low_cast.contains("buyback")
@@ -9369,7 +11255,12 @@ impl BenchmarkSession {
                     if !self.next_step_orders_triggers {
                         while matches!(
                             self.game.pending_decision().map(|d| d.frame()),
-                            Some(RuleFrame::Triggers(_) | RuleFrame::TriggerTarget(_))
+                            Some(
+                                RuleFrame::Triggers(_)
+                                    | RuleFrame::TriggerTarget(_)
+                                    | RuleFrame::ZoneReplacement(_)
+                                    | RuleFrame::ReplacementChooser(_)
+                            )
                         ) {
                             if !self.handle_pending_decision(Some(&hint))? {
                                 break;
@@ -9383,7 +11274,15 @@ impl BenchmarkSession {
                         self.handle_pending_decision(Some(&hint))?;
                     }
                     if desc_low_cast.contains("levels it up") {
+                        let before_turn_all = self.game.turn().map(|t| t.position().number);
                         self.resolve_stack(false, Some(&hint))?;
+                        if let (Some(bt), Some(at)) = (
+                            before_turn_all,
+                            self.game.turn().map(|t| t.position().number),
+                        ) && at > bt
+                        {
+                            self.cleanup_just_rotated_to_turn = Some(at);
+                        }
                         let level_ups = if desc_low_cast.contains("level 3") {
                             2usize
                         } else if desc_low_cast.contains("level 2") {
@@ -9424,7 +11323,16 @@ impl BenchmarkSession {
                                     payment,
                                 };
                                 if self.try_advance(actor, cmd).is_ok() {
+                                    let before_turn_all =
+                                        self.game.turn().map(|t| t.position().number);
                                     self.resolve_stack(false, Some(&hint))?;
+                                    if let (Some(bt), Some(at)) = (
+                                        before_turn_all,
+                                        self.game.turn().map(|t| t.position().number),
+                                    ) && at > bt
+                                    {
+                                        self.cleanup_just_rotated_to_turn = Some(at);
+                                    }
                                     activated = true;
                                     break;
                                 }
@@ -9486,19 +11394,40 @@ impl BenchmarkSession {
                     .get(src_id)
                     .ok_or_else(|| format!("'{src}' not evaluated"))?;
                 let mana_abilities = view.mana_abilities();
-                let Some(ability) = mana_abilities.into_iter().next() else {
-                    // CR 605.1a / 605.3b: Activated abilities that could add mana, have no
-                    // targets, and aren't loyalty abilities (e.g. Chromatic Sphere) are mana
-                    // abilities stored in `printed_text.activated` and resolve immediately.
-                    let act_mana = view
-                        .printed_text
+                let ab_hint_low_m = hint._ability.as_deref().unwrap_or("").to_ascii_lowercase();
+                let desc_low_m = desc.to_ascii_lowercase();
+                let wants_exert_or_activated_mana = ab_hint_low_m.contains("exert")
+                    || ab_hint_low_m.contains("haste")
+                    || desc_low_m.contains("exert");
+                let preferred_activated_mana = if wants_exert_or_activated_mana {
+                    view.printed_text
                         .activated
                         .iter()
                         .find(|ab| {
-                            view.abilities.activated.contains(&ab.id) && ab.is_mana_ability(false)
+                            view.abilities.activated.contains(&ab.id)
+                                && ab.is_mana_ability(false)
+                                && (view
+                                    .printed_text
+                                    .activation_tables
+                                    .extra_costs
+                                    .get(&ab.id)
+                                    .is_some_and(|ec| {
+                                        ec.iter().any(|c| {
+                                            matches!(
+                                                c,
+                                                ExtraActivationCost::SourceAction(
+                                                    spellwake_engine::activated::SourceActivationCost::Exert
+                                                )
+                                            )
+                                        })
+                                    })
+                                    || ab.mana_cost != ManaCost::free())
                         })
                         .cloned()
-                        .ok_or_else(|| format!("'{src}' has no mana ability"))?;
+                } else {
+                    None
+                };
+                if let Some(act_mana) = preferred_activated_mana {
                     let pay_opt = if act_mana.mana_cost == ManaCost::free() {
                         None
                     } else {
@@ -9510,6 +11439,90 @@ impl BenchmarkSession {
                         payment: pay_opt,
                     };
                     self.try_advance(actor, cmd)?;
+                    return Ok(());
+                }
+                let wants_tap_other_perm = hint.target.is_some()
+                    || hint._ability.as_deref().is_some_and(|a| {
+                        let al = a.to_ascii_lowercase();
+                        al.contains("legend") || al.contains("tap-") || al.contains("tap_")
+                    });
+                let ability_opt = if wants_tap_other_perm {
+                    mana_abilities
+                        .iter()
+                        .copied()
+                        .find(|&ab| {
+                            view.mana_output(ab).is_some_and(|out| {
+                                let mut cur = out.as_ref();
+                                while let ManaOutput::Modified { modifier, output } = cur {
+                                    if matches!(
+                                        modifier,
+                                        spellwake_engine::mana::ManaOutputModifier::TapControlledPermanents { .. }
+                                    ) {
+                                        return true;
+                                    }
+                                    cur = output.as_ref();
+                                }
+                                false
+                            })
+                        })
+                        .or_else(|| mana_abilities.into_iter().next())
+                } else {
+                    mana_abilities.into_iter().next()
+                };
+                let Some(ability) = ability_opt else {
+                    // CR 605.1a / 605.3b: Activated abilities that could add mana, have no
+                    // targets, and aren't loyalty abilities (e.g. Chromatic Sphere, or
+                    // granted abilities like Quicksilver Elemental copying Vivi Ornitier)
+                    // are mana abilities and resolve immediately.
+                    if let Some(act_mana) = view
+                        .printed_text
+                        .activated
+                        .iter()
+                        .find(|ab| {
+                            view.abilities.activated.contains(&ab.id) && ab.is_mana_ability(false)
+                        })
+                        .cloned()
+                    {
+                        let pay_opt = if act_mana.mana_cost == ManaCost::free() {
+                            None
+                        } else {
+                            Some(self.build_mana_payment(actor, &act_mana.mana_cost)?)
+                        };
+                        let cmd = GameCommand::ActivateUntargetedAbility {
+                            source: src_id,
+                            ability: act_mana.id,
+                            payment: pay_opt,
+                        };
+                        self.try_advance(actor, cmd)?;
+                    } else {
+                        let want_instance = hint._ability.as_deref().and_then(|a| {
+                            a.rsplit_once("instance-")
+                                .and_then(|(_, n)| n.parse::<usize>().ok())
+                        });
+                        let granted_mana: Vec<_> = view
+                            .granted_activated
+                            .iter()
+                            .filter(|(_, gab)| gab.is_mana_ability(false))
+                            .collect();
+                        let (&effect_key, granted_ab) = want_instance
+                            .and_then(|n| n.checked_sub(1).and_then(|i| granted_mana.get(i)))
+                            .or_else(|| granted_mana.first())
+                            .copied()
+                            .ok_or_else(|| format!("'{src}' has no mana ability"))?;
+                        let pay_opt = if granted_ab.mana_cost == ManaCost::free() {
+                            None
+                        } else {
+                            Some(self.build_mana_payment(actor, &granted_ab.mana_cost)?)
+                        };
+                        let cmd = GameCommand::ActivateGranted {
+                            source: src_id,
+                            effect: effect_key,
+                            target: None,
+                            payment: pay_opt,
+                        };
+                        self.try_advance(actor, cmd)?;
+                    }
+                    self.last_choice_accepted = Some(actor);
                     while matches!(
                         self.game.pending_decision().map(|d| d.frame()),
                         Some(
@@ -9524,6 +11537,24 @@ impl BenchmarkSession {
                     return Ok(());
                 };
                 let mut sac_objs = Vec::new();
+                if let Some(tgt_alias) = &hint.target
+                    && let Ok(obj) = self.object_of(tgt_alias)
+                    && view.mana_output(ability).is_some_and(|out| {
+                        let mut cur = out.as_ref();
+                        while let ManaOutput::Modified { modifier, output } = cur {
+                            if matches!(
+                                modifier,
+                                spellwake_engine::mana::ManaOutputModifier::TapControlledPermanents { .. }
+                            ) {
+                                return true;
+                            }
+                            cur = output.as_ref();
+                        }
+                        false
+                    })
+                {
+                    sac_objs.push(obj.id());
+                }
                 if let Some(sac_alias) = &hint.sacrifice
                     && let Ok(obj) = self.object_of(sac_alias)
                 {
@@ -9606,11 +11637,32 @@ impl BenchmarkSession {
                         }
                     }
                 }
+                let mut pay_mana_cost: Option<ManaCost> = None;
+                if let Some(output) = view.mana_output(ability) {
+                    let mut cur = output.as_ref();
+                    while let ManaOutput::Modified {
+                        modifier,
+                        output: inner,
+                    } = cur
+                    {
+                        if let spellwake_engine::mana::ManaOutputModifier::PayMana(mc) = modifier {
+                            pay_mana_cost = Some(mc.clone());
+                        }
+                        cur = inner.as_ref();
+                    }
+                }
                 let cmd = if !sac_objs.is_empty() {
                     GameCommand::ActivateManaWithCostObjects {
                         source: src_id,
                         ability,
                         objects: sac_objs,
+                    }
+                } else if let Some(mc) = pay_mana_cost {
+                    let payment = self.build_mana_payment(actor, &mc)?;
+                    GameCommand::ActivateManaWithPayment {
+                        source: src_id,
+                        ability,
+                        payment,
                     }
                 } else {
                     GameCommand::ActivateMana {
@@ -9619,6 +11671,7 @@ impl BenchmarkSession {
                     }
                 };
                 self.try_advance(actor, cmd)?;
+                self.last_choice_accepted = Some(actor);
                 while self.game.pending_decision().is_some()
                     && matches!(
                         self.game.pending_decision().map(|d| d.frame()),
@@ -9868,23 +11921,23 @@ impl BenchmarkSession {
                 ) {
                     let _ = self.pass_until_actor_has_priority(actor);
                 }
-                let card_id = *self
-                    .aliases
-                    .get(src)
-                    .ok_or_else(|| format!("unknown ability source '{src}'"))?;
                 let (src_id, src_zone) = {
                     let obj = self.object_of(src)?;
                     (obj.id(), obj.zone())
                 };
-                let prog = self
-                    .programs
-                    .get(&card_id)
-                    .ok_or_else(|| format!("missing program for '{src}'"))?
-                    .clone();
+                let prog_opt = self
+                    .aliases
+                    .get(src)
+                    .and_then(|card_id| self.programs.get(card_id))
+                    .cloned();
                 let ab_hint = action.get("ability").and_then(Value::as_str).unwrap_or("");
                 let ab_hint_low = ab_hint.to_ascii_lowercase();
                 let desc_low = desc.to_ascii_lowercase();
-                let chosen_x = parse_x_from_text(desc);
+                let chosen_x = action
+                    .get("x")
+                    .or_else(|| action.get("x_value"))
+                    .and_then(Value::as_i64)
+                    .or_else(|| parse_x_from_text(desc));
                 let mut target_opt = match action.get("target").and_then(Value::as_str) {
                     Some(t) => Some(self.resolve_target(t)?),
                     None => None,
@@ -9898,9 +11951,13 @@ impl BenchmarkSession {
                     .evaluated_characteristics()
                     .ok()
                     .and_then(|ev| ev.get(src_id).cloned());
+                let empty_tables = spellwake_engine::program::ActivationTables::default();
                 let live_printed_activated: Vec<spellwake_engine::activated::ActivatedAbility> =
                     if in_hand {
-                        prog.activated.clone()
+                        prog_opt
+                            .as_ref()
+                            .map(|p| p.activated.clone())
+                            .unwrap_or_default()
                     } else if let Some(ref view) = eval_view {
                         view.printed_text
                             .activated
@@ -9909,35 +11966,66 @@ impl BenchmarkSession {
                             .cloned()
                             .collect()
                     } else {
-                        prog.activated.clone()
+                        prog_opt
+                            .as_ref()
+                            .map(|p| p.activated.clone())
+                            .unwrap_or_default()
                     };
+                let fallback_tables = prog_opt
+                    .as_ref()
+                    .map(|p| &p.activation_tables)
+                    .unwrap_or(&empty_tables);
                 let live_loyalty_costs = eval_view
                     .as_ref()
                     .map(|v| &v.printed_text.activation_tables.loyalty_costs)
-                    .unwrap_or(&prog.activation_tables.loyalty_costs);
+                    .unwrap_or(&fallback_tables.loyalty_costs);
                 let live_extra_costs_map = eval_view
                     .as_ref()
                     .map(|v| &v.printed_text.activation_tables.extra_costs)
-                    .unwrap_or(&prog.activation_tables.extra_costs);
+                    .unwrap_or(&fallback_tables.extra_costs);
                 let live_restrictions = eval_view
                     .as_ref()
                     .map(|v| &v.printed_text.activation_tables.restrictions)
-                    .unwrap_or(&prog.activation_tables.restrictions);
+                    .unwrap_or(&fallback_tables.restrictions);
                 let live_x_syms_map = eval_view
                     .as_ref()
                     .map(|v| &v.printed_text.activation_tables.x_mana_symbols)
-                    .unwrap_or(&prog.activation_tables.x_mana_symbols);
+                    .unwrap_or(&fallback_tables.x_mana_symbols);
                 let live_modes_map = eval_view
                     .as_ref()
                     .map(|v| &v.printed_text.activation_tables.modes)
-                    .unwrap_or(&prog.activation_tables.modes);
+                    .unwrap_or(&fallback_tables.modes);
 
                 // Check granted activated abilities (e.g. Wandering Fumarole, Urza's Saga Construct,
-                // Manascape Refractor Station, Koh / Agatha's Soul Cauldron) when printed abilities
-                // don't match the target shape, station hint, or affordability.
+                // Manascape Refractor Station, Koh / Agatha's Soul Cauldron, Teferi's Talent loyalty,
+                // Hazel's Brewmaster Food) when printed abilities don't match target shape, tap state,
+                // loyalty cost, station hint, instance ordinal, or affordability.
+                let want_loyalty_field: Option<i32> = action.get("loyalty").and_then(|v| {
+                    v.as_i64()
+                        .and_then(|n| i32::try_from(n).ok())
+                        .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i32>().ok()))
+                });
+                let want_granted_instance: Option<usize> = ab_hint_low
+                    .rsplit_once("instance-")
+                    .and_then(|(_, n)| n.parse::<usize>().ok());
+                let src_is_tapped = self
+                    .game
+                    .execution()
+                    .window()
+                    .cards()
+                    .get(src_id)
+                    .and_then(GameObject::tapped)
+                    == Some(true);
                 let printed_matches_target_shape = live_printed_activated.iter().any(|ab| {
                     let wants_target = ab.body.target != BodyTarget::None;
+                    let tap_ok = !src_is_tapped
+                        || !matches!(ab.source_cost, SourceCost::Tap | SourceCost::TapSacrifice);
+                    let loyalty_ok = want_loyalty_field.is_none_or(|wl| {
+                        live_loyalty_costs.get(&ab.id).is_some_and(|&lc| lc == wl)
+                    });
                     wants_target == target_opt.is_some()
+                        && tap_ok
+                        && loyalty_ok
                         && (kind == "attempt-illegal-activation"
                             || self.build_mana_payment(actor, &ab.mana_cost).is_ok())
                 });
@@ -9946,29 +12034,50 @@ impl BenchmarkSession {
                         .as_ref()
                         .is_some_and(|v| !v.granted_activated.is_empty())
                     && (live_printed_activated.is_empty()
+                        || want_granted_instance.is_some()
                         || ab_hint_low.contains("switch")
                         || ab_hint_low.contains("construct")
                         || desc_low.contains("{0}")
                         || !printed_matches_target_shape);
                 if prefer_granted
                     && let Some(ref view) = eval_view
-                    && let Some((&effect_key, granted_ab)) = view
-                        .granted_activated
-                        .iter()
-                        .find(|(_, gab)| {
-                            let wants_target = gab.body.target != BodyTarget::None;
-                            let station_ok = !(ab_hint_low.contains("station")
-                                || desc_low.contains("station"))
-                                || matches!(
-                                    gab.source_cost,
-                                    SourceCost::Power {
-                                        kind: PowerAbility::Station,
-                                        ..
-                                    }
-                                );
-                            wants_target == target_opt.is_some()
-                                && station_ok
-                                && self.build_mana_payment(actor, &gab.mana_cost).is_ok()
+                    && let Some((&effect_key, granted_ab)) = want_granted_instance
+                        .and_then(|n| {
+                            n.checked_sub(1)
+                                .and_then(|i| view.granted_activated.iter().nth(i))
+                        })
+                        .or_else(|| {
+                            want_loyalty_field.and_then(|wl| {
+                                view.granted_activated.iter().find(|(ek, _)| {
+                                    view.inherited_activation_terms
+                                        .get(*ek)
+                                        .and_then(|t| t.loyalty)
+                                        .is_some_and(|lc| lc == wl)
+                                })
+                            })
+                        })
+                        .or_else(|| {
+                            view.granted_activated.iter().find(|(_, gab)| {
+                                let wants_target = gab.body.target != BodyTarget::None;
+                                let tap_ok = !src_is_tapped
+                                    || !matches!(
+                                        gab.source_cost,
+                                        SourceCost::Tap | SourceCost::TapSacrifice
+                                    );
+                                let station_ok = !(ab_hint_low.contains("station")
+                                    || desc_low.contains("station"))
+                                    || matches!(
+                                        gab.source_cost,
+                                        SourceCost::Power {
+                                            kind: PowerAbility::Station,
+                                            ..
+                                        }
+                                    );
+                                wants_target == target_opt.is_some()
+                                    && tap_ok
+                                    && station_ok
+                                    && self.build_mana_payment(actor, &gab.mana_cost).is_ok()
+                            })
                         })
                         .or_else(|| {
                             view.granted_activated.iter().find(|(_, gab)| {
@@ -10109,7 +12218,7 @@ impl BenchmarkSession {
                 // For `attempt-illegal-activation` when the permanent has no activated abilities
                 // (e.g. Lion's Eye Diamond / Exotic Orchard mana abilities, or Bears with no abilities):
                 if kind == "attempt-illegal-activation" && live_printed_activated.is_empty() {
-                    if prog.activated.is_empty()
+                    if prog_opt.as_ref().is_none_or(|p| p.activated.is_empty())
                         && target_opt.is_none()
                         && let Some(ref view) = eval_view
                         && let Some(mana_ab) = view.mana_abilities().into_iter().next()
@@ -10421,7 +12530,15 @@ impl BenchmarkSession {
                         .execution()
                         .power_up_mana_cost(src_id, &chosen_ab.mana_cost)
                 } else {
-                    chosen_ab.mana_cost.clone()
+                    self.game
+                        .execution()
+                        .effective_activated_ability_mana_cost(
+                            src_id,
+                            chosen_ab.id,
+                            actor,
+                            target_opt,
+                        )
+                        .unwrap_or_else(|| chosen_ab.mana_cost.clone())
                 };
                 if let Some(x) = chosen_x {
                     let x_syms = match chosen_ab.source_cost {
@@ -10666,17 +12783,30 @@ impl BenchmarkSession {
                             | ExtraActivationCost::RemovePermanentCounters { .. }
                             | ExtraActivationCost::TapPermanent { .. }
                             | ExtraActivationCost::SacrificePermanent { .. }
+                            | ExtraActivationCost::Waterbend { .. }
                     )
                 });
-                // If the ability is untargeted and expects a selected cost object, treat an
-                // explicit `action.target` object alias as the cost object.
+                // If the ability is untargeted and expects Waterbend/selected cost objects,
+                // collect explicit object aliases from `action.targets` or `action.target`.
                 if needs_selected_cost
                     && cost_objs.is_empty()
                     && chosen_ab.body.target == BodyTarget::None
-                    && let Some(TargetRef::Object(oid)) = target_opt
                 {
-                    push_cost_obj(&mut cost_objs, oid);
-                    target_opt = None;
+                    if let Some(arr) = action.get("targets").and_then(Value::as_array) {
+                        for item in arr {
+                            if let Some(s) = item.as_str()
+                                && let Ok(o) = self.object_of(s)
+                            {
+                                push_cost_obj(&mut cost_objs, o.id());
+                            }
+                        }
+                    }
+                    if cost_objs.is_empty()
+                        && let Some(TargetRef::Object(oid)) = target_opt
+                    {
+                        push_cost_obj(&mut cost_objs, oid);
+                        target_opt = None;
+                    }
                 }
                 if needs_selected_cost && cost_objs.is_empty() {
                     let cards = self.game.execution().window().cards();
@@ -11195,6 +13325,27 @@ impl BenchmarkSession {
                             restricted_mana: Vec::new(),
                         }
                     }
+                    _ if !cost_objs.is_empty()
+                        && chosen_ab.source_cost.uses_contributors_origin() =>
+                    {
+                        if pay_opt.is_some() || chosen_x.is_some() || !restricted_spend.is_empty() {
+                            GameCommand::ActivateWithRestrictedMana {
+                                source: src_id,
+                                ability: chosen_ab.id,
+                                granting_effect: None,
+                                origin: ActivationOrigin::Contributors(cost_objs),
+                                chosen_x: chosen_x.map(RulesInteger::from),
+                                payment: pay_opt,
+                                restricted_mana: restricted_spend,
+                            }
+                        } else {
+                            GameCommand::ActivateWithCreatures {
+                                source: src_id,
+                                ability: chosen_ab.id,
+                                creatures: cost_objs,
+                            }
+                        }
+                    }
                     _ if !cost_objs.is_empty() => GameCommand::ActivateWithCostObjects {
                         source: src_id,
                         ability: chosen_ab.id,
@@ -11203,6 +13354,38 @@ impl BenchmarkSession {
                         objects: cost_objs,
                         payment: pay_opt,
                     },
+                    _ if matches!(chosen_ab.body.target, BodyTarget::MultiTarget(_)) => {
+                        let mut flat_targets: Vec<TargetRef> = Vec::new();
+                        if let Some(arr) = action.get("targets").and_then(Value::as_array) {
+                            for item in arr {
+                                if let Some(s) = item.as_str()
+                                    && let Ok(tr) = self.resolve_target(s)
+                                {
+                                    flat_targets.push(tr);
+                                }
+                            }
+                        }
+                        if flat_targets.is_empty()
+                            && let Some(tr) = target_opt
+                        {
+                            flat_targets.push(tr);
+                        }
+                        let slot_count = match &chosen_ab.body.target {
+                            BodyTarget::MultiTarget(spec) => spec.slots.len(),
+                            _ => 1,
+                        };
+                        let slot_targets = if slot_count <= 1 {
+                            vec![flat_targets]
+                        } else {
+                            flat_targets.into_iter().map(|t| vec![t]).collect()
+                        };
+                        GameCommand::ActivateSlotTargets {
+                            source: src_id,
+                            ability: chosen_ab.id,
+                            slot_targets,
+                            payment: pay_opt,
+                        }
+                    }
                     _ if chosen_ab.body.permanent_target_bounds().is_some() => {
                         let targets = target_opt.into_iter().collect();
                         GameCommand::ActivatePermanentTargets {
@@ -11362,7 +13545,74 @@ impl BenchmarkSession {
                     } else {
                         cmd
                     };
-                let mut res = self.try_advance(actor, cmd);
+                let mut res = self.try_advance(actor, cmd.clone());
+                if let Err(ref e) = res
+                    && kind != "attempt-illegal-activation"
+                    && (e.contains("ManaPaymentRequired") || e.contains("InvalidManaPayment"))
+                {
+                    let pool_total: i64 = self.mana_pool_snapshot(actor).values().sum();
+                    for tax in 1..=pool_total.min(8) {
+                        let taxed_cost = ManaCost {
+                            generic: eff_cost.generic.plus(&RulesInteger::from(tax)),
+                            required: eff_cost.required.clone(),
+                        };
+                        let Ok(tax_pay) = self.build_mana_payment(actor, &taxed_cost) else {
+                            continue;
+                        };
+                        let taxed_cmd = match cmd.clone() {
+                            GameCommand::ActivateAbility {
+                                source,
+                                ability,
+                                target,
+                                ..
+                            } => GameCommand::ActivateAbility {
+                                source,
+                                ability,
+                                target,
+                                payment: Some(tax_pay),
+                            },
+                            GameCommand::ActivateUntargetedAbility {
+                                source, ability, ..
+                            } => GameCommand::ActivateUntargetedAbility {
+                                source,
+                                ability,
+                                payment: Some(tax_pay),
+                            },
+                            GameCommand::ActivateSlotTargets {
+                                source,
+                                ability,
+                                slot_targets,
+                                ..
+                            } => GameCommand::ActivateSlotTargets {
+                                source,
+                                ability,
+                                slot_targets,
+                                payment: Some(tax_pay),
+                            },
+                            GameCommand::ActivateWithCostObjects {
+                                source,
+                                ability,
+                                granting_effect,
+                                target,
+                                objects,
+                                ..
+                            } => GameCommand::ActivateWithCostObjects {
+                                source,
+                                ability,
+                                granting_effect,
+                                target,
+                                objects,
+                                payment: Some(tax_pay),
+                            },
+                            other => other,
+                        };
+                        let attempt = self.try_advance(actor, taxed_cmd);
+                        if attempt.is_ok() {
+                            res = attempt;
+                            break;
+                        }
+                    }
+                }
                 if let Err(ref e) = res
                     && e.contains("InvalidPowerContributors")
                 {
@@ -11411,10 +13661,35 @@ impl BenchmarkSession {
                     }
                 } else {
                     res?;
+                    for _ in 0..16 {
+                        let drain_activation_cost = matches!(
+                            self.game.pending_decision().map(|d| d.frame()),
+                            Some(
+                                RuleFrame::Checks(CheckDecision::GraveyardOrder(_))
+                                    | RuleFrame::ResolutionGraveyardOrder(_)
+                                    | RuleFrame::LinkedReturnOrder(_)
+                                    | RuleFrame::ZoneReplacement(_)
+                                    | RuleFrame::Triggers(_)
+                                    | RuleFrame::TriggerTarget(_)
+                            )
+                        );
+                        if !drain_activation_cost {
+                            break;
+                        }
+                        self.handle_pending_decision(Some(&hint))?;
+                    }
                     self.debit_initial_mana_budget(actor, &pool_before);
                     self.last_step_hint = Some(hint.clone());
                     if desc_low.contains("exiling ") && !self.preserve_step_entry_stack {
+                        let before_turn_all = self.game.turn().map(|t| t.position().number);
                         self.resolve_stack(false, Some(&hint))?;
+                        if let (Some(bt), Some(at)) = (
+                            before_turn_all,
+                            self.game.turn().map(|t| t.position().number),
+                        ) && at > bt
+                        {
+                            self.cleanup_just_rotated_to_turn = Some(at);
+                        }
                     }
                 }
             }
@@ -11440,6 +13715,8 @@ impl BenchmarkSession {
                     GameCommand::RevealCompanion { card: src_id }
                 } else if ab_or_desc.contains("companion-put-into-hand")
                     || ab_or_desc.contains("companion_put_into_hand")
+                    || ab_or_desc.contains("companion-to-hand")
+                    || ab_or_desc.contains("companion_to_hand")
                 {
                     let cost = ManaCost::generic(3.into());
                     self.auto_tap_mana_sources_if_needed(actor, &cost);
@@ -11746,7 +14023,15 @@ impl BenchmarkSession {
                 {
                     self.restore_initial_mana_if_emptied(top_ctrl);
                 }
+                let before_turn_top = self.game.turn().map(|t| t.position().number);
                 self.resolve_stack(true, Some(&hint))?;
+                if let (Some(bt), Some(at)) = (
+                    before_turn_top,
+                    self.game.turn().map(|t| t.position().number),
+                ) && at > bt
+                {
+                    self.cleanup_just_rotated_to_turn = Some(at);
+                }
                 // If resolving a triggered/activated ability cast a spell copy during resolution
                 // (e.g. Panoptic Mirror casting Wear, Commit, or Throes of Chaos + Cascade from
                 // exile) and this step describes the cast spell resolving, finish resolving those
@@ -11781,7 +14066,15 @@ impl BenchmarkSession {
                         if self.game.execution().window().entries().len() <= target_len {
                             break;
                         }
+                        let before_turn_top = self.game.turn().map(|t| t.position().number);
                         self.resolve_stack(true, Some(&hint))?;
+                        if let (Some(bt), Some(at)) = (
+                            before_turn_top,
+                            self.game.turn().map(|t| t.position().number),
+                        ) && at > bt
+                        {
+                            self.cleanup_just_rotated_to_turn = Some(at);
+                        }
                     }
                 }
                 if self.current_step_expects_rejection
@@ -11837,7 +14130,15 @@ impl BenchmarkSession {
                         self.game = self.game.clone().with_entropy(EntropyTape::new(words));
                     }
                 }
+                let before_turn_all = self.game.turn().map(|t| t.position().number);
                 self.resolve_stack(false, Some(&hint))?;
+                if let (Some(bt), Some(at)) = (
+                    before_turn_all,
+                    self.game.turn().map(|t| t.position().number),
+                ) && at > bt
+                {
+                    self.cleanup_just_rotated_to_turn = Some(at);
+                }
             }
             "pass-priority" => {
                 if let Some(pending) = self.game.pending_decision()
@@ -11966,6 +14267,9 @@ impl BenchmarkSession {
             }
             "declare-attackers" => {
                 let actor = self.seat_of(actor_str)?;
+                let start_turn = self.game.turn().map(|t| t.position().number).unwrap_or(0);
+                let expects_att_rejection = self.current_step_expects_rejection
+                    || desc.to_ascii_lowercase().contains("attempt");
                 for _ in 0..48 {
                     if self.game.outcome().is_some() || !self.game.pending_eliminations().is_empty()
                     {
@@ -11977,17 +14281,44 @@ impl BenchmarkSession {
                     {
                         break;
                     }
+                    if expects_att_rejection
+                        && self.game.turn().is_some_and(|t| {
+                            t.position().number > start_turn
+                                || (t.position().number == start_turn
+                                    && matches!(
+                                        t.position().step,
+                                        Step::DeclareBlockers
+                                            | Step::CombatDamage
+                                            | Step::EndCombat
+                                            | Step::PostcombatMain
+                                            | Step::End
+                                    ))
+                        })
+                    {
+                        break;
+                    }
                     if self.game.pending_decision().is_some() {
                         self.handle_pending_decision(None)?;
                     } else {
                         self.pass_priority()?;
                     }
                 }
-                let pending = self
+                let Some(pending) = self
                     .game
                     .pending_decision()
+                    .filter(|p| {
+                        matches!(p.frame(), RuleFrame::Combat(CombatDecision::Attackers(_)))
+                    })
                     .cloned()
-                    .ok_or_else(|| "expected DeclareAttackers prompt".to_owned())?;
+                else {
+                    if expects_att_rejection {
+                        self.last_action_rejected = Some(
+                            "DeclareAttackers auto-skipped with no eligible attackers".to_owned(),
+                        );
+                        return Ok(());
+                    }
+                    return Err("expected DeclareAttackers prompt".to_owned());
+                };
                 let mut attacker_aliases = Vec::new();
                 let mut inferred_defender_str: Option<String> = None;
                 if let Some(s) = action.get("source").and_then(Value::as_str) {
@@ -12237,6 +14568,7 @@ impl BenchmarkSession {
                         .is_none_or(|a| a.is_empty())
                     && action
                         .get("blockers")
+                        .or_else(|| action.get("blocks"))
                         .and_then(Value::as_array)
                         .is_none_or(|a| a.is_empty());
                 for _ in 0..48 {
@@ -12283,10 +14615,18 @@ impl BenchmarkSession {
                     if wants_no_blockers {
                         return Ok(());
                     }
+                    if self.current_step_expects_rejection {
+                        self.last_action_rejected = Some("no legal blockers available".to_owned());
+                        return Ok(());
+                    }
                     return Err("expected DeclareBlockers prompt".to_owned());
                 };
                 let mut decls = Vec::new();
-                if let Some(blks) = action.get("blockers").and_then(Value::as_array) {
+                if let Some(blks) = action
+                    .get("blockers")
+                    .or_else(|| action.get("blocks"))
+                    .and_then(Value::as_array)
+                {
                     for bv in blks {
                         if let (Some(blk), Some(att)) = (
                             bv.get("blocker").and_then(Value::as_str),
@@ -12424,14 +14764,22 @@ impl BenchmarkSession {
                 } else {
                     pending.chooser()
                 };
-                self.last_choice_accepted = Some(chooser);
-                self.try_advance(
+                let res = self.try_advance(
                     chooser,
                     GameCommand::Reply {
                         decision: pending.id(),
                         choice: DecisionReply::DeclareBlockers(decls),
                     },
-                )?;
+                );
+                match res {
+                    Ok(()) => {
+                        self.last_choice_accepted = Some(chooser);
+                    }
+                    Err(e) if self.current_step_expects_rejection => {
+                        self.last_action_rejected = Some(e);
+                    }
+                    Err(e) => return Err(e),
+                }
             }
             "assign-combat-damage" => {
                 self.damage_assigned.clear();
@@ -12465,6 +14813,16 @@ impl BenchmarkSession {
                         break;
                     }
                     if let Some(p) = self.game.pending_decision() {
+                        if self.next_step_orders_replacements
+                            && matches!(
+                                p.frame(),
+                                RuleFrame::Damage(DamageDecision::Order(_))
+                                    | RuleFrame::ZoneReplacement(_)
+                                    | RuleFrame::ReplacementChooser(_)
+                            )
+                        {
+                            break;
+                        }
                         if matches!(
                             p.frame(),
                             RuleFrame::Combat(CombatDecision::DamageAssignments(_))
@@ -12568,9 +14926,26 @@ impl BenchmarkSession {
                         continue;
                     }
                     if let Some(t) = self.game.turn()
+                        && target_step == Step::Cleanup
+                        && !started_in_target
+                        && start_pos.is_some_and(|sp| t.position().number > sp.number)
+                    {
+                        // CR 514.3: Normal cleanup gives no priority and immediately rotates to
+                        // the next turn; record rotation so a following `advance-to-next-turn`
+                        // targeting that turn lands cleanly on it instead of skipping a full turn.
+                        self.cleanup_just_rotated_to_turn = Some(t.position().number);
+                        break;
+                    }
+                    if let Some(t) = self.game.turn()
                         && (t.position().step == target_step
                             || (target_step == Step::Untap && t.position().step == Step::Upkeep))
                         && (!started_in_target || start_pos != Some(t.position()))
+                        && !(target_step == Step::CombatDamage
+                            && !self.next_step_is_assign_damage
+                            && t.additional_damage_required()
+                            && ((!desc_low_adv.contains("first-strike")
+                                && !desc_low_adv.contains("first strike"))
+                                || desc_low_adv.contains("regular")))
                         && (self.preserve_step_entry_stack
                             || target_step == Step::Untap
                             || desc_low_adv.contains("attacks with ")
@@ -12626,12 +15001,21 @@ impl BenchmarkSession {
                         });
                         self.execute_action(&sub)?;
                         if desc_low_adv.contains("resolves") {
+                            let before_turn_all = self.game.turn().map(|t| t.position().number);
                             self.resolve_stack(false, Some(&hint))?;
+                            if let (Some(bt), Some(at)) = (
+                                before_turn_all,
+                                self.game.turn().map(|t| t.position().number),
+                            ) && at > bt
+                            {
+                                self.cleanup_just_rotated_to_turn = Some(at);
+                            }
                         }
                     }
                 }
             }
             "advance-to-next-turn" => {
+                self.last_step_hint = None;
                 let start_turn = self.game.turn().map(|t| t.position().number).unwrap_or(0);
                 let desc_low = desc.to_ascii_lowercase();
                 let target_step = action
@@ -12680,20 +15064,45 @@ impl BenchmarkSession {
                     .iter()
                     .filter_map(|(pid, &seat)| {
                         let pl = pid.to_ascii_lowercase();
-                        let patterns = [
+                        let explicit_dest = [
                             format!("to player {pl}'s"),
+                            format!("into player {pl}'s"),
                             format!("to {pl}'s next"),
-                            format!("player {pl}'s turn"),
-                            format!("player {pl}'s next"),
+                            format!("into {pl}'s"),
                             format!("of player {pl}'s upkeep"),
                         ];
-                        patterns
+                        explicit_dest
                             .iter()
                             .filter_map(|pat| desc_low.find(pat))
                             .min()
                             .map(|pos| (pos, seat))
                     })
                     .min_by_key(|(pos, _)| *pos)
+                    .or_else(|| {
+                        self.players
+                            .iter()
+                            .filter_map(|(pid, &seat)| {
+                                let pl = pid.to_ascii_lowercase();
+                                let generic = [
+                                    format!("player {pl}'s turn"),
+                                    format!("player {pl}'s next"),
+                                    format!("player {pl}'s "),
+                                ];
+                                generic
+                                    .iter()
+                                    .filter_map(|pat| {
+                                        let pos = desc_low.find(pat)?;
+                                        if desc_low[..pos].ends_with("past ") {
+                                            None
+                                        } else {
+                                            Some(pos)
+                                        }
+                                    })
+                                    .min()
+                                    .map(|pos| (pos, seat))
+                            })
+                            .min_by_key(|(pos, _)| *pos)
+                    })
                     .map(|(_, seat)| seat);
                 let mut seen_target_upkeep_turns: BTreeSet<u64> = BTreeSet::new();
                 let max_iters = if repeat_upkeeps > 1 { 1024 } else { 256 };
@@ -12725,8 +15134,12 @@ impl BenchmarkSession {
                         self.handle_pending_decision(Some(&hint))?;
                         continue;
                     }
+                    let rotated_same_turn = self.cleanup_just_rotated_to_turn == Some(start_turn)
+                        && target_player
+                            .is_some_and(|tp| self.game.execution().window().active_player() == tp);
                     if let Some(t) = self.game.turn()
-                        && t.position().number > start_turn
+                        && (t.position().number > start_turn
+                            || (rotated_same_turn && t.position().number == start_turn))
                         && target_player
                             .is_none_or(|tp| self.game.execution().window().active_player() == tp)
                         && (t.position().step == target_step
@@ -12734,6 +15147,7 @@ impl BenchmarkSession {
                                 && target_player.is_none()
                                 && t.position().number > start_turn + 1))
                     {
+                        self.cleanup_just_rotated_to_turn = None;
                         if repeat_upkeeps > 1 {
                             seen_target_upkeep_turns.insert(t.position().number);
                             if seen_target_upkeep_turns.len() < repeat_upkeeps {
@@ -12741,6 +15155,9 @@ impl BenchmarkSession {
                                 continue;
                             }
                         }
+                        let suspend_puts_only = desc_low.contains("triggers on the stack")
+                            || desc_low.contains("trigger on the stack")
+                            || desc_low.contains("put their upkeep");
                         if (target_step == Step::Upkeep
                             && (desc_low.contains("plays ")
                                 || desc_low.contains("resolves")
@@ -12748,7 +15165,7 @@ impl BenchmarkSession {
                                 || desc_low.contains("removes time counter")
                                 || desc_low.contains("removes the final time counter")
                                 || desc_low.contains("removing the last time counter")
-                                || desc_low.contains("suspend"))
+                                || (desc_low.contains("suspend") && !suspend_puts_only))
                             || (target_step == Step::End
                                 && (desc_low.contains("resolve")
                                     || desc_low.contains("sacrificed"))))
@@ -12788,7 +15205,15 @@ impl BenchmarkSession {
                         let _ = self.pass_until_actor_has_priority(active);
                         let land_id = self.object_of(&land_al)?.id();
                         self.try_advance(active, GameCommand::PlayLand { land: land_id })?;
+                        let before_turn_all = self.game.turn().map(|t| t.position().number);
                         self.resolve_stack(false, Some(&hint))?;
+                        if let (Some(bt), Some(at)) = (
+                            before_turn_all,
+                            self.game.turn().map(|t| t.position().number),
+                        ) && at > bt
+                        {
+                            self.cleanup_just_rotated_to_turn = Some(at);
+                        }
                     }
                 }
                 if desc_low.contains("activates ") {
@@ -12841,7 +15266,15 @@ impl BenchmarkSession {
                             sub["target"] = Value::String(opp);
                         }
                         self.execute_action(&sub)?;
+                        let before_turn_all = self.game.turn().map(|t| t.position().number);
                         self.resolve_stack(false, Some(&hint))?;
+                        if let (Some(bt), Some(at)) = (
+                            before_turn_all,
+                            self.game.turn().map(|t| t.position().number),
+                        ) && at > bt
+                        {
+                            self.cleanup_just_rotated_to_turn = Some(at);
+                        }
                     }
                 }
             }
@@ -12995,6 +15428,38 @@ impl BenchmarkSession {
                         ));
                     }
                 }
+                if let Some(contains_arr) = asrt.get("contains").and_then(Value::as_array) {
+                    let got_types: BTreeSet<String> = view
+                        .current_types
+                        .iter()
+                        .map(|ct| format!("{ct:?}"))
+                        .collect();
+                    for v in contains_arr {
+                        if let Some(t) = v.as_str()
+                            && !got_types.contains(t)
+                        {
+                            return Err(format!(
+                                "object-types({alias}): missing type '{t}' in {got_types:?}"
+                            ));
+                        }
+                    }
+                }
+                if let Some(excludes_arr) = asrt.get("excludes").and_then(Value::as_array) {
+                    let got_types: BTreeSet<String> = view
+                        .current_types
+                        .iter()
+                        .map(|ct| format!("{ct:?}"))
+                        .collect();
+                    for v in excludes_arr {
+                        if let Some(t) = v.as_str()
+                            && got_types.contains(t)
+                        {
+                            return Err(format!(
+                                "object-types({alias}): unexpected type '{t}' in {got_types:?}"
+                            ));
+                        }
+                    }
+                }
                 if let Some(want_sup) = asrt.get("supertypes").and_then(Value::as_array) {
                     let got_sup: BTreeSet<String> = view
                         .current_supertypes
@@ -13015,11 +15480,6 @@ impl BenchmarkSession {
             }
             "object-subtypes" => {
                 let alias = obj_alias.ok_or_else(|| "object-subtypes missing object".to_owned())?;
-                let want_arr = asrt
-                    .get("subtypes")
-                    .or_else(|| asrt.get("expected"))
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| "object-subtypes missing subtypes".to_owned())?;
                 let eval = self
                     .game
                     .execution()
@@ -13028,15 +15488,46 @@ impl BenchmarkSession {
                 let view = self.eval_view(&eval, alias)?;
                 let vocab = benchmark_vocab();
                 let got = collect_object_subtypes(&view, &vocab);
-                let want: BTreeSet<String> = want_arr
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect();
-                if got != want {
-                    return Err(format!(
-                        "object-subtypes({alias}): expected {want:?}, got {got:?}"
-                    ));
+                if let Some(want_arr) = asrt
+                    .get("subtypes")
+                    .or_else(|| asrt.get("expected"))
+                    .and_then(Value::as_array)
+                {
+                    let want: BTreeSet<String> = want_arr
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect();
+                    if got != want {
+                        return Err(format!(
+                            "object-subtypes({alias}): expected {want:?}, got {got:?}"
+                        ));
+                    }
+                } else if asrt.get("contains").is_some() || asrt.get("excludes").is_some() {
+                    if let Some(contains_arr) = asrt.get("contains").and_then(Value::as_array) {
+                        for v in contains_arr {
+                            if let Some(st) = v.as_str()
+                                && !got.contains(st)
+                            {
+                                return Err(format!(
+                                    "object-subtypes({alias}): missing subtype '{st}' in {got:?}"
+                                ));
+                            }
+                        }
+                    }
+                    if let Some(excludes_arr) = asrt.get("excludes").and_then(Value::as_array) {
+                        for v in excludes_arr {
+                            if let Some(st) = v.as_str()
+                                && got.contains(st)
+                            {
+                                return Err(format!(
+                                    "object-subtypes({alias}): unexpected subtype '{st}' in {got:?}"
+                                ));
+                            }
+                        }
+                    }
+                } else {
+                    return Err("object-subtypes missing subtypes".to_owned());
                 }
             }
             "object-name" => {
@@ -13171,10 +15662,14 @@ impl BenchmarkSession {
             }
             "object-colors" => {
                 let alias = obj_alias.ok_or_else(|| "object-colors missing object".to_owned())?;
-                let want_arr = asrt
-                    .get("colors")
-                    .and_then(Value::as_array)
-                    .ok_or_else(|| "object-colors missing colors".to_owned())?;
+                let empty_colors: Vec<Value> = Vec::new();
+                let want_arr = if let Some(arr) = asrt.get("colors").and_then(Value::as_array) {
+                    arr
+                } else if asrt.get("colorless").and_then(Value::as_bool) == Some(true) {
+                    &empty_colors
+                } else {
+                    return Err("object-colors missing colors".to_owned());
+                };
                 let eval = self
                     .game
                     .execution()
@@ -13278,7 +15773,12 @@ impl BenchmarkSession {
                 let obj = self.object_of(alias)?;
                 let got = obj.face_down().is_some()
                     || (obj.zone() == ObjectZone::Exile
-                        && self.game.execution().foretold_on(obj.id()).is_some());
+                        && (self.game.execution().foretold_on(obj.id()).is_some()
+                            || self
+                                .game
+                                .execution()
+                                .face_down_exile_viewer(obj.id())
+                                .is_some()));
                 if got != want {
                     return Err(format!(
                         "object-face-down({alias}): expected {want}, got {got}"
@@ -13375,6 +15875,14 @@ impl BenchmarkSession {
                     .or_else(|_| self.physical_object_of(alias))?
                     .id();
                 if let Some(cmap) = asrt.get("counters").and_then(Value::as_object) {
+                    if cmap.is_empty() {
+                        let total = ri_i64(&self.game.execution().permanent_total_counters(oid));
+                        if total != 0 {
+                            return Err(format!(
+                                "object-counters({alias}): expected 0 total counters, got {total}"
+                            ));
+                        }
+                    }
                     for (k, v) in cmap {
                         let want = v.as_i64().unwrap_or(0);
                         let ck = parse_counter_kind(k)
@@ -14397,12 +16905,15 @@ impl BenchmarkSession {
             preserve_library_search_pending: false,
             preserve_step_entry_stack: false,
             next_step_orders_triggers: false,
+            next_step_orders_replacements: false,
             current_step_expects_rejection: false,
             last_mutate_on_top: None,
             initial_mana_budget: BTreeMap::new(),
             case_asserts_zero_mana: BTreeSet::new(),
             seeded_token_cards: self.seeded_token_cards.clone(),
             last_cast_pool_before: None,
+            last_cast_substitutions: Vec::new(),
+            last_cast_used_alt_cost: false,
             preserve_colorless_mana: false,
             dynamic_aliases: BTreeMap::new(),
             dynamic_stack_aliases: BTreeMap::new(),
@@ -14411,11 +16922,15 @@ impl BenchmarkSession {
             upcoming_step_descriptions: Vec::new(),
             next_step_is_assign_damage: false,
             next_step_casts_from_exile: false,
+            next_step_exile_cast_source: None,
             excluded_multi_tap_aliases: BTreeSet::new(),
             next_step_during_cast: None,
             next_step_finishes_or_continues_cast: false,
             future_referenced_aliases: BTreeSet::new(),
             resolution_mana_color_idx: 0,
+            copy_target_cursor: 0,
+            number_choice_cursor: 0,
+            cleanup_just_rotated_to_turn: None,
         };
         for _ in 0..(count * 128) {
             if sim.turn_order_seen.len() >= count
@@ -14497,6 +17012,12 @@ impl BenchmarkSession {
                     Some("choose-trigger-order" | "order-triggers")
                 )
             });
+            session.next_step_orders_replacements = next_action.is_some_and(|na| {
+                matches!(
+                    na.get("kind").and_then(Value::as_str),
+                    Some("choose-replacement-order")
+                )
+            });
             session.next_step_advances_before_main = next_action.is_some_and(|na| {
                 na.get("kind").and_then(Value::as_str) == Some("advance-phase")
                     && na.get("phase").and_then(Value::as_str).is_some_and(|p| {
@@ -14526,6 +17047,13 @@ impl BenchmarkSession {
                     .and_then(Value::as_str)
                     .is_some_and(|z| z.eq_ignore_ascii_case("EXILE"))
             });
+            session.next_step_exile_cast_source = if session.next_step_casts_from_exile {
+                next_action
+                    .and_then(|na| na.get("source").and_then(Value::as_str))
+                    .map(str::to_owned)
+            } else {
+                None
+            };
             session.next_step_during_cast = next_action.and_then(|na| {
                 (na.get("kind").and_then(Value::as_str) == Some("activate-mana-ability"))
                     .then(|| {
@@ -14546,7 +17074,23 @@ impl BenchmarkSession {
                         .is_some_and(|dc| na.get("source").and_then(Value::as_str) == Some(dc))
             });
             session.resolution_mana_color_idx = 0;
+            session.copy_target_cursor = 0;
+            session.number_choice_cursor = 0;
             session.future_referenced_aliases.clear();
+            if let Some(aserts) = step
+                .get("checkpoint")
+                .and_then(|cp| cp.get("assertions"))
+                .and_then(Value::as_array)
+            {
+                for a in aserts {
+                    if a.get("kind").and_then(Value::as_str) == Some("object-zone")
+                        && a.get("zone").and_then(Value::as_str) == Some("HAND")
+                        && let Some(obj) = a.get("object").and_then(Value::as_str)
+                    {
+                        session.future_referenced_aliases.insert(obj.to_owned());
+                    }
+                }
+            }
             for future_step in &steps[(step_idx + 1)..] {
                 if let Some(fa) = future_step.get("action") {
                     for key in [
@@ -15276,175 +17820,263 @@ fn discover_benchmark_files() -> Vec<PathBuf> {
     out
 }
 
-#[test]
-fn passing_declarative_benchmarks_pass_live_engine() {
-    let handle = std::thread::Builder::new()
-        .stack_size(64 * 1024 * 1024)
-        .spawn(|| {
-            let files = discover_benchmark_files();
-            assert!(!files.is_empty(), "expected declarative benchmark files");
-            let mut executed_files = 0usize;
-            let mut executed_cases = 0usize;
-            let mut failures = Vec::new();
-            for path in files {
-                let raw = std::fs::read_to_string(&path).expect("read benchmark json");
-                let doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
-                if doc.get("execution_status").and_then(Value::as_str) != Some("passing") {
-                    continue;
+struct ParallelCaseTask {
+    file_idx: usize,
+    case_idx: usize,
+    bench_id: String,
+    case_id: String,
+    cards_map: Arc<serde_json::Map<String, Value>>,
+    case: Value,
+}
+
+type BenchmarkCaseResult = (usize, usize, String, String, Result<(), String>);
+
+fn run_parallel_benchmark_tasks(
+    tasks: Vec<ParallelCaseTask>,
+    catch_panics: bool,
+) -> Vec<BenchmarkCaseResult> {
+    if tasks.is_empty() {
+        return Vec::new();
+    }
+    // Pre-initialize shared immutable caches once before fanning out across worker threads.
+    let _ = benchmark_vocab();
+    let _ = oracle_faces_catalog();
+
+    let worker_count = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(4)
+        .min(tasks.len())
+        .max(1);
+    let tasks = Arc::new(tasks);
+    let cursor = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let mut handles = Vec::with_capacity(worker_count);
+
+    for _ in 0..worker_count {
+        let tasks = Arc::clone(&tasks);
+        let cursor = Arc::clone(&cursor);
+        let handle = std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(move || {
+                let mut local = Vec::new();
+                loop {
+                    let idx = cursor.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(task) = tasks.get(idx) else {
+                        break;
+                    };
+                    let outcome = if catch_panics {
+                        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            BenchmarkSession::run_case(&task.cards_map, &task.case)
+                        })) {
+                            Ok(res) => res,
+                            Err(_) => Err("PANIC".to_owned()),
+                        }
+                    } else {
+                        BenchmarkSession::run_case(&task.cards_map, &task.case)
+                    };
+                    local.push((
+                        task.file_idx,
+                        task.case_idx,
+                        task.bench_id.clone(),
+                        task.case_id.clone(),
+                        outcome,
+                    ));
                 }
-                executed_files += 1;
-                let bench_id = doc
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("?")
-                    .to_owned();
-                let cards_map = doc
-                    .get("cards")
-                    .and_then(Value::as_object)
-                    .expect("cards object");
-                let cases = doc
-                    .get("cases")
-                    .and_then(Value::as_array)
-                    .expect("cases array");
-                for case in cases {
-                    executed_cases += 1;
-                    let cid = case
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("?")
-                        .to_owned();
-                    if let Err(err) = BenchmarkSession::run_case(cards_map, case) {
-                        failures.push(format!("{bench_id}::{cid}: {err}"));
-                    }
-                }
-            }
-            assert!(
-                executed_files > 0 && executed_cases > 0,
-                "expected at least one passing declarative benchmark file and case"
-            );
-            assert!(
-                failures.is_empty(),
-                "Passing declarative benchmarks failed ({}/{} cases):\n{}",
-                failures.len(),
-                executed_cases,
-                failures.join("\n")
-            );
-        })
-        .expect("spawn thread");
-    handle.join().expect("thread join");
+                local
+            })
+            .expect("spawn benchmark worker thread");
+        handles.push(handle);
+    }
+
+    let mut results = Vec::with_capacity(tasks.len());
+    for handle in handles {
+        results.extend(handle.join().expect("benchmark worker thread join"));
+    }
+    results.sort_by_key(|(file_idx, case_idx, ..)| (*file_idx, *case_idx));
+    results
 }
 
 #[test]
-#[ignore = "run full 86-file (312-case) declarative benchmark audit"]
-fn audit_all_declarative_benchmarks() {
-    let handle = std::thread::Builder::new()
-        .stack_size(64 * 1024 * 1024)
-        .spawn(|| {
-            let files = discover_benchmark_files();
-            let mut files_all_pass = 0usize;
-            let mut cases_pass = 0usize;
-            let mut cases_total = 0usize;
-            let mut reason_buckets: BTreeMap<String, usize> = BTreeMap::new();
-            let mut passing_file_ids = Vec::new();
-            let mut partial_files = Vec::new();
-
-            let bench_filter = std::env::var("BENCH_FILTER").ok();
-            for path in &files {
-                if let Some(ref flt) = bench_filter {
-                    let pstr = path.to_string_lossy();
-                    if !flt.split(',').any(|tok| pstr.contains(tok.trim())) {
-                        continue;
-                    }
-                }
-                let raw = std::fs::read_to_string(path).expect("read benchmark json");
-                let doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
-                let bench_id = doc
-                    .get("id")
-                    .and_then(Value::as_str)
-                    .unwrap_or("?")
-                    .to_owned();
-                let cards_map = doc
-                    .get("cards")
-                    .and_then(Value::as_object)
-                    .expect("cards object");
-                let cases = doc
-                    .get("cases")
-                    .and_then(Value::as_array)
-                    .expect("cases array");
-                let mut file_pass = 0usize;
-                let mut file_fails = Vec::new();
-                for case in cases {
-                    cases_total += 1;
-                    let cid = case
-                        .get("id")
-                        .and_then(Value::as_str)
-                        .unwrap_or("?")
-                        .to_owned();
-                    let run_res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        BenchmarkSession::run_case(cards_map, case)
-                    }));
-                    match run_res {
-                        Ok(Ok(())) => {
-                            cases_pass += 1;
-                            file_pass += 1;
-                        }
-                        Ok(Err(err)) => {
-                            let bucket = err
-                                .split(':')
-                                .nth(1)
-                                .unwrap_or(&err)
-                                .trim()
-                                .chars()
-                                .take(72)
-                                .collect::<String>();
-                            *reason_buckets.entry(bucket).or_insert(0) += 1;
-                            file_fails.push(format!("  FAIL {cid}: {err}"));
-                        }
-                        Err(_) => {
-                            *reason_buckets.entry("PANIC".to_owned()).or_insert(0) += 1;
-                            file_fails.push(format!("  PANIC {cid}"));
-                        }
-                    }
-                }
-                if file_pass == cases.len() {
-                    files_all_pass += 1;
-                    passing_file_ids.push(format!("{bench_id} ({file_pass}/{})", cases.len()));
-                } else if file_pass > 0 {
-                    partial_files.push(format!(
-                        "{bench_id} ({file_pass}/{})\n{}",
-                        cases.len(),
-                        file_fails.join("\n")
-                    ));
-                } else {
-                    partial_files.push(format!(
-                        "{bench_id} (0/{})\n{}",
-                        cases.len(),
-                        file_fails.join("\n")
-                    ));
-                }
-            }
-
-            eprintln!("=== DECLARATIVE BENCHMARK AUDIT ===");
-            eprintln!("Files 100% passing: {files_all_pass}/{}", files.len());
-            eprintln!("Cases passing:      {cases_pass}/{cases_total}");
-            eprintln!("\n--- 100% PASSING FILES ---");
-            for f in &passing_file_ids {
-                eprintln!("  PASS {f}");
-            }
-            eprintln!("\n--- TOP FAILURE BUCKETS ---");
-            let mut buckets: Vec<(usize, String)> =
-                reason_buckets.into_iter().map(|(k, v)| (v, k)).collect();
-            buckets.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-            for (cnt, msg) in buckets.iter().take(40) {
-                eprintln!("  {cnt:4}  {msg}");
-            }
-            eprintln!("\n--- ALL NON-PASSING FILES ---");
-            for p in &partial_files {
-                eprintln!("{p}");
-            }
+fn passing_declarative_benchmarks_pass_live_engine() {
+    let files = discover_benchmark_files();
+    assert!(!files.is_empty(), "expected declarative benchmark files");
+    let mut executed_files = 0usize;
+    let mut tasks = Vec::new();
+    for (file_idx, path) in files.into_iter().enumerate() {
+        let raw = std::fs::read_to_string(&path).expect("read benchmark json");
+        let doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
+        if doc.get("execution_status").and_then(Value::as_str) != Some("passing") {
+            continue;
+        }
+        executed_files += 1;
+        let bench_id = doc
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_owned();
+        let cards_map = Arc::new(
+            doc.get("cards")
+                .and_then(Value::as_object)
+                .expect("cards object")
+                .clone(),
+        );
+        let cases = doc
+            .get("cases")
+            .and_then(Value::as_array)
+            .expect("cases array");
+        for (case_idx, case) in cases.iter().enumerate() {
+            let case_id = case
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned();
+            tasks.push(ParallelCaseTask {
+                file_idx,
+                case_idx,
+                bench_id: bench_id.clone(),
+                case_id,
+                cards_map: Arc::clone(&cards_map),
+                case: case.clone(),
+            });
+        }
+    }
+    let executed_cases = tasks.len();
+    assert!(
+        executed_files > 0 && executed_cases > 0,
+        "expected at least one passing declarative benchmark file and case"
+    );
+    let results = run_parallel_benchmark_tasks(tasks, false);
+    let failures: Vec<String> = results
+        .into_iter()
+        .filter_map(|(_, _, bench_id, cid, res)| {
+            res.err().map(|err| format!("{bench_id}::{cid}: {err}"))
         })
-        .expect("spawn thread");
-    handle.join().expect("thread join");
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "Passing declarative benchmarks failed ({}/{} cases):\n{}",
+        failures.len(),
+        executed_cases,
+        failures.join("\n")
+    );
+}
+
+#[test]
+#[ignore = "run full declarative benchmark audit in parallel"]
+fn audit_all_declarative_benchmarks() {
+    let files = discover_benchmark_files();
+    let bench_filter = std::env::var("BENCH_FILTER").ok();
+    let mut file_meta: Vec<(String, usize)> = Vec::new();
+    let mut tasks = Vec::new();
+    for path in &files {
+        if let Some(ref flt) = bench_filter {
+            let pstr = path.to_string_lossy();
+            if !flt.split(',').any(|tok| pstr.contains(tok.trim())) {
+                continue;
+            }
+        }
+        let raw = std::fs::read_to_string(path).expect("read benchmark json");
+        let doc: Value = serde_json::from_str(&raw).expect("parse benchmark json");
+        let bench_id = doc
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("?")
+            .to_owned();
+        let cards_map = Arc::new(
+            doc.get("cards")
+                .and_then(Value::as_object)
+                .expect("cards object")
+                .clone(),
+        );
+        let cases = doc
+            .get("cases")
+            .and_then(Value::as_array)
+            .expect("cases array");
+        let file_idx = file_meta.len();
+        file_meta.push((bench_id.clone(), cases.len()));
+        for (case_idx, case) in cases.iter().enumerate() {
+            let case_id = case
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_owned();
+            tasks.push(ParallelCaseTask {
+                file_idx,
+                case_idx,
+                bench_id: bench_id.clone(),
+                case_id,
+                cards_map: Arc::clone(&cards_map),
+                case: case.clone(),
+            });
+        }
+    }
+
+    let cases_total = tasks.len();
+    let results = run_parallel_benchmark_tasks(tasks, true);
+    let mut per_file_pass = vec![0usize; file_meta.len()];
+    let mut per_file_fails: Vec<Vec<String>> = vec![Vec::new(); file_meta.len()];
+    let mut cases_pass = 0usize;
+    let mut reason_buckets: BTreeMap<String, usize> = BTreeMap::new();
+
+    for (file_idx, _, _, cid, outcome) in results {
+        match outcome {
+            Ok(()) => {
+                cases_pass += 1;
+                per_file_pass[file_idx] += 1;
+            }
+            Err(err) if err == "PANIC" => {
+                *reason_buckets.entry("PANIC".to_owned()).or_insert(0) += 1;
+                per_file_fails[file_idx].push(format!("  PANIC {cid}"));
+            }
+            Err(err) => {
+                let bucket = err
+                    .split(':')
+                    .nth(1)
+                    .unwrap_or(&err)
+                    .trim()
+                    .chars()
+                    .take(72)
+                    .collect::<String>();
+                *reason_buckets.entry(bucket).or_insert(0) += 1;
+                per_file_fails[file_idx].push(format!("  FAIL {cid}: {err}"));
+            }
+        }
+    }
+
+    let mut files_all_pass = 0usize;
+    let mut passing_file_ids = Vec::new();
+    let mut partial_files = Vec::new();
+    for (file_idx, (bench_id, total)) in file_meta.iter().enumerate() {
+        let file_pass = per_file_pass[file_idx];
+        let file_fails = &per_file_fails[file_idx];
+        if file_pass == *total {
+            files_all_pass += 1;
+            passing_file_ids.push(format!("{bench_id} ({file_pass}/{total})"));
+        } else {
+            partial_files.push(format!(
+                "{bench_id} ({file_pass}/{total})\n{}",
+                file_fails.join("\n")
+            ));
+        }
+    }
+
+    eprintln!("=== DECLARATIVE BENCHMARK AUDIT ===");
+    eprintln!("Files 100% passing: {files_all_pass}/{}", file_meta.len());
+    eprintln!("Cases passing:      {cases_pass}/{cases_total}");
+    eprintln!("\n--- 100% PASSING FILES ---");
+    for f in &passing_file_ids {
+        eprintln!("  PASS {f}");
+    }
+    eprintln!("\n--- TOP FAILURE BUCKETS ---");
+    let mut buckets: Vec<(usize, String)> =
+        reason_buckets.into_iter().map(|(k, v)| (v, k)).collect();
+    buckets.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    for (cnt, msg) in buckets.iter().take(40) {
+        eprintln!("  {cnt:4}  {msg}");
+    }
+    eprintln!("\n--- PARTIAL / FAILING FILES ---");
+    for p in &partial_files {
+        eprintln!("{p}");
+    }
 }
 
 fn run_single_benchmark_case(rel_file: &str, case_id: &str) {

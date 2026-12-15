@@ -25,30 +25,6 @@ export const stage = style({
   background: "#0c0d11",
   userSelect: "none",
 });
-export const loadingVeil = style({
-  position: "absolute",
-  inset: 0,
-  zIndex: 20,
-  display: "grid",
-  placeItems: "center",
-  background:
-    "radial-gradient(circle at 50% 45%, #151821 0%, #0c0d11 72%, #08090c 100%)",
-  opacity: 1,
-  transition: "opacity 240ms cubic-bezier(0.22, 1, 0.36, 1)",
-  selectors: {
-    '&[data-ready="true"]': {
-      opacity: 0,
-      pointerEvents: "none",
-    },
-  },
-});
-export const loadingVeilLabel = style({
-  color: ivory,
-  font: `500 ${t.type.sm}/1.3 ${shellTokens.serif}`,
-  letterSpacing: "0.08em",
-  textTransform: "uppercase",
-  opacity: 0.76,
-});
 export const canvas = style({
   position: "absolute",
   inset: 0,

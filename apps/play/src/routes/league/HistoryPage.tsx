@@ -10,7 +10,7 @@ import {
   type ReactElement,
 } from "react";
 import { parseAsString, useQueryState } from "nuqs";
-import { ChevronDown, Download } from "@spellwake/ui/icons";
+import { ChevronDown, Download, Info } from "@spellwake/ui/icons";
 import {
   ActionButton,
   ActionMenu,
@@ -18,6 +18,7 @@ import {
   SelectMenu,
   isLongOptionList,
   TextField,
+  Tooltip,
 } from "@spellwake/ui";
 import { DEFAULT_UNBADGED_SEAL_ID } from "@spellwake/rank-emblem/spec";
 import { Portrait } from "../../account/Portrait";
@@ -43,6 +44,7 @@ import { useToastFeedback } from "../../lib/use-toast-feedback";
 import { GAP_COPY } from "./LeagueParts";
 import * as standingsCss from "./standings.css";
 import * as h from "./history.css";
+import { MatchDetails } from "./MatchDetails";
 
 type QueueFilter = "all" | "ranked" | "casual";
 type OutcomeFilter = "all" | "won" | "lost" | "draw";
@@ -88,10 +90,8 @@ const OpponentCell = memo(function OpponentCell({
           if (primary?.playerId) onProfile(primary.playerId);
         }}
       >
-        <Portrait portrait={identity.portrait} sealId={sealId} diameter={38} />
-        <span className={h.opponentName}>
-          {label}
-        </span>
+        <Portrait portrait={identity.portrait} sealId={sealId} diameter={40} />
+        <span className={h.opponentName}>{label}</span>
       </button>
     </span>
   );
@@ -101,10 +101,12 @@ const MatchRow = memo(function MatchRow({
   match,
   now,
   onOpen,
+  onDetails,
   onProfile,
 }: {
   match: HistoryMatch;
   now: Date;
+  onDetails: (match: HistoryMatch) => void;
   onOpen?: ((matchId: string) => void) | undefined;
   onProfile: (playerId: string) => void;
 }): ReactElement {
@@ -124,7 +126,7 @@ const MatchRow = memo(function MatchRow({
   return (
     <div className={h.row} role="row" data-outcome={match.outcome}>
       <span className={h.resultCell} role="cell">
-        <span className={h.outcomePill} data-outcome={match.outcome}>
+        <span className={h.outcomeText} data-outcome={match.outcome}>
           {OUTCOME_LABEL[match.outcome]}
         </span>
         {match.games && (
@@ -140,13 +142,14 @@ const MatchRow = memo(function MatchRow({
       <OpponentCell match={match} onProfile={onProfile} />
 
       <span className={h.formatDeckCell} role="cell">
-        <span className={h.formatDeckText}>
-          {match.formatName}
-          {match.deckName && (
-            <span className={h.deckSub}>{` · ${match.deckName}`}</span>
-          )}
+        {match.deckName && (
+          <span className={h.deckName} title={match.deckName}>
+            {match.deckName}
+          </span>
+        )}
+        <span className={h.formatLine} data-standalone={!match.deckName}>
+          {match.formatName}{match.ranked && " · Ranked"}
         </span>
-        {match.ranked && <span className={h.rankedTag}>Ranked</span>}
       </span>
 
       <span className={h.durationCell} role="cell">
@@ -164,7 +167,7 @@ const MatchRow = memo(function MatchRow({
             )}
           </>
         ) : (
-          <span className={h.deckSub}>—</span>
+          <span className={h.noRating}>—</span>
         )}
       </span>
 
@@ -173,6 +176,15 @@ const MatchRow = memo(function MatchRow({
       </span>
 
       <span className={h.replayCell} role="cell">
+        <Tooltip
+          text="Match details"
+          className={h.detailsButton}
+          aria-label={`Match details against ${opponentsLine(match.opponents)}, ${played}`}
+          aria-haspopup="dialog"
+          onClick={() => onDetails(match)}
+        >
+          <Info size={20} aria-hidden />
+        </Tooltip>
         {onOpen && (
           <ActionButton
             treatment="compact-form"
@@ -227,6 +239,7 @@ export function HistoryPage({
   /** Opens a match's replay. */
   onOpen?: (matchId: string) => void;
 }): ReactElement {
+  const [details, setDetails] = useState<HistoryMatch | null>(null);
   const [, setPlayer] = useQueryState("player", parseAsString);
   const [selectedFormat, setSelectedFormat] = useState<string>("all");
   const [selectedSeason, setSelectedSeason] = useState<string>("all");
@@ -500,6 +513,7 @@ export function HistoryPage({
               now={now}
               onOpen={onOpen}
               onProfile={openProfile}
+              onDetails={setDetails}
             />
           ) : (
             <SkeletonRows key={entry.matchId} count={1} />
@@ -766,7 +780,7 @@ export function HistoryPage({
             <div className={h.tableHead} role="row">
               <span role="columnheader">Result</span>
               <span role="columnheader">Opponent</span>
-              <span role="columnheader">Format & Deck</span>
+              <span role="columnheader">Deck & Format</span>
               <span role="columnheader" className={h.hideCompact}>
                 Time
               </span>
@@ -774,7 +788,7 @@ export function HistoryPage({
                 Rating
               </span>
               <span role="columnheader">Played</span>
-              <span role="columnheader" aria-label="Replay" />
+              <span role="columnheader" aria-label="Match actions" />
             </div>
 
             <div className={h.tableBody} ref={body} tabIndex={0}>
@@ -783,6 +797,7 @@ export function HistoryPage({
           </div>
         </div>
       </div>
+      {details && <MatchDetails match={details} onClose={() => setDetails(null)} />}
     </section>
   );
 }

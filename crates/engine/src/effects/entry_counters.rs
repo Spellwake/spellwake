@@ -2190,6 +2190,24 @@ impl EffectWindow {
                 chosen_damage_sources: None,
             });
         }
+        if let Some(entry) = spell
+            && let Some(granted_triggers) =
+                self.pending_permanent_granted_triggers.remove(&entry.id())
+            && !granted_triggers.is_empty()
+        {
+            let parts = crate::characteristics::ResolvedParts(
+                granted_triggers
+                    .into_iter()
+                    .map(|t| crate::characteristics::ResolvedPart::GrantTrigger(Box::new(t)))
+                    .collect(),
+            );
+            let _ = self.characteristics.add_effect(
+                entry.id(),
+                object,
+                parts,
+                crate::characteristics::ResolvedDuration::NoStatedDuration,
+            )?;
+        }
         if let Some(staged) = self.prospective_as_enters_counters.remove(&object) {
             for (kind, amount) in staged {
                 if !amount.is_positive() {
@@ -2859,18 +2877,26 @@ impl EffectWindow {
                     EntryCounterAbility::FixedLoyalty(n) => extra_loyalty = extra_loyalty.plus(n),
                     EntryCounterAbility::FixedNamed { kind, amount } => {
                         if amount.is_positive() {
-                            let added = amount.times(&multiplier);
-                            if let Some(map) =
-                                self.characteristics.named_permanent_counters_mut(*kind)
-                            {
-                                let entry = map.entry(object).or_insert_with(|| 0.into());
-                                *entry = entry.plus(&added);
-                            }
-                            self.characteristics.refresh_keyword_counter_grant(
-                                grant_entry,
+                            let added = self.apply_static_counter_modifiers(
+                                &previous.evaluated,
                                 object,
                                 *kind,
-                            )?;
+                                amount.times(&multiplier),
+                                Some(&current),
+                            );
+                            if added.is_positive() {
+                                if let Some(map) =
+                                    self.characteristics.named_permanent_counters_mut(*kind)
+                                {
+                                    let entry = map.entry(object).or_insert_with(|| 0.into());
+                                    *entry = entry.plus(&added);
+                                }
+                                self.characteristics.refresh_keyword_counter_grant(
+                                    grant_entry,
+                                    object,
+                                    *kind,
+                                )?;
+                            }
                         }
                     }
                     EntryCounterAbility::TurnFaceUpFixed { .. } => {}
@@ -3188,9 +3214,10 @@ impl EffectWindow {
             }
         }
         self.apply_fading_vanishing_entry(object, &multiplier)?;
+        let entering_for_mod = self.current_characteristics(object)?;
         if placement.valid_placement() {
-            let entering = self
-                .current_characteristics(object)?
+            let entering = entering_for_mod
+                .clone()
                 .ok_or(EffectError::InconsistentProgram)?;
             placement =
                 self.adjusted_pt_counters(&previous.evaluated, object, placement, Some(&entering))?;
@@ -3201,26 +3228,51 @@ impl EffectWindow {
         if suspect.is_positive()
             && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Suspect)
         {
-            self.characteristics
-                .suspect_counters
-                .insert(object, suspect.times(&multiplier));
+            let final_suspect = self.apply_static_counter_modifiers(
+                &previous.evaluated,
+                object,
+                CounterKind::Suspect,
+                suspect.times(&multiplier),
+                entering_for_mod.as_ref(),
+            );
+            if final_suspect.is_positive() {
+                self.characteristics
+                    .suspect_counters
+                    .insert(object, final_suspect);
+            }
         }
         if charge.is_positive()
             && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Charge)
         {
-            self.characteristics
-                .charge
-                .insert(object, charge.times(&multiplier));
+            let final_charge = self.apply_static_counter_modifiers(
+                &previous.evaluated,
+                object,
+                CounterKind::Charge,
+                charge.times(&multiplier),
+                entering_for_mod.as_ref(),
+            );
+            if final_charge.is_positive() {
+                self.characteristics.charge.insert(object, final_charge);
+            }
         }
         if extra_loyalty.is_positive()
             && !self.permanent_counter_prevented(&entry_eval, object, CounterKind::Loyalty)
         {
-            let loyalty = self
-                .characteristics
-                .loyalty
-                .entry(object)
-                .or_insert_with(|| 0.into());
-            *loyalty = loyalty.plus(&extra_loyalty.times(&multiplier));
+            let final_extra_loyalty = self.apply_static_counter_modifiers(
+                &previous.evaluated,
+                object,
+                CounterKind::Loyalty,
+                extra_loyalty.times(&multiplier),
+                entering_for_mod.as_ref(),
+            );
+            if final_extra_loyalty.is_positive() {
+                let loyalty = self
+                    .characteristics
+                    .loyalty
+                    .entry(object)
+                    .or_insert_with(|| 0.into());
+                *loyalty = loyalty.plus(&final_extra_loyalty);
+            }
         }
         Ok(placement)
     }

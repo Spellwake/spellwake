@@ -11,14 +11,20 @@ export function readPetPart(
     | "gilt"
     | "thistle"
     | "hollow"
-    | "morrow"
+    | "bracken"
     | "opal"
     | "vesper",
   part: "model" | "shadow" | "tail" | "breath" | "flow",
   bytes: number,
 ) {
-  const revision = pet === "morrow" ? "?v=0945a474bc77" : "";
-  const url = base.replace(/\/$/, "") + `/cosmetics/pets/${pet}/${part}.bin${revision}`;
+  const revision =
+    pet === "bracken"
+      ? "?v=d378b5abb9ef"
+      : pet === "rattle"
+        ? ""
+        : "?v=20261214";
+  const url =
+    base.replace(/\/$/, "") + `/cosmetics/pets/${pet}/${part}.bin${revision}`;
   const existing = pending.get(url);
   if (existing) return existing;
   const request = fetch(url)

@@ -18,6 +18,7 @@ export const cardMetadataSchema = z.object({
   rarity: z.string(),
   finish: z.string(),
   isUniversesBeyond: z.boolean().nullable().optional(),
+  isGameChanger: z.boolean().nullable().optional(),
   imageUrl: z.string().nullable(),
   setId: identifierSchema,
   setName: z.string(),
@@ -44,6 +45,32 @@ export const duplicateDeckAckSchema = z.object({
   revisionId: identifierSchema.nullable(),
 });
 
+export const cosmeticOfferSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("stripe") }),
+  z.strictObject({
+    kind: z.literal("kofi"),
+    listingId: identifierSchema,
+    priceCents: z.number().int().positive().max(99_999_999),
+  }),
+]);
+
+export const kofiStartSchema = z.strictObject({
+  cosmeticId: identifierSchema,
+  listingId: identifierSchema,
+  adultConfirmed: z.literal(true),
+});
+export const kofiCheckoutSchema = z.strictObject({
+  url: z.string().regex(/^https:\/\/ko-fi\.com\/s\/[a-zA-Z0-9_-]{1,64}$/),
+});
+export const kofiClaimSchema = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+  confirm: z.boolean(),
+});
+export const kofiClaimResultSchema = z.strictObject({
+  names: z.array(z.string().min(1)).min(1).max(50),
+  claimed: z.boolean(),
+});
+
 export const richCosmeticSchema = z.object({
   id: identifierSchema,
   kind: z.enum([
@@ -63,6 +90,7 @@ export const richCosmeticSchema = z.object({
   rarity: z.string().nullable(),
   state: z.string(),
   priceCents: z.number().int().nonnegative().nullable(),
+  offer: cosmeticOfferSchema.nullish(),
   priceCoins: amountSchema.nullable(),
   owned: z.boolean(),
   // Postgres IN returns NULL for an unmatched cosmetic when a slot is unset.

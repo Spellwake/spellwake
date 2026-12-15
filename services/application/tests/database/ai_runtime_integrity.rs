@@ -31,6 +31,9 @@ async fn room_adoption_revokes_old_grant_and_opening_waits_for_new_delivery_and_
     assert_eq!(started["status"], "success", "{started}");
     let m: Uuid = started["data"]["resourceId"].as_str().unwrap().parse()?;
     let g: Uuid = started["data"]["gameId"].as_str().unwrap().parse()?;
+    // Isolate the bot gate from the independent human loading requirement.
+    c.query_one("SELECT test_fixture.load_table($1)", &[&m])
+        .await?;
     let proof = serde_json::json!({"contextId":g,"snapshotRef":"fixture:context","contextRevision":"fixture:v1","stateRef":"fixture:state","factsRef":"fixture:facts","eventRef":"fixture:opening","qualificationRef":"fixture:normalized-only"});
     let basis: String = c
         .query_one("SELECT revision::text FROM app.match WHERE id=$1", &[&m])

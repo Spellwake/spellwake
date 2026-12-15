@@ -7,7 +7,7 @@ use uuid::Uuid;
 type TestResult = Result<(), Box<dyn Error + Send + Sync>>;
 
 // The current application schema table count (verified alongside whole_access.rs).
-const APPLICATION_TABLE_COUNT: i64 = 197;
+const APPLICATION_TABLE_COUNT: i64 = 207;
 const APPLICATION_VIEW_COUNT: i64 = 12;
 
 #[path = "database/game_scope.rs"]
@@ -697,6 +697,16 @@ async fn fixture(client: &Client) -> Result<(Uuid, Uuid, Uuid), Box<dyn Error + 
         )
         .await?;
     Ok((account, subject, asset))
+}
+
+#[tokio::test]
+#[ignore = "requires migrated isolated Postgres and SPELLWAKE_TEST_DATABASE_URL"]
+async fn discord_announcement_access_visibility_and_delivery_receipts() -> TestResult {
+    let client = connection().await?;
+    client
+        .batch_execute(include_str!("../supabase/tests/discord_announcements.sql"))
+        .await?;
+    Ok(())
 }
 
 #[tokio::test]

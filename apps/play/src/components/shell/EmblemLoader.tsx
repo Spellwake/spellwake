@@ -9,11 +9,14 @@ import { SpellwakeLogo } from "./SpellwakeLogo";
 export function EmblemLoader({
   label,
   size = "md",
+  tone = "muted",
   delayMs = 350,
   className,
 }: {
   label: string;
   size?: "sm" | "md";
+  /** `"muted"` renders a quiet monochrome mark for inline lists; `"brand"` keeps the gold crest used on boot. */
+  tone?: "muted" | "brand";
   /** Minimum ms before revealing the loader so instantaneous loads never flash. */
   delayMs?: number;
   className?: string;
@@ -48,8 +51,12 @@ export function EmblemLoader({
             width: dimension,
             height: dimension,
             display: "grid",
-            filter: "grayscale(1) brightness(1.45) contrast(1.05)",
-            opacity: 0.8,
+            ...(tone === "muted"
+              ? {
+                  filter: "grayscale(1) brightness(1.45) contrast(1.05)",
+                  opacity: 0.8,
+                }
+              : undefined),
           }}
         >
           <SpellwakeLogo active mode="loader" />

@@ -824,6 +824,16 @@ BEGIN
   -- -------------------------------------------------------------------------
   SELECT id INTO STRICT v_host_seat1
   FROM app.match_seat WHERE match_id = v_match1 AND account_id = v_host;
+
+  -- The host is the only human seat. Report its load before opening the game.
+  SET LOCAL ROLE authenticated;
+  v_res := app.opening_load_status(v_game1, 100);
+  RESET ROLE;
+  IF v_res->>'viewer' IS DISTINCT FROM v_host_seat1::text
+     OR v_res->'progress'->>(v_host_seat1::text) IS DISTINCT FROM '100' THEN
+    RAISE EXCEPTION 'Host table load failed: %', v_res;
+  END IF;
+
   SELECT revision INTO STRICT v_match1_rev FROM app.match WHERE id = v_match1;
 
   v_opening := jsonb_build_object(

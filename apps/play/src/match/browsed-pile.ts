@@ -52,6 +52,7 @@ export function browsePile(
   pile: BrowsedPile,
   seatNames: ReadonlyMap<string, string>,
   playable?: ReadonlySet<string>,
+  spectating = false,
 ): DisplayPile {
   const byHandle = new Map(
     snapshot.visibleObjects.map((object) => [object.handle, object]),
@@ -70,7 +71,7 @@ export function browsePile(
   const { seatId, zone } = pile;
   const name = seatNames.get(seatId);
   const title =
-    seatId === snapshot.viewerSeatId
+    !spectating && seatId === snapshot.viewerSeatId
       ? `Your ${zone}`
       : name
         ? `${name}’s ${zone}`
@@ -82,7 +83,7 @@ export function browsePile(
       title,
       shared: {
         zone, seatId,
-        owner: name ?? (seatId === snapshot.viewerSeatId ? "You" : "Player"),
+        owner: name ?? (!spectating && seatId === snapshot.viewerSeatId ? "You" : "Player"),
         graveyard: board.graveyard.length,
         exile: board.exile.length,
       },

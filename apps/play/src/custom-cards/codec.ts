@@ -77,6 +77,10 @@ function parseEmbeddedCardMetadata(
   } catch {
     return { ok: false, error: "Embedded card metadata is not valid JSON." };
   }
+  if (parsedJson && typeof parsedJson === "object" && !Array.isArray(parsedJson) && "watermark" in parsedJson) {
+    const { watermark: _legacyWatermark, ...rest } = parsedJson as Record<string, unknown>;
+    parsedJson = rest;
+  }
   const checked = customCardFileV1Schema.safeParse(parsedJson);
   if (!checked.success) {
     const issue = checked.error.issues[0];

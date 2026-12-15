@@ -1352,26 +1352,35 @@ impl EffectWindow {
                 Ok(RulesInteger::from_usize(mvs.len()))
             }
             ValueExpr::SourceState(kind) => {
-                let source_id = resolve_ability_source().ok_or(EffectError::InconsistentProgram)?;
+                // CR 707.10: Non-permanent spell copies (`StackKind::SpellCopy`) have no
+                // `ObjectId`, but they copy cast-summary choices (`gift_promised`, `bargained`,
+                // `cleaved`, `evidence_collected`, etc.) onto their `StackEntry::cast_summary()`.
+                let source_id_opt = resolve_ability_source();
                 let val: RulesInteger = match kind {
-                    SourceStateExpr::AttackedThisTurn => i64::from(
-                        self.characteristics
-                            .attacked_objects_this_turn
-                            .contains(&source_id)
-                            || self.triggers.attacked_this_turn(source_id),
-                    )
-                    .into(),
-                    SourceStateExpr::AttackedOrBlockedThisTurn => i64::from(
-                        self.characteristics
-                            .attacked_objects_this_turn
-                            .contains(&source_id)
-                            || self
-                                .characteristics
-                                .blocked_objects_this_turn
+                    SourceStateExpr::AttackedThisTurn => {
+                        let source_id = source_id_opt.ok_or(EffectError::InconsistentProgram)?;
+                        i64::from(
+                            self.characteristics
+                                .attacked_objects_this_turn
                                 .contains(&source_id)
-                            || self.triggers.attacked_this_turn(source_id),
-                    )
-                    .into(),
+                                || self.triggers.attacked_this_turn(source_id),
+                        )
+                        .into()
+                    }
+                    SourceStateExpr::AttackedOrBlockedThisTurn => {
+                        let source_id = source_id_opt.ok_or(EffectError::InconsistentProgram)?;
+                        i64::from(
+                            self.characteristics
+                                .attacked_objects_this_turn
+                                .contains(&source_id)
+                                || self
+                                    .characteristics
+                                    .blocked_objects_this_turn
+                                    .contains(&source_id)
+                                || self.triggers.attacked_this_turn(source_id),
+                        )
+                        .into()
+                    }
                     SourceStateExpr::ManaSpentToCast
                     | SourceStateExpr::ColorsSpentToCast
                     | SourceStateExpr::ManaTypeSpentToCast(_)
@@ -1386,18 +1395,19 @@ impl EffectWindow {
                     | SourceStateExpr::GiftPromised
                     | SourceStateExpr::Cleaved
                     | SourceStateExpr::EvidenceCollected => {
-                        let summary =
-                            self.characteristics
-                                .cast_summaries
-                                .get(&source_id)
-                                .or_else(|| {
-                                    self.window.resolving().and_then(|e| match e.kind() {
-                                        StackKind::CardSpell(id) if *id == source_id => {
-                                            Some(e.cast_summary())
-                                        }
-                                        _ => None,
-                                    })
-                                });
+                        let summary = source_id_opt
+                            .and_then(|sid| self.characteristics.cast_summaries.get(&sid))
+                            .or_else(|| {
+                                self.window.resolving().and_then(|e| match e.kind() {
+                                    StackKind::CardSpell(id) if source_id_opt == Some(*id) => {
+                                        Some(e.cast_summary())
+                                    }
+                                    StackKind::SpellCopy { .. } if source_id_opt.is_none() => {
+                                        Some(e.cast_summary())
+                                    }
+                                    _ => None,
+                                })
+                            });
                         match kind {
                             SourceStateExpr::ManaSpentToCast => {
                                 summary.map_or_else(|| 0.into(), |s| s.total_mana.clone())
@@ -1412,7 +1422,7 @@ impl EffectWindow {
                                 .unwrap_or_else(|| 0.into()),
                             SourceStateExpr::ManaSpentFromTrait(trait_kind) => summary.map_or_else(
                                 || 0.into(),
-                                |s| s.mana_spent_from_for_source(*trait_kind, Some(source_id)),
+                                |s| s.mana_spent_from_for_source(*trait_kind, source_id_opt),
                             ),
                             SourceStateExpr::CastFromOutsideHand => {
                                 i64::from(summary.is_some_and(|s| s.cast_from_outside_hand)).into()
@@ -1429,19 +1439,21 @@ impl EffectWindow {
                             SourceStateExpr::Bargained => {
                                 i64::from(summary.is_some_and(|s| s.bargained)).into()
                             }
-                            SourceStateExpr::PaidEmergeCost => i64::from(
-                                self.characteristics
-                                    .emerge_sacrificed_pt
-                                    .contains_key(&source_id),
-                            )
-                            .into(),
-                            SourceStateExpr::EscapeExiledCreatureHadKeyword(kw) => i64::from(
-                                self.characteristics
-                                    .escape_exiled_creature_keywords
-                                    .get(&source_id)
-                                    .is_some_and(|kws| kws.contains(kw)),
-                            )
-                            .into(),
+                            SourceStateExpr::PaidEmergeCost => {
+                                i64::from(source_id_opt.is_some_and(|sid| {
+                                    self.characteristics.emerge_sacrificed_pt.contains_key(&sid)
+                                }))
+                                .into()
+                            }
+                            SourceStateExpr::EscapeExiledCreatureHadKeyword(kw) => {
+                                i64::from(source_id_opt.is_some_and(|sid| {
+                                    self.characteristics
+                                        .escape_exiled_creature_keywords
+                                        .get(&sid)
+                                        .is_some_and(|kws| kws.contains(kw))
+                                }))
+                                .into()
+                            }
                             SourceStateExpr::GiftPromised => {
                                 i64::from(summary.is_some_and(|s| s.gift_promised)).into()
                             }
@@ -1454,65 +1466,74 @@ impl EffectWindow {
                             _ => 0.into(),
                         }
                     }
-                    SourceStateExpr::ImpendingPaid => {
-                        i64::from(self.characteristics.impending_paid.contains(&source_id)).into()
-                    }
+                    SourceStateExpr::ImpendingPaid => i64::from(
+                        source_id_opt
+                            .is_some_and(|sid| self.characteristics.impending_paid.contains(&sid)),
+                    )
+                    .into(),
                     SourceStateExpr::PaidAlternative => i64::from(
-                        self.characteristics
-                            .paid_alternative_objects
-                            .contains(&source_id)
-                            || self
-                                .characteristics
-                                .cast_summaries
-                                .get(&source_id)
-                                .is_some_and(|s| s.paid_alternative)
-                            || self.window.resolving().is_some_and(|e| match e.kind() {
-                                StackKind::CardSpell(id) if *id == source_id => {
-                                    e.paid_conditional_cost() || e.cast_summary().paid_alternative
-                                }
-                                _ => false,
-                            }),
+                        source_id_opt.is_some_and(|sid| {
+                            self.characteristics.paid_alternative_objects.contains(&sid)
+                                || self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&sid)
+                                    .is_some_and(|s| s.paid_alternative)
+                        }) || self.window.resolving().is_some_and(|e| match e.kind() {
+                            StackKind::CardSpell(id) if source_id_opt == Some(*id) => {
+                                e.paid_conditional_cost() || e.cast_summary().paid_alternative
+                            }
+                            StackKind::SpellCopy { .. } if source_id_opt.is_none() => {
+                                e.paid_conditional_cost() || e.cast_summary().paid_alternative
+                            }
+                            _ => false,
+                        }),
                     )
                     .into(),
                     SourceStateExpr::WasCast {
                         by_controller,
                         from_hand,
                     } => {
-                        let on_stack_cast = self.window.resolving().is_some_and(
-                            |e| matches!(e.kind(), StackKind::CardSpell(id) if *id == source_id),
-                        );
-                        let was_cast = on_stack_cast
-                            || self.characteristics.cast_summaries.contains_key(&source_id)
-                            || self
-                                .characteristics
-                                .cast_by_controller_objects
-                                .contains(&source_id)
-                            || self
-                                .characteristics
-                                .cast_from_hand_objects
-                                .contains(&source_id);
-                        let ctrl_ok = !*by_controller
-                            || self
-                                .characteristics
-                                .cast_by_controller_objects
-                                .contains(&source_id)
-                            || self.window.resolving().is_some_and(|e| {
-                                matches!(e.kind(), StackKind::CardSpell(id) if *id == source_id && e.controller() == controller)
-                            });
-                        let hand_ok = !*from_hand
-                            || self
-                                .characteristics
-                                .cast_from_hand_objects
-                                .contains(&source_id)
-                            || self
-                                .characteristics
-                                .cast_summaries
-                                .get(&source_id)
-                                .is_some_and(|s| !s.cast_from_outside_hand)
-                            || self.window.resolving().is_some_and(|e| {
-                                matches!(e.kind(), StackKind::CardSpell(id) if *id == source_id && !e.cast_summary().cast_from_outside_hand)
-                            });
-                        i64::from(was_cast && ctrl_ok && hand_ok).into()
+                        if let Some(source_id) = source_id_opt {
+                            let on_stack_cast = self.window.resolving().is_some_and(
+                                |e| matches!(e.kind(), StackKind::CardSpell(id) if *id == source_id),
+                            );
+                            let was_cast = on_stack_cast
+                                || self.characteristics.cast_summaries.contains_key(&source_id)
+                                || self
+                                    .characteristics
+                                    .cast_by_controller_objects
+                                    .contains(&source_id)
+                                || self
+                                    .characteristics
+                                    .cast_from_hand_objects
+                                    .contains(&source_id);
+                            let ctrl_ok = !*by_controller
+                                || self
+                                    .characteristics
+                                    .cast_by_controller_objects
+                                    .contains(&source_id)
+                                || self.window.resolving().is_some_and(|e| {
+                                    matches!(e.kind(), StackKind::CardSpell(id) if *id == source_id && e.controller() == controller)
+                                });
+                            let hand_ok = !*from_hand
+                                || self
+                                    .characteristics
+                                    .cast_from_hand_objects
+                                    .contains(&source_id)
+                                || self
+                                    .characteristics
+                                    .cast_summaries
+                                    .get(&source_id)
+                                    .is_some_and(|s| !s.cast_from_outside_hand)
+                                || self.window.resolving().is_some_and(|e| {
+                                    matches!(e.kind(), StackKind::CardSpell(id) if *id == source_id && !e.cast_summary().cast_from_outside_hand)
+                                });
+                            i64::from(was_cast && ctrl_ok && hand_ok).into()
+                        } else {
+                            // CR 707.10: A spell copy put directly on the stack was not cast.
+                            0.into()
+                        }
                     }
                     SourceStateExpr::DonorControlledByController => {
                         let related = self
@@ -1523,28 +1544,34 @@ impl EffectWindow {
                             .ok();
                         i64::from(related == Some(controller)).into()
                     }
-                    SourceStateExpr::Goaded => i64::from(
-                        self.goaded
-                            .get(&source_id)
-                            .is_some_and(|seats| !seats.is_empty()),
-                    )
-                    .into(),
+                    SourceStateExpr::Goaded => {
+                        let source_id = source_id_opt.ok_or(EffectError::InconsistentProgram)?;
+                        i64::from(
+                            self.goaded
+                                .get(&source_id)
+                                .is_some_and(|seats| !seats.is_empty()),
+                        )
+                        .into()
+                    }
                     SourceStateExpr::KickedIndex(idx) => i64::from(
-                        self.characteristics
-                            .cast_summaries
-                            .get(&source_id)
-                            .is_some_and(|s| s.kicker_indices_paid.contains(idx))
-                            || self.window.resolving().is_some_and(|e| {
-                                matches!(
-                                    e.kind(),
-                                    StackKind::CardSpell(id)
-                                        if *id == source_id
-                                            && e.cast_summary().kicker_indices_paid.contains(idx)
-                                )
-                            }),
+                        source_id_opt.is_some_and(|sid| {
+                            self.characteristics
+                                .cast_summaries
+                                .get(&sid)
+                                .is_some_and(|s| s.kicker_indices_paid.contains(idx))
+                        }) || self.window.resolving().is_some_and(|e| match e.kind() {
+                            StackKind::CardSpell(id) if source_id_opt == Some(*id) => {
+                                e.cast_summary().kicker_indices_paid.contains(idx)
+                            }
+                            StackKind::SpellCopy { .. } if source_id_opt.is_none() => {
+                                e.cast_summary().kicker_indices_paid.contains(idx)
+                            }
+                            _ => false,
+                        }),
                     )
                     .into(),
                     SourceStateExpr::AbilityResolvedCountThisTurn => {
+                        let source_id = source_id_opt.ok_or(EffectError::InconsistentProgram)?;
                         let trigger_def = cursor
                             .and_then(|c| self.execution_bindings(c.entry))
                             .and_then(|b| b.trigger.as_ref())
@@ -1565,6 +1592,7 @@ impl EffectWindow {
                         i64::from(count).into()
                     }
                     _ => {
+                        let source_id = source_id_opt.ok_or(EffectError::InconsistentProgram)?;
                         self.eval_via_world_at(controller, expr, Some(source_id), step_override)?
                     }
                 };
@@ -3232,6 +3260,44 @@ impl EffectWindow {
                         }
                     }
                     Err(EffectError::InconsistentProgram)
+                }
+                (ValueObjectRef::ReturnedCostObject, stat) => {
+                    let snap = self
+                        .window
+                        .resolving()
+                        .and_then(|e| e.cast_summary().returned_cost_lki.as_deref())
+                        .or_else(|| {
+                            explicit_source
+                                .or_else(|| {
+                                    self.window
+                                        .resolving()
+                                        .and_then(|e| self.entry_source_object(Some(e)))
+                                })
+                                .and_then(|sid| self.characteristics.cast_summaries.get(&sid))
+                                .and_then(|s| s.returned_cost_lki.as_deref())
+                        });
+                    let Some(snap) = snap else {
+                        return Ok(0.into());
+                    };
+                    let val = match stat {
+                        ObjectStatKind::ManaValue => snap.mana_value.clone(),
+                        ObjectStatKind::Power | ObjectStatKind::BasePower => {
+                            snap.power.clone().unwrap_or_else(|| 0.into())
+                        }
+                        ObjectStatKind::Toughness | ObjectStatKind::BaseToughness => {
+                            snap.toughness.clone().unwrap_or_else(|| 0.into())
+                        }
+                        ObjectStatKind::ColorCount => {
+                            RulesInteger::from(i64::from(snap.colors.bits().count_ones()))
+                        }
+                        ObjectStatKind::Loyalty => snap
+                            .counters
+                            .get(&CounterKind::Loyalty)
+                            .cloned()
+                            .unwrap_or_else(|| 0.into()),
+                        _ => 0.into(),
+                    };
+                    Ok(val)
                 }
                 (ValueObjectRef::ExiledCostCreature, ObjectStatKind::Power) => {
                     let entry = cursor.ok_or(EffectError::WrongResolutionFrame)?.entry;

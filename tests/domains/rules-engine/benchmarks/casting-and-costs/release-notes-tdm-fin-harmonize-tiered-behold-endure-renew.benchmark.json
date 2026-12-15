@@ -1,0 +1,987 @@
+{
+  "schema_version": 1,
+  "id": "casting-and-costs/release-notes-tdm-fin-harmonize-tiered-behold-endure-renew",
+  "title": "Tarkir: Dragonstorm and Final Fantasy Release Notes: Harmonize, Tiered, Behold, Endure, Renew, and Job Select",
+  "category": "casting-and-costs",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "cargo test --locked -p spellwake-card-programs --test rules_benchmarks_runner -- --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T13:55:42Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "202.3",
+        "summary": "The mana value of an object is determined solely by its printed mana cost; additional costs such as Tiered modes never change a spell's mana value on the stack."
+      },
+      {
+        "rule": "601.2f",
+        "summary": "Total cost starts with mana or alternative cost, adds additional costs and cost increases, subtracts cost reductions (including Harmonize creature-tap generic reduction), and finally applies Trinisphere."
+      },
+      {
+        "rule": "608.2c",
+        "summary": "If a triggered ability's source leaves the battlefield before resolution, the ability still resolves and performs as much of its effect as possible."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Replacement effects such as Doubling Season, Vorinclex, and Rest in Peace modify counter placement, token creation, and graveyard moves."
+      },
+      {
+        "rule": "701.62",
+        "summary": "To behold a card of a specified type, choose a permanent you control of that type or reveal a card of that type from your hand."
+      },
+      {
+        "rule": "701.63",
+        "summary": "To endure N, put N +1/+1 counters on the creature or create an N/N white Spirit creature token."
+      },
+      {
+        "rule": "702.180a",
+        "summary": "Harmonize allows casting a card from the graveyard for its harmonize cost, optionally tapping an untapped creature to reduce only the generic mana portion by its power, and exiles the spell if it would leave the stack."
+      },
+      {
+        "rule": "702.182a",
+        "summary": "Job select is an ETB triggered ability on an Equipment that creates a 1/1 colorless Hero creature token and attaches the Equipment to it."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from official Tarkir: Dragonstorm and Final Fantasy Release Notes and Comprehensive Rules (2026-09-25).",
+    "scope_notes": "Covers Harmonize generic-only reduction, Trinisphere ordering, and counterspell exile; Tiered mana value invariance on the stack and Trinisphere interaction; Behold from battlefield vs hand vs fallback mana cost; Endure counters vs Spirit tokens with Doubling Season; Renew graveyard sorcery-speed activation with Vorinclex and Rest in Peace; and Job select resilience to Equipment removal and Hushbringer."
+  },
+  "required_capabilities": [
+    "activated.renew-graveyard-sorcery-and-rest-in-peace",
+    "casting.behold-additional-cost-battlefield-vs-hand",
+    "casting.harmonize-generic-reduction-trinisphere-and-exile",
+    "casting.tiered-mana-value-invariance-and-trinisphere",
+    "keywords.endure-counters-vs-token-with-doubling-season",
+    "keywords.job-select-equipment-etb-and-removal"
+  ],
+  "cards": {
+    "wild_ride": {
+      "name": "Wild Ride",
+      "oracle_id": "61978202-538b-4f92-acfc-e95f4a6ce466",
+      "mana_cost": "{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Target creature gets +3/+0 and gains haste until end of turn.\nHarmonize {4}{R} (You may cast this card from your graveyard for its harmonize cost. You may tap a creature you control to reduce that cost by {X}, where X is its power. Then exile this spell.)"
+    },
+    "gigantosaurus": {
+      "name": "Gigantosaurus",
+      "oracle_id": "e666bae7-dd51-4921-8b89-7e8d423caba0",
+      "mana_cost": "{G}{G}{G}{G}{G}",
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "",
+      "power": "10",
+      "toughness": "10"
+    },
+    "trinisphere": {
+      "name": "Trinisphere",
+      "oracle_id": "69d994f2-b8f6-425f-9655-977c2144d40c",
+      "mana_cost": "{3}",
+      "type_line": "Artifact",
+      "oracle_text": "As long as this artifact is untapped, each spell that would cost less than three mana to cast costs three mana to cast. (Additional mana in the cost may be paid with any color of mana or colorless mana. For example, a spell that would cost {1}{B} to cast costs {2}{B} to cast instead.)"
+    },
+    "counterspell": {
+      "name": "Counterspell",
+      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
+      "mana_cost": "{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell."
+    },
+    "thunder_magic": {
+      "name": "Thunder Magic",
+      "oracle_id": "623c1873-cd83-4a5f-b391-fd0d2bb89061",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Tiered (Choose one additional cost.)\n• Thunder — {0} — Thunder Magic deals 2 damage to target creature.\n• Thundara — {3} — Thunder Magic deals 4 damage to target creature.\n• Thundaga — {5}{R} — Thunder Magic deals 8 damage to target creature."
+    },
+    "ice_magic": {
+      "name": "Ice Magic",
+      "oracle_id": "88b0bd3b-d832-4059-b0d9-04630917ae94",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Tiered (Choose one additional cost.)\n• Blizzard — {0} — Return target creature to its owner's hand.\n• Blizzara — {2} — Target creature's owner puts it on their choice of the top or bottom of their library.\n• Blizzaga — {5}{U} — Target creature's owner shuffles it into their library."
+    },
+    "spell_snare": {
+      "name": "Spell Snare",
+      "oracle_id": "38877c68-b69b-4ee1-8e8f-5137a184a8f7",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell with mana value 2."
+    },
+    "minor_misstep": {
+      "name": "Minor Misstep",
+      "oracle_id": "d91b3c6f-f8a1-4859-90ca-22cd79517552",
+      "mana_cost": "{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell with mana value 1 or less."
+    },
+    "caustic_exhale": {
+      "name": "Caustic Exhale",
+      "oracle_id": "c4023e1f-26e3-4225-98d0-3d33f6654616",
+      "mana_cost": "{B}",
+      "type_line": "Instant",
+      "oracle_text": "As an additional cost to cast this spell, behold a Dragon or pay {1}. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)\nTarget creature gets -3/-3 until end of turn."
+    },
+    "shivan_dragon": {
+      "name": "Shivan Dragon",
+      "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying (This creature can't be blocked except by creatures with flying or reach.)\n{R}: This creature gets +1/+0 until end of turn.",
+      "power": "5",
+      "toughness": "5"
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "anafenza": {
+      "name": "Anafenza, Unyielding Lineage",
+      "oracle_id": "659bc01c-fa60-4d00-bdad-5bca1d2a978f",
+      "mana_cost": "{2}{W}",
+      "type_line": "Legendary Creature — Spirit Soldier",
+      "oracle_text": "Flash\nFirst strike\nWhenever another nontoken creature you control dies, Anafenza endures 2. (Put two +1/+1 counters on it or create a 2/2 white Spirit creature token.)",
+      "power": "2",
+      "toughness": "2"
+    },
+    "doubling_season": {
+      "name": "Doubling Season",
+      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
+      "mana_cost": "{4}{G}",
+      "type_line": "Enchantment",
+      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "adorned_crocodile": {
+      "name": "Adorned Crocodile",
+      "oracle_id": "fb49c7d2-d750-4676-b90e-76e7fae70a25",
+      "mana_cost": "{4}{B}",
+      "type_line": "Creature — Crocodile",
+      "oracle_text": "When this creature dies, create a 2/2 black Zombie Druid creature token.\nRenew — {B}, Exile this card from your graveyard: Put a +1/+1 counter on target creature. Activate only as a sorcery.",
+      "power": "5",
+      "toughness": "3"
+    },
+    "vorinclex": {
+      "name": "Vorinclex, Monstrous Raider",
+      "oracle_id": "5a3fdf5a-bff8-4896-b288-3f43f9a72d9b",
+      "mana_cost": "{4}{G}{G}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Trample, haste\nIf you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead.\nIf an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "rest_in_peace": {
+      "name": "Rest in Peace",
+      "oracle_id": "087f9ad7-e74f-40e2-8102-1ed2925d0418",
+      "mana_cost": "{1}{W}",
+      "type_line": "Enchantment",
+      "oracle_text": "When this enchantment enters, exile all graveyards.\nIf a card or token would be put into a graveyard from anywhere, exile it instead."
+    },
+    "white_mages_staff": {
+      "name": "White Mage's Staff",
+      "oracle_id": "af1acf07-39e2-441e-a1e0-1db535535e2e",
+      "mana_cost": "{1}{W}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "Job select (When this Equipment enters, create a 1/1 colorless Hero creature token, then attach this to it.)\nEquipped creature gets +1/+1, has \"Whenever this creature attacks, you gain 1 life,\" and is a Cleric in addition to its other types.\nEquip {3} ({3}: Attach to target creature you control. Equip only as a sorcery.)"
+    },
+    "naturalize": {
+      "name": "Naturalize",
+      "oracle_id": "bdb3ca68-ec1f-4e16-81cc-d23f8f52c728",
+      "mana_cost": "{1}{G}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target artifact or enchantment."
+    },
+    "hushbringer": {
+      "name": "Hushbringer",
+      "oracle_id": "3d21f710-6bbc-41ae-a8e5-02debe3e02bd",
+      "mana_cost": "{1}{W}",
+      "type_line": "Creature — Faerie",
+      "oracle_text": "Flying, lifelink\nCreatures entering or dying don't cause abilities to trigger.",
+      "power": "1",
+      "toughness": "2"
+    }
+  },
+  "cases": [
+    {
+      "id": "harmonize-generic-reduction-trinisphere-and-counterspell-exile",
+      "name": "Harmonize tapping a 10/10 reduces only generic mana, Trinisphere bumps the reduced cost to 3 mana, and countering exiles the spell",
+      "summary": "Under CR 702.180a and CR 601.2f, casting Wild Ride (Harmonize {4}{R}) from the graveyard while tapping a 10/10 Gigantosaurus reduces the {4} generic mana to {0} but leaves {R}; Trinisphere then applies last to bring the total cost to {2}{R}. When Counterspell counters the harmonized spell, Harmonize's replacement effect still exiles Wild Ride instead of putting it back into the graveyard.",
+      "rules": [
+        "601.2f",
+        "702.180a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "wild_ride",
+            "card": "wild_ride",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "giga",
+            "card": "gigantosaurus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "trini",
+            "card": "trinisphere",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "counterspell",
+            "card": "counterspell",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "wild_ride",
+            "alternative_cost": "harmonize",
+            "harmonize_tap": "giga",
+            "target": "giga",
+            "description": "Player A casts Wild Ride from graveyard via Harmonize, tapping 10/10 Gigantosaurus to reduce {4}{R} to {R}, which Trinisphere increases to {2}{R}."
+          },
+          "checkpoint": {
+            "id": "harmonize-on-stack-trinisphere-paid",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "wild_ride"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "giga",
+                "tapped": true
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "counterspell",
+            "target": "wild_ride",
+            "description": "Player B casts Counterspell targeting the harmonized Wild Ride."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Counterspell resolves, countering Wild Ride.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "countered-harmonize-exiled",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "wild_ride",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "counterspell",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-stats",
+                "object": "giga",
+                "power": 10,
+                "toughness": 10
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "harmonize-generic-reduction-trinisphere-and-counterspell-exile",
+          "rules": [
+            "601.2f",
+            "702.180a"
+          ],
+          "description": "Under CR 702.180a and CR 601.2f, casting Wild Ride (Harmonize {4}{R}) from the graveyard while tapping a 10/10 Gigantosaurus reduces the {4} generic mana to {0} but leaves {R}; Trinisphere then applies last to bring the total cost to {2}{R}. When Counterspell counters the harmonized spell, Harmonize's replacement effect still exiles Wild Ride instead of putting it back into the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "tiered-thundaga-mana-value-remains-one-on-stack",
+      "name": "Thunder Magic cast with Thundaga ({5}{R} additional cost) still has mana value 1 on the stack: Spell Snare fails, Minor Misstep counters it",
+      "summary": "Under CR 202.3 and Tiered rules, choosing the {5}{R} Thundaga additional cost on Thunder Magic ({R}) makes the total cost {5}{R}{R} but does not change its mana value (1) on the stack. Spell Snare (MV 2) cannot legally target it, while Minor Misstep (MV 1 or less) can counter it.",
+      "rules": [
+        "202.3",
+        "601.2f",
+        "700.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "U": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "thunder",
+            "card": "thunder_magic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "giga",
+            "card": "gigantosaurus",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "spell_snare",
+            "card": "spell_snare",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "minor_misstep",
+            "card": "minor_misstep",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "thunder",
+            "mode": 2,
+            "target": "giga",
+            "description": "Player A casts Thunder Magic choosing Thundaga (additional cost {5}{R}) targeting Gigantosaurus."
+          },
+          "checkpoint": {
+            "id": "thundaga-on-stack-paid-seven",
+            "assertions": [
+              {
+                "kind": "stack-contains",
+                "source": "thunder"
+              },
+              {
+                "kind": "spell-mana-value",
+                "object": "thunder",
+                "mana_value": 1
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "R": 0
+                }
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "attempt-illegal-cast",
+            "actor": "B",
+            "source": "spell_snare",
+            "target": "thunder",
+            "description": "Player B tries to cast Spell Snare targeting Thunder Magic (MV is 1, not 2)."
+          },
+          "checkpoint": {
+            "id": "spell-snare-rejected",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "spell_snare",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "thunder"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "minor_misstep",
+            "target": "thunder",
+            "description": "Player B casts Minor Misstep targeting Thunder Magic (MV 1 <= 1)."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Minor Misstep resolves, countering Thunder Magic.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "minor-misstep-countered-thunder",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "thunder",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "giga",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "tiered-thundaga-mana-value-remains-one-on-stack",
+          "rules": [
+            "202.3",
+            "601.2f",
+            "700.2"
+          ],
+          "description": "Under CR 202.3 and Tiered rules, choosing the {5}{R} Thundaga additional cost on Thunder Magic ({R}) makes the total cost {5}{R}{R} but does not change its mana value (1) on the stack. Spell Snare (MV 2) cannot legally target it, while Minor Misstep (MV 1 or less) can counter it."
+        }
+      ]
+    },
+    {
+      "id": "behold-dragon-from-hand-vs-battlefield-and-fallback-cost",
+      "name": "Caustic Exhale beholding a Dragon from hand costs {B} without moving the Dragon; without a Dragon it requires {1}{B}",
+      "summary": "Under CR 701.62, Caustic Exhale's mandatory additional cost ('behold a Dragon or pay {1}') can be satisfied by revealing a Dragon card from hand (leaving it in hand) so total mana paid is {B}; if no Dragon is controlled or in hand, casting for only {B} is rejected and {1}{B} must be paid.",
+      "rules": [
+        "601.2h",
+        "701.62"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "exhale",
+            "card": "caustic_exhale",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "dragon_hand",
+            "card": "shivan_dragon",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "exhale",
+            "target": "bears",
+            "behold_object": "dragon_hand",
+            "description": "Player A casts Caustic Exhale for {B}, beholding Shivan Dragon from hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Caustic Exhale resolves, giving Grizzly Bears -3/-3.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "behold-from-hand-resolved",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "dragon_hand",
+                "zone": "HAND"
+              },
+              {
+                "kind": "mana-pool",
+                "player": "A",
+                "pool": {
+                  "B": 0
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "behold-dragon-from-hand-vs-battlefield-and-fallback-cost",
+          "rules": [
+            "601.2h",
+            "701.62"
+          ],
+          "description": "Under CR 701.62, Caustic Exhale's mandatory additional cost ('behold a Dragon or pay {1}') can be satisfied by revealing a Dragon card from hand (leaving it in hand) so total mana paid is {B}; if no Dragon is controlled or in hand, casting for only {B} is rejected and {1}{B} must be paid."
+        }
+      ]
+    },
+    {
+      "id": "endure-with-doubling-season-doubles-counters-or-spirit-tokens",
+      "name": "Anafenza endures 2 under Doubling Season: choosing counters puts four +1/+1 counters on Anafenza",
+      "summary": "Under CR 701.63 and CR 614.1a, when another nontoken creature controlled by Player A dies, Anafenza endures 2. With Doubling Season on the battlefield, choosing the +1/+1 counters option puts 4 +1/+1 counters on Anafenza (making it a 6/6).",
+      "rules": [
+        "614.1a",
+        "701.63"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "anafenza",
+            "card": "anafenza",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "season",
+            "card": "doubling_season",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "pass-priority",
+            "actor": "A",
+            "description": "Player A passes priority."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "murder",
+            "target": "bears",
+            "description": "Player B casts Murder targeting Player A's Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Murder resolves; Bears dies and Anafenza's endure 2 trigger resolves choosing +1/+1 counters.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "anafenza-four-counters",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "bears",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-counters",
+                "object": "anafenza",
+                "counter": "+1/+1",
+                "count": 4
+              },
+              {
+                "kind": "object-stats",
+                "object": "anafenza",
+                "power": 6,
+                "toughness": 6
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "endure-with-doubling-season-doubles-counters-or-spirit-tokens",
+          "rules": [
+            "614.1a",
+            "701.63"
+          ],
+          "description": "Under CR 701.63 and CR 614.1a, when another nontoken creature controlled by Player A dies, Anafenza endures 2. With Doubling Season on the battlefield, choosing the +1/+1 counters option puts 4 +1/+1 counters on Anafenza (making it a 6/6)."
+        }
+      ]
+    },
+    {
+      "id": "renew-graveyard-activation-vorinclex-and-sorcery-speed",
+      "name": "Adorned Crocodile's Renew exiles from graveyard at sorcery speed and puts doubled +1/+1 counters under Vorinclex",
+      "summary": "Under CR 113.6m and CR 602.2, Adorned Crocodile's Renew ability activates from its owner's graveyard only as a sorcery, exiling itself as part of the cost. Under Vorinclex, Monstrous Raider, the single +1/+1 counter is doubled to two +1/+1 counters.",
+      "rules": [
+        "113.6m",
+        "602.2",
+        "614.1a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "B": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "croc",
+            "card": "adorned_crocodile",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "vorinclex",
+            "card": "vorinclex",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "croc",
+            "target": "bears",
+            "description": "Player A activates Adorned Crocodile's Renew ability from graveyard targeting Grizzly Bears."
+          },
+          "checkpoint": {
+            "id": "croc-exiled-as-cost",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "croc",
+                "zone": "EXILE"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Renew ability resolves under Vorinclex.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "bears-gets-two-counters",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "bears",
+                "counter": "+1/+1",
+                "count": 2
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 4,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "renew-graveyard-activation-vorinclex-and-sorcery-speed",
+          "rules": [
+            "113.6m",
+            "602.2",
+            "614.1a"
+          ],
+          "description": "Under CR 113.6m and CR 602.2, Adorned Crocodile's Renew ability activates from its owner's graveyard only as a sorcery, exiling itself as part of the cost. Under Vorinclex, Monstrous Raider, the single +1/+1 counter is doubled to two +1/+1 counters."
+        }
+      ]
+    },
+    {
+      "id": "job-select-hero-token-survives-equipment-destruction-and-ignores-hushbringer",
+      "name": "White Mage's Staff Job select still triggers under Hushbringer (noncreature artifact) and still creates the 1/1 Hero token if destroyed in response",
+      "summary": "Under CR 702.182a and CR 608.2c, Hushbringer only suppresses creature ETB/death triggers, so White Mage's Staff (a noncreature Artifact — Equipment) still triggers Job select. When Naturalize destroys White Mage's Staff in response to the trigger, the trigger still resolves and creates the 1/1 colorless Hero creature token (though the destroyed Equipment cannot attach).",
+      "rules": [
+        "608.2c",
+        "702.182a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "G": 2
+            }
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 4,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "staff",
+            "card": "white_mages_staff",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "hushbringer",
+            "card": "hushbringer",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "naturalize",
+            "card": "naturalize",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "staff",
+            "description": "Player A casts White Mage's Staff while Hushbringer is on the battlefield."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "description": "White Mage's Staff resolves and enters; Job select triggers despite Hushbringer.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "job-select-triggered-under-hushbringer",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "staff",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "staff",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "naturalize",
+            "target": "staff",
+            "description": "Player B responds to the Job select trigger by casting Naturalize targeting White Mage's Staff."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "description": "Naturalize destroys Staff, then Job select trigger still resolves creating the 1/1 Hero token.",
+            "actor": "game"
+          },
+          "checkpoint": {
+            "id": "hero-token-created-despite-staff-destroyed",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "staff",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "count": 1
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "job-select-hero-token-survives-equipment-destruction-and-ignores-hushbringer",
+          "rules": [
+            "608.2c",
+            "702.182a"
+          ],
+          "description": "Under CR 702.182a and CR 608.2c, Hushbringer only suppresses creature ETB/death triggers, so White Mage's Staff (a noncreature Artifact — Equipment) still triggers Job select. When Naturalize destroys White Mage's Staff in response to the trigger, the trigger still resolves and creates the 1/1 colorless Hero creature token (though the destroyed Equipment cannot attach)."
+        }
+      ]
+    }
+  ]
+}

@@ -101,6 +101,9 @@ pub struct StackEntry {
     triggered_ability_id: Option<crate::program::TriggeredAbilityId>,
     pub(crate) cannot_be_copied: bool,
     pub(crate) entry_chosen_permanent: Option<ObjectId>,
+    /// CR 701.27f: Snapshot of `source.last_transformed_at()` when an activated or triggered
+    /// ability was placed onto the stack.
+    pub(crate) source_last_transformed_at: Option<u64>,
     id: StackEntryId,
     controller: SeatId,
     kind: StackKind,
@@ -110,6 +113,7 @@ pub struct StackEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ExileCast {
     Flashback,
+    Harmonize,
     JumpStart,
     Aftermath,
     IfGraveyard,
@@ -1603,6 +1607,14 @@ impl StackWindow {
             triggered_ability_id: None,
             cannot_be_copied: false,
             entry_chosen_permanent: None,
+            source_last_transformed_at: match &kind {
+                StackKind::ActivatedAbility { source } | StackKind::TriggeredAbility { source } => {
+                    self.cards
+                        .get(source.id())
+                        .and_then(GameObject::last_transformed_at)
+                }
+                _ => None,
+            },
             id: StackEntryId(self.next_entry),
             controller,
             kind,
@@ -2744,6 +2756,8 @@ impl StackWindow {
         entry.cast_summary.additional_cost_paid = original_entry.cast_summary.additional_cost_paid;
         entry.cast_summary.static_entering_counters =
             original_entry.cast_summary.static_entering_counters.clone();
+        entry.cast_summary.returned_cost_lki =
+            original_entry.cast_summary.returned_cost_lki.clone();
         entry.cast_summary.squad_count = original_entry.cast_summary.squad_count;
         entry.targets = original_entry.targets.clone();
         let entry_id = entry.id;
@@ -3411,6 +3425,19 @@ impl StackWindow {
         entry.cast_summary.static_entering_counters = counters;
         Ok(())
     }
+    pub(crate) fn set_returned_cost_lki(
+        &mut self,
+        id: StackEntryId,
+        snap: crate::toolbox::ObjectSnapshot,
+    ) -> Result<(), StackWindowError> {
+        let entry = self
+            .stack
+            .last_mut()
+            .filter(|s| s.id == id)
+            .ok_or(StackWindowError::InconsistentStack)?;
+        entry.cast_summary.returned_cost_lki = Some(Box::new(snap));
+        Ok(())
+    }
     pub(crate) fn mark_evidence_collected(
         &mut self,
         id: StackEntryId,
@@ -3532,8 +3559,11 @@ impl StackWindow {
         self.validate_player(controller)?;
         let mut next = self.clone();
         next.revision = revision;
-        let id = next.allocate(controller, source.kind.clone())?.id;
+        let allocated = next.allocate(controller, source.kind.clone())?;
+        let id = allocated.id;
         let mut copy = source.clone();
+        // CR 701.27f checks transformations since this copy was put on the stack.
+        copy.source_last_transformed_at = allocated.source_last_transformed_at;
         copy.controller = controller;
         copy.id = id;
         copy.ability_copy_of = Some(source.id);
@@ -3589,6 +3619,7 @@ impl StackWindow {
         entry.cast_summary.additional_cost_paid = source.cast_summary.additional_cost_paid;
         entry.cast_summary.static_entering_counters =
             source.cast_summary.static_entering_counters.clone();
+        entry.cast_summary.returned_cost_lki = source.cast_summary.returned_cost_lki.clone();
         entry.cast_summary.squad_count = source.cast_summary.squad_count;
         entry.buyback = buyback;
         entry.kicked = kicked;

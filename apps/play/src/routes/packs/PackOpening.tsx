@@ -231,19 +231,21 @@ function computeSealedGrantZoomOrigin(
 function SealedGrantSlot({
   grant,
   index,
+  staged,
   isLifted,
   reduce,
   onInspect,
 }: {
   grant: SealedGrantItem;
   index: number;
+  staged: boolean;
   isLifted: boolean;
   reduce: boolean;
   onInspect: (rect: DOMRect) => void;
 }): ReactElement {
   const liRef = useRef<HTMLLIElement>(null);
   const tiltRef = useRef<HTMLDivElement>(null);
-  const [hasSettled, setHasSettled] = useState(reduce);
+  const [hasSettled, setHasSettled] = useState(reduce || staged);
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (reduce) return;
@@ -263,7 +265,7 @@ function SealedGrantSlot({
   return (
     <motion.li
       ref={liRef}
-      initial={reduce ? false : { opacity: 0, y: 40, scale: 0.94 }}
+      initial={reduce || staged ? false : { opacity: 0, y: 40, scale: 0.94 }}
       animate={{ opacity: isLifted ? 0 : 1, y: 0, scale: 1 }}
       onAnimationComplete={() => {
         if (!hasSettled) setHasSettled(true);
@@ -455,7 +457,12 @@ export function PackOpening({
     useState<CardZoomOrigin | null>(null);
   const revealSweepOrderRef = useRef<Map<string, number>>(new Map());
   const cards = useMemo(
-    () => (opening.cards ? [...opening.cards].reverse() : null),
+    () => {
+      const raw = opening.cards;
+      if (!raw) return null;
+      // Keep a fixed deck's face card first, as it appeared inside the box.
+      return raw[0]?.reveal === "known" ? raw : [...raw].reverse();
+    },
     [opening.cards],
   );
   // Expand sealed grants by quantity so each individual booster pack or box
@@ -494,6 +501,7 @@ export function PackOpening({
   const finishRef = useRef<(() => void) | null>(null);
   const packArea = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const wrapperSetName = useRef(setName);
   const wrapperSet = useRef(setName ?? opening.product);
   const wrapperCode = useRef(setCode);
@@ -524,6 +532,9 @@ export function PackOpening({
       setIsStaged(!reduce);
     }
   }, [hasResult, reduce]);
+  useLayoutEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+  }, [round]);
   // The slots are laid out (unseen) before the deal, so it can aim at them (single booster packs).
   useLayoutEffect(() => {
     if (!staged || !isBoosterPackStage || !cards || slots || !list.current) return;
@@ -549,6 +560,7 @@ export function PackOpening({
     setRevealed(initialRevealed);
     setIsRevealingAll(false);
     setInspectedIndex(null);
+    setLiftedIndex(null);
     setInspectedGrantIndex(null);
     setLiftedGrantIndex(null);
     revealSweepOrderRef.current = new Map();
@@ -611,14 +623,10 @@ export function PackOpening({
   };
 
   const previewCardUrls = useMemo(() => {
-    const raw = opening.cards;
-    if (!raw || raw.length === 0) return [];
-    // Fixed-deck products (Commander/Planeswalker/Starter) place face cards first
-    // with reveal="known"; boosters place rares/mythics at the back so reverse them.
-    const ordered = raw[0]?.reveal === "known" ? raw : [...raw].reverse();
+    if (!cards?.length) return [];
     const seen = new Set<string>();
     const urls: string[] = [];
-    for (const card of ordered) {
+    for (const card of cards) {
       if (card.faceUrl && !seen.has(card.faceUrl)) {
         seen.add(card.faceUrl);
         urls.push(card.faceUrl);
@@ -626,7 +634,7 @@ export function PackOpening({
       }
     }
     return urls;
-  }, [opening.cards]);
+  }, [cards]);
 
   const stepInspectedGrant = (delta: -1 | 1): void => {
     if (sealedGrants.length === 0 || inspectedGrantIndex === null) return;
@@ -675,7 +683,7 @@ export function PackOpening({
         close();
       }}
     >
-      {/* The 3D opening stage leaves in the same commit the result grid appears. */}
+      {/* Keep the grid mounted under the stage so real contents are ready for the deal. */}
       {staged && !isLanded && isBoosterPackStage && (
         <OpeningStage
           key={round}
@@ -701,7 +709,8 @@ export function PackOpening({
           setCode={wrapperCode.current}
           artUrl={artUrl ?? null}
           product={opening.product}
-          packCount={opening.packCount ?? null}
+          contentsRef={list}
+          packCount={opening.packCount ?? (sealedGrants.length || null)}
           hasSealedGrants={sealedGrants.length > 0}
           previewCardUrls={previewCardUrls}
           isResolved={isResolved && hasResult}
@@ -734,7 +743,7 @@ export function PackOpening({
             <X aria-hidden="true" />
           </button>
         </div>
-        <div className={s.stageBody}>
+        <div ref={body} className={s.stageBody}>
           {staged && (opening.stage !== "opened" || !hasResult) && (
             <div className={s.packArea} ref={packArea} />
           )}
@@ -760,118 +769,117 @@ export function PackOpening({
               )}
             </div>
           ) : (
-            <>
-              {(isLanded || isBoosterPackStage) && (
-                <ul
-                  ref={list}
-                  className={isLanded ? s.cards : s.cardsDealing}
-                  aria-label="Contents from this opening"
-                  inert={!isLanded}
-                >
-                  {sealedGrants.map((grant, index) => (
-                    <SealedGrantSlot
-                      key={grant.key}
-                      grant={grant}
-                      index={index}
-                      isLifted={liftedGrantIndex === index}
-                      reduce={reduce}
-                      onInspect={(rect) => {
-                        setGrantInspectOrigin(
-                          computeSealedGrantZoomOrigin(rect, grant.modelKind),
-                        );
-                        setLiftedGrantIndex(index);
-                        setInspectedGrantIndex(index);
-                      }}
-                    />
-                  ))}
-                  {(cards ?? []).map((card, index) => (
-                    <PackCardSlot
-                      key={card.key}
-                      card={card}
-                      index={sealedGrants.length + index}
-                      isUp={revealed.has(card.key)}
-                      isLifted={liftedIndex === index}
-                      isRevealingAll={isRevealingAll}
-                      sweepOrder={revealSweepOrderRef.current.get(card.key) ?? -1}
-                      reduce={reduce}
-                      staged={staged && isBoosterPackStage}
-                      onReveal={() => {
-                        revealSweepOrderRef.current.delete(card.key);
-                        setRevealed((current) => new Set(current).add(card.key));
-                      }}
-                      onInspect={(rect) => {
-                        setInspectOrigin(computeCardZoomOrigin(rect));
-                        setLiftedIndex(index);
-                        setInspectedIndex(index);
-                      }}
-                    />
-                  ))}
-                </ul>
-              )}
-              <div className={s.actions}>
-                <AnimatePresence mode="wait" initial={false}>
-                  {!isLanded ? (
-                    <motion.div
-                      key="skip"
-                      className={s.actionsGroup}
-                      initial={reduce ? false : { opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
-                      transition={{ duration: 0.18, ease: m.ease.arrive }}
-                    >
-                      <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={skip}>
-                        Skip
-                      </ActionButton>
-                    </motion.div>
-                  ) : !isAllRevealed ? (
-                    <motion.div
-                      key="reveal"
-                      className={s.actionsGroup}
-                      initial={reduce ? false : { opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
-                      transition={{ duration: 0.2, ease: m.ease.arrive }}
-                    >
-                      <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={revealAll}>
-                        Reveal all
-                      </ActionButton>
-                    </motion.div>
-                  ) : (
-                    <motion.div
-                      key="done"
-                      className={s.actionsGroup}
-                      initial={reduce ? false : { opacity: 0, y: 12, scale: 0.97 }}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
-                      transition={{ duration: 0.28, ease: m.ease.arrive }}
-                    >
-                      <ActionButton
-                        ref={done}
-                        treatment="compact-form"
-                        onClick={close}
-                      >
-                        Done
-                      </ActionButton>
-                      {canOpenAnother && (
-                        <ActionButton
-                          treatment="compact-form"
-                          emphasis="primary"
-                          className={s.openAnotherBtn}
-                          onClick={onOpenAnother}
-                        >
-                          <span>Open another</span>
-                          <span className={s.openAnotherArrow} aria-hidden="true">
-                            <ArrowRight size={15} style={{ display: "block" }} />
-                          </span>
-                        </ActionButton>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            </>
+            <ul
+              ref={list}
+              className={isLanded ? s.cards : s.cardsDealing}
+              aria-label="Contents from this opening"
+              inert={!isLanded}
+            >
+              {sealedGrants.map((grant, index) => (
+                <SealedGrantSlot
+                  key={grant.key}
+                  grant={grant}
+                  staged={staged}
+                  index={index}
+                  isLifted={liftedGrantIndex === index}
+                  reduce={reduce}
+                  onInspect={(rect) => {
+                    setGrantInspectOrigin(
+                      computeSealedGrantZoomOrigin(rect, grant.modelKind),
+                    );
+                    setLiftedGrantIndex(index);
+                    setInspectedGrantIndex(index);
+                  }}
+                />
+              ))}
+              {(cards ?? []).map((card, index) => (
+                <PackCardSlot
+                  key={card.key}
+                  card={card}
+                  index={sealedGrants.length + index}
+                  isUp={revealed.has(card.key)}
+                  isLifted={liftedIndex === index}
+                  isRevealingAll={isRevealingAll}
+                  sweepOrder={revealSweepOrderRef.current.get(card.key) ?? -1}
+                  reduce={reduce}
+                  staged={staged}
+                  onReveal={() => {
+                    revealSweepOrderRef.current.delete(card.key);
+                    setRevealed((current) => new Set(current).add(card.key));
+                  }}
+                  onInspect={(rect) => {
+                    setInspectOrigin(computeCardZoomOrigin(rect));
+                    setLiftedIndex(index);
+                    setInspectedIndex(index);
+                  }}
+                />
+              ))}
+            </ul>
           )}
         </div>
+        {isResolved && hasResult && (
+          <div className={s.actions}>
+            <AnimatePresence mode="wait" initial={false}>
+              {!isLanded ? (
+                <motion.div
+                  key="skip"
+                  className={s.actionsGroup}
+                  initial={reduce ? false : { opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
+                  transition={{ duration: 0.18, ease: m.ease.arrive }}
+                >
+                  <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={skip}>
+                    Skip
+                  </ActionButton>
+                </motion.div>
+              ) : !isAllRevealed ? (
+                <motion.div
+                  key="reveal"
+                  className={s.actionsGroup}
+                  initial={reduce ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
+                  transition={{ duration: 0.2, ease: m.ease.arrive }}
+                >
+                  <ActionButton ref={restoreOpeningFocus} treatment="compact-form" onClick={revealAll}>
+                    Reveal all
+                  </ActionButton>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="done"
+                  className={s.actionsGroup}
+                  initial={reduce ? false : { opacity: 0, y: 12, scale: 0.97 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  {...(!reduce ? { exit: { opacity: 0, y: -6 } } : {})}
+                  transition={{ duration: 0.28, ease: m.ease.arrive }}
+                >
+                  <ActionButton
+                    ref={done}
+                    treatment="compact-form"
+                    onClick={close}
+                  >
+                    Done
+                  </ActionButton>
+                  {canOpenAnother && (
+                    <ActionButton
+                      treatment="compact-form"
+                      emphasis="primary"
+                      className={s.openAnotherBtn}
+                      onClick={onOpenAnother}
+                    >
+                      <span>Open another</span>
+                      <span className={s.openAnotherArrow} aria-hidden="true">
+                        <ArrowRight size={15} style={{ display: "block" }} />
+                      </span>
+                    </ActionButton>
+                  )}
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        )}
       </div>
       <CardZoomOverlay
         card={

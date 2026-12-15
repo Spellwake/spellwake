@@ -1647,6 +1647,7 @@ pub enum AnaphoraRef {
     EnchantedCreature,
     EnchantedPermanent,
     SacrificedObject,
+    ReturnedObject,
     ExiledObject,
     DestroyedObject,
     DiscardedObject,

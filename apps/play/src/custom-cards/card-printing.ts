@@ -14,7 +14,6 @@ import type {
   CardFrameStyle,
   CardShowcaseFamily,
   CardSecurityStamp,
-  CardWatermarkId,
 } from "@spellwake/card-renderer";
 import { FOIL_FINISH_SPECS, ORIGINAL_FRAME_FOIL } from "../cosmetics/card-foils";
 import type { StudioDraftFace } from "./studio-draft";
@@ -280,37 +279,6 @@ export const CUSTOM_BORDER_COLORS: readonly {
   { value: "gold", label: "Gold" },
 ];
 
-export const CUSTOM_WATERMARKS: readonly {
-  value: "" | CardWatermarkId;
-  label: string;
-}[] = [
-  { value: "", label: "None" },
-  { value: "planeswalker", label: "Planeswalker" },
-  { value: "phyrexian", label: "Phyrexian" },
-  { value: "izzet", label: "Izzet" },
-  { value: "azorius", label: "Azorius" },
-  { value: "dimir", label: "Dimir" },
-  { value: "rakdos", label: "Rakdos" },
-  { value: "gruul", label: "Gruul" },
-  { value: "selesnya", label: "Selesnya" },
-  { value: "orzhov", label: "Orzhov" },
-  { value: "golgari", label: "Golgari" },
-  { value: "boros", label: "Boros" },
-  { value: "simic", label: "Simic" },
-  { value: "firenation", label: "Fire Nation" },
-  { value: "kolaghan", label: "Kolaghan" },
-  { value: "mirran", label: "Mirran" },
-  { value: "colorpie", label: "Color Pie" },
-  { value: "dungeons", label: "Dungeons" },
-  { value: "dragon", label: "Dragon" },
-  { value: "bolt", label: "Lightning Bolt" },
-  { value: "flame", label: "Flame" },
-  { value: "snowflake", label: "Snowflake" },
-  { value: "crest", label: "Guild Crest" },
-  { value: "sphere", label: "Arcane Sphere" },
-  { value: "palm", label: "Sun Palm" },
-];
-
 export const CUSTOM_FRAME_EFFECTS: readonly {
   value: CustomCardFrameEffect;
   label: string;
@@ -369,7 +337,6 @@ export interface CustomCardPrinting {
   borderColor?: CardFrameBorder;
   frameEffects?: CardFrameEffect[];
   securityStamp?: CardSecurityStamp;
-  watermark?: CardWatermarkId | null;
   flavorTexts: [string, string];
   artist: string;
   artDataUrls: [string | null, string | null];
@@ -442,7 +409,6 @@ export function createDefaultPrinting(
       ? { securityStamp: overrides.securityStamp }
       : {}),
     showcaseFamily: overrides.showcaseFamily ?? null,
-    watermark: overrides.watermark ?? null,
     flavorTexts: overrides.flavorTexts ?? ["", ""],
     artist: overrides.artist ?? "",
     artDataUrls: overrides.artDataUrls ?? [null, null],
@@ -469,7 +435,6 @@ export interface ImportedPrintingSeed {
   borderColor?: CardFrameBorder;
   frameEffects?: (CardFrameEffect | "enchantment")[];
   securityStamp?: CardSecurityStamp;
-  watermark?: CardWatermarkId | null;
   setCode?: string | null;
   collectorNumber?: string | null;
   collectorTotal?: string | null;
@@ -498,7 +463,7 @@ export function resolveBuiltinSetIconId(
 /**
  * Hydrate a primary printing and (when needed) a matching CustomSet from an
  * imported CustomCardFileV1 / Vision OCR payload. Preserves frameStyle,
- * borderColor, frameEffects, securityStamp, watermark, collector metadata,
+ * borderColor, frameEffects, securityStamp, collector metadata,
  * per-face frameAccents, and setCode + setSymbolIconId without mutating existing user sets.
  */
 export function normalizeCustomSetCode(
@@ -579,9 +544,6 @@ export function hydrateImportedPrintingAndSet(params: {
     ...(frameEffects.size ? { frameEffects: [...frameEffects] } : {}),
     ...(params.imported.securityStamp
       ? { securityStamp: params.imported.securityStamp }
-      : {}),
-    ...(params.imported.watermark !== undefined
-      ? { watermark: params.imported.watermark }
       : {}),
     frameAccent: a0,
     frameAccents: [a0, a1],
@@ -767,7 +729,6 @@ export function buildCustomCardFrameInput(params: {
       ? { securityStamp: printing.securityStamp }
       : {}),
     showcaseFamily: printing?.showcaseFamily ?? null,
-    watermark: printing?.watermark ?? null,
     faceIndex: effectiveFaceIndex,
     collectorNote: collectorParts.length > 0 ? collectorParts.join(" · ") : null,
     collector:

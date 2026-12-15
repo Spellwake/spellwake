@@ -3,7 +3,7 @@ import type { ApplicationServices } from "./services";
 
 export type SignInProvider = "google" | "apple" | "discord";
 export const NATIVE_AUTH_CALLBACK = "com.spellwake.client://auth/callback";
-const destinations = ["/collection", "/cosmetics"];
+const destinations = ["/collection", "/cosmetics", "/claim/kofi"];
 const matchPrefix = "/match?match=";
 export function authDestination(value: string | null): string {
   if (

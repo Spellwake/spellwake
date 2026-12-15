@@ -483,10 +483,10 @@ impl EffectWindow {
             .iter()
             .filter(|card| {
                 card.zone() == ObjectZone::Battlefield
-                    && card.controller() == Some(actor)
                     && card.tapped() == Some(false)
                     && evaluated.get(card.id()).is_some_and(|current| {
-                        current.is_creature()
+                        current.controller == Some(actor)
+                            && current.is_creature()
                             && !current.has_type(CardType::Battle)
                             && (!self.characteristics.current_combat_aggressive_only
                                 || current.has_keyword(KeywordAbility::Aggressive))
@@ -1636,7 +1636,7 @@ impl EffectWindow {
                 self.window
                     .cards()
                     .get(a.attacker)
-                    .and_then(Combatant::from_object)
+                    .and_then(|obj| Combatant::from_object_with_controller(obj, actor))
                     .map(|combatant| (combatant, a.defender))
                     .ok_or(CombatError::IllegalAttacker)
             })
@@ -2052,9 +2052,12 @@ impl EffectWindow {
                 let objects: Vec<_> = selected
                     .iter()
                     .filter(|declaration| {
-                        !evaluated
-                            .get(declaration.attacker)
-                            .is_some_and(|current| current.has_keyword(KeywordAbility::Vigilance))
+                        !evaluated.get(declaration.attacker).is_some_and(|current| {
+                            current.has_keyword(KeywordAbility::Vigilance)
+                                || current.blocking_restrictions.contains(
+                                    &crate::characteristics::BlockingRestriction::AttackingDoesntTap,
+                                )
+                        })
                     })
                     .map(|declaration| declaration.attacker)
                     .collect();
@@ -2256,7 +2259,7 @@ impl EffectWindow {
                             .window
                             .cards()
                             .get(b.blocker)
-                            .and_then(Combatant::from_object)
+                            .and_then(|obj| Combatant::from_object_with_controller(obj, defender))
                             .ok_or(CombatError::IllegalBlocker)?;
                         Ok((participant, b.attacker))
                     })
@@ -2368,6 +2371,12 @@ impl EffectWindow {
         attacker: ObjectId,
         target: TargetRef,
     ) -> bool {
+        if evaluated.get(attacker).is_some_and(|view| {
+            view.blocking_restrictions
+                .contains(&crate::characteristics::BlockingRestriction::CanAttackAsThoughHaste)
+        }) {
+            return true;
+        }
         let target_controller = match target {
             TargetRef::Player(player) => player,
             TargetRef::Object(obj) => {

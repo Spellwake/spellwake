@@ -1,0 +1,656 @@
+{
+  "schema_version": 1,
+  "id": "replacement-effects/kic-k2a-solphim-torbran-combat-ordering-and-erebos-exchange",
+  "title": "Replacement Effects & Life Prohibitions: Solphim Noncombat-Only Override vs Torbran Combat Damage, Furnace + Torbran Recipient Ordering, and Asymmetric Erebos Life-Total Exchanges",
+  "category": "replacement-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k2a- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:09Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "119.5",
+        "summary": "If an effect sets a player's life total to a specific number (including via an exchange), the player gains or loses the necessary amount of life to end up with the new total."
+      },
+      {
+        "rule": "119.7",
+        "summary": "If an effect says that a player can't gain life, that player can't make an exchange such that their life total would become higher; in that case, the exchange won't happen."
+      },
+      {
+        "rule": "510.1c",
+        "summary": "A blocked creature assigns its combat damage to the creatures blocking it before any excess is assigned via trample."
+      },
+      {
+        "rule": "614.1a",
+        "summary": "Effects that use the word 'instead' are replacement effects that modify an event as it occurs, applying only when the event matches their condition (such as noncombat damage only)."
+      },
+      {
+        "rule": "616.1",
+        "summary": "If two or more replacement effects would modify the same damage event, the affected player or the controller of the affected permanent chooses the order in which to apply them."
+      },
+      {
+        "rule": "701.12a",
+        "summary": "A spell or ability may instruct players to exchange something; if the entire exchange cannot be completed, no part of the exchange occurs."
+      },
+      {
+        "rule": "702.19b",
+        "summary": "The controller of an attacking creature with trample first assigns lethal damage to each blocker and may assign any remaining combat damage to the defending player."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (sfNfzqHThYI-01, ouPIKQh7ptk-01) verified independently against 2026-09-25 CR (including CR override: Solphim, Mayhem Dominus doubles noncombat damage only, not combat damage).",
+    "scope_notes": "Declarative rules benchmark verifying the CR override that Solphim, Mayhem Dominus does not double Ball Lightning's combat damage alongside Torbran, Thane of Red Fell; CR 616.1 affected-recipient ordering when a combat-capable doubler (Furnace of Rath) pairs with Torbran on split trample damage; and CR 119.7 / 701.12a asymmetric life-total exchange blocking and permission under Erebos, God of the Dead."
+  },
+  "required_capabilities": [
+    "life.asymmetric-erebos-blocks-opponent-gain-exchange-permits-controller-gain-119-7",
+    "replacements.affected-recipient-orders-furnace-and-torbran-on-trample-616-1",
+    "replacements.solphim-noncombat-only-filter-vs-torbran-combat-damage"
+  ],
+  "cards": {
+    "ball_lightning": {
+      "name": "Ball Lightning",
+      "oracle_id": "7485cf25-eb41-4397-be13-7f0b8c10c70a",
+      "mana_cost": "{R}{R}{R}",
+      "type_line": "Creature — Elemental",
+      "oracle_text": "Trample (This creature can deal excess combat damage to the player or planeswalker it's attacking.)\nHaste (This creature can attack and {T} as soon as it comes under your control.)\nAt the beginning of the end step, sacrifice this creature.",
+      "power": "6",
+      "toughness": "1"
+    },
+    "torbran": {
+      "name": "Torbran, Thane of Red Fell",
+      "oracle_id": "8c3495bf-02e7-4ad9-949d-92eb3d2b662a",
+      "mana_cost": "{1}{R}{R}{R}",
+      "type_line": "Legendary Creature — Dwarf Noble",
+      "oracle_text": "If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2 instead.",
+      "power": "2",
+      "toughness": "4"
+    },
+    "solphim": {
+      "name": "Solphim, Mayhem Dominus",
+      "oracle_id": "895f23a2-55b7-4cc0-8939-2efaaf097e6f",
+      "mana_cost": "{2}{R}{R}",
+      "type_line": "Legendary Creature — Phyrexian Horror",
+      "oracle_text": "If a source you control would deal noncombat damage to an opponent or a permanent an opponent controls, it deals double that damage to that player or permanent instead.\n{1}{R/P}{R/P}, Discard two cards: Put an indestructible counter on Solphim. ({R/P} can be paid with either {R} or 2 life.)",
+      "power": "5",
+      "toughness": "4"
+    },
+    "furnace": {
+      "name": "Furnace of Rath",
+      "oracle_id": "68715465-6cf9-4006-87e9-31f227fe9ed3",
+      "mana_cost": "{1}{R}{R}{R}",
+      "type_line": "Enchantment",
+      "oracle_text": "If a source would deal damage to a permanent or player, it deals double that damage to that permanent or player instead."
+    },
+    "beast": {
+      "name": "Hollowhenge Beast",
+      "oracle_id": "a13b02c2-7ec1-4032-99cc-c76fe512914e",
+      "mana_cost": "{3}{G}{G}",
+      "type_line": "Creature — Beast",
+      "oracle_text": "",
+      "power": "5",
+      "toughness": "5"
+    },
+    "erebos": {
+      "name": "Erebos, God of the Dead",
+      "oracle_id": "1cfc7b12-a595-492d-81ee-bd100ba7de6a",
+      "mana_cost": "{3}{B}",
+      "type_line": "Legendary Enchantment Creature — God",
+      "oracle_text": "Indestructible\nAs long as your devotion to black is less than five, Erebos isn't a creature. (Each {B} in the mana costs of permanents you control counts toward your devotion to black.)\nYour opponents can't gain life.\n{1}{B}, Pay 2 life: Draw a card.",
+      "power": "5",
+      "toughness": "7"
+    },
+    "soul_conduit": {
+      "name": "Soul Conduit",
+      "oracle_id": "b48befc5-a9f2-4a64-a16d-c883b034ea9c",
+      "mana_cost": "{6}",
+      "type_line": "Artifact",
+      "oracle_text": "{6}, {T}: Two target players exchange life totals."
+    }
+  },
+  "cases": [
+    {
+      "id": "solphim-does-not-double-ball-lightning-combat-damage-with-torbran",
+      "name": "CR Override: Solphim, Mayhem Dominus doubles noncombat damage only, so Ball Lightning combat damage with Torbran is NOT doubled by Solphim",
+      "summary": "Player A controls Ball Lightning (6/1 Trample), Torbran, Thane of Red Fell, and Solphim, Mayhem Dominus, and attacks Player B. Player B blocks with 5/5 Hollowhenge Beast. Ball Lightning assigns 5 combat damage to Hollowhenge Beast and 1 trample combat damage to Player B (CR 702.19b). Because Solphim replaces only noncombat damage (CR 614.1a), Solphim does not apply; only Torbran (+2) applies, dealing 7 damage to Hollowhenge Beast (destroying it) and 3 damage to Player B (20 -> 17 life).",
+      "rules": [
+        "510.1c",
+        "614.1a",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ball_lightning",
+            "card": "ball_lightning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "torbran",
+            "card": "torbran",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "solphim",
+            "card": "solphim",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "beast",
+            "card": "beast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "ball_lightning->B"
+            ],
+            "description": "Player A attacks Player B with 6/1 Trample Ball Lightning."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "beast",
+                "attacker": "ball_lightning"
+              }
+            ],
+            "description": "Player B blocks Ball Lightning with 5/5 Hollowhenge Beast."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Advance to Combat Damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "ball_lightning",
+                "target": "beast",
+                "amount": 5
+              },
+              {
+                "source": "ball_lightning",
+                "target": "B",
+                "amount": 1
+              }
+            ],
+            "description": "Player A assigns 5 lethal combat damage to Hollowhenge Beast and 1 trample combat damage to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage resolves: Solphim ignores combat damage, so only Torbran (+2) applies; Hollowhenge Beast takes 7 and dies, Ball Lightning takes 5 and dies, and Player B takes 3 (20 -> 17)."
+          },
+          "checkpoint": {
+            "id": "solphim-ignored-only-torbran-applied",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 17
+              },
+              {
+                "kind": "object-zone",
+                "object": "beast",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ball_lightning",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "solphim-does-not-modify-combat-damage",
+          "rules": [
+            "510.1c",
+            "614.1a",
+            "702.19b"
+          ],
+          "description": "Solphim, Mayhem Dominus applies solely to noncombat damage; combat damage from Ball Lightning receives only Torbran's +2 bonus."
+        }
+      ]
+    },
+    {
+      "id": "ball-lightning-furnace-of-rath-torbran-affected-recipient-orders-replacements",
+      "name": "With a combat-capable doubler (Furnace of Rath) and Torbran, affected Player B orders Furnace before Torbran on split Ball Lightning combat damage to take 4 instead of 6",
+      "summary": "Player A controls Ball Lightning (6/1 Trample), Torbran, Thane of Red Fell, and Furnace of Rath (which doubles all damage including combat damage). Blocked by 5/5 Hollowhenge Beast, Ball Lightning assigns 5 combat damage to the blocker and 1 trample combat damage to Player B. Under CR 616.1, affected recipient Player B orders Furnace of Rath before Torbran for both damage events, dealing 12 (5*2+2) to Hollowhenge Beast and 4 (1*2+2) to Player B (20 -> 16 life) rather than 6 ((1+2)*2).",
+      "rules": [
+        "510.1c",
+        "614.1a",
+        "616.1",
+        "702.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "ball_lightning",
+            "card": "ball_lightning",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "torbran",
+            "card": "torbran",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "furnace",
+            "card": "furnace",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "beast",
+            "card": "beast",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "attackers": [
+              "ball_lightning->B"
+            ],
+            "description": "Player A attacks Player B with 6/1 Trample Ball Lightning."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "blocks": [
+              {
+                "blocker": "beast",
+                "attacker": "ball_lightning"
+              }
+            ],
+            "description": "Player B blocks Ball Lightning with 5/5 Hollowhenge Beast."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Advance to Combat Damage."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "assign-combat-damage",
+            "actor": "A",
+            "assignments": [
+              {
+                "source": "ball_lightning",
+                "target": "beast",
+                "amount": 5
+              },
+              {
+                "source": "ball_lightning",
+                "target": "B",
+                "amount": 1
+              }
+            ],
+            "description": "Player A assigns 5 lethal combat damage to Hollowhenge Beast and 1 trample combat damage to Player B."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "choose-replacement-order",
+            "actor": "B",
+            "order": [
+              "furnace",
+              "torbran"
+            ],
+            "description": "Affected recipient Player B orders Furnace of Rath before Torbran under CR 616.1 so damage is doubled first and then increased by 2."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Combat damage resolves: Hollowhenge Beast takes 12 (5*2+2) and dies, Ball Lightning takes 10 (5*2 from Furnace) and dies, and Player B takes 4 (1*2+2, 20 -> 16) rather than 6."
+          },
+          "checkpoint": {
+            "id": "affected-player-b-takes-4-not-6",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 16
+              },
+              {
+                "kind": "object-zone",
+                "object": "beast",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "ball_lightning",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "affected-recipient-chooses-furnace-before-torbran-on-combat-damage",
+          "rules": [
+            "510.1c",
+            "614.1a",
+            "616.1",
+            "702.19b"
+          ],
+          "description": "Under CR 616.1, the defending player orders Furnace of Rath before Torbran on combat damage dealt to them, taking 1*2+2 = 4 instead of (1+2)*2 = 6."
+        }
+      ]
+    },
+    {
+      "id": "erebos-blocks-life-total-exchange-when-opponent-would-gain-life",
+      "name": "Erebos, God of the Dead prevents a life-total exchange completely when the prohibited opponent would gain life",
+      "summary": "Player A (10 life) activates Soul Conduit to exchange life totals with Player B (20 life), who controls Erebos, God of the Dead ('Your opponents can't gain life.'). Because exchanging 10 and 20 would require Player A to gain 10 life (CR 119.5), CR 119.7 and 701.12a cancel the entire exchange so neither player's life total changes (A remains at 10 and B remains at 20).",
+      "rules": [
+        "119.5",
+        "119.7",
+        "701.12a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 10,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "soul_conduit",
+            "card": "soul_conduit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "erebos",
+            "card": "erebos",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "soul_conduit",
+            "ability": "exchange-life-totals",
+            "targets": [
+              "A",
+              "B"
+            ],
+            "description": "Player A activates Soul Conduit ({6}, {T}) targeting Player A (10 life) and Player B (20 life)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Soul Conduit resolves: because Erebos prohibits Player A from gaining life, CR 119.7 and 701.12a cancel the entire exchange and both players retain their original life totals."
+          },
+          "checkpoint": {
+            "id": "exchange-cancelled-both-totals-unchanged",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 10
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 20
+              },
+              {
+                "kind": "object-tapped",
+                "object": "soul_conduit",
+                "tapped": true
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cant-gain-life-cancels-entire-life-exchange",
+          "rules": [
+            "119.5",
+            "119.7",
+            "701.12a"
+          ],
+          "description": "When an opponent prohibited from gaining life by Erebos would become higher during a life-total exchange, the exchange does not happen at all and neither player's life total changes."
+        }
+      ]
+    },
+    {
+      "id": "erebos-permits-life-total-exchange-when-erebos-controller-gains-life",
+      "name": "Erebos, God of the Dead allows a life-total exchange when Erebos's controller is the one gaining life and the opponent is losing life",
+      "summary": "Player A (25 life) activates Soul Conduit to exchange life totals with Player B (15 life), who controls Erebos, God of the Dead ('Your opponents can't gain life.'). Because Player A is losing 10 life (not gaining) and Player B (not an opponent of Erebos's controller) is allowed to gain 10 life, CR 119.7 does not block the exchange: Player A becomes 15 and Player B becomes 25.",
+      "rules": [
+        "119.5",
+        "119.7",
+        "701.12a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 25,
+            "mana_pool": {
+              "C": 6
+            }
+          },
+          {
+            "id": "B",
+            "life": 15
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "soul_conduit",
+            "card": "soul_conduit",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "erebos",
+            "card": "erebos",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "soul_conduit",
+            "ability": "exchange-life-totals",
+            "targets": [
+              "A",
+              "B"
+            ],
+            "description": "Player A activates Soul Conduit ({6}, {T}) targeting Player A (25 life) and Player B (15 life)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "Soul Conduit resolves: Player A loses 10 life (25 -> 15) and Erebos's controller Player B legally gains 10 life (15 -> 25)."
+          },
+          "checkpoint": {
+            "id": "asymmetric-exchange-succeeds",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 15
+              },
+              {
+                "kind": "player-life",
+                "player": "B",
+                "life": 25
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "erebos-allows-exchange-when-only-controller-gains-life",
+          "rules": [
+            "119.5",
+            "119.7",
+            "701.12a"
+          ],
+          "description": "Erebos prohibits only opponents from gaining life, so a life-total exchange where Erebos's controller gains life and the opponent loses life succeeds completely."
+        }
+      ]
+    }
+  ]
+}

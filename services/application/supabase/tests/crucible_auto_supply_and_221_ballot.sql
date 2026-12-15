@@ -202,7 +202,19 @@ DECLARE
   v_res jsonb;
   v_in_open_window boolean := clock_timestamp() >= ((v_cur_q + interval '7 days') AT TIME ZONE 'UTC')
                           AND clock_timestamp() < ((v_next_q AT TIME ZONE 'UTC') - interval '168 hours');
+  v_was_already_open boolean := false;
 BEGIN
+  SELECT EXISTS (
+    SELECT 1
+    FROM app.season s
+    JOIN app.command_receipt r
+      ON r.principal_key = 'supply-season:' || s.id::text
+     AND r.scope = 'supply_ballot_open_v1'
+     AND r.state = 'accepted'
+    WHERE s.year = extract(year FROM v_next_q)::bigint
+      AND s.quarter = extract(quarter FROM v_next_q)::bigint
+  ) INTO v_was_already_open;
+
   -- Schedule a published reveal for the upcoming quarter so sweep excludes AKH/HOU when opening ballot.
   INSERT INTO app.crucible_scheduled_release (release_key, kind, title, summary, publish_at, effective_at, payload)
   VALUES (
@@ -261,7 +273,8 @@ BEGIN
     IF v_open_rec.id IS NULL THEN
       RAISE EXCEPTION 'T4 FAIL: sweep did NOT open upcoming ballot inside open window! sweep=%', v_sweep;
     END IF;
-    IF EXISTS (
+    -- Only assert AKH/HOU exclusion when this test itself opened the ballot after inserting the reveal.
+    IF NOT v_was_already_open AND EXISTS (
       SELECT 1
       FROM jsonb_array_elements(v_open_rec.normalized_source->'candidates') c
       JOIN app.card_set cs ON cs.id = (c->>'setId')::uuid
@@ -519,6 +532,67 @@ BEGIN
   PERFORM app.activate_quarterly_supply_drop(v_s5_id);
   SET CONSTRAINTS ALL IMMEDIATE;
   SET CONSTRAINTS ALL DEFERRED;
+
+  -- Verify authoritative `slotKind` on items AND `publication.crucibleWinners` on `read_supply_ballot`!
+  DECLARE
+    v_test_sub uuid := gen_random_uuid();
+    v_test_sess uuid := gen_random_uuid();
+    v_test_acct uuid := gen_random_uuid();
+    v_sub_hash text := app.auth_uuid_hash(v_test_sub);
+    v_principal text := 'auth:' || v_sub_hash;
+    v_binding_id uuid;
+    v_grant_id uuid;
+    v_claims jsonb;
+    v_read jsonb;
+    v_cw jsonb;
+  BEGIN
+    INSERT INTO auth.users (id, aud, role, email, created_at, updated_at)
+    VALUES (v_test_sub, 'authenticated', 'authenticated', 'ballot-test-' || v_test_sub::text || '@example.invalid', now(), now());
+    INSERT INTO auth.sessions (id, user_id, created_at, updated_at, refresh_token_hmac_key, refresh_token_counter)
+    VALUES (v_test_sess, v_test_sub, now(), now(), 'fixture-only-key', 0);
+    INSERT INTO auth.mfa_amr_claims (id, session_id, created_at, updated_at, authentication_method)
+    VALUES (gen_random_uuid(), v_test_sess, now(), now(), 'otp');
+    INSERT INTO app.command_receipt (principal_key, scope, request_ref, target_ref, payload_hash, state, result_ref)
+    VALUES (
+      v_principal, 'auth_binding_v1', 'primary', 'primary',
+      app.auth_json_hash(jsonb_build_object('version', 1, 'scope', 'auth_binding_v1', 'subjectHash', v_sub_hash)),
+      'pending', ''
+    ) RETURNING id INTO v_binding_id;
+    PERFORM app.accept_auth_receipt(v_binding_id, jsonb_build_object('version', 1, 'method', 'email_code', 'proofHash', repeat('a', 64)));
+    INSERT INTO app.command_receipt (principal_key, scope, request_ref, target_ref, payload_hash, state, result_ref)
+    VALUES (
+      v_principal, 'auth_session_v1', app.auth_uuid_hash(v_test_sess), v_binding_id::text,
+      app.auth_json_hash(jsonb_build_object('version', 1, 'scope', 'auth_session_v1', 'subjectHash', v_sub_hash, 'sessionHash', app.auth_uuid_hash(v_test_sess), 'bindingId', v_binding_id::text)),
+      'pending', ''
+    ) RETURNING id INTO v_grant_id;
+    PERFORM app.accept_auth_receipt(v_grant_id, jsonb_build_object('version', 1, 'method', 'email_code', 'initialClass', 'otp', 'bindingId', v_binding_id::text, 'proofHash', repeat('a', 64)));
+    INSERT INTO app.account (id, auth_subject, username, sign_in_method, created_at, state)
+    VALUES (v_test_acct, v_test_sub, 'BallotTest' || left(md5(v_test_sub::text), 8), 'email_code', now(), 'active');
+
+    v_claims := jsonb_build_object(
+      'sub', v_test_sub::text, 'session_id', v_test_sess::text, 'role', 'authenticated', 'aud', 'authenticated',
+      'exp', extract(epoch FROM now() + interval '1 hour')::bigint,
+      'spellwake_auth', app.read_auth_session_authority(v_test_sub, v_test_sess)
+    );
+    PERFORM set_config('request.jwt.claims', v_claims::text, true);
+
+    v_read := app.read_supply_ballot(v_s5_id, NULL, 20);
+    IF v_read->>'status' <> 'success' THEN
+      RAISE EXCEPTION 'T5 FAIL: read_supply_ballot failed: %', v_read;
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_read->'data'->'items') it
+      WHERE it->>'slotKind' IN ('premier', 'supplemental', 'deep_cut')
+    ) THEN
+      RAISE EXCEPTION 'T5 FAIL: read_supply_ballot items missing authoritative slotKind: %', v_read->'data'->'items';
+    END IF;
+    v_cw := v_read->'data'->'publication'->'crucibleWinners';
+    IF jsonb_typeof(v_cw) <> 'array' OR jsonb_array_length(v_cw) <> 2
+       OR v_cw->0->>'setCode' <> 'AKH' OR v_cw->0->>'dropQuantity' <> '1824'
+       OR v_cw->1->>'setCode' <> 'HOU' OR v_cw->1->>'dropQuantity' <> '1824' THEN
+      RAISE EXCEPTION 'T5 FAIL: read_supply_ballot publication.crucibleWinners mismatch: %', v_cw;
+    END IF;
+  END;
 
   -- Verify single-ledger conservation, Wave 1 unlocks (50% vs 33%), AND historical print-run ratio_bps!
   FOR v_w IN SELECT value FROM jsonb_array_elements(v_nonzero_winners) LOOP

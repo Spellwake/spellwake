@@ -439,6 +439,9 @@ pub struct CastManaSummary {
     /// Additional entering counters granted by static optional variable-mana costs paid while
     /// casting this spell (e.g. Chorus of the Conclave).
     pub static_entering_counters: Vec<(crate::effects::CounterKind, RulesInteger)>,
+    /// LKI snapshot of an object returned to hand as part of paying this spell's cast cost
+    /// (e.g. Web-slinging, Sneak, or BouncePermanent additional/alternative costs).
+    pub returned_cost_lki: Option<Box<crate::toolbox::ObjectSnapshot>>,
 }
 impl Default for CastManaSummary {
     fn default() -> Self {
@@ -466,6 +469,7 @@ impl Default for CastManaSummary {
             kicker_indices_paid: BTreeSet::new(),
             chosen_x: None,
             static_entering_counters: Vec::new(),
+            returned_cost_lki: None,
         }
     }
 }

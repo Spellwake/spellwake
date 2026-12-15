@@ -4,7 +4,7 @@
  * Supports both full custom cards (`kind: "card_face"`) across all Spellwake layouts
  * (normal, transform, modal_dfc, adventure, split, planeswalker, saga) and compact
  * stack ability cards (`kind: "stack_trigger"`) using the exact same 1062x1482
- * M15-proportioned geometry and bundled 84 Scryfall vector mana/game symbols.
+ * M15-proportioned geometry and Scryfall vector mana/game symbols loaded at runtime.
  */
 
 import {
@@ -176,35 +176,6 @@ export const CARD_SHOWCASE_FAMILIES = [
 ] as const;
 export type CardShowcaseFamily = (typeof CARD_SHOWCASE_FAMILIES)[number];
 
-export const CARD_WATERMARK_IDS = [
-  "azorius",
-  "bolt",
-  "boros",
-  "colorpie",
-  "crest",
-  "dimir",
-  "dragon",
-  "dungeons",
-  "flame",
-  "golgari",
-  "gruul",
-  "izzet",
-  "mirran",
-  "orzhov",
-  "palm",
-  "phyrexian",
-  "planeswalker",
-  "rakdos",
-  "selesnya",
-  "simic",
-  "firenation",
-  "kolaghan",
-  "snowflake",
-  "sphere",
-] as const;
-
-export type CardWatermarkId = (typeof CARD_WATERMARK_IDS)[number];
-
 export interface CardCollectorMetadata {
   number?: string | null;
   total?: string | null;
@@ -303,8 +274,6 @@ export interface CardFaceFrameInput {
   collectorNote?: string | null;
   /** Structured MTG M15/Retro collector metadata (auto-parsed from `collectorNote` if omitted). */
   collector?: CardCollectorMetadata | null;
-  /** Optional subtle monochrome rules-box watermark ID from `CARD_WATERMARK_IDS`. */
-  watermark?: CardWatermarkId | string | null;
   /** Optional 24x24 SVG path for a custom set symbol (tinted by card rarity). */
   setSymbolPath?: string | null;
   /** Optional uploaded custom set icon data URL rendered on the type bar. */

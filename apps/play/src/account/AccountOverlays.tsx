@@ -23,7 +23,10 @@ import {
 } from "./connected-account";
 import { useConnectedCosmetics } from "../cosmetics/connected-cosmetics";
 import type { CosmeticView } from "../routes/cosmetics/CosmeticsDialog";
-import type { PolicySection } from "../routes/policy/PolicyCommitmentDialog";
+import {
+  DEFAULT_POLICY_SECTION,
+  POLICY_SECTIONS,
+} from "@spellwake/ui/policy/sections";
 import {
   captureViewportScreenshot,
   collectBugDiagnostics,
@@ -66,11 +69,6 @@ const ACCOUNT_SECTIONS: readonly AccountSection[] = [
   "account",
 ];
 const COSMETIC_VIEWS: readonly CosmeticView[] = ["owned", "all", "shop"];
-const POLICY_SECTIONS: readonly PolicySection[] = [
-  "agreement",
-  "privacy",
-  "terms",
-];
 
 /**
  * Account settings and a player's profile open over whatever screen the
@@ -106,7 +104,7 @@ export function useOpenReportBug(): () => void {
 /** Opens Policy & Commitment at Community agreement. `?policy=` names the section. */
 export function useOpenPolicy(): () => void {
   const [, setSection] = useQueryState("policy", policySection);
-  return () => void setSection("agreement");
+  return () => void setSection(DEFAULT_POLICY_SECTION);
 }
 
 /** Opens Cosmetics on the Owned view (or pre-switched to All for shop links). */

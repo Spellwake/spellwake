@@ -289,14 +289,54 @@ impl EffectWindow {
         spell: &ObjectCharacteristics,
         actor: SeatId,
     ) -> Result<(), EffectError> {
-        let mut used = BTreeSet::new();
+        let mut tapped_used = BTreeSet::new();
+        let mut moved_used = BTreeSet::new();
         let mut bargained = false;
         let mut casualty_paid = false;
         let mut teamwork_power = RulesInteger::from(0);
         let mut teamwork_count = 0usize;
+        let zone_cast_has_waterbend_alt =
+            self.window.cards().get(spell.object).is_some_and(|src| {
+                self.zone_cast_ext_alt_cost(evaluated, spell, src, actor, true)
+                    .is_some_and(|(_, alt)| {
+                        matches!(
+                            alt,
+                            crate::characteristics::CastPermissionAltCost::WaterbendManaValue
+                        )
+                    })
+            });
+        let extra_cost_is_tap_only = zone_cast_has_waterbend_alt
+            || (!spell.printed_text.extra_cast_costs.is_empty()
+                && spell.printed_text.extra_cast_costs.iter().all(|c| {
+                    matches!(
+                        c,
+                        crate::activated::ExtraActivationCost::Waterbend { .. }
+                            | crate::activated::ExtraActivationCost::TapPermanent { .. }
+                    )
+                }));
         for &resource in resources {
             let id = resource.object();
-            if id == spell.object || !used.insert(id) {
+            if id == spell.object {
+                return Err(EffectError::InvalidCastResource);
+            }
+            // CR 601.2h: A player may pay total-cost components in any order, so an untapped
+            // permanent may be tapped for a tap-cost helper (Convoke/Improvise/TapForAlternative/
+            // Waterbend) before being sacrificed to an additional cost of the same spell. It
+            // still cannot be tapped twice or sacrificed/exiled/moved twice.
+            let is_tap_resource = matches!(
+                resource,
+                CastResource::Convoke { .. }
+                    | CastResource::Improvise(_)
+                    | CastResource::TapForAlternative(_)
+                    | CastResource::TapForFlashback(_)
+                    | CastResource::TapCreatureForSpell(_)
+            ) || (extra_cost_is_tap_only
+                && matches!(resource, CastResource::ExtraCost(_)));
+            if is_tap_resource {
+                if !tapped_used.insert(id) {
+                    return Err(EffectError::InvalidCastResource);
+                }
+            } else if !moved_used.insert(id) {
                 return Err(EffectError::InvalidCastResource);
             }
             let physical = self
@@ -437,10 +477,17 @@ impl EffectWindow {
                         spell.printed_text.cast_reductions.iter().any(|r| {
                             matches!(r, crate::program::CastReduction::TapCreatures { .. })
                         });
+                    let has_harmonize = matches!(
+                        spell.printed_text.conditional_cost,
+                        Some(crate::program::ConditionalCastCost::Harmonize(_))
+                    ) || spell
+                        .has_keyword(KeywordAbility::HarmonizeEqualToManaCost);
                     if (!spell.printed_text.tap_creatures_cast_cost
                         && spell.printed_text.teamwork.is_none()
-                        && !has_tap_reduction)
+                        && !has_tap_reduction
+                        && !has_harmonize)
                         || !untapped
+                        || subject.cant_become_tapped_except_attacking
                         || !subject.is_creature()
                     {
                         return Err(EffectError::InvalidCastResource);
@@ -676,7 +723,8 @@ impl EffectWindow {
                     continue;
                 }
                 CastResource::ExtraCost(_)
-                    if !spell.printed_text.extra_cast_costs.is_empty()
+                    if zone_cast_has_waterbend_alt
+                        || !spell.printed_text.extra_cast_costs.is_empty()
                         || self.copiable_program(spell.object).is_some_and(|p| {
                             matches!(
                                 p.conditional_flash,
@@ -830,6 +878,43 @@ impl EffectWindow {
         reserved_unrestricted: &BTreeMap<ManaType, RulesInteger>,
         append: &mut RulesJournal,
     ) -> Result<Vec<CastResource>, EffectError> {
+        // CR 601.2h: If casting via a Waterbend alternative cost (e.g. Hama, the Bloodbender),
+        // pay the tap-based Waterbend helpers BEFORE zone-moving costs such as SacrificeForSpell
+        // so the same untapped creature can legally tap for Waterbend and then be sacrificed.
+        let mut waterbend_alt_consumed_extra = false;
+        if let Some(wb_mv) = self.pending_waterbend_alt_mv.remove(&entry) {
+            let stack_entry = self
+                .window
+                .entries()
+                .iter()
+                .find(|s| s.id() == entry)
+                .cloned()
+                .ok_or(EffectError::InconsistentProgram)?;
+            let wb_helpers: Vec<ObjectId> = resources
+                .iter()
+                .filter_map(|r| match r {
+                    CastResource::ExtraCost(id) => Some(*id),
+                    _ => None,
+                })
+                .collect();
+            let wb_costs = [crate::activated::ExtraActivationCost::Waterbend {
+                mana: ManaCost::generic(wb_mv),
+                x_symbols: 0,
+            }];
+            self.pay_extra_costs_at_cut(
+                stack_entry.controller(),
+                self.window.spell_object(&stack_entry),
+                entry,
+                EventCause::CastLifePayment { entry },
+                &wb_costs,
+                &wb_helpers,
+                stack_entry.chosen_x(),
+                turn,
+                reserved_unrestricted,
+                append,
+            )?;
+            waterbend_alt_consumed_extra = true;
+        }
         // One printed tap cost creates one event involving all of the chosen permanents.
         let selected: Vec<_> = resources
             .iter()
@@ -1572,8 +1657,17 @@ impl EffectWindow {
                 ));
             }
         }
+        let resources_for_supp: Vec<CastResource> = if waterbend_alt_consumed_extra {
+            resources
+                .iter()
+                .copied()
+                .filter(|r| !matches!(r, CastResource::ExtraCost(_)))
+                .collect()
+        } else {
+            resources.to_vec()
+        };
         self.pay_supplementary_cast_extra_costs(
-            resources,
+            &resources_for_supp,
             entry,
             turn,
             reserved_unrestricted,

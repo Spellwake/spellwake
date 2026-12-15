@@ -27,7 +27,6 @@ import {
   type CardFrameEffect,
   type CardFrameStyle,
   type CardSecurityStamp,
-  type CardWatermarkId,
   type CardShowcaseFamily,
 } from "@spellwake/card-renderer";
 import {
@@ -101,7 +100,6 @@ import {
   CUSTOM_FRAME_STYLES,
   CUSTOM_SHOWCASE_FAMILIES,
   CUSTOM_SECURITY_STAMPS,
-  CUSTOM_WATERMARKS,
   DEFAULT_CUSTOM_SET,
   DEFAULT_PICKER_BUILTIN_ICON_ID,
   bakeAndSaveCustomCardFaces,
@@ -1027,7 +1025,6 @@ export function CustomCardBuilderPage({
         ? { securityStamp: activePrinting.securityStamp }
         : {}),
       showcaseFamily: activePrinting.showcaseFamily ?? null,
-      watermark: activePrinting.watermark ?? null,
       flavorTexts: [...activePrinting.flavorTexts] as [string, string],
       artist: activePrinting.artist,
       artDataUrls: [...activePrinting.artDataUrls] as [
@@ -1220,7 +1217,6 @@ export function CustomCardBuilderPage({
         ? { securityStamp: primaryPrinting.securityStamp }
         : {}),
       showcaseFamily: primaryPrinting.showcaseFamily ?? null,
-      watermark: primaryPrinting.watermark ?? null,
       setCode: activeSet?.code ? activeSet.code.toUpperCase() : null,
       collectorNumber: primaryPrinting.collectorNumber?.trim() || null,
       ...(primaryPrinting.collectorTotal?.trim()
@@ -2494,40 +2490,20 @@ export function CustomCardBuilderPage({
                     <h3 className={s.formSectionTitle}>Finish</h3>
                     <span className={s.sectionCutTail} aria-hidden="true" />
                   </div>
-                  <div className={s.fieldRowEqual}>
-                    <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Foil &amp; finish</span>
-                      <SelectMenu
-                        label="Foil and finish"
-                        searchable
-                        searchPlaceholder="Search finishes…"
-                        value={activePrinting.finish}
-                        options={CUSTOM_FOIL_FINISHES.filter(
-                          ({ value }) => value !== ORIGINAL_FRAME_FOIL || supportsOriginalFoil(layout),
-                        )}
-                        onValueChange={(finish) =>
-                          updateActivePrinting({ finish })
-                        }
-                      />
-                    </div>
-                    <div className={s.fieldGroup}>
-                      <span className={s.fieldLabel}>Watermark</span>
-                      <SelectMenu
-                        label="Watermark"
-                        searchable
-                        searchPlaceholder="Search watermarks…"
-                        value={activePrinting.watermark ?? ""}
-                        options={CUSTOM_WATERMARKS.map((item) => ({
-                          value: item.value,
-                          label: item.label,
-                        }))}
-                        onValueChange={(val) =>
-                          updateActivePrinting({
-                            watermark: val ? (val as CardWatermarkId) : null,
-                          })
-                        }
-                      />
-                    </div>
+                  <div className={s.fieldGroup}>
+                    <span className={s.fieldLabel}>Foil &amp; finish</span>
+                    <SelectMenu
+                      label="Foil and finish"
+                      searchable
+                      searchPlaceholder="Search finishes…"
+                      value={activePrinting.finish}
+                      options={CUSTOM_FOIL_FINISHES.filter(
+                        ({ value }) => value !== ORIGINAL_FRAME_FOIL || supportsOriginalFoil(layout),
+                      )}
+                      onValueChange={(finish) =>
+                        updateActivePrinting({ finish })
+                      }
+                    />
                   </div>
                 </div>
 

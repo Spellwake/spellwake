@@ -1,3 +1,4 @@
+import { COIN_ICON_SRC } from "../../lib/coin-asset";
 import { useState, type ReactElement, type ReactNode } from "react";
 import NumberFlow from "@number-flow/react";
 import { Link } from "react-router-dom";
@@ -13,8 +14,6 @@ import { GlobalUtilityCluster } from "./GlobalUtilityCluster";
 import { SpellwakeLogo } from "./SpellwakeLogo";
 import type { ActiveSystemEventSummary } from "./use-active-system-event";
 import * as s from "./shell.css";
-
-const asset = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
 
 /** Desktop destinations with one gold marker that glides smoothly on a spring. */
 export function DestinationNav<Id extends string>({
@@ -175,7 +174,7 @@ export function AppHeader({
         <span className={s.balance}>
           <CoinAmount
             amount={coins}
-            iconSrc={asset("coin.svg")}
+            iconSrc={COIN_ICON_SRC}
             renderDigits={(n) => <NumberFlow value={n} />}
           />
         </span>

@@ -1,0 +1,1343 @@
+{
+  "schema_version": 1,
+  "id": "zones-and-special-actions/kic-k6c-graveyard-order-exile-links-gifts-and-fetch-landfall",
+  "title": "Zones & Special Actions: Emeria Shepherd + Flooded Strand Instant-Speed Plains vs Non-Plains Landfall, Gifts Ungiven Finding Only Two Cards, Metalwork Colossus Graveyard Sacrifice Outlet, Currency Converter Linked Exile-to-Treasure, Nether Shadow Graveyard Order (CR 404.2), and Self-Targeted Path to Exile Ramp",
+  "category": "zones-and-special-actions",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k6c- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:29Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "113.6m",
+        "summary": "An activated or triggered ability whose text specifies returning the card from a graveyard to hand or battlefield functions only while that card is in a graveyard."
+      },
+      {
+        "rule": "404.2",
+        "summary": "Each graveyard is kept in a single face-up pile and players may not reorder cards in it; graveyard-order cards like Nether Shadow strictly count cards positioned above them."
+      },
+      {
+        "rule": "405.5",
+        "summary": "Spells and abilities on the stack resolve in last-in, first-out (LIFO) order."
+      },
+      {
+        "rule": "602.2h",
+        "summary": "Activation costs such as sacrificing two artifacts for Metalwork Colossus are paid immediately upon activation, triggering leaves-the-battlefield abilities before the activated ability resolves."
+      },
+      {
+        "rule": "603.2",
+        "summary": "Landfall and discard triggers fire whenever their triggering zone-change event occurs, including at instant speed on an opponent's turn."
+      },
+      {
+        "rule": "603.4",
+        "summary": "An intervening 'if' clause (such as Nether Shadow's 'if this card is in your graveyard with three or more creature cards above it') must be true both when the trigger event occurs and on resolution."
+      },
+      {
+        "rule": "607.2a",
+        "summary": "Linked abilities on a permanent (such as Currency Converter's exile trigger and its tap ability referencing 'a card exiled with this artifact') track only cards exiled by that permanent's linked ability."
+      },
+      {
+        "rule": "608.2b",
+        "summary": "If a single-target spell's sole target becomes illegal before resolution (such as Murder after Path to Exile exiles the creature), it does not resolve and is put into its owner's graveyard."
+      },
+      {
+        "rule": "608.2h",
+        "summary": "When an effect references the controller of a permanent that just left the battlefield (such as Path to Exile's 'Its controller may search'), it uses last known information."
+      },
+      {
+        "rule": "701.19b",
+        "summary": "When searching a hidden zone for cards with a stated quality ('up to four cards with different names' on Gifts Ungiven), the player may legally find fewer cards—including only two—forcing the opponent to put both into the graveyard."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (W_dV7Oxs_gk-01, _5xaHpzveFI-01, djToU4QXlOM-02, w6ciGksWlUk-01, Qm4iRnF-u3w-01, tGOjf37nvk4-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering instant-speed fetch activation on an opponent's turn triggering Emeria Shepherd's Plains-to-battlefield vs non-Plains-to-hand branches with Sun Titan recursion, Gifts Ungiven legally finding only two distinct cards so both go to graveyard under CR 701.19b, Metalwork Colossus's CR 113.6m graveyard-only activation as an artifact sacrifice outlet triggering Ichor Wellspring, Currency Converter's CR 607.2a linked exile turning a discarded Plains into a Treasure token, Nether Shadow's CR 404.2 graveyard-order intervening-if check, and self-targeting Path to Exile for emergency basic-land ramp while fizzling Murder."
+  },
+  "required_capabilities": [
+    "stack.path-to-exile-self-target-ramp-fizzles-murder-608-2b",
+    "zones.currency-converter-linked-exile-land-to-treasure-607-2a",
+    "zones.emeria-shepherd-fetch-plains-vs-nonplains-landfall",
+    "zones.gifts-ungiven-two-card-search-both-to-graveyard-701-19b",
+    "zones.metalwork-colossus-graveyard-only-sacrifice-outlet-113-6m",
+    "zones.nether-shadow-graveyard-order-intervening-if-404-2"
+  ],
+  "cards": {
+    "emeria_shepherd": {
+      "name": "Emeria Shepherd",
+      "oracle_id": "473da1b6-232b-4428-a66d-30262246b47a",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Creature — Angel",
+      "oracle_text": "Flying\nLandfall — Whenever a land you control enters, you may return target nonland permanent card from your graveyard to your hand. If that land is a Plains, you may return that nonland permanent card to the battlefield instead.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "flooded_strand": {
+      "name": "Flooded Strand",
+      "oracle_id": "f3c7af78-a77d-4134-82a2-a5ce84285a84",
+      "mana_cost": "",
+      "type_line": "Land",
+      "oracle_text": "{T}, Pay 1 life, Sacrifice this land: Search your library for a Plains or Island card, put it onto the battlefield, then shuffle."
+    },
+    "sun_titan": {
+      "name": "Sun Titan",
+      "oracle_id": "b2e950fb-cb7e-40a0-a311-5bbdd0477b29",
+      "mana_cost": "{4}{W}{W}",
+      "type_line": "Creature — Giant",
+      "oracle_text": "Vigilance\nWhenever this creature enters or attacks, you may return target permanent card with mana value 3 or less from your graveyard to the battlefield.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "gifts_ungiven": {
+      "name": "Gifts Ungiven",
+      "oracle_id": "58aec411-167d-4709-8560-793eaaed62c5",
+      "mana_cost": "{3}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Search your library for up to four cards with different names and reveal them. Target opponent chooses two of those cards. Put the chosen cards into your graveyard and the rest into your hand. Then shuffle."
+    },
+    "unburial_rites": {
+      "name": "Unburial Rites",
+      "oracle_id": "d48e1545-7997-45ed-83a1-aee45b3d3d20",
+      "mana_cost": "{4}{B}",
+      "type_line": "Sorcery",
+      "oracle_text": "Return target creature card from your graveyard to the battlefield.\nFlashback {3}{W} (You may cast this card from your graveyard for its flashback cost. Then exile it.)"
+    },
+    "elesh_norn": {
+      "name": "Elesh Norn, Grand Cenobite",
+      "oracle_id": "958d71ff-c9f7-46f0-96ca-79e7f4d65a16",
+      "mana_cost": "{5}{W}{W}",
+      "type_line": "Legendary Creature — Phyrexian Praetor",
+      "oracle_text": "Vigilance\nOther creatures you control get +2/+2.\nCreatures your opponents control get -2/-2.",
+      "power": "4",
+      "toughness": "7"
+    },
+    "metalwork_colossus": {
+      "name": "Metalwork Colossus",
+      "oracle_id": "64ffe529-ba53-48ec-8af1-b046fbd1f0cc",
+      "mana_cost": "{11}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "This spell costs {X} less to cast, where X is the total mana value of noncreature artifacts you control.\nSacrifice two artifacts: Return this card from your graveyard to your hand.",
+      "power": "10",
+      "toughness": "10"
+    },
+    "ichor_wellspring": {
+      "name": "Ichor Wellspring",
+      "oracle_id": "5b5ef43b-13fd-4461-8d2d-18be65e9a790",
+      "mana_cost": "{2}",
+      "type_line": "Artifact",
+      "oracle_text": "When this artifact enters or is put into a graveyard from the battlefield, draw a card."
+    },
+    "currency_converter": {
+      "name": "Currency Converter",
+      "oracle_id": "981298e6-ddee-49c0-9377-f47f019b4138",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "Whenever you discard a card, you may exile that card from your graveyard.\n{2}, {T}: Draw a card, then discard a card.\n{T}: Put a card exiled with this artifact into its owner's graveyard. If it's a land card, create a Treasure token. If it's a nonland card, create a 2/2 black Rogue creature token."
+    },
+    "nether_shadow": {
+      "name": "Nether Shadow",
+      "oracle_id": "c358b9e2-524c-434b-b3fa-74d2aa6d1df7",
+      "mana_cost": "{B}{B}",
+      "type_line": "Creature — Spirit",
+      "oracle_text": "Haste\nAt the beginning of your upkeep, if this card is in your graveyard with three or more creature cards above it, you may put this card onto the battlefield.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "path_to_exile": {
+      "name": "Path to Exile",
+      "oracle_id": "d683d985-9888-4d21-8b5f-69e69ce4a03b",
+      "mana_cost": "{W}",
+      "type_line": "Instant",
+      "oracle_text": "Exile target creature. Its controller may search their library for a basic land card, put that card onto the battlefield tapped, then shuffle."
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "grizzly_bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "memnite": {
+      "name": "Memnite",
+      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "",
+      "power": "1",
+      "toughness": "1"
+    },
+    "ornithopter": {
+      "name": "Ornithopter",
+      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
+      "mana_cost": "{0}",
+      "type_line": "Artifact Creature — Thopter",
+      "oracle_text": "Flying",
+      "power": "0",
+      "toughness": "2"
+    },
+    "shock": {
+      "name": "Shock",
+      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
+      "mana_cost": "{R}",
+      "type_line": "Instant",
+      "oracle_text": "Shock deals 2 damage to any target."
+    },
+    "plains": {
+      "name": "Plains",
+      "oracle_id": "bc71ebf6-2056-41f7-be35-b2e5c34afa99",
+      "mana_cost": "",
+      "type_line": "Basic Land — Plains",
+      "oracle_text": "({T}: Add {W}.)"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "mountain": {
+      "name": "Mountain",
+      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
+      "mana_cost": "",
+      "type_line": "Basic Land — Mountain",
+      "oracle_text": "({T}: Add {R}.)"
+    },
+    "forest": {
+      "name": "Forest",
+      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
+      "mana_cost": "",
+      "type_line": "Basic Land — Forest",
+      "oracle_text": "({T}: Add {G}.)"
+    }
+  },
+  "cases": [
+    {
+      "id": "emeria-shepherd-instant-fetch-plains-battlefield-vs-nonplains-hand",
+      "name": "Instant-speed Flooded Strand on an opponent's turn triggers Emeria Shepherd's Plains branch to reanimate Sun Titan, which recurs Flooded Strand for Emeria Shepherd's non-Plains hand branch",
+      "summary": "During Player B's Precombat Main Phase, Player A activates Flooded Strand (paying 1 life: 20 -> 19), putting a Plains onto the battlefield. Emeria Shepherd triggers at instant speed and, because the entering land is a Plains, returns Sun Titan from graveyard directly to the battlefield. Sun Titan's ETB trigger returns MV-0 Flooded Strand from graveyard to the battlefield, triggering Emeria Shepherd again—this time for a non-Plains land, so Sol Ring returns from graveyard to Player A's hand (not the battlefield).",
+      "rules": [
+        "603.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {}
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_emeria",
+            "card": "emeria_shepherd",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_strand",
+            "card": "flooded_strand",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_sun_titan",
+            "card": "sun_titan",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_plains_lib",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_strand",
+            "ability": "fetch-plains-or-island",
+            "search_choice": "a_plains_lib",
+            "description": "During Player B's Precombat Main Phase, Player A activates Flooded Strand (paying 1 life and sacrificing it) to search for a_plains_lib."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "a_sun_titan",
+            "description": "Flooded Strand puts a_plains_lib onto the battlefield; Emeria Shepherd triggers for a Plains entering, targeting a_sun_titan in Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "plains-entered-triggering-emeria-shepherd",
+            "assertions": [
+              {
+                "kind": "player-life",
+                "player": "A",
+                "life": 19
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_plains_lib",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_strand",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_emeria"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "a_strand",
+            "description": "Emeria Shepherd's Plains branch returns a_sun_titan directly to the battlefield; Sun Titan's ETB triggers targeting MV-0 a_strand in graveyard."
+          },
+          "checkpoint": {
+            "id": "sun-titan-reanimated-targeting-strand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_sun_titan",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_sun_titan"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "target": "a_sol_ring",
+            "description": "Sun Titan returns a_strand to the battlefield, triggering Emeria Shepherd again targeting a_sol_ring in graveyard."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Because Flooded Strand is not a Plains, Emeria Shepherd's second trigger returns a_sol_ring to Player A's hand (not the battlefield)."
+          },
+          "checkpoint": {
+            "id": "strand-recurred-and-sol-ring-to-hand",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_strand",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_plains_lib",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_sun_titan",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_sol_ring",
+                "zone": "HAND"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "emeria-shepherd-fetch-instant-plains-and-nonplains-branches",
+          "rules": [
+            "603.2"
+          ],
+          "description": "Activating a fetch land on an opponent's turn triggers Emeria Shepherd's Plains-to-battlefield branch at instant speed, while recurring the non-Plains fetch land triggers only the return-to-hand branch."
+        }
+      ]
+    },
+    {
+      "id": "gifts-ungiven-finding-only-two-cards-forces-both-into-graveyard-701-19b",
+      "name": "Gifts Ungiven legally finds only two cards with different names under CR 701.19b, forcing the opponent to put both into the graveyard",
+      "summary": "Player A casts Gifts Ungiven ('Search your library for up to four cards with different names and reveal them. Target opponent chooses two of those cards. Put the chosen cards into your graveyard and the rest into your hand. Then shuffle.') with 5 differently named cards in library. Under CR 701.19b and 'up to four', Player A legally chooses to find only two cards (Unburial Rites and Elesh Norn, Grand Cenobite). Target opponent Player B must choose two of the revealed cards—meaning both Unburial Rites and Elesh Norn go straight into Player A's graveyard, leaving 0 cards for hand.",
+      "rules": [
+        "701.19b"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_gifts",
+            "card": "gifts_ungiven",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_unburial_rites",
+            "card": "unburial_rites",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_elesh_norn",
+            "card": "elesh_norn",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib_island",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "a_lib_swamp",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 4
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_gifts",
+            "target": "B",
+            "description": "Player A casts Gifts Ungiven targeting Player B."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "targets": [
+              "a_unburial_rites",
+              "a_elesh_norn"
+            ],
+            "description": "Under CR 701.19b, Player A chooses to find only two cards (Unburial Rites and Elesh Norn, Grand Cenobite); Player B is forced to choose both, putting both into Player A's graveyard."
+          },
+          "checkpoint": {
+            "id": "both-found-cards-in-graveyard",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_unburial_rites",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_elesh_norn",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_plains",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_island",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_swamp",
+                "zone": "LIBRARY"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "gifts-ungiven-two-card-find-bins-both",
+          "rules": [
+            "701.19b"
+          ],
+          "description": "Because Gifts Ungiven searches for up to four cards with different names in a hidden zone, finding only two cards is legal and guarantees both cards are put into the graveyard."
+        }
+      ]
+    },
+    {
+      "id": "metalwork-colossus-graveyard-only-artifact-sacrifice-outlet-113-6m",
+      "name": "Metalwork Colossus's 'Sacrifice two artifacts' ability functions only from the graveyard (CR 113.6m) and pays sacrifice costs immediately on activation (CR 602.2h)",
+      "summary": "With Metalwork Colossus on the battlefield, attempting to activate 'Sacrifice two artifacts: Return this card from your graveyard to your hand' is rejected under CR 113.6m. Once a Metalwork Colossus is in Player A's graveyard, Player A legally activates its ability by immediately sacrificing Ichor Wellspring and Sol Ring as activation costs (CR 602.2h), triggering Ichor Wellspring's dies draw ability above the return ability on the stack, then drawing a card and returning Metalwork Colossus to Player A's hand.",
+      "rules": [
+        "113.6m",
+        "405.5",
+        "602.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_colossus_bf",
+            "card": "metalwork_colossus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_colossus_gy",
+            "card": "metalwork_colossus",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_wellspring",
+            "card": "ichor_wellspring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_sol_ring",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "a_colossus_bf",
+            "ability": "return-from-graveyard",
+            "targets": [
+              "a_wellspring",
+              "a_sol_ring"
+            ],
+            "description": "Player A attempts to activate Metalwork Colossus's return-from-graveyard ability on a_colossus_bf on the battlefield; rejected under CR 113.6m."
+          },
+          "checkpoint": {
+            "id": "battlefield-colossus-cannot-activate-graveyard-ability",
+            "assertions": [
+              {
+                "kind": "action-rejected"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_wellspring",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_sol_ring",
+                "zone": "BATTLEFIELD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_colossus_gy",
+            "from_zone": "GRAVEYARD",
+            "ability": "return-from-graveyard",
+            "targets": [
+              "a_wellspring",
+              "a_sol_ring"
+            ],
+            "description": "Player A legally activates a_colossus_gy's graveyard ability, immediately sacrificing a_wellspring and a_sol_ring as costs (CR 602.2h) and stacking Ichor Wellspring's LTB draw trigger above it."
+          },
+          "checkpoint": {
+            "id": "artifacts-sacrificed-immediately-wellspring-triggered",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_wellspring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_sol_ring",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_wellspring"
+              },
+              {
+                "kind": "stack-contains",
+                "source": "a_colossus_gy"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Ichor Wellspring's draw trigger resolves (drawing a_lib_1), then a_colossus_gy returns from Player A's graveyard to hand."
+          },
+          "checkpoint": {
+            "id": "colossus-in-hand-and-card-drawn",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_colossus_gy",
+                "zone": "HAND"
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "metalwork-colossus-graveyard-activation-and-sacrifice-outlet",
+          "rules": [
+            "113.6m",
+            "602.2h"
+          ],
+          "description": "Metalwork Colossus's return ability functions exclusively from the graveyard under CR 113.6m and sacrifices two artifacts immediately upon activation under CR 602.2h."
+        }
+      ]
+    },
+    {
+      "id": "currency-converter-linked-exile-discarded-land-to-treasure-607-2a",
+      "name": "Currency Converter exiles a discarded Plains via its trigger and later converts the linked exiled land into a Treasure token (CR 607.2a)",
+      "summary": "Player A activates Currency Converter's '{2}, {T}: Draw a card, then discard a card', drawing a_lib_1 and discarding a Plains. Currency Converter's triggered ability ('Whenever you discard a card, you may exile that card from your graveyard') exiles the Plains linked to Currency Converter under CR 607.2a. On Player A's next turn after Currency Converter untaps, activating '{T}: Put a card exiled with this artifact into its owner's graveyard' moves the exiled Plains back to Player A's graveyard and creates 1 Treasure token (0 Rogue tokens).",
+      "rules": [
+        "603.2",
+        "607.2a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_converter",
+            "card": "currency_converter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_plains_hand",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_converter",
+            "ability": "loot-draw-discard",
+            "target": "a_plains_hand",
+            "description": "Player A activates Currency Converter's {2}, {T} ability to draw a card and discard a_plains_hand."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A draws a_lib_1 and discards a_plains_hand; Currency Converter's discard trigger fires and exiles a_plains_hand linked to a_converter under CR 607.2a."
+          },
+          "checkpoint": {
+            "id": "plains-exiled-linked-to-currency-converter",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_plains_hand",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_converter",
+                "tapped": true
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance through Player B's Turn 6."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 7 Precombat Main Phase; Currency Converter untaps."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "a_converter",
+            "ability": "convert-exiled-card",
+            "target": "a_plains_hand",
+            "description": "Player A taps Currency Converter to put the linked exiled a_plains_hand into Player A's graveyard."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "a_plains_hand moves from exile to graveyard; because it is a land card, Currency Converter creates 1 Treasure token (0 Rogue tokens)."
+          },
+          "checkpoint": {
+            "id": "stored-land-converted-into-treasure-token",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_plains_hand",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Treasure",
+                "count": 1
+              },
+              {
+                "kind": "token-count",
+                "controller": "A",
+                "name": "Rogue",
+                "count": 0
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "currency-converter-linked-exile-produces-treasure-for-land",
+          "rules": [
+            "603.2",
+            "607.2a"
+          ],
+          "description": "Currency Converter's linked abilities track a discarded land card exiled from graveyard and convert it into a Treasure token when returned to graveyard."
+        }
+      ]
+    },
+    {
+      "id": "nether-shadow-graveyard-order-intervening-if-404-2",
+      "name": "Graveyard order cannot be rearranged (CR 404.2): Nether Shadow fails its CR 603.4 upkeep check with 2 creatures above and 1 below, then triggers after a 3rd creature dies on top",
+      "summary": "Player A's graveyard is ordered bottom-to-top as [gy_0_bottom_bear, nether_shadow, gy_2_above_memnite, gy_3_above_ornithopter]. Although 3 other creature cards are in the graveyard, only 2 are ABOVE Nether Shadow—and CR 404.2 forbids rearranging graveyard order. On Player A's Turn 5 upkeep, Nether Shadow's intervening-if (CR 603.4) fails and it does not trigger. After Player A kills their own Memnite on the battlefield with Shock (placing it on top of Player A's graveyard as the 3rd creature above Nether Shadow), Player A's Turn 7 upkeep triggers Nether Shadow and puts it onto the battlefield with haste.",
+      "rules": [
+        "113.6m",
+        "404.2",
+        "603.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {}
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 4,
+        "phase": "END_STEP",
+        "objects": [
+          {
+            "alias": "gy_0_bottom_bear",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_nether_shadow",
+            "card": "nether_shadow",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_2_above_memnite",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "gy_3_above_ornithopter",
+            "card": "ornithopter",
+            "owner": "A",
+            "controller": "A",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_memnite_bf",
+            "card": "memnite",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_mountain",
+            "card": "mountain",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_shock",
+            "card": "shock",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_1",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_2",
+            "card": "swamp",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib_1",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib_2",
+            "card": "forest",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 5 Upkeep; only 2 creature cards are above a_nether_shadow (gy_0_bottom_bear is below it and cannot be reordered under CR 404.2), so its CR 603.4 intervening-if fails."
+          },
+          "checkpoint": {
+            "id": "nether-shadow-does-not-trigger-with-two-above",
+            "assertions": [
+              {
+                "kind": "trigger-not-fired",
+                "source": "a_nether_shadow"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_nether_shadow",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Player A's Turn 5 Precombat Main Phase."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-mana-ability",
+            "actor": "A",
+            "source": "a_mountain",
+            "ability": "add-red",
+            "description": "Player A taps a_mountain for {R}."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_shock",
+            "target": "a_memnite_bf",
+            "description": "Player A casts Shock targeting their own Memnite (1/1)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Shock kills a_memnite_bf, placing it on top of Player A's graveyard as the 3rd creature card above a_nether_shadow."
+          },
+          "checkpoint": {
+            "id": "third-creature-placed-above-nether-shadow",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_memnite_bf",
+                "zone": "GRAVEYARD"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance through Player B's Turn 6."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "UPKEEP",
+            "description": "Advance to Player A's Turn 7 Upkeep; a_nether_shadow now has 3 creature cards above it and triggers under CR 113.6m / 603.4."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Nether Shadow's upkeep trigger resolves, returning a_nether_shadow from Player A's graveyard to the battlefield."
+          },
+          "checkpoint": {
+            "id": "nether-shadow-returns-with-three-creatures-above",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_nether_shadow",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-abilities-present",
+                "object": "a_nether_shadow",
+                "abilities": [
+                  "Haste"
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "graveyard-order-governs-nether-shadow-eligibility",
+          "rules": [
+            "113.6m",
+            "404.2",
+            "603.4"
+          ],
+          "description": "Under CR 404.2, graveyard order is fixed; Nether Shadow counts strictly creature cards above it in the graveyard, not below it."
+        }
+      ]
+    },
+    {
+      "id": "path-to-exile-self-target-emergency-ramp-fizzles-murder",
+      "name": "Casting Path to Exile on your own creature in response to Murder ramps a tapped basic land via CR 608.2h LKI and fizzles Murder (CR 608.2b)",
+      "summary": "Player B casts Murder targeting Player A's Grizzly Bears. Because Path to Exile targets any 'target creature' (not only an opponent's creature), Player A legally casts Path to Exile targeting their own Grizzly Bears in response. Path to Exile resolves first (LIFO, CR 405.5), exiling Grizzly Bears and letting its last-known controller (Player A, CR 608.2h) search for a basic Plains onto the battlefield tapped; Murder then has no legal targets and fails to resolve under CR 608.2b.",
+      "rules": [
+        "405.5",
+        "608.2b",
+        "608.2h"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "W": 1
+            }
+          },
+          {
+            "id": "B",
+            "life": 20,
+            "mana_pool": {
+              "B": 3
+            }
+          }
+        ],
+        "active_player": "B",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "a_bears",
+            "card": "grizzly_bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_path",
+            "card": "path_to_exile",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "b_murder",
+            "card": "murder",
+            "owner": "B",
+            "controller": "B",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib_plains",
+            "card": "plains",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib_forest",
+            "card": "forest",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "B",
+            "source": "b_murder",
+            "target": "a_bears",
+            "description": "Player B casts Murder targeting Player A's Grizzly Bears."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "a_path",
+            "target": "a_bears",
+            "description": "In response, Player A legally casts Path to Exile targeting their own Grizzly Bears."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "search_choice": "a_lib_plains",
+            "description": "Path to Exile resolves first (LIFO, CR 405.5), exiling a_bears and letting its controller (Player A, CR 608.2h) put a_lib_plains onto the battlefield tapped."
+          },
+          "checkpoint": {
+            "id": "self-path-exiled-bears-and-ramped-tapped-plains",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_plains",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-tapped",
+                "object": "a_lib_plains",
+                "tapped": true
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Murder's sole target is now illegal, so Murder fails to resolve and goes to Player B's graveyard under CR 608.2b."
+          },
+          "checkpoint": {
+            "id": "murder-fizzled-after-self-path",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "b_murder",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_bears",
+                "zone": "EXILE"
+              },
+              {
+                "kind": "object-zone",
+                "object": "a_lib_plains",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "stack-empty"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "path-to-exile-self-target-ramps-controller",
+          "rules": [
+            "405.5",
+            "608.2b",
+            "608.2h"
+          ],
+          "description": "Path to Exile can legally target your own creature, allowing its controller to search for a tapped basic land while fizzling opposing targeted removal."
+        }
+      ]
+    }
+  ]
+}

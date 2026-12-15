@@ -11,6 +11,7 @@ const SMOOTH_SLEEVE_IDS = new Set([
   "store-sleeve-blood-red-orig-gloss",
   "store-sleeve-blood-ruby-lacquer",
   "store-sleeve-cathedral-stained",
+  "store-sleeve-cathedral-rose",
   "store-sleeve-opaline-nacre",
   "store-sleeve-blood-ruby-mirror-gloss",
   "store-sleeve-prismatic-holo-film",

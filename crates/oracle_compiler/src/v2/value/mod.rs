@@ -2115,6 +2115,13 @@ fn eat_wave9_possessive_subject(ts: &mut TokenStream<'_>) -> Option<SubjectRef> 
     if ts.eat_phrase(&["the", "sacrificed", "creature's"]) {
         return Some(SubjectRef::Anaphora(AnaphoraRef::SacrificedObject));
     }
+    if ts.eat_any_phrase(&[
+        &["the", "returned", "creature's"],
+        &["the", "returned", "permanent's"],
+        &["the", "returned", "card's"],
+    ]) {
+        return Some(SubjectRef::Anaphora(AnaphoraRef::ReturnedObject));
+    }
     ts.restore(cp);
     None
 }

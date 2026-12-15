@@ -130,6 +130,8 @@ export class TabletopPropsRig {
     this.group.visible = false;
     this.deckBoxAnchor.visible = false;
     this.diceAnchor.visible = false;
+    this.d20Mesh.visible = false;
+    this.coinGroup.visible = false;
 
     // Default placement near the outer right corner of the viewer's playmat; refined dynamically from playmat bounds.
     this.deckBoxAnchor.position.set(13.6, 0.02, 7.6);

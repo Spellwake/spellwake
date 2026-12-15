@@ -27,6 +27,20 @@ const opening = tableOpeningSchema.parse({
   ],
 });
 
+test("a preparing table has seats but no rolls, starter, or decision", () => {
+  const waiting = tableOpeningSchema.parse({
+    ...opening, preparing: true, chooserSeatId: null, rollRounds: [],
+  });
+  expect(openingViewerIndex(waiting, undefined, -1)).toBe(-1);
+  expect(openingDice(waiting, 2).map(s => s.faces)).toEqual([[], [], [], []]);
+  for (const invalid of [
+    { yourChoice: true }, { chooserSeatId: seatIds[1] }, { firstSeatId: seatIds[1] },
+    { rollRounds: opening.rollRounds }, { fromPreviousGame: true }, { preparing: undefined },
+  ]) {
+    expect(tableOpeningSchema.safeParse({ ...waiting, ...invalid }).success).toBe(false);
+  }
+});
+
 test("the viewer throws their own die even when the other player chooses", () => {
   expect(openingViewerIndex(opening, seatIds[2], 0)).toBe(2);
   expect(openingViewerIndex(opening, undefined, 1)).toBe(1);

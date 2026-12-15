@@ -633,14 +633,15 @@ export const foil = style({
   pointerEvents: "none",
 });
 export const actions = style({
+  flexShrink: 0,
   display: "flex",
   flexWrap: "wrap",
   justifyContent: "center",
   alignItems: "center",
   minHeight: "84px",
   marginTop: "0",
-  paddingTop: "24px",
-  selectors: { [phone]: { paddingTop: "18px" } },
+  padding: "12px 0 28px",
+  selectors: { [phone]: { padding: "8px 0 16px" } },
 });
 export const actionsGroup = style({
   display: "flex",
@@ -698,12 +699,12 @@ export const sealedStageExiting = style([
   sealedStageHost,
   {
     opacity: 0,
-    transform: "scale(1.06)",
+    transform: "translateY(3%) scale(.91)",
   },
 ]);
 export const sealedStageModel = style({
-  width: "min(520px, 78vw)",
-  height: "min(520px, 66vh)",
+  width: "min(640px, 84vw)",
+  height: "min(640px, 70vh)",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",

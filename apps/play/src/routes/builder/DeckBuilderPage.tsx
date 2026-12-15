@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
-import { Circle } from "@spellwake/ui/icons";
+import { Circle, Sparkle } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
@@ -39,6 +39,7 @@ import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { toArtCropUrl } from "../../data/scryfall-images";
+import { deckPrintingChoices, printingChoice } from "../../data/printing-choice";
 import { cardKey, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
@@ -48,8 +49,12 @@ import {
   evaluateClientBracketPreview,
   getCommanderBracketMeta,
   isCommanderFormatLabel,
+  isPermanentFastManaCard,
 } from "../../data/commander-brackets";
-import { useSyncedCanlanderManifest } from "../../data/automation-manifests";
+import {
+  useSyncedCanlanderManifest,
+  useSyncedCommanderBracketManifest,
+} from "../../data/automation-manifests";
 import { faceCardOf } from "../../data/deck-face";
 import type {
   DeckBuilderSource,
@@ -278,9 +283,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     choice: PrintingChoice;
     choices: readonly PrintingChoice[];
   } | null>(null);
-  const [printingFaces, setPrintingFaces] = useState<Record<string, string>>(
-    {},
-  );
   const [choicesByDefId, setChoicesByDefId] = useState<
     Record<string, readonly PrintingChoice[]>
   >({});
@@ -435,14 +437,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     return [];
   };
 
-  const deckPrintingIdsRef = useRef<ReadonlySet<string>>(new Set());
-  deckPrintingIdsRef.current = useMemo(() => {
-    const ids = new Set<string>();
-    for (const line of draft.lines) {
-      if (line.card?.printingId) ids.add(line.card.printingId);
-    }
-    return ids;
-  }, [draft.lines]);
+  // A definition's default printing can be different from the one in the deck.
+  // Resolve by printing ID from the first render, including the finish and set.
+  const savedPrintings = useMemo(
+    () => new Map(deck.printings.map((p) => [p.id, printingChoice(p, null)])),
+    [deck.printings],
+  );
+  const deckPrintings = useMemo(
+    () => deckPrintingChoices(draft.lines, savedPrintings, choicesByDefId),
+    [savedPrintings, draft.lines, choicesByDefId],
+  );
 
   const cachePrintingChoices = (
     definitionId: string,
@@ -453,21 +457,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         ? prev
         : { ...prev, [definitionId]: choices },
     );
-    setPrintingFaces((prev) => {
-      let next: Record<string, string> | null = null;
-      const inDeck = deckPrintingIdsRef.current;
-      for (const c of choices) {
-        if (
-          c.faceUrl &&
-          inDeck.has(c.printingId) &&
-          prev[c.printingId] !== c.faceUrl
-        ) {
-          if (!next) next = { ...prev };
-          next[c.printingId] = c.faceUrl;
-        }
-      }
-      return next ?? prev;
-    });
   };
 
   const isDirty = useMemo(
@@ -498,26 +487,38 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : null,
     [format, draft.lines, canlanderManifest],
   );
+  const sourceFacts = source.facts;
+  const sourceLegality = source.legality;
+  const isCommanderDeck = isCommanderFormatLabel(format.name);
+  const commanderManifest = useSyncedCommanderBracketManifest();
   const commanderBracket = useMemo(() => {
-    if (!isCommanderFormatLabel(format.name)) return null;
+    if (!isCommanderDeck) return null;
     const officialActive = draft.lines.filter(
       (line) => line.section !== "considering" && !line.customCardRevisionId,
     );
     if (officialActive.length === 0) return null;
     const assessment = evaluateClientBracketPreview(
-      officialActive.map((line) => ({
-        name: line.name,
-        quantity: Number(line.quantity) || 0,
-      })),
+      officialActive.map((line) => {
+        const facts = sourceFacts(line.name);
+        return {
+          name: line.name,
+          quantity: Number(line.quantity) || 0,
+          ...(facts?.isGameChanger != null
+            ? { isGameChanger: facts.isGameChanger }
+            : {}),
+          ...(facts?.isUniversesBeyond != null
+            ? { isUniversesBeyond: facts.isUniversesBeyond }
+            : {}),
+        };
+      }),
+      commanderManifest,
     );
     return {
       assessment,
       meta: getCommanderBracketMeta(assessment.assessedBracket),
     };
-  }, [format.name, draft.lines]);
+  }, [isCommanderDeck, draft.lines, sourceFacts, commanderManifest]);
 
-  const sourceFacts = source.facts;
-  const sourceLegality = source.legality;
   const legalityReport = useMemo(
     () =>
       evaluateDeckLegality({
@@ -1022,6 +1023,24 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       handleEntryStep(current, direction, modifiers, true),
   });
 
+  const gameChangerKind = (
+    name: string,
+    facts: BuilderCard | undefined,
+    isCustom?: boolean,
+  ): "fast-mana" | "game-changer" | null => {
+    if (!isCommanderDeck || isCustom) return null;
+    if (isPermanentFastManaCard(name, commanderManifest)) return "fast-mana";
+    if (facts?.isGameChanger) return "game-changer";
+    return null;
+  };
+
+  const gameChangerTooltipText = (
+    kind: "fast-mana" | "game-changer",
+  ): string =>
+    kind === "fast-mana"
+      ? "Game Changer · Permanent Fast Mana (Bracket 4+)"
+      : "Game Changer (Bracket 3+)";
+
   const invalidMark = (entry: DeckLine): ReactElement | null =>
     source.legality?.(entry.name, format) === "not-legal" ? (
       <Tooltip
@@ -1041,6 +1060,28 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       </Tooltip>
     ) : null;
 
+  const statusMark = (
+    entry: DeckLine,
+    facts: BuilderCard | undefined,
+  ): ReactElement | null => {
+    const kind = gameChangerKind(
+      entry.name,
+      facts,
+      Boolean(entry.customCardRevisionId),
+    );
+    if (!kind) return null;
+    const text = gameChangerTooltipText(kind);
+    return (
+      <Tooltip
+        className={s.gameChanger}
+        text={text}
+        aria-label={`${entry.name}: ${text}`}
+      >
+        <Sparkle aria-hidden="true" />
+      </Tooltip>
+    );
+  };
+
   const listGroups: BuilderListGroup<BuilderListItem & { raw: DeckLine }>[] =
     useMemo(
       () =>
@@ -1050,7 +1091,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           entries: group.entries.map((entry) => {
             const card = find(entry.name);
             const printingFace = entry.card?.printingId
-              ? printingFaces[entry.card.printingId]
+              ? deckPrintings.get(entry.card.printingId)?.faceUrl
               : null;
             const artUrl =
               (printingFace ? toArtCropUrl(printingFace) : null) ??
@@ -1076,16 +1117,19 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               ...(card?.cost ? { cost: card.cost } : {}),
               manaValue: card?.manaValue ?? null,
               invalidMark: invalidMark(entry),
+              statusMark:
+                source.legality?.(entry.name, format) === "not-legal"
+                  ? null
+                  : statusMark(entry, card),
               ariaLabel: `Inspect ${entry.name}, ${entry.quantity} in ${isRole(entry.section) ? ROLE_LABEL[entry.section] : SECTION_LABEL[section]}`,
               raw: entry,
             };
           }),
         })),
-      // eslint-disable-next-line react-hooks/exhaustive-deps
       [
         shownGroups,
         find,
-        printingFaces,
+        deckPrintings,
         section,
         format,
         draft.lines,
@@ -1098,6 +1142,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         activeUsedByDefId,
         activeUsedByNameKey,
         activeUsedByNameWithoutDef,
+        isCommanderDeck,
+        commanderManifest,
       ],
     );
 
@@ -1110,17 +1156,24 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const matchedPrinting =
     selectionKey && activePrinting?.key === selectionKey
       ? activePrinting.choice
-      : null;
+      : previewEntry?.card?.printingId
+        ? deckPrintings.get(previewEntry.card.printingId)
+        : null;
   const inspectorCardUrl =
-    matchedPrinting?.faceUrl ??
-    (previewEntry?.card?.printingId
-      ? printingFaces[previewEntry.card.printingId]
-      : null) ??
-    previewCard?.faceUrl ??
-    null;
+    matchedPrinting?.faceUrl ?? previewCard?.faceUrl ?? null;
   const previewName =
     previewEntry?.name ??
     (previewSelection?.origin === "search" ? previewSelection.name : null);
+  const previewGameChangerKind = previewName
+    ? gameChangerKind(
+        previewName,
+        previewCard,
+        Boolean(
+          previewEntry?.customCardRevisionId ||
+            (previewSelection?.origin === "search" && !previewSelection.card),
+        ),
+      )
+    : null;
   const inspectorIssueBadge =
     previewName && source.legality?.(previewName, format) === "not-legal" ? (
       <Tooltip
@@ -1138,6 +1191,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         }
       >
         !
+      </Tooltip>
+    ) : previewName && previewGameChangerKind ? (
+      <Tooltip
+        className={s.inspectorGameChangerBadge}
+        placement="top"
+        text={gameChangerTooltipText(previewGameChangerKind)}
+        aria-label={`${previewName}: ${gameChangerTooltipText(previewGameChangerKind)}`}
+      >
+        <Sparkle aria-hidden="true" />
       </Tooltip>
     ) : null;
 
@@ -1269,11 +1331,51 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                       | 5,
                   )
                 : commanderBracket.meta;
+              const { assessment } = commanderBracket;
+              const breakdownItems: string[] = [badgeMeta.summary];
+              if (assessment.gameChangerCards.length > 0) {
+                breakdownItems.push(
+                  `Game Changers (${assessment.gameChangerCount}): ${assessment.gameChangerCards.join(", ")}`,
+                );
+              }
+              if (assessment.permanentFastManaCards.length > 0) {
+                breakdownItems.push(
+                  `Permanent Fast Mana (${assessment.permanentFastManaCount}): ${assessment.permanentFastManaCards.join(", ")}`,
+                );
+              }
+              if (assessment.mldCards.length > 0) {
+                breakdownItems.push(
+                  `Mass Land Denial: ${assessment.mldCards.join(", ")}`,
+                );
+              }
+              if (assessment.twoCardComboPairs.length > 0) {
+                const shownCombos = assessment.twoCardComboPairs
+                  .slice(0, 4)
+                  .map(([a, b]) => `${a} + ${b}`)
+                  .join("; ");
+                const extraCombos =
+                  assessment.twoCardComboPairs.length > 4
+                    ? ` (+${assessment.twoCardComboPairs.length - 4} more)`
+                    : "";
+                breakdownItems.push(
+                  `2-Card Combos: ${shownCombos}${extraCombos}`,
+                );
+              }
+              if (assessment.extraTurnCards.length >= 2) {
+                breakdownItems.push(
+                  `Extra Turns (${assessment.extraTurnCards.length}): ${assessment.extraTurnCards.join(", ")}`,
+                );
+              }
               return (
                 <Tooltip
-                  text={badgeMeta.summary}
+                  text={breakdownItems.join("\n")}
+                  body={
+                    breakdownItems.length > 1 ? (
+                      <IssueTooltipList items={breakdownItems} />
+                    ) : undefined
+                  }
                   placement="bottom"
-                  aria-label={`Bracket ${level}: ${badgeMeta.name} — ${badgeMeta.summary}`}
+                  aria-label={`Bracket ${level}: ${badgeMeta.name}. ${breakdownItems.join(". ")}`}
                   className={s.pointsPill}
                   data-over="false"
                 >
@@ -1317,7 +1419,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 (draft.facePrintingId ?? null),
           ) ?? draft.lines.find((line) => line.name === faceCard);
         const printingFace = faceLine?.card?.printingId
-          ? (printingFaces[faceLine.card.printingId] ?? null)
+          ? deckPrintings.get(faceLine.card.printingId)?.faceUrl
           : null;
         return printingFace ?? find(faceCard)?.faceUrl ?? null;
       })()}
@@ -1358,13 +1460,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       <BuilderInspectorPane
         ariaLabel="Selected card"
         backdropUrl={
-          matchedPrinting?.faceUrl ??
-          (previewEntry?.card?.printingId
-            ? printingFaces[previewEntry.card.printingId]
-            : null) ??
-          previewCard?.artUrl ??
-          previewCard?.faceUrl ??
-          null
+          matchedPrinting?.faceUrl ?? previewCard?.artUrl ?? inspectorCardUrl
         }
         showcase={
           selectedEntry &&
@@ -1562,18 +1658,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                               printingId: chosenPrinting.printingId,
                             }
                           : selection.card;
-                      if (chosenPrinting?.faceUrl) {
-                        setPrintingFaces((prev) =>
-                          prev[chosenPrinting.printingId] ===
-                          chosenPrinting.faceUrl
-                            ? prev
-                            : {
-                                ...prev,
-                                [chosenPrinting.printingId]:
-                                  chosenPrinting.faceUrl!,
-                              },
-                        );
-                      }
                       add(selection.name, target, cardRef);
                     }}
                   >
@@ -1600,13 +1684,6 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
             }}
             onSelect={(choice, choices) => {
               cachePrintingChoices(inspectorDefId, choices);
-              if (choice.faceUrl) {
-                setPrintingFaces((prev) =>
-                  prev[choice.printingId] === choice.faceUrl
-                    ? prev
-                    : { ...prev, [choice.printingId]: choice.faceUrl! },
-                );
-              }
               const targetEntry = previewEntry;
               if (!targetEntry) {
                 setActivePrinting({ key: selectionKey, choice, choices });

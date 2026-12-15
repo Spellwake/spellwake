@@ -221,6 +221,7 @@ export interface MatchSeatBarProps {
   landing: string | null;
   seatMarks?: ReadonlyMap<string, SeatMark> | undefined;
   gameEnded?: boolean;
+  spectating?: boolean;
   onToggleOverview: () => void;
   onActivateSeat: (seatId: string) => void;
 }
@@ -236,6 +237,7 @@ export function MatchSeatBar({
   landing,
   seatMarks,
   gameEnded = false,
+  spectating = false,
   onToggleOverview,
   onActivateSeat,
 }: MatchSeatBarProps): ReactElement {
@@ -301,7 +303,7 @@ export function MatchSeatBar({
               ? `Target ${seatSubject}`
               : isTargetLocked
                 ? `Targeted ${seatSubject}`
-                : isViewer
+                : isViewer && !spectating
                   ? "View your board"
                   : name
                     ? `View ${name}’s board`

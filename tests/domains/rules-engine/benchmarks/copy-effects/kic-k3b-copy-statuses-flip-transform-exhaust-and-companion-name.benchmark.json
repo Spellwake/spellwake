@@ -1,0 +1,1577 @@
+{
+  "schema_version": 1,
+  "id": "copy-effects/kic-k3b-copy-statuses-flip-transform-exhaust-and-companion-name",
+  "title": "Copy effects with permanent statuses, TDFC transform limits, fresh Exhaust instances, and Commander companion name checks",
+  "category": "copy-effects",
+  "execution_status": "passing",
+  "execution_receipt": {
+    "command": "BENCH_FILTER=kic-k3b-copy-statuses- rules_benchmarks_runner --ignored --exact audit_all_declarative_benchmarks --nocapture",
+    "verified_at": "2026-12-15T00:07:16Z",
+    "engine_target": "spellwake-engine"
+  },
+  "review_status": "reviewed",
+  "rules_edition": {
+    "edition": "2026-09-25",
+    "source_url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    "cited_rules": [
+      {
+        "rule": "108.2",
+        "summary": "When a rule or card text refers to a 'card', it means a Magic card or an object represented by a Magic card, so a battlefield Clone owned by a player is checked using its current copied name."
+      },
+      {
+        "rule": "110.5",
+        "summary": "A permanent's status (tapped/untapped, flipped/unflipped, face up/face down, phased in/phased out) is independent of its copiable values and persists when copy effects begin or end."
+      },
+      {
+        "rule": "113.2c",
+        "summary": "Separate copy effects that grant an ability after the permanent loses a prior instance create a new, distinct instance of that ability."
+      },
+      {
+        "rule": "116.2g",
+        "summary": "A player who revealed a companion before the game may pay {3} as a sorcery-speed special action to put it from outside the game into their hand."
+      },
+      {
+        "rule": "400.7",
+        "summary": "An object that moves from one zone to another becomes a new object with no memory of its previous existence, ending battlefield copy effects."
+      },
+      {
+        "rule": "602.5b",
+        "summary": "Activation restrictions on an activated ability (such as Exhaust's 'Activate only once') apply to that specific instance of the ability."
+      },
+      {
+        "rule": "701.27a",
+        "summary": "Only permanents represented by transforming double-faced cards or double-faced tokens can transform."
+      },
+      {
+        "rule": "701.27e",
+        "summary": "An ability that triggers when a permanent 'transforms into' a specified name triggers when it transforms and the resulting permanent has that name."
+      },
+      {
+        "rule": "701.27f",
+        "summary": "If an activated or triggered ability of a permanent (other than a delayed triggered ability) instructs it to transform, it does so only if it hasn't transformed since that ability was put onto the stack."
+      },
+      {
+        "rule": "702.139a",
+        "summary": "Companion allows revealing one card outside the game before the game and paying {3} once at sorcery speed to put it into hand, subject to format restrictions."
+      },
+      {
+        "rule": "702.177a",
+        "summary": "An exhaust ability is an activated ability that can be activated only once per instance of that ability."
+      },
+      {
+        "rule": "707.2",
+        "summary": "Copy effects overwrite a permanent's Layer 1 copiable values without changing permanent statuses such as tapped or flipped."
+      },
+      {
+        "rule": "710.1a",
+        "summary": "A flip card has normal characteristics when unflipped and alternative characteristics when flipped."
+      },
+      {
+        "rule": "710.4",
+        "summary": "Flipping a permanent is permanent (it can never unflip), and a flipped permanent copying a flip card uses the copied card's alternative characteristics; if it later has no alternative characteristics, it displays its normal characteristics while remaining flipped."
+      },
+      {
+        "rule": "712.18",
+        "summary": "Transforming a double-faced permanent does not make it a new object, so ongoing copy effects such as True Polymorph continue to apply over its transformed face."
+      },
+      {
+        "rule": "903.11a",
+        "summary": "In Commander, a player cannot bring a card from outside the game into the game if it shares a name with a card in their starting deck or a card they own in the current game."
+      }
+    ]
+  },
+  "provenance": {
+    "source_summary": "Derived from Keeping It Casual (@keepingitcasualmtg) videos (ewxdzJiKe78-01, ewxdzJiKe78-02, _k7B6ZJOKu0-01, b-UX5T6_69Q-02, 1epyUh33XAM-01) verified independently against 2026-09-25 CR.",
+    "scope_notes": "Declarative rules benchmark covering flipped status persistence across temporary Mirrorweave copy effects (Kenzo copying Jushi Apprentice and Grizzly Bears flipping while copying Jushi Apprentice), stacked Elusive Tormentor transform activations on Mirrorhall Mimic under True Polymorph into Ultimecia, Omnipotent (CR 701.27f), re-equipping Blade of Shared Souls granting a fresh Exhaust ability instance on Greasewrench Goblin (CR 113.2c, 702.177a), and an owned Clone copying an opponent's Gyruda blocking the Commander companion special action under CR 108.2 and 903.11a."
+  },
+  "required_capabilities": [
+    "commander.owned-clone-copied-name-blocks-companion-903-11a",
+    "copy.flipped-status-persists-across-temporary-copy-effects-710-4",
+    "copy.reequip-blade-of-shared-souls-grants-fresh-exhaust-instance-702-177a",
+    "copy.stacked-transform-activations-capped-by-701-27f-under-true-polymorph"
+  ],
+  "cards": {
+    "bushi": {
+      "name": "Bushi Tenderfoot // Kenzo the Hardhearted",
+      "oracle_id": "82959ca2-cd96-4cca-9ce0-afb8db209860",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Soldier // Legendary Creature — Human Samurai",
+      "oracle_text": "When a creature dealt damage by this creature this turn dies, flip this creature.\n//\nDouble strike; bushido 2 (Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.)",
+      "power": "1",
+      "toughness": "1"
+    },
+    "jushi": {
+      "name": "Jushi Apprentice // Tomoya the Revealer",
+      "oracle_id": "2b565791-1b94-4dad-a48d-be7fc2198e19",
+      "mana_cost": "{1}{U}",
+      "type_line": "Creature — Human Wizard // Legendary Creature — Human Wizard",
+      "oracle_text": "{2}{U}, {T}: Draw a card. If you have nine or more cards in hand, flip this creature.\n//\n{3}{U}{U}, {T}: Target player draws X cards, where X is the number of cards in your hand.",
+      "power": "1",
+      "toughness": "2"
+    },
+    "birds": {
+      "name": "Birds of Paradise",
+      "oracle_id": "d3a0b660-358c-41bd-9cd2-41fbf3491b1a",
+      "mana_cost": "{G}",
+      "type_line": "Creature — Bird",
+      "oracle_text": "Flying\n{T}: Add one mana of any color.",
+      "power": "0",
+      "toughness": "1"
+    },
+    "mirrorweave": {
+      "name": "Mirrorweave",
+      "oracle_id": "026b7221-0caf-4c8b-8c1b-e7de836797b7",
+      "mana_cost": "{2}{W/U}{W/U}",
+      "type_line": "Instant",
+      "oracle_text": "Each other creature becomes a copy of target nonlegendary creature until end of turn."
+    },
+    "bears": {
+      "name": "Grizzly Bears",
+      "oracle_id": "14c8f55d-d177-4c25-a931-ebeb9e6062a0",
+      "mana_cost": "{1}{G}",
+      "type_line": "Creature — Bear",
+      "oracle_text": "",
+      "power": "2",
+      "toughness": "2"
+    },
+    "island": {
+      "name": "Island",
+      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
+      "mana_cost": "",
+      "type_line": "Basic Land — Island",
+      "oracle_text": "({T}: Add {U}.)"
+    },
+    "swamp": {
+      "name": "Swamp",
+      "oracle_id": "56719f6a-1a6c-4c0a-8d21-18f7d7350b68",
+      "mana_cost": "",
+      "type_line": "Basic Land — Swamp",
+      "oracle_text": "({T}: Add {B}.)"
+    },
+    "sol_ring": {
+      "name": "Sol Ring",
+      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
+      "mana_cost": "{1}",
+      "type_line": "Artifact",
+      "oracle_text": "{T}: Add {C}{C}."
+    },
+    "elusive_tormentor": {
+      "name": "Elusive Tormentor // Insidious Mist",
+      "oracle_id": "78b86f23-650b-4347-917c-3ee8c6007e4e",
+      "mana_cost": "{2}{B}{B}",
+      "type_line": "Creature — Vampire Wizard // Creature — Elemental",
+      "oracle_text": "{1}, Discard a card: Transform this creature.\n//\nHexproof, indestructible\nThis creature can't block and can't be blocked.\nWhenever this creature attacks and isn't blocked, you may pay {2}{B}. If you do, transform it.",
+      "power": "4",
+      "toughness": "4"
+    },
+    "mirrorhall_mimic": {
+      "name": "Mirrorhall Mimic // Ghastly Mimicry",
+      "oracle_id": "5768fe50-a134-492c-a725-5ed02610c39f",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Spirit // Enchantment — Aura",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield, except it's a Spirit in addition to its other types.\nDisturb {3}{U}{U} (You may cast this card from your graveyard transformed for its disturb cost.)\n//\nEnchant creature\nAt the beginning of your upkeep, create a token that's a copy of enchanted creature, except it's a Spirit in addition to its other types.\nIf Ghastly Mimicry would be put into a graveyard from anywhere, exile it instead.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "true_polymorph": {
+      "name": "True Polymorph",
+      "oracle_id": "8d24e181-74c1-4913-a18a-59378ec7d9e7",
+      "mana_cost": "{4}{U}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Target artifact or creature becomes a copy of another target artifact or creature."
+    },
+    "ultimecia": {
+      "name": "Ultimecia, Time Sorceress // Ultimecia, Omnipotent",
+      "oracle_id": "70773879-b773-4e81-99ca-8f4bba478962",
+      "mana_cost": "{3}{U}{B}",
+      "type_line": "Legendary Creature — Human Warlock // Legendary Creature — Nightmare Warlock",
+      "oracle_text": "Whenever Ultimecia enters or attacks, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nAt the beginning of your end step, you may pay {4}{U}{U}{B}{B} and exile eight cards from your graveyard. If you do, transform Ultimecia.\n//\nMenace (This creature can't be blocked except by two or more creatures.)\nTime Compression — When this creature transforms into Ultimecia, Omnipotent, take an extra turn after this one.",
+      "power": "4",
+      "toughness": "5"
+    },
+    "blade": {
+      "name": "Blade of Shared Souls",
+      "oracle_id": "bfecd486-8326-426b-ac2b-54946f6ae707",
+      "mana_cost": "{2}{U}",
+      "type_line": "Artifact — Equipment",
+      "oracle_text": "For Mirrodin! (When this Equipment enters, create a 2/2 red Rebel creature token, then attach this to it.)\nWhenever this Equipment becomes attached to a creature, for as long as this Equipment remains attached to it, you may have that creature become a copy of another target creature you control.\nEquip {2}"
+    },
+    "greasewrench": {
+      "name": "Greasewrench Goblin",
+      "oracle_id": "952300de-766e-4ceb-bd36-e0b721bebc17",
+      "mana_cost": "{R}",
+      "type_line": "Creature — Goblin Artificer",
+      "oracle_text": "Exhaust — {2}{R}: Discard up to two cards, then draw that many cards. Put a +1/+1 counter on this creature. (Activate each exhaust ability only once.)",
+      "power": "2",
+      "toughness": "1"
+    },
+    "ramosian": {
+      "name": "Ramosian Sergeant",
+      "oracle_id": "9b0a14b9-977d-4e25-a519-eaddb0f94b6a",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Rebel",
+      "oracle_text": "{3}, {T}: Search your library for a Rebel permanent card with mana value 2 or less, put it onto the battlefield, then shuffle.",
+      "power": "1",
+      "toughness": "1"
+    },
+    "clone": {
+      "name": "Clone",
+      "oracle_id": "42226b87-0746-4ebf-9fd0-108d508462af",
+      "mana_cost": "{3}{U}",
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "You may have this creature enter as a copy of any creature on the battlefield.",
+      "power": "0",
+      "toughness": "0"
+    },
+    "gyruda": {
+      "name": "Gyruda, Doom of Depths",
+      "oracle_id": "25eaa977-ca85-4f8d-8be5-9297a3edb14f",
+      "mana_cost": "{4}{U/B}{U/B}",
+      "type_line": "Legendary Creature — Demon Kraken",
+      "oracle_text": "Companion — Your starting deck contains only cards with even mana values. (If this card is your chosen companion, you may put it into your hand from outside the game for {3} as a sorcery.)\nWhen Gyruda enters, each player mills four cards. Put a creature card with an even mana value from among the milled cards onto the battlefield under your control.",
+      "power": "6",
+      "toughness": "6"
+    },
+    "murder": {
+      "name": "Murder",
+      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
+      "mana_cost": "{1}{B}{B}",
+      "type_line": "Instant",
+      "oracle_text": "Destroy target creature."
+    }
+  },
+  "cases": [
+    {
+      "id": "flipped-kenzo-copying-jushi-apprentice-shows-tomoya-then-reverts-to-kenzo",
+      "name": "Already-flipped Kenzo the Hardhearted temporarily copying unflipped Jushi Apprentice displays Tomoya the Revealer, then reverts to flipped Kenzo",
+      "summary": "Bushi Tenderfoot attacks and kills blocking 0/1 Birds of Paradise in combat, flipping into Kenzo the Hardhearted (3/4, flipped status true). When Mirrorweave makes each other creature become a copy of unflipped nonlegendary Jushi Apprentice until end of turn, Kenzo retains its flipped status (CR 110.5, 707.2) and displays Jushi Apprentice's alternative flipped half, Tomoya the Revealer (2/3, CR 710.1a, 710.4). When Mirrorweave wears off at end of turn, the permanent remains flipped and reverts to Kenzo the Hardhearted (3/4).",
+      "rules": [
+        "110.5",
+        "707.2",
+        "710.1a",
+        "710.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 2,
+              "C": 2
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "COMBAT_DECLARE_ATTACKERS",
+        "objects": [
+          {
+            "alias": "bushi",
+            "card": "bushi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jushi",
+            "card": "jushi",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "birds",
+            "card": "birds",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirrorweave",
+            "card": "mirrorweave",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "declare-attackers",
+            "actor": "A",
+            "source": "bushi",
+            "targets": [
+              "B"
+            ],
+            "description": "Player A attacks Player B with unflipped Bushi Tenderfoot (1/1)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DECLARE_BLOCKERS",
+            "description": "Advance to Declare Blockers."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "declare-blockers",
+            "actor": "B",
+            "source": "birds",
+            "target": "bushi",
+            "description": "Player B blocks Bushi Tenderfoot with 0/1 Birds of Paradise."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "advance-phase",
+            "actor": "game",
+            "phase": "COMBAT_DAMAGE",
+            "description": "Combat damage resolves: Bushi deals 1 lethal damage to Birds of Paradise (0 damage back); Birds dies and Bushi's flip trigger resolves."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Bushi Tenderfoot flips into Kenzo the Hardhearted (3/4, flipped=true)."
+          },
+          "checkpoint": {
+            "id": "bushi-flipped-into-kenzo",
+            "assertions": [
+              {
+                "kind": "object-flipped",
+                "object": "bushi",
+                "flipped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "bushi",
+                "name": "Kenzo the Hardhearted"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bushi",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mirrorweave",
+            "target": "jushi",
+            "description": "During combat (while floating mana remains), Player A casts instant Mirrorweave targeting unflipped Jushi Apprentice."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Flipped Kenzo becomes a copy of Jushi Apprentice until end of turn; retaining flipped status, it displays Tomoya the Revealer (2/3)."
+          },
+          "checkpoint": {
+            "id": "flipped-kenzo-displays-tomoya-the-revealer",
+            "assertions": [
+              {
+                "kind": "object-flipped",
+                "object": "bushi",
+                "flipped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "bushi",
+                "name": "Tomoya the Revealer"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bushi",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 6; Mirrorweave ends in Turn 5 cleanup and bushi reverts to its own flipped half, Kenzo the Hardhearted."
+          },
+          "checkpoint": {
+            "id": "reverts-to-flipped-kenzo-after-mirrorweave-ends",
+            "assertions": [
+              {
+                "kind": "object-flipped",
+                "object": "bushi",
+                "flipped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "bushi",
+                "name": "Kenzo the Hardhearted"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bushi",
+                "power": 3,
+                "toughness": 4
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "flipped-status-causes-copy-of-flip-card-to-show-flipped-half",
+          "rules": [
+            "110.5",
+            "707.2",
+            "710.1a",
+            "710.4"
+          ],
+          "description": "An already-flipped permanent copying an unflipped flip card immediately displays the copied card's alternative (flipped) characteristics and returns to its own flipped characteristics once the copy effect ends."
+        }
+      ]
+    },
+    {
+      "id": "grizzly-bears-flipped-while-copying-jushi-retains-flipped-status-after-copy-ends",
+      "name": "Grizzly Bears flipped while copying Jushi Apprentice reverts to ordinary 2/2 Bears when the copy ends, yet retains both tapped and flipped statuses",
+      "summary": "Unflipped Grizzly Bears temporarily copies Jushi Apprentice via Mirrorweave and activates '{2}{U}, {T}: Draw a card. If you have nine or more cards in hand, flip this creature' with 8 cards in hand, drawing a 9th card and becoming tapped and flipped (displaying 2/3 Tomoya the Revealer). When Mirrorweave wears off during Turn 5 cleanup and Turn 6 (Player B's turn) begins, Grizzly Bears has no alternative flipped characteristics so it displays ordinary 2/2 Grizzly Bears characteristics while permanently retaining its flipped status (and remaining tapped on Player B's turn) under CR 110.5 and 710.4.",
+      "rules": [
+        "110.5",
+        "707.2",
+        "710.1a",
+        "710.4"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 3,
+              "C": 4
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 5,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "jushi",
+            "card": "jushi",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mirrorweave",
+            "card": "mirrorweave",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h5",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h6",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h7",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "h8",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mirrorweave",
+            "target": "jushi",
+            "description": "Player A casts Mirrorweave targeting Jushi Apprentice (leaving 8 cards in Player A's hand)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Grizzly Bears becomes an unflipped 1/2 Jushi Apprentice until end of turn."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "bears",
+            "ability": "draw-and-flip-at-nine",
+            "description": "Player A pays {2}{U} and taps bears (copying Jushi Apprentice) to draw a card and flip if Player A has 9+ cards in hand."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player A draws a_lib1 (reaching 9 cards in hand); bears becomes flipped and displays Tomoya the Revealer (2/3)."
+          },
+          "checkpoint": {
+            "id": "bears-is-tapped-and-flipped-as-tomoya",
+            "assertions": [
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": true
+              },
+              {
+                "kind": "object-flipped",
+                "object": "bears",
+                "flipped": true
+              },
+              {
+                "kind": "object-name",
+                "object": "bears",
+                "name": "Tomoya the Revealer"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 3
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "PRECOMBAT_MAIN",
+            "description": "Advance to Turn 6 (Player B's turn): Mirrorweave wore off in Turn 5 cleanup, so bears reverts to ordinary 2/2 Grizzly Bears characteristics while retaining both tapped and flipped statuses."
+          },
+          "checkpoint": {
+            "id": "bears-reverts-to-2-2-bears-keeping-tapped-and-flipped-statuses",
+            "assertions": [
+              {
+                "kind": "object-name",
+                "object": "bears",
+                "name": "Grizzly Bears"
+              },
+              {
+                "kind": "object-stats",
+                "object": "bears",
+                "power": 2,
+                "toughness": 2
+              },
+              {
+                "kind": "object-tapped",
+                "object": "bears",
+                "tapped": true
+              },
+              {
+                "kind": "object-flipped",
+                "object": "bears",
+                "flipped": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "nonflip-creature-flipped-via-copy-retains-flipped-status-permanently",
+          "rules": [
+            "110.5",
+            "710.4"
+          ],
+          "description": "Flipping a non-flip creature while it copies a flip card gives it the flipped status permanently; when the copy effect expires, it displays its ordinary characteristics while remaining flipped."
+        }
+      ]
+    },
+    {
+      "id": "mirrorhall-mimic-stacked-tormentor-transforms-with-true-polymorph-ultimecia-701-27f",
+      "name": "Two stacked Elusive Tormentor transform activations on Mirrorhall Mimic under True Polymorph into Ultimecia, Omnipotent trigger Time Compression only once (CR 701.27f)",
+      "summary": "Mirrorhall Mimic (a physical TDFC) enters copying Elusive Tormentor. On Player B's end step after Player B transforms Ultimecia, Time Sorceress into Ultimecia, Omnipotent, Player A stacks two activations of Mimic's copied Elusive Tormentor transform ability and responds with instant True Polymorph making Mimic copy Ultimecia, Omnipotent. The top transform activation physically transforms Mirrorhall Mimic while True Polymorph's copy effect persists (CR 701.27a, 712.18), triggering Time Compression once for an extra turn (CR 701.27e). When the older bottom transform activation resolves, CR 701.27f prevents transforming Mimic again because it already transformed since that ability was put on the stack, so Time Compression does not trigger a second time.",
+      "rules": [
+        "701.27a",
+        "701.27e",
+        "701.27f",
+        "707.2",
+        "712.18"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "U": 1,
+              "C": 3
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 7,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "tormentor",
+            "card": "elusive_tormentor",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "mimic",
+            "card": "mirrorhall_mimic",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "true_poly",
+            "card": "true_polymorph",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disc1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disc2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_sol1",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_sol2",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_sol3",
+            "card": "sol_ring",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_isl1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "a_isl2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "ultimecia",
+            "card": "ultimecia",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_sol1",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_sol2",
+            "card": "sol_ring",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_isl1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_isl2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_swp1",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "b_swp2",
+            "card": "swamp",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bg1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg5",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg6",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg7",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "bg8",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "GRAVEYARD"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "mimic",
+            "target": "tormentor",
+            "description": "Player A casts Mirrorhall Mimic entering as a copy of Elusive Tormentor (plus Spirit)."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Mirrorhall Mimic enters copying Elusive Tormentor."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "advance-to-next-turn",
+            "actor": "game",
+            "phase": "END_STEP",
+            "description": "Advance to Turn 8 (Player B's End Step); Ultimecia, Time Sorceress's end-step transform trigger goes on the stack."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Player B taps b_sol1, b_sol2, b_isl1, b_isl2, b_swp1, b_swp2 for {4}{U}{U}{B}{B} and exiles bg1..bg8 to transform Ultimecia into Ultimecia, Omnipotent (resolving Player B's Time Compression extra turn trigger)."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimic",
+            "ability": "transform-discard",
+            "description": "In Turn 8 End Step, Player A taps a_sol1..a_sol3 and a_isl1..a_isl2 for {6}{U}{U} and activates Mimic's copied Elusive Tormentor transform ability #1 ({1}, discard disc1)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "mimic",
+            "ability": "transform-discard",
+            "description": "Holding priority, Player A activates Mimic's copied Elusive Tormentor transform ability #2 ({1}, discard disc2)."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "true_poly",
+            "targets": [
+              "mimic",
+              "ultimecia"
+            ],
+            "description": "Still holding priority, Player A casts True Polymorph ({4}{U}{U}) making Mirrorhall Mimic become a copy of Ultimecia, Omnipotent."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "resolve-top",
+            "actor": "game",
+            "description": "True Polymorph resolves: Mirrorhall Mimic becomes a copy of Ultimecia, Omnipotent while remaining a physical TDFC."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Transform activation #2 transforms Mimic while True Polymorph keeps its Ultimecia, Omnipotent copy face (CR 712.18), triggering Time Compression once (CR 701.27e) to grant Player A 1 extra turn. Older transform activation #1 then resolves and does nothing under CR 701.27f because Mimic already transformed since #1 was put on the stack."
+          },
+          "checkpoint": {
+            "id": "mimic-transforms-once-and-triggers-ultimecia-exactly-once",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "mimic",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "mimic",
+                "name": "Ultimecia, Omnipotent"
+              },
+              {
+                "kind": "trigger-count",
+                "source": "mimic",
+                "count": 1
+              },
+              {
+                "kind": "stack-empty",
+                "empty": true
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "stale-stacked-transform-activation-blocked-by-701-27f",
+          "rules": [
+            "701.27a",
+            "701.27e",
+            "701.27f",
+            "712.18"
+          ],
+          "description": "A transforming DFC copying Ultimecia, Omnipotent triggers Time Compression when its first stacked transform activation resolves, and CR 701.27f prevents any older stacked transform activation from transforming it again."
+        }
+      ]
+    },
+    {
+      "id": "reequipping-blade-of-shared-souls-grants-fresh-greasewrench-exhaust-instance",
+      "name": "Moving Blade of Shared Souls away and back to the same Rebel grants a brand-new Exhaust ability instance that can be activated again",
+      "summary": "Ramosian Sergeant equipped with Blade of Shared Souls becomes a copy of Greasewrench Goblin and activates its Exhaust ability ({2}{R}, discarding a card to draw a card and put a +1/+1 counter on it). Attempting to activate Exhaust a second time while still under the same copy effect is illegal under CR 702.177a. Re-equipping Blade of Shared Souls to Grizzly Bears ends the first copy effect (removing the exhausted ability), and equipping it back to Ramosian Sergeant creates a fresh copy effect with a new instance of the Exhaust ability (CR 113.2c, 602.5b), allowing a second Exhaust activation for a second +1/+1 counter.",
+      "rules": [
+        "113.2c",
+        "602.5b",
+        "702.177a",
+        "707.2"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 20,
+            "mana_pool": {
+              "R": 2,
+              "C": 10
+            }
+          },
+          {
+            "id": "B",
+            "life": 20
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "rebel",
+            "card": "ramosian",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "goblin",
+            "card": "greasewrench",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "bears",
+            "card": "bears",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "blade",
+            "card": "blade",
+            "owner": "A",
+            "controller": "A",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "disc1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "disc2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "blade",
+            "target": "rebel",
+            "ability": "equip",
+            "description": "Player A pays {2} to equip Blade of Shared Souls to Ramosian Sergeant."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "goblin",
+            "description": "Blade attaches to rebel; its attach trigger resolves making rebel a copy of Greasewrench Goblin (2/1) for as long as Blade remains attached."
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rebel",
+            "ability": "exhaust-loot-counter",
+            "description": "Player A activates rebel's copied Greasewrench Goblin Exhaust ability ({2}{R})."
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "First Exhaust resolves: Player A discards disc1, draws lib1, and puts a +1/+1 counter on rebel (now 3/2)."
+          },
+          "checkpoint": {
+            "id": "first-exhaust-gives-one-counter",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "rebel",
+                "counters": {
+                  "+1/+1": 1
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "rebel",
+                "power": 3,
+                "toughness": 2
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 1
+              }
+            ]
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "attempt-illegal-activation",
+            "actor": "A",
+            "source": "rebel",
+            "ability": "exhaust-loot-counter",
+            "description": "Player A tries to activate the same Exhaust ability instance a second time without resetting the copy effect."
+          },
+          "checkpoint": {
+            "id": "same-exhaust-instance-rejected",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "exhaust-already-activated-702-177a"
+              }
+            ]
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "blade",
+            "target": "bears",
+            "ability": "equip",
+            "description": "Player A pays {2} to equip Blade of Shared Souls to Grizzly Bears, ending the copy effect on rebel and removing its exhausted ability instance."
+          }
+        },
+        {
+          "step": 7,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Blade moves to bears (declining to copy); rebel returns to Ramosian Sergeant with its +1/+1 counter preserved."
+          }
+        },
+        {
+          "step": 8,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "blade",
+            "target": "rebel",
+            "ability": "equip",
+            "description": "Player A pays {2} to re-equip Blade of Shared Souls back to rebel."
+          }
+        },
+        {
+          "step": 9,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "target": "goblin",
+            "description": "Blade re-attaches to rebel and creates a fresh copy effect copying Greasewrench Goblin, granting a new, unactivated instance of its Exhaust ability (CR 113.2c)."
+          }
+        },
+        {
+          "step": 10,
+          "action": {
+            "kind": "activate-ability",
+            "actor": "A",
+            "source": "rebel",
+            "ability": "exhaust-loot-counter",
+            "description": "Player A legally activates the fresh Exhaust ability instance ({2}{R}) on rebel."
+          }
+        },
+        {
+          "step": 11,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Second Exhaust resolves: Player A discards disc2, draws lib2, and puts a second +1/+1 counter on rebel (now 4/3)."
+          },
+          "checkpoint": {
+            "id": "second-exhaust-succeeds-with-two-counters",
+            "assertions": [
+              {
+                "kind": "object-counters",
+                "object": "rebel",
+                "counters": {
+                  "+1/+1": 2
+                }
+              },
+              {
+                "kind": "object-stats",
+                "object": "rebel",
+                "power": 4,
+                "toughness": 3
+              },
+              {
+                "kind": "player-cards-drawn",
+                "player": "A",
+                "count": 2
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "new-copy-effect-grants-fresh-exhaust-ability-instance",
+          "rules": [
+            "113.2c",
+            "602.5b",
+            "702.177a"
+          ],
+          "description": "Exhaust tracks each individual ability instance rather than a permanent designation; losing and regaining an exhaust ability through a new Blade of Shared Souls copy effect allows activating the new instance."
+        }
+      ]
+    },
+    {
+      "id": "owned-clone-copying-opponents-gyruda-blocks-companion-special-action-903-11a",
+      "name": "Owning a Clone copying an opponent's Gyruda, Doom of Depths blocks bringing your own Gyruda companion into hand in Commander under CR 108.2 and 903.11a",
+      "summary": "In Commander, Player A casts Clone copying Player B's Gyruda, Doom of Depths. Under CR 108.2 and 707.2, Clone on the battlefield is an object represented by a Magic card owned by Player A whose current name is 'Gyruda, Doom of Depths'. Consequently, CR 903.11a prevents Player A from using the {3} companion special action (CR 116.2g, 702.139a) to put Player A's own Gyruda companion from outside the game (modeled in COMMAND) into hand. Once Murder destroys Clone and puts it into the graveyard—where its name reverts to 'Clone' (CR 400.7)—Player A can legally bring companion Gyruda into hand.",
+      "rules": [
+        "108.2",
+        "116.2g",
+        "400.7",
+        "702.139a",
+        "707.2",
+        "903.11a"
+      ],
+      "initial_state": {
+        "players": [
+          {
+            "id": "A",
+            "life": 40,
+            "mana_pool": {
+              "U": 1,
+              "B": 2,
+              "C": 7
+            }
+          },
+          {
+            "id": "B",
+            "life": 40
+          }
+        ],
+        "active_player": "A",
+        "turn_number": 6,
+        "phase": "PRECOMBAT_MAIN",
+        "objects": [
+          {
+            "alias": "opp_gyruda",
+            "card": "gyruda",
+            "owner": "B",
+            "controller": "B",
+            "zone": "BATTLEFIELD"
+          },
+          {
+            "alias": "my_gyruda",
+            "card": "gyruda",
+            "owner": "A",
+            "controller": "A",
+            "zone": "COMMAND"
+          },
+          {
+            "alias": "clone",
+            "card": "clone",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "murder",
+            "card": "murder",
+            "owner": "A",
+            "controller": "A",
+            "zone": "HAND"
+          },
+          {
+            "alias": "a_lib1",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "a_lib2",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "a_lib3",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "a_lib4",
+            "card": "island",
+            "owner": "A",
+            "controller": "A",
+            "zone": "LIBRARY",
+            "library_index": 3
+          },
+          {
+            "alias": "b_lib1",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 0
+          },
+          {
+            "alias": "b_lib2",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 1
+          },
+          {
+            "alias": "b_lib3",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 2
+          },
+          {
+            "alias": "b_lib4",
+            "card": "island",
+            "owner": "B",
+            "controller": "B",
+            "zone": "LIBRARY",
+            "library_index": 3
+          }
+        ]
+      },
+      "steps": [
+        {
+          "step": 1,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "clone",
+            "target": "opp_gyruda",
+            "description": "Player A casts Clone entering as a copy of Player B's Gyruda, Doom of Depths."
+          }
+        },
+        {
+          "step": 2,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Clone enters named 'Gyruda, Doom of Depths' and resolves its ETB milling 4 Islands from each library."
+          },
+          "checkpoint": {
+            "id": "clone-is-owned-card-named-gyruda",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "BATTLEFIELD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Gyruda, Doom of Depths"
+              }
+            ]
+          }
+        },
+        {
+          "step": 3,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "my_gyruda",
+            "ability": "companion-to-hand",
+            "description": "Player A attempts the {3} companion special action for Gyruda, Doom of Depths while owning Clone currently named Gyruda, Doom of Depths."
+          },
+          "checkpoint": {
+            "id": "companion-blocked-by-owned-clone-name-903-11a",
+            "assertions": [
+              {
+                "kind": "action-rejected",
+                "reason": "commander-same-name-owned-card-903-11a"
+              },
+              {
+                "kind": "object-zone",
+                "object": "my_gyruda",
+                "zone": "COMMAND"
+              }
+            ]
+          }
+        },
+        {
+          "step": 4,
+          "action": {
+            "kind": "cast-spell",
+            "actor": "A",
+            "source": "murder",
+            "target": "clone",
+            "description": "Player A casts Murder targeting Clone."
+          }
+        },
+        {
+          "step": 5,
+          "action": {
+            "kind": "resolve-all",
+            "actor": "game",
+            "description": "Clone dies and reverts to its printed name 'Clone' in Player A's graveyard (CR 400.7)."
+          }
+        },
+        {
+          "step": 6,
+          "action": {
+            "kind": "special-action",
+            "actor": "A",
+            "source": "my_gyruda",
+            "ability": "companion-to-hand",
+            "description": "With no owned card in the game named Gyruda, Doom of Depths, Player A pays {3} for the companion special action."
+          },
+          "checkpoint": {
+            "id": "companion-allowed-once-clone-leaves-battlefield",
+            "assertions": [
+              {
+                "kind": "object-zone",
+                "object": "my_gyruda",
+                "zone": "HAND"
+              },
+              {
+                "kind": "object-zone",
+                "object": "clone",
+                "zone": "GRAVEYARD"
+              },
+              {
+                "kind": "object-name",
+                "object": "clone",
+                "name": "Clone"
+              }
+            ]
+          }
+        }
+      ],
+      "invariants": [
+        {
+          "id": "cr-903-11a-sees-current-copied-name-of-owned-clone-card",
+          "rules": [
+            "108.2",
+            "707.2",
+            "903.11a"
+          ],
+          "description": "Under CR 108.2 and 903.11a, owning a Clone card on the battlefield copying an opponent's Gyruda counts as owning a card named Gyruda in the current game, blocking the companion special action until Clone ceases copying Gyruda."
+        }
+      ]
+    }
+  ]
+}

@@ -1206,6 +1206,22 @@ fn parse_copy_exceptions_list(ts: &mut TokenStream<'_>) -> Vec<CopyException> {
         } else if let Some(name) = eat_optional_named_clause(ts) {
             exceptions.push(CopyException::SetName(name));
         } else if ts.eat_any_phrase(NOT_LEGENDARY) {
+            let cond_cp = ts.checkpoint();
+            if ts.eat_word("if") {
+                if ts.eat_any_phrase(&[
+                    &["the", "spell", "is", "legendary"],
+                    &["that", "spell", "is", "legendary"],
+                    &["it", "is", "legendary"],
+                    &["it's", "legendary"],
+                    &["that", "permanent", "is", "legendary"],
+                    &["that", "creature", "is", "legendary"],
+                ]) {
+                    // Vacuous qualifier (e.g. Double Major: "except it isn't legendary if the
+                    // spell is legendary") — removing Legendary is already a no-op if nonlegendary.
+                } else {
+                    ts.restore(cond_cp);
+                }
+            }
             exceptions.push(CopyException::NotLegendary);
         } else if ts.eat_any_phrase(&[
             &["it", "isn't", "a"],

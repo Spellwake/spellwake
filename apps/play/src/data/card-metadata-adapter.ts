@@ -199,6 +199,9 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
     ...(meta.isUniversesBeyond != null
       ? { isUniversesBeyond: meta.isUniversesBeyond }
       : {}),
+    ...(meta.isGameChanger != null
+      ? { isGameChanger: meta.isGameChanger }
+      : {}),
   };
 }
 

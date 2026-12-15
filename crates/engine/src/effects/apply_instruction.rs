@@ -259,7 +259,7 @@ impl EffectWindow {
                         } else {
                             None
                         };
-                        let dest = if counter_exile_play.is_some()
+                        let mut dest = if counter_exile_play.is_some()
                             || matches!(destination, CounterDestination::Exile)
                             || temp_exile_countered
                         {
@@ -282,6 +282,91 @@ impl EffectWindow {
                         } else {
                             ObjectDestination::Graveyard
                         };
+                        let mut shuffle_replaced_owner: Option<SeatId> = None;
+                        if dest == ObjectDestination::Graveyard
+                            && let Some(StackKind::CardSpell(countered_obj_id)) = self
+                                .window
+                                .entries()
+                                .iter()
+                                .find(|spell| spell.id() == countered)
+                                .map(crate::stack_window::StackEntry::kind)
+                                .cloned()
+                        {
+                            let rep_cause = EventCause::Instruction {
+                                entry: entry.id(),
+                                instruction: index,
+                            };
+                            if let Ok(mut batch) = self.begin_zone_replacements(
+                                zone_replacement::AuthorizedZoneBatch {
+                                    cause: rep_cause,
+                                    action: crate::program::ZoneActionKind::Countered,
+                                    intents: vec![zone_replacement::ZoneMoveIntent {
+                                        before: countered_obj_id,
+                                        reason: ZoneReason::Countered,
+                                    }],
+                                },
+                            ) && let Ok(None) = batch.progress(self.revision)
+                                && let Ok(resolved_dest) = batch.destination(countered_obj_id)
+                            {
+                                match resolved_dest {
+                                    crate::program::PublicZoneDestination::Command => {
+                                        dest = ObjectDestination::Command;
+                                    }
+                                    crate::program::PublicZoneDestination::Exile => {
+                                        dest = ObjectDestination::Exile;
+                                    }
+                                    crate::program::PublicZoneDestination::Graveyard => {
+                                        dest = ObjectDestination::Graveyard;
+                                    }
+                                    crate::program::PublicZoneDestination::Hand => {
+                                        dest = ObjectDestination::Hand;
+                                    }
+                                    crate::program::PublicZoneDestination::Battlefield => {
+                                        if let Some(owner) = self
+                                            .window
+                                            .cards()
+                                            .get(countered_obj_id)
+                                            .map(GameObject::owner)
+                                        {
+                                            dest = ObjectDestination::Battlefield {
+                                                controller: owner,
+                                            };
+                                        }
+                                    }
+                                    crate::program::PublicZoneDestination::Library => {
+                                        match self.library_placement_for(&batch, countered_obj_id) {
+                                            Some(
+                                                crate::program::LibraryPlacement::Bottom
+                                                | crate::program::LibraryPlacement::BottomRandom,
+                                            ) => {
+                                                dest = ObjectDestination::LibraryBottom;
+                                            }
+                                            Some(crate::program::LibraryPlacement::Top) => {
+                                                dest = ObjectDestination::LibraryTop;
+                                            }
+                                            Some(crate::program::LibraryPlacement::FromTop(
+                                                offset,
+                                            )) => {
+                                                dest = ObjectDestination::LibraryFromTop(offset);
+                                            }
+                                            None
+                                            | Some(
+                                                crate::program::LibraryPlacement::ChoiceTopOrBottom {
+                                                    ..
+                                                },
+                                            ) => {
+                                                dest = ObjectDestination::LibraryTop;
+                                                shuffle_replaced_owner = self
+                                                    .window
+                                                    .cards()
+                                                    .get(countered_obj_id)
+                                                    .map(GameObject::owner);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         let (window, exit) =
                             self.window.record_targeted_resolution_move_with_exit(
                                 self.window.revision(),
@@ -302,15 +387,23 @@ impl EffectWindow {
                             self.characteristics.register_battlefield_entry(new_id)?;
                             self.apply_battlefield_entry_replacements(&[new_id])?;
                         }
-                        self.resolution_cursor_mut()
-                            .ok_or(EffectError::WrongResolutionFrame)?
-                            .results
-                            .last_action_succeeded = true;
+                        let cursor = self
+                            .resolution_cursor_mut()
+                            .ok_or(EffectError::WrongResolutionFrame)?;
+                        cursor.results.last_action_succeeded = true;
+                        if let crate::stack_window::StackExit::Object(movement) = &exit {
+                            cursor.results.last_moved_objects = vec![movement.after.id()];
+                            cursor.results.last_action_count = Some(1.into());
+                        }
                         cause = EventCause::CounterSpell {
                             entry: entry.id(),
                             instruction: index,
                             target: countered,
                         };
+                        if let Some(owner) = shuffle_replaced_owner {
+                            self.pending_post_resolution_shuffles
+                                .push_back((owner, cause.clone()));
+                        }
                         InstructionCut::Exit {
                             exit,
                             reason: if counter_exile_play.is_some() {

@@ -6,9 +6,7 @@ export const sleeveAssetBase =
   (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
 
 const finishes: Partial<Record<PremiumSleeveSlug, number>> = {
-  ruby_mirror_gloss: 0,
   emerald_dual_matte: 1,
-  gunmetal_brass: 2,
   prismatic_holo: 3,
   gilded_foil_obsidian: 4,
 };
@@ -18,7 +16,12 @@ export function specialtyFinish(slug?: PremiumSleeveSlug) {
   if (!slug) return null;
   const mode = finishes[slug];
   if (mode === undefined) return null;
-  return { mode, path: `${sleeveAssetBase}cosmetics/sleeves/${slug}` };
+  if (slug === "gilded_foil_obsidian") {
+    const path = `${sleeveAssetBase}materials/sleeves/prints/${slug}`;
+    return { mode, ink: path + "-ink.webp", relief: path + "-relief.webp", flat: path + "-ink.webp" };
+  }
+  const path = `${sleeveAssetBase}cosmetics/sleeves/${slug}`;
+  return { mode, ink: path + ".svg", relief: path + ".png", flat: path + ".webp" };
 }
 
 // The light is fixed in camera space. A stationary foil always reflects the same glints.

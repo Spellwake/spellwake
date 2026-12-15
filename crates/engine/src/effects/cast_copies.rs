@@ -52,8 +52,17 @@ pub(crate) struct CastCopySource {
     pub(crate) prior_spells: RulesInteger,
     /// Distinct mana values among other spells and lands played by the caster earlier this turn.
     pub(crate) prior_distinct_mana_values: RulesInteger,
+    /// Captured activated/triggered ability payload when copying a stack ability with
+    /// interactive retargeting (CR 707.10c, e.g. Rings of Brighthearth).
+    pub(crate) ability_copy: Option<Box<CapturedAbilityCopy>>,
 }
 impl CastCopySource {
+    pub(crate) fn entry(&self) -> &StackEntry {
+        &self.entry
+    }
+    pub(crate) fn body(&self) -> Option<&ExecutableBody> {
+        self.body.as_ref()
+    }
     pub(crate) fn replicated(&self, index: usize) -> RulesInteger {
         self.entry
             .replicate_choices()
@@ -281,6 +290,60 @@ impl EffectWindow {
             .find(|s| s.id() == original)
             .ok_or(EffectError::InconsistentProgram)?
             .clone();
+        if !matches!(
+            entry.kind(),
+            StackKind::CardSpell(_) | StackKind::SpellCopy { .. }
+        ) {
+            let evaluated = self.evaluated_characteristics()?;
+            let cap = self.capture_ability(original, &evaluated)?;
+            let body = Some(cap.payload.body.clone());
+            return Ok(CastCopySource {
+                mana_value: 0.into(),
+                sacrificed_permanent_mana_value: None,
+                sacrificed_creature_power: None,
+                sacrificed_creature_toughness: None,
+                exiled_cost_creature: None,
+                exiled_cost_mana_value: None,
+                sacrificed_creature_subtypes: BTreeSet::new(),
+                sacrificed_lki: None,
+                paid_creature_taps: 0,
+                target_division: BTreeMap::new(),
+                revealed_cost_card: None,
+                discarded_cost_card: None,
+                modes: cap.payload.modes.clone(),
+                slot_bindings: cap.payload.slot_bindings.clone(),
+                slot_clauses: cap.payload.slot_clauses.clone(),
+                slot_target_lki: cap.payload.slot_target_lki.clone(),
+                entry,
+                body,
+                permanent: None,
+                permanent_split_half: None,
+                permanent_prototype: false,
+                permanent_bestowed: false,
+                splice_target_bodies: BTreeMap::new(),
+                target_controllers: cap.payload.target_controllers.clone(),
+                traits: CopiableSpellTraits {
+                    cannot_be_countered: false,
+                    cannot_be_countered_if: None,
+                    colors: BTreeSet::new(),
+                    keywords: BTreeSet::new(),
+                    card_types: BTreeSet::new(),
+                    creature_subtypes: BTreeSet::new(),
+                    spell_subtypes: BTreeSet::new(),
+                    artifact_subtypes: BTreeSet::new(),
+                    enchantment_subtypes: BTreeSet::new(),
+                    names: spellwake_contracts::names::ObjectNames::nameless(),
+                    supertypes: BTreeSet::new(),
+                    mana_value: 0.into(),
+                    triggered: Vec::new(),
+                    gift: None,
+                },
+                copy_exceptions: None,
+                prior_spells,
+                prior_distinct_mana_values: 0.into(),
+                ability_copy: Some(Box::new(cap)),
+            });
+        }
         let body = self.stack_body(original).cloned();
         let mut permanent_split_half = None;
         let mut permanent_prototype = false;
@@ -347,6 +410,7 @@ impl EffectWindow {
             artifact_subtypes: traits.artifact_subtypes.clone(),
             enchantment_subtypes: traits.enchantment_subtypes.clone(),
             triggered: traits.triggered.to_vec(),
+            gift: traits.gift,
         };
         let payload = match self.payloads.get(&original) {
             Some(StackPayload::Instructions(p)) => Some(p),
@@ -398,6 +462,7 @@ impl EffectWindow {
             copy_exceptions: None,
             prior_spells,
             prior_distinct_mana_values,
+            ability_copy: None,
         })
     }
     /// Collect each printed target occurrence in order. The final target plan is
@@ -409,6 +474,9 @@ impl EffectWindow {
         actor: SeatId,
         choice: CopyTargetChoice,
     ) -> Result<Option<Vec<TargetChoice>>, EffectError> {
+        if let Some(ref cap) = source.ability_copy {
+            return self.collect_delayed_target(resolving, cap, choice);
+        }
         let targets = source.entry.targets().targets();
         let original = self.next_target_occurrence(resolving, &source.entry)?;
         let replacement = match choice {
@@ -1303,7 +1371,16 @@ impl EffectWindow {
             .map_err(|_| EffectError::InconsistentProgram)?;
         let before = self.rules_snapshot(None)?;
         for (controller, changes) in requests {
-            events.push(self.create_copy(source, controller, changes)?);
+            if let Some(ref cap) = source.ability_copy {
+                events.push(self.create_ability_copy(
+                    &cap.entry,
+                    StackPayload::Instructions(cap.payload.clone()),
+                    controller,
+                    changes,
+                )?);
+            } else {
+                events.push(self.create_copy(source, controller, changes)?);
+            }
         }
         self.emit_from(
             EventCause::Instruction {

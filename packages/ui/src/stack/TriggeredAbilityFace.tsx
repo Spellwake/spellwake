@@ -1,5 +1,7 @@
-import { isValidElement, useId, useMemo, type ReactNode } from "react";
+import { isValidElement, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import {
+  extractManaSymbolTokens,
+  preloadManaSymbols,
   renderCardFrameSvg,
   type CardFrameAccent,
   type StackTriggerFrameInput,
@@ -44,8 +46,22 @@ export function TriggeredAbilityFace({
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const resolvedArtUrl = artUrl ?? extractImageSrc(art);
   const illustrated = Boolean(resolvedArtUrl) && effect.trim().length <= 100;
+  const [symbolVersion, setSymbolVersion] = useState(0);
+
+  useEffect(() => {
+    const tokens = extractManaSymbolTokens(effect);
+    if (tokens.length === 0) return;
+    let active = true;
+    void preloadManaSymbols(tokens).then((updated) => {
+      if (active && updated) setSymbolVersion((v) => v + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [effect]);
 
   const svgMarkup = useMemo(() => {
+    void symbolVersion;
     const frameInput: StackTriggerFrameInput = {
       kind: "stack_trigger",
       name,
@@ -58,7 +74,7 @@ export function TriggeredAbilityFace({
       ...(frameAccent ? { frameAccent } : {}),
     };
     return renderCardFrameSvg(frameInput);
-  }, [name, typeLabel, effect, resolvedArtUrl, illustrated, reactId, artSourceKind, frameAccent]);
+  }, [name, typeLabel, effect, resolvedArtUrl, illustrated, reactId, artSourceKind, frameAccent, symbolVersion]);
 
   return (
     <div className={s.ability} data-illustrated={illustrated}>

@@ -1081,6 +1081,160 @@ fn rewrite_selector_word_change(change: &WordTextChange, sel: &mut PermanentSele
     }
 }
 
+fn rewrite_color_set_with(from: Option<Color>, to: Color, colors: &mut BTreeSet<Color>) {
+    match from {
+        Some(f) => {
+            if colors.remove(&f) {
+                colors.insert(to);
+            }
+        }
+        None => {
+            if !colors.is_empty() {
+                colors.clear();
+                colors.insert(to);
+            }
+        }
+    }
+}
+
+fn rewrite_object_query_color_words(
+    from: Option<Color>,
+    to: Color,
+    query: &mut crate::toolbox::ObjectQuery,
+) {
+    match query {
+        crate::toolbox::ObjectQuery::ZoneScan { filter, .. }
+        | crate::toolbox::ObjectQuery::BoundFiltered { filter, .. } => {
+            filter.rewrite_color_word(from, to);
+        }
+        crate::toolbox::ObjectQuery::Filtered { source, filter } => {
+            rewrite_object_query_color_words(from, to, source);
+            filter.rewrite_color_word(from, to);
+        }
+        crate::toolbox::ObjectQuery::Take { source, .. } => {
+            rewrite_object_query_color_words(from, to, source);
+        }
+        crate::toolbox::ObjectQuery::TriggeringSpellTargets {
+            filter: Some(filter),
+        }
+        | crate::toolbox::ObjectQuery::Tagged {
+            filter: Some(filter),
+            ..
+        } => {
+            filter.rewrite_color_word(from, to);
+        }
+        crate::toolbox::ObjectQuery::TurnDamageSources { source_filter, .. } => {
+            source_filter.rewrite_color_word(from, to);
+        }
+        crate::toolbox::ObjectQuery::Union(parts) => {
+            for part in parts {
+                rewrite_object_query_color_words(from, to, part);
+            }
+        }
+        crate::toolbox::ObjectQuery::Intersect(a, b)
+        | crate::toolbox::ObjectQuery::Difference(a, b) => {
+            rewrite_object_query_color_words(from, to, a);
+            rewrite_object_query_color_words(from, to, b);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_value_expr_color_words(
+    from: Option<Color>,
+    to: Color,
+    expr: &mut crate::program::ValueExpr,
+) {
+    use crate::program::ValueExpr as V;
+    match expr {
+        V::Count { filter, .. }
+        | V::OpponentMaxCount { filter, .. }
+        | V::OpponentMinCount { filter, .. }
+        | V::AnyPlayerMaxCount { filter, .. }
+        | V::DistinctColors { filter }
+        | V::LastActionMatchingCount(filter)
+        | V::Aggregate { filter, .. }
+        | V::StickerStatTotal { filter, .. }
+        | V::ZoneAggregate { filter, .. }
+        | V::ObjectMatches { filter, .. } => {
+            filter.rewrite_color_word(from, to);
+        }
+        V::QueryCount(q) | V::QueryAggregate { query: q, .. } => {
+            rewrite_object_query_color_words(from, to, q);
+        }
+        V::LastCountersPlaced {
+            filter: Some(f), ..
+        } => {
+            f.rewrite_color_word(from, to);
+        }
+        V::TurnEvent(q) => q.for_each_filter_mut(&mut |flt| {
+            flt.rewrite_color_word(from, to);
+        }),
+        V::Add(a, b) | V::Sub(a, b) | V::Mul(a, b) => {
+            rewrite_value_expr_color_words(from, to, a);
+            rewrite_value_expr_color_words(from, to, b);
+        }
+        V::Conditional {
+            left,
+            right,
+            then_value,
+            else_value,
+            ..
+        } => {
+            rewrite_value_expr_color_words(from, to, left);
+            rewrite_value_expr_color_words(from, to, right);
+            rewrite_value_expr_color_words(from, to, then_value);
+            rewrite_value_expr_color_words(from, to, else_value);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_condition_color_words(
+    from: Option<Color>,
+    to: Color,
+    cond: &mut crate::toolbox::ConditionExpr,
+) {
+    match cond {
+        crate::toolbox::ConditionExpr::Resolution(rc) => {
+            rewrite_value_expr_color_words(from, to, &mut rc.left);
+            rewrite_value_expr_color_words(from, to, &mut rc.right);
+        }
+        crate::toolbox::ConditionExpr::Compare { left, right, .. } => {
+            rewrite_value_expr_color_words(from, to, left);
+            rewrite_value_expr_color_words(from, to, right);
+        }
+        crate::toolbox::ConditionExpr::NonEmpty(q) => {
+            rewrite_object_query_color_words(from, to, q);
+        }
+        crate::toolbox::ConditionExpr::AllMatch { query, filter, .. }
+        | crate::toolbox::ConditionExpr::AnyMatch { query, filter } => {
+            rewrite_object_query_color_words(from, to, query);
+            filter.rewrite_color_word(from, to);
+        }
+        crate::toolbox::ConditionExpr::HasTag { query, .. }
+        | crate::toolbox::ConditionExpr::ObjectHasBoundCounterKind { query, .. } => {
+            rewrite_object_query_color_words(from, to, query);
+        }
+        crate::toolbox::ConditionExpr::And(parts) | crate::toolbox::ConditionExpr::Or(parts) => {
+            for part in parts {
+                rewrite_condition_color_words(from, to, part);
+            }
+        }
+        crate::toolbox::ConditionExpr::Not(inner) => {
+            rewrite_condition_color_words(from, to, inner);
+        }
+        crate::toolbox::ConditionExpr::SelectorCount { selector, .. } => {
+            let wtc = match from {
+                Some(f) => WordTextChange::Color { from: f, to },
+                None => WordTextChange::AllColorsTo(to),
+            };
+            rewrite_selector_word_change(&wtc, selector);
+        }
+        _ => {}
+    }
+}
+
 pub(crate) fn rewrite_body_color_words(
     from: Option<Color>,
     to: Color,
@@ -1102,21 +1256,21 @@ pub(crate) fn rewrite_body_color_words(
             spell.object.rewrite_color_word(from, to);
             permanent.rewrite_color_word(from, to);
         }
+        crate::program::BodyTarget::MultiTarget(spec) => {
+            for slot in &mut spec.slots {
+                match &mut slot.kind {
+                    crate::program::SingleTargetKind::Object { filter, .. } => {
+                        filter.rewrite_color_word(from, to);
+                    }
+                    crate::program::SingleTargetKind::Spell { filter, .. } => {
+                        filter.object.rewrite_color_word(from, to);
+                    }
+                    _ => {}
+                }
+            }
+        }
         _ => {}
     }
-    let rewrite_color_set = |colors: &mut BTreeSet<Color>| match from {
-        Some(f) => {
-            if colors.remove(&f) {
-                colors.insert(to);
-            }
-        }
-        None => {
-            if !colors.is_empty() {
-                colors.clear();
-                colors.insert(to);
-            }
-        }
-    };
     for instr in &mut body.instructions {
         match instr {
             crate::program::Instruction::CreateTokens { creations } => {
@@ -1125,6 +1279,12 @@ pub(crate) fn rewrite_body_color_words(
                 }
             }
             crate::program::Instruction::ApplyContinuous(spec) => {
+                if let Some(selector) = &mut spec.selector {
+                    rewrite_object_query_color_words(from, to, selector);
+                }
+                if let Some(condition) = &mut spec.condition {
+                    rewrite_condition_color_words(from, to, condition);
+                }
                 if let crate::toolbox::ContinuousPayload::ResolvedParts(parts) = &mut spec.payload {
                     for part in &mut parts.0 {
                         if let ResolvedPartSpec::Color(op) = part {
@@ -1132,11 +1292,37 @@ pub(crate) fn rewrite_body_color_words(
                                 super::ColorOperation::Set(colors)
                                 | super::ColorOperation::Add(colors)
                                 | super::ColorOperation::Remove(colors) => {
-                                    rewrite_color_set(colors);
+                                    rewrite_color_set_with(from, to, colors);
                                 }
                             }
                         }
                     }
+                }
+            }
+            crate::program::Instruction::BranchCondition { condition, .. } => {
+                rewrite_condition_color_words(from, to, condition);
+            }
+            crate::program::Instruction::ForEachPlayerQuery { body: sub, .. } => {
+                rewrite_body_color_words(from, to, sub);
+            }
+            crate::program::Instruction::ForEach {
+                query, body: sub, ..
+            } => {
+                rewrite_object_query_color_words(from, to, query);
+                rewrite_body_color_words(from, to, sub);
+            }
+            crate::program::Instruction::ZoneOp(spec) => {
+                rewrite_object_query_color_words(from, to, &mut spec.source);
+            }
+            crate::program::Instruction::MutateObject(spec) => {
+                rewrite_object_query_color_words(from, to, &mut spec.source);
+            }
+            crate::program::Instruction::StackOp(spec) => {
+                if let crate::toolbox::StackTargetSelector::Matching {
+                    filter: Some(f), ..
+                } = &mut spec.target
+                {
+                    f.object.rewrite_color_word(from, to);
                 }
             }
             _ => {}

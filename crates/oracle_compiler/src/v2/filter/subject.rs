@@ -4134,7 +4134,7 @@ pub fn parse_anaphora(ts: &mut TokenStream<'_>) -> Option<AnaphoraRef> {
                 &["the", "returned", "card"],
                 &["the", "returned", "permanent"],
             ],
-            AnaphoraRef::ThatObject,
+            AnaphoraRef::ReturnedObject,
         ),
     ];
     if let Some(a) = eat_phrase_groups(ts, ANAPHORA_MID_1) {

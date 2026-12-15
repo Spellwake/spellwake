@@ -1,3 +1,4 @@
+import { COIN_ICON_SRC } from "../lib/coin-asset";
 import {
   Suspense,
   lazy,
@@ -335,7 +336,7 @@ export function useMessagingUnreadCount(updates: UpdatesSource): number {
   }, [threads.data]);
   useEffect(() => {
     if (!isConnectedReady) return;
-    preloadImageUrl(`${import.meta.env.BASE_URL}coin.svg`);
+    preloadImageUrl(COIN_ICON_SRC);
   }, [isConnectedReady]);
   return updatesUnread + unreadDms + incomingRequests;
 }

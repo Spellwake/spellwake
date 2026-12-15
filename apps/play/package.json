@@ -46,6 +46,7 @@
                          "@spellwake/stage-3d":  "workspace:*"
                      },
     "devDependencies":  {
+                            "@fontsource-variable/plus-jakarta-sans":  "5.3.1",
                             "@types/bun":  "latest",
                             "@vanilla-extract/vite-plugin":  "5.2.6",
                             "@vitejs/plugin-react":  "latest",

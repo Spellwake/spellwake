@@ -224,15 +224,20 @@ export function CardFace({
   const prevUrlRef = useRef(url);
 
   useEffect(() => {
+    return () => {
+      if (retryTimerRef.current !== null) {
+        window.clearTimeout(retryTimerRef.current);
+        retryTimerRef.current = null;
+      }
+    };
+  }, [url]);
+
+  useEffect(() => {
     const urlChanged = prevUrlRef.current !== url;
     prevUrlRef.current = url;
     if (!urlChanged) {
       if (!wantsInteractiveStage) setStageReady(false);
       return;
-    }
-    if (retryTimerRef.current !== null) {
-      window.clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
     }
     setAttempt(0);
     if (!url) {
@@ -249,16 +254,25 @@ export function CardFace({
       setState("loading");
       setStageReady(false);
     }
-    return () => {
-      if (retryTimerRef.current !== null) {
-        window.clearTimeout(retryTimerRef.current);
-        retryTimerRef.current = null;
-      }
-    };
   }, [url, wantsInteractiveStage]);
   useEffect(() => {
-    onStateChange?.(state);
-  }, [state, onStateChange]);
+    if (!onStateChange) return;
+    const img = imgRef.current;
+    if (state !== "loaded" || !img || !img.decode) {
+      onStateChange(state);
+      return;
+    }
+    // A URL seen earlier can outlive the browser's decoded image cache.
+    // A preview replacing another face needs this specific image ready to paint.
+    let active = true;
+    const ready = () => {
+      if (active && img.naturalWidth > 0) onStateChange("loaded");
+    };
+    void img.decode().then(ready, ready);
+    return () => {
+      active = false;
+    };
+  }, [state, url, attempt, onStateChange]);
   useEffect(() => {
     const img = imgRef.current;
     if (

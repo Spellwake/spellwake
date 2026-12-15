@@ -343,6 +343,9 @@ export function CosmeticsDialog({
       : null;
 
   const checkout = ready?.checkout ?? null;
+  const [confirmListing, setConfirmListing] = useState<string | null>(null);
+  const confirming = !!selected?.kofiListingId && confirmListing === selected.kofiListingId;
+  useEffect(() => setConfirmListing(null), [selected?.kofiListingId]);
   const choose = checkout?.choose;
   useEffect(() => {
     choose?.(selected?.id ?? null);
@@ -456,14 +459,21 @@ export function CosmeticsDialog({
       );
     }
     if (selected?.isSold && checkout) {
+      const listing = selected.kofiListingId;
       return (
         <ActionButton
           className={s.stageBuyButton}
           emphasis="primary"
           pending={checkout.isBusy}
-          onClick={checkout.buy}
+          onClick={() => {
+            if (listing && !confirming) return setConfirmListing(listing);
+            setConfirmListing(null);
+            checkout.buy(selected.id, listing);
+          }}
         >
-          {selected.price ? `Buy · ${selected.price}` : "Buy"}
+          {listing
+            ? confirming ? "I’m 18+ · Continue ↗" : `Unlock on Ko-fi · ${selected.price} ↗`
+            : selected.price ? `Support to unlock · ${selected.price}` : "Support to unlock"}
         </ActionButton>
       );
     }
@@ -515,6 +525,7 @@ export function CosmeticsDialog({
             {!isAppearance && <WearSeedControls item={selected} />}
             <div
               className={previewFrame}
+              data-confirming={confirming ? "" : undefined}
               {...(stageTiltHandlers ?? {})}
             >
               <div className={s.stageTiltInner}>
@@ -530,6 +541,11 @@ export function CosmeticsDialog({
                       : "None"
                     : ""}
                 </h3>
+                {confirming && (
+                  <p className={s.splitItemSub}>
+                    Use your Spellwake email for automatic delivery. Other addresses get a claim link.
+                  </p>
+                )}
               </div>
               {stageAction && (
                 <div className={s.stageActionRow}>{stageAction}</div>
@@ -667,7 +683,7 @@ export function CosmeticsDialog({
                       }}
                       onClick={() => handleViewChange("all")}
                     >
-                      <span>Open marketplace</span>
+                      <span>Browse all</span>
                       <ArrowRight
                         className={s.browseAllArrow}
                         aria-hidden="true"

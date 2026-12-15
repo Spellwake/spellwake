@@ -1,5 +1,5 @@
 import { globalStyle, keyframes, style } from "@vanilla-extract/css";
-import { controlTokens } from "@spellwake/ui/tokens";
+import { controlTokens, shellTokens } from "@spellwake/ui/tokens";
 import { standardMotion } from "@spellwake/ui/motion";
 import { cssEase, motionLanguage as m } from "../../lib/motion";
 import { glassEdge, glassSurface, TOUCH_TARGET, touch } from "./glass.css";
@@ -10,24 +10,7 @@ const compactLandscape =
   ':root[data-shell="compact"][data-orientation="landscape"] &';
 const arrive = cssEase(m.ease.arrive);
 
-/** Shell surfaces sampled from the approved desktop references. */
-export const shellTokens = {
-  ground: "#070d14",
-  ink: "#f6e9d3",
-  active: "#ffe8b9",
-  line: "#f4da98",
-  glow: "#e8c072",
-  headerEdge: "rgba(248, 234, 204, 0.18)",
-  divider: "rgba(248, 234, 204, 0.16)",
-  avatarEdge: "rgba(232, 196, 122, 0.72)",
-  headerHeight: "82px",
-  railWidth: "260px",
-  stagePadTop: "36px",
-  stagePadInline: "40px",
-  compactBar: "80px",
-  serif: controlTokens.font.display,
-  sans: controlTokens.font.face,
-} as const;
+export { shellTokens };
 
 globalStyle("html, body, #root", { height: "100%", margin: 0 });
 globalStyle("body", {

@@ -3736,7 +3736,10 @@ impl Instruction {
                         }
                 ) || (!matches!(
                     spec.destination,
-                    ZoneDest::None | ZoneDest::RevealOnly | ZoneDest::LookOnly { .. }
+                    ZoneDest::None
+                        | ZoneDest::RevealOnly
+                        | ZoneDest::LookOnly { .. }
+                        | ZoneDest::ExileOnResolve { .. }
                 ) && query_touches_library(&spec.source))
             }
             Self::MutatePlayer(spec) => match &spec.op {
@@ -5758,7 +5761,8 @@ fn validate_toolbox_zone_op(
         | ZoneDest::OutsideTheGame
         | ZoneDest::AbsolutelyRemovedFromTheFreakingGameForever
         | ZoneDest::RevealOnly
-        | ZoneDest::Delayed(_) => None,
+        | ZoneDest::Delayed(_)
+        | ZoneDest::ExileOnResolve { .. } => None,
     };
     family = toolbox_merge_family(family, dest_fam)?;
     if let Some(shuffler) = &spec.shuffle_library {

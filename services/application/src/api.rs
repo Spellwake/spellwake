@@ -41,12 +41,14 @@ mod deck_routes;
 mod deletion_routes;
 #[cfg(debug_assertions)]
 mod developer_routes;
+mod discord_announcements;
 mod economy_routes;
 mod event_routes;
 mod feature_routes;
 mod history_routes;
 mod import_routes;
 mod invitation_routes;
+mod kofi_routes;
 mod matchmaking_routes;
 mod moderation_routes;
 mod native_ai_probe_routes;
@@ -95,6 +97,7 @@ pub struct ApiConfig {
     defaults: [Uuid; 3],
     origins: Vec<HeaderValue>,
     stripe: Option<StripeConfig>,
+    kofi: Option<kofi_routes::Settings>,
     temporal: Option<crate::temporal_runtime::TemporalConfig>,
     patreon: Option<Arc<crate::patreon::oauth::OAuthConfig>>,
     patreon_intake: Option<Arc<crate::patreon::intake::IntakeConfig>>,
@@ -104,6 +107,7 @@ pub struct ApiConfig {
     native_views: Option<Arc<crate::native_game::NativeGameRuntime>>,
     native_host_owner: Option<crate::native_game::NativeHostOwner>,
     reconcile_secret: Option<String>,
+    discord_announcements: Option<discord_announcements::Webhook>,
     ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
@@ -156,6 +160,7 @@ impl ApiConfig {
             defaults,
             origins,
             stripe: None,
+            kofi: None,
             temporal: None,
             patreon: None,
             patreon_intake: None,
@@ -165,6 +170,7 @@ impl ApiConfig {
             native_views: None,
             native_host_owner: None,
             reconcile_secret: None,
+            discord_announcements: None,
             ai_worker_token: None,
             custom_compiler: Arc::new(
                 crate::custom_cards::CustomCardCompilerPool::from_env()
@@ -202,6 +208,7 @@ impl ApiConfig {
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {
             config.stripe = Some(StripeConfig::from_env().map_err(|_| ActorError::Configuration)?);
         }
+        config.kofi = kofi_routes::Settings::from_env(&config.origins)?;
         if [
             "SPELLWAKE_TEMPORAL_ADDRESS",
             "SPELLWAKE_TEMPORAL_NAMESPACE",
@@ -257,6 +264,11 @@ impl ApiConfig {
                 return Err(ActorError::Configuration);
             }
             config.reconcile_secret = Some(secret);
+        }
+        if let Some(url) = std::env::var_os("SPELLWAKE_DISCORD_ANNOUNCEMENTS_WEBHOOK_URL") {
+            config.discord_announcements = Some(discord_announcements::Webhook::parse(
+                url.to_str().ok_or(ActorError::Configuration)?,
+            )?);
         }
         if let Some(token) = std::env::var_os("SPELLWAKE_AI_WORKER_TOKEN") {
             let token = token.into_string().map_err(|_| ActorError::Configuration)?;
@@ -1187,6 +1199,8 @@ fn router_with_state(state: ApiState) -> Router {
             get(economy_routes::pack_outcome),
         )
         .route("/v1/cosmetics", get(cosmetic_catalogue))
+        .route("/v1/cosmetics/kofi/start", post(kofi_routes::start))
+        .route("/v1/cosmetics/kofi/claim", post(kofi_routes::claim))
         .route("/v1/purchases", post(checkout).get(purchases))
         .route("/v1/purchases/{purchase}", get(purchase))
         // UI-surface completion endpoints
@@ -1573,6 +1587,10 @@ fn router_with_state(state: ApiState) -> Router {
             post(feature_routes::abandon_milestone_questline),
         )
         .route("/v1/webhooks/stripe", post(stripe_webhook))
+        .route(
+            "/v1/webhooks/kofi",
+            post(kofi_routes::webhook).layer(axum::extract::DefaultBodyLimit::max(65_536)),
+        )
         .route("/v1/webhooks/patreon", post(patreon_routes::webhook))
         .route("/v1/internal/reconcile", post(reconcile_routes::reconcile))
         .route(
