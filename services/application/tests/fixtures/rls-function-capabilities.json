@@ -343,6 +343,13 @@
     ]
   },
   {
+    "name": "claim_discord_announcement",
+    "arguments": "",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
     "name": "claim_kofi_order",
     "arguments": "p_hash text, p_confirm boolean",
     "roles": [
@@ -854,6 +861,13 @@
   {
     "name": "finish_catalogue_publication",
     "arguments": "p_publication uuid",
+    "roles": [
+      "service_role"
+    ]
+  },
+  {
+    "name": "finish_discord_announcement",
+    "arguments": "p_claim uuid, p_status integer, p_retry_after integer",
     "roles": [
       "service_role"
     ]

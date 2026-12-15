@@ -1817,6 +1817,26 @@
     }
   },
   {
+    "relation": "discord_announcement_channel",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
+    "relation": "discord_announcement_delivery",
+    "kind": "table",
+    "reads": {
+      "anon": [],
+      "authenticated": [],
+      "service_role": [],
+      "supabase_auth_admin": []
+    }
+  },
+  {
     "relation": "disposable_email_domain",
     "kind": "table",
     "reads": {

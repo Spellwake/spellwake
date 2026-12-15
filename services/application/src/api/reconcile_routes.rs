@@ -6,7 +6,8 @@
 //!   request so Fly scale-to-zero never suspends them mid-flight.
 //! - Heavy syncs (`daily_prices`, `ai_system_pool`) acquire a process-local `Semaphore(1)` +
 //!   Postgres lease and return `202 Accepted` while processing upstream feeds.
-//! - Every domain tracks consecutive failures in `app.automation_sync_state` and emits
+//! - Discord has its own per-announcement receipts and a dedicated, opt-in wake.
+//! - Leased sync domains track consecutive failures in `app.automation_sync_state` and emit
 //!   DB-deduplicated GitHub Issue + Resend email alerts on `>= 2` consecutive failures.
 use super::*;
 use crate::{
@@ -85,16 +86,8 @@ pub(super) async fn ops_health(State(state): State<ApiState>, request: Request) 
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
-    let Some(expected_secret) = state.config.reconcile_secret.as_deref() else {
-        return unavailable();
-    };
-    let mut headers = request.headers().get_all("x-spellwake-reconcile").iter();
-    let provided = headers.next().and_then(|v| v.to_str().ok());
-    if provided.is_none() || headers.next().is_some() {
-        return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
-    }
-    if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
-        return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
+    if let Some(resp) = reconcile_rejection(&state, request.headers()) {
+        return resp;
     }
     let (test_email, daily_digest) = if is_json_content_type(request.headers()) {
         match to_bytes(request.into_body(), MAX_RECONCILE_BODY).await {
@@ -134,16 +127,8 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
-    let Some(expected_secret) = state.config.reconcile_secret.as_deref() else {
-        return unavailable();
-    };
-    let mut headers = request.headers().get_all("x-spellwake-reconcile").iter();
-    let provided = headers.next().and_then(|v| v.to_str().ok());
-    if provided.is_none() || headers.next().is_some() {
-        return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
-    }
-    if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
-        return fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized");
+    if let Some(resp) = reconcile_rejection(&state, request.headers()) {
+        return resp;
     }
     if !is_json_content_type(request.headers()) {
         return fail(StatusCode::BAD_REQUEST, "body", "json_required");
@@ -159,6 +144,10 @@ pub(super) async fn reconcile(State(state): State<ApiState>, request: Request) -
     let raw_domains: Vec<String> = parsed
         .domains
         .unwrap_or_else(|| vec!["stripe".into(), "patreon".into(), "deletion".into()]);
+    // The webhook has its own timeout and must never run on a default maintenance wake.
+    if raw_domains == ["discord_announcements"] {
+        return state.blocking(discord_announcements::reconcile).await;
+    }
     if raw_domains.len() > 12 || raw_domains.iter().any(|d| !is_valid_domain(d)) {
         return fail(StatusCode::BAD_REQUEST, "domains", "invalid");
     }
@@ -572,16 +561,15 @@ fn execute_leased_sync_domain(
     })
 }
 
-fn reconcile_auth_failure(state: &ApiState, headers: &axum::http::HeaderMap) -> Option<Response> {
+fn reconcile_rejection(state: &ApiState, headers: &HeaderMap) -> Option<Response> {
     let Some(expected_secret) = state.config.reconcile_secret.as_deref() else {
         return Some(unavailable());
     };
     let mut values = headers.get_all("x-spellwake-reconcile").iter();
     let provided = values.next().and_then(|v| v.to_str().ok());
-    if provided.is_none() || values.next().is_some() {
-        return Some(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
-    }
-    if !constant_time_secret_eq(expected_secret, provided.unwrap_or("")) {
+    if values.next().is_some()
+        || !provided.is_some_and(|value| constant_time_secret_eq(expected_secret, value))
+    {
         return Some(fail(StatusCode::UNAUTHORIZED, "reconcile", "unauthorized"));
     }
     None
@@ -611,7 +599,7 @@ pub(super) async fn list_crucible_releases(
     State(state): State<ApiState>,
     request: Request,
 ) -> Response {
-    if let Some(resp) = reconcile_auth_failure(&state, request.headers()) {
+    if let Some(resp) = reconcile_rejection(&state, request.headers()) {
         return resp;
     }
     let include_canceled = request
@@ -663,7 +651,7 @@ pub(super) async fn upsert_crucible_release(
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
-    if let Some(resp) = reconcile_auth_failure(&state, request.headers()) {
+    if let Some(resp) = reconcile_rejection(&state, request.headers()) {
         return resp;
     }
     if !is_json_content_type(request.headers()) {
@@ -808,7 +796,7 @@ pub(super) async fn cancel_crucible_release(
     if request.uri().query().is_some() {
         return fail(StatusCode::BAD_REQUEST, "query", "unsupported");
     }
-    if let Some(resp) = reconcile_auth_failure(&state, request.headers()) {
+    if let Some(resp) = reconcile_rejection(&state, request.headers()) {
         return resp;
     }
 

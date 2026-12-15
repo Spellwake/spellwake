@@ -41,6 +41,7 @@ mod deck_routes;
 mod deletion_routes;
 #[cfg(debug_assertions)]
 mod developer_routes;
+mod discord_announcements;
 mod economy_routes;
 mod event_routes;
 mod feature_routes;
@@ -106,6 +107,7 @@ pub struct ApiConfig {
     native_views: Option<Arc<crate::native_game::NativeGameRuntime>>,
     native_host_owner: Option<crate::native_game::NativeHostOwner>,
     reconcile_secret: Option<String>,
+    discord_announcements: Option<discord_announcements::Webhook>,
     ai_worker_token: Option<String>,
     custom_compiler: Arc<crate::custom_cards::CustomCardCompilerPool>,
     codex_vision: Option<Arc<crate::ai_runtime::CodexVisionClient>>,
@@ -168,6 +170,7 @@ impl ApiConfig {
             native_views: None,
             native_host_owner: None,
             reconcile_secret: None,
+            discord_announcements: None,
             ai_worker_token: None,
             custom_compiler: Arc::new(
                 crate::custom_cards::CustomCardCompilerPool::from_env()
@@ -261,6 +264,11 @@ impl ApiConfig {
                 return Err(ActorError::Configuration);
             }
             config.reconcile_secret = Some(secret);
+        }
+        if let Some(url) = std::env::var_os("SPELLWAKE_DISCORD_ANNOUNCEMENTS_WEBHOOK_URL") {
+            config.discord_announcements = Some(discord_announcements::Webhook::parse(
+                url.to_str().ok_or(ActorError::Configuration)?,
+            )?);
         }
         if let Some(token) = std::env::var_os("SPELLWAKE_AI_WORKER_TOKEN") {
             let token = token.into_string().map_err(|_| ActorError::Configuration)?;
