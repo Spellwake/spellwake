@@ -39,8 +39,16 @@ let active = -1;
 const chapterMargin = 0.04;
 const creditList = select(".credits");
 const creditTemplate = select<HTMLTemplateElement>("#artist-credit").content.firstElementChild!;
-const updateCredits = all(".land").map((layer, i) => {
-  const image = layer.querySelector("img");
+const layers = all(".land");
+const paintings = layers.map((layer) => layer.querySelector("img"));
+function requestPainting(chapter: number) {
+  const image = paintings[chapter - 1];
+  if (!image?.dataset.srcset) return;
+  image.srcset = image.dataset.srcset;
+  delete image.dataset.srcset;
+}
+const updateCredits = layers.map((layer, i) => {
+  const image = paintings[i];
   if (!image) return;
   const artist = image.dataset.artist?.trim();
   const credit = creditTemplate.cloneNode(true) as HTMLElement;
@@ -64,6 +72,14 @@ const updateCredits = all(".land").map((layer, i) => {
   update();
   return update;
 });
+// Let the video get its first frame before fetching the first painting.
+// A scroll or a direct jump can always start a request sooner.
+const prepareFirstPainting = () => requestPainting(1);
+if (film.readyState >= film.HAVE_CURRENT_DATA || film.error) prepareFirstPainting();
+else {
+  film.addEventListener("loadeddata", prepareFirstPainting, { once: true });
+  film.addEventListener("error", prepareFirstPainting, { once: true });
+}
 const brand = select(".brand");
 bindBrandMotion(brand, reduced);
 const pointer = new Float32Array(18);
@@ -100,6 +116,8 @@ const skip = () => {
 };
 function scroll() {
   target = clamp(scrollY / height()) * 4;
+  requestPainting(Math.floor(target));
+  requestPainting(Math.ceil(target));
   if (target > 0 && time < SWEEP) skip();
   if (target > 0) trail.release();
   if (!markActive()) markPress.clear();
@@ -114,6 +132,7 @@ function seekChapter(i: number) {
   p = target = i;
 }
 function jump(i: number) {
+  requestPainting(i);
   pendingChapter = i;
   const show = () => {
     // A skipped view transition still runs its update callback.
@@ -195,6 +214,7 @@ function updateControls() {
   if (active === value) return;
   if (chapter > 0 && active >= 0) audio.accent([146.83, 329.63, 220, 164.81, 293.66][chapter], 2);
   active = value;
+  if (chapter > 0) requestPainting(chapter + 1);
   for (const el of progress)
     if (el.closest("nav")) el.setAttribute("aria-current", String(Number(el.dataset.jump) === chapter));
   prompts.forEach((prompt, i) => prompt.setAttribute("aria-hidden", String(i !== value + 1)));

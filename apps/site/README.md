@@ -25,7 +25,9 @@ Open http://127.0.0.1:6236/ for the local preview. Run the build again after edi
 
 ## Chapter artwork
 
-The `chapterArt` entries in `chapter-art.ts` pair each background with its artist and portfolio. For local review, put the matching JPEGs in `apps/site/media/backgrounds/` and restart the preview. The release fetch stages the three JPEGs under `app/backgrounds/` and keeps them out of the playable client. A missing or mismatched image stops the release build. Missing local images or failed browser loads leave the Download background behind For everyone and Open source, and a white background behind Free forever. The artist credit appears only when its image loads.
+The `chapterArt` entries in `chapter-art.ts` pair each background with its artist, portfolio and crop. The release fetch stages five WebPs per painting under `app/backgrounds/` at 1024, 1536, 2048, 3200 and 4096 pixels wide. The site build verifies their hashes and keeps them out of the playable client. The browser selects one size per painting for the current screen. The first painting loads once the video has a frame, and later chapters load one ahead. Direct navigation requests the destination immediately.
+
+Local reviews read WebPs from `apps/site/media/backgrounds/` or the runtime cache. If a painting has no local WebPs, the original JPEG can still be used for review. The portable HTML embeds only the largest available size per painting. Missing local images or failed browser loads leave the Download background behind For everyone and Open source, and a white background behind Free forever. The artist credit appears only when its image loads.
 
 The footer reads the artist from each rendered image’s `data-artist` attribute. When `data-artist-url` is present, the name links to the artist’s site in a new tab. An empty name hides the entire credit, including the brush.
 

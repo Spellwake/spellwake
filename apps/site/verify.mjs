@@ -93,8 +93,42 @@ async function checkPicture(page, width, height) {
   assert.ok(detail > 0.001, `Missing gameplay detail at ${width}×${height} (${detail})`);
 }
 
+async function checkResponsiveArt(browser) {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: "reduce",
+    offline: true,
+  });
+  const requests = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/media/backgrounds-")) requests.push(request.url());
+  });
+  await page.goto(new URL("./dist/index.html", import.meta.url).href);
+  const images = page.locator(".land img[sizes]");
+  const count = await images.count();
+  if (process.env.SPELLWAKE_RELEASE_ASSETS === "true") assert.equal(count, 3);
+  // Local previews may have only the original JPEGs or no artwork.
+  if (count === 3) {
+    for (const [i, artist] of ["Johannes Voss", "Seb McKinnon", "Chippy"].entries()) {
+      if (i > 0) await page.keyboard.press("ArrowRight");
+      const image = images.nth(i);
+      await page.waitForFunction((index) => document.querySelectorAll(".land img")[index].naturalWidth > 0, i);
+      assert.equal(await image.getAttribute("data-artist"), artist);
+      const widths = await image.evaluate((el) => el.srcset.split(", ").map((src) => src.split(" ")[1]));
+      if (process.env.SPELLWAKE_RELEASE_ASSETS === "true") {
+        assert.deepEqual(widths, ["1024w", "1536w", "2048w", "3200w", "4096w"]);
+      }
+      assert.equal(requests.length, i + 1);
+      assert.equal(requests[i], await image.evaluate((el) => el.currentSrc));
+    }
+    console.log("Progressive artwork loading passed");
+  }
+  await page.close();
+}
+
 const browser = await chromium.launch({ channel: "chromium", args: ["--mute-audio"] });
 try {
+  await checkResponsiveArt(browser);
   for (const [width, height, mode] of [
     [1366, 768, "desktop"],
     [390, 844, "phone"],

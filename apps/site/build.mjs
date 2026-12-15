@@ -23,7 +23,7 @@ import {
   Volume2,
 } from "@spellwake/ui/icons";
 import { faVolumeXmark } from "@fortawesome/free-solid-svg-icons/faVolumeXmark";
-import { chapterArt } from "./chapter-art";
+import { chapterArt, siteBackgrounds } from "./chapter-art";
 import { appAssetSource, tableAssetSource } from "../play/scripts/release-asset-source";
 import { checkRuntimeAsset } from "../play/scripts/check-runtime-asset";
 import { renderProductCopy } from "../play/scripts/product-copy.ts";
@@ -47,7 +47,7 @@ if (release) {
   if (!process.env.SITE_VIDEO) throw new Error("Supply the release clip explicitly with SITE_VIDEO.");
 }
 function runtimePath(name) {
-  if (!release && name.startsWith("backgrounds/")) return join(tmp, name);
+  if (!release && name.startsWith("backgrounds/") && existsSync(join(tmp, name))) return join(tmp, name);
   if (name === "fonts/plus-jakarta-sans.woff2") {
     return import.meta.resolveSync(
       "@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2",
@@ -133,12 +133,22 @@ function asset(name) {
   assetMap.set(name, url);
   return url;
 }
-function chapterImage({ file, artist, artistUrl }) {
-  if (!release && !existsSync(join(tmp, file))) return "";
+function chapterImage({ original, sources, sizes, artist, artistUrl }) {
+  const available = release ? sources : sources.filter(({ file }) => existsSync(runtimePath(file)));
+  // An offline copy embeds a single full-size image. Local reviews can still
+  // use the original JPEG when the runtime cache has no WebP exports.
+  const largest = available.at(-1)?.file;
+  if (!largest && !existsSync(runtimePath(original))) return "";
+  const responsive = !inline && available.length > 0;
   return renderToStaticMarkup(
     createElement("img", {
       fetchPriority: "low",
-      src: asset(file),
+      decoding: "async",
+      src: responsive ? undefined : asset(largest ?? original),
+      sizes: responsive ? sizes : undefined,
+      "data-srcset": responsive
+        ? available.map(({ file, width }) => `${asset(file)} ${width}w`).join(", ")
+        : undefined,
       "data-artist": artist,
       "data-artist-url": artistUrl,
       alt: "",
@@ -201,7 +211,7 @@ const html = renderProductCopy(readFileSync(join(root, "index.html"), "utf8"))
 const target = join(dist, inline ? "Spellwake.html" : "index.html");
 // A previous local preview can share the same output directory with a release.
 if (!inline) {
-  for (const { file } of Object.values(chapterArt)) {
+  for (const file of [...siteBackgrounds, ...Object.values(chapterArt).map(({ original }) => original)]) {
     if (!assetMap.has(file)) rmSync(join(dist, mediaUrl(file)), { force: true });
   }
 }
