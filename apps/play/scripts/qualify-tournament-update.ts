@@ -353,6 +353,17 @@ export async function verifyTournamentUpdate(
       },
     },
     async ({ page, context, sent }) => {
+      // Keep the real table responsive under SwiftShader while the test clock
+      // advances through five minutes of updater polls.
+      if (process.platform === "linux" && process.env["GITHUB_ACTIONS"] === "true") {
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.addInitScript(() => {
+          localStorage.setItem(
+            "spellwake:match:preferences:v1",
+            JSON.stringify({ graphicsQuality: "potato" }),
+          );
+        });
+      }
       await page.clock.install();
       const shot = async (name: string) => {
         if (report)
