@@ -17,7 +17,8 @@
         { "url": "https://checkout.stripe.com/*" },
         { "url": "https://www.patreon.com/*" },
         { "url": "https://patreon.spellwake.com/membership" },
-        { "url": "https://discord.gg/KBquKDGFuA" }
+        { "url": "https://discord.gg/KBquKDGFuA" },
+        { "url": "https://app.spellwake.com/auth/desktop-challenge?*" }
       ]
     }
   ]
