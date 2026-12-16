@@ -299,16 +299,13 @@ impl EffectWindow {
         found
     }
 
-    /// Returns `Some(dash_cost)` when an active battlefield/temporary
-    /// `CastPermissionRule::GrantSpellAbility { grant: Dash(cost_opt) }` grants CR 702.109 Dash
-    /// to `spell` as cast by `actor`. When `cost_opt` is `None`, the dash cost equals the spell's
-    /// Find an active battlefield `GrantSpellAbility` rule granting `Evoke` to `spell`
-    /// when cast by `actor` (CR 702.74a).
-    fn granted_evoke_cost(
+    /// Find an active battlefield grant for the selected alternative cost.
+    fn granted_spell_cost(
         &self,
         spell: ObjectId,
         actor: SeatId,
         evaluated: &EvaluatedCharacteristics,
+        select: impl Fn(&crate::characteristics::GrantedSpellKeyword) -> Option<ManaCost>,
     ) -> Option<ManaCost> {
         let cand = evaluated.get(spell)?;
         let mut cand_as_cast = cand.clone();
@@ -336,8 +333,7 @@ impl EffectWindow {
                 else {
                     continue;
                 };
-                let crate::characteristics::GrantedSpellKeyword::Evoke(evoke_cost) = grant.as_ref()
-                else {
+                let Some(price) = select(grant) else {
                     continue;
                 };
                 if !*any_player && p_ctrl != actor {
@@ -353,13 +349,13 @@ impl EffectWindow {
                 ) {
                     continue;
                 }
-                return Some(evoke_cost.clone());
+                return Some(price);
             }
         }
         None
     }
 
-    /// mana cost (`base_cost`).
+    /// A dash grant without an explicit price uses the spell's mana cost.
     fn granted_dash_cost(
         &self,
         spell: ObjectId,
@@ -4005,12 +4001,33 @@ impl EffectWindow {
             }
         });
         let sacrifice = emerge.next();
+        // An explicit sacrifice selects emerge, even when the spell has another
+        // alternative cost. Only the chosen cost may receive the reduction.
+        let mut granted_emerge_cost = if sacrifice.is_some()
+            && payment.use_alternative
+            && !via_granted_escape
+            && !matches!(
+                current_spell.printed_text.conditional_cost,
+                Some(crate::program::ConditionalCastCost::Emerge { .. })
+            ) {
+            self.granted_spell_cost(spell, actor, &current, |grant| {
+                use crate::characteristics::GrantedSpellKeyword;
+                match grant {
+                    GrantedSpellKeyword::Emerge(price) => Some(price.clone()),
+                    GrantedSpellKeyword::EmergeEqualToManaCost => Some(cost.clone()),
+                    _ => None,
+                }
+            })
+        } else {
+            None
+        };
         let emerge_type = match &current_spell.printed_text.conditional_cost {
             Some(crate::program::ConditionalCastCost::Emerge { from, .. })
                 if payment.use_alternative && !via_granted_escape =>
             {
                 Some(*from)
             }
+            _ if granted_emerge_cost.is_some() => Some(CardType::Creature),
             _ => None,
         };
         let emerge_discount = match (emerge_type, sacrifice) {
@@ -4363,7 +4380,12 @@ impl EffectWindow {
                             })
                         )
                 });
-            if has_temp_pay_life {
+            if let Some(price) = granted_emerge_cost.take() {
+                if via_flashback || via_escape || mayhem {
+                    return Err(EffectError::InvalidCastResource);
+                }
+                price
+            } else if has_temp_pay_life {
                 cost.clone()
             } else if current_spell.printed_text.conditional_cost.is_none()
                 && mayhem
@@ -4379,7 +4401,13 @@ impl EffectWindow {
                 via_granted_dash = true;
                 dash_cost
             } else if current_spell.printed_text.conditional_cost.is_none()
-                && let Some(evoke_cost) = self.granted_evoke_cost(spell, actor, &current)
+                && let Some(evoke_cost) =
+                    self.granted_spell_cost(spell, actor, &current, |grant| match grant {
+                        crate::characteristics::GrantedSpellKeyword::Evoke(price) => {
+                            Some(price.clone())
+                        }
+                        _ => None,
+                    })
             {
                 if via_flashback {
                     return Err(EffectError::InvalidCastResource);
@@ -5579,6 +5607,9 @@ impl EffectWindow {
                     cost.generic = cost.generic.plus(&delta);
                 }
             }
+        }
+        if granted_emerge_cost.is_some() {
+            return Err(EffectError::InvalidCastResource);
         }
         if let Some(discount) = emerge_discount {
             cost.generic = cost.generic.minus(&discount).max(0.into());

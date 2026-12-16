@@ -8843,6 +8843,8 @@ fn lower_condition_flag(
         | v2::ConditionFlag::TwoOrMorePlayersTiedForGreatest => {
             Err(LoweringError::Unsupported("v2:stage4c:cond-flag"))
         }
+        // This refers to the entering spell and is consumed by the entry trigger.
+        v2::ConditionFlag::ItEmerged => Err(LoweringError::Unsupported("v2:emerged-outside-entry")),
         v2::ConditionFlag::NotPutOntoBattlefieldWithThisAbility => {
             let Some(bf_slot) = ctx.last_moved_to_zone(v2::ZoneKind::Battlefield) else {
                 return Err(LoweringError::Unsupported(

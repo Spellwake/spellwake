@@ -4755,6 +4755,13 @@ fn match_single_trigger_event(
                                         .evoked
                                         .contains(&change.after.object.id())
                             }
+                            CastEntryKind::Emerged => {
+                                change.before.object.zone() == ObjectZone::Stack
+                                    && after
+                                        .characteristics
+                                        .emerge_sacrificed_pt
+                                        .contains_key(&change.after.object.id())
+                            }
                             CastEntryKind::NotPutByThisAbility => !caused_by_this_ability(),
                         };
                         if ok {
