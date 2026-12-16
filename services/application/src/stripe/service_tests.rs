@@ -171,15 +171,64 @@ fn private_objects_stripe_purchase_and_terms_arrays_cannot_reach_checkout_reads(
         let mut step = Step::json("/rest/v1/rpc/read_stripe_purchase", Value::Null);
         step.body = ticket.into_bytes();
         let backend = Mock::new(vec![step]);
-        // The existing Stripe constructor verifies the configured merchant first.
-        // This witness forbids subsequent purchase-specific checkout/payment requests.
-        let provider = Mock::new(vec![get(
-            "/v1/account",
-            json!({"id":"acct_synthetic","object":"account"}),
-        )]);
+        let provider = Mock::new(vec![]);
         assert!(private_fixture(&backend, &provider).reconcile(id).is_err());
         assert_eq!(backend.finish().len(), 1);
-        assert_eq!(provider.finish().len(), 1);
+        assert!(provider.finish().is_empty());
+    }
+}
+
+#[test]
+fn worker_advances_past_other_mode_without_provider_calls_or_writes() {
+    let id = Uuid::new_v4();
+    for live_worker in [true, false] {
+        let session = if live_worker {
+            "cs_test_synthetic"
+        } else {
+            "cs_live_synthetic"
+        };
+        let ticket = |state: &str, checkout: Option<&str>| {
+            json!({
+                "id": id, "accountId": Uuid::new_v4(), "accountState": "active",
+                "cosmeticId": Uuid::new_v4(), "state": state, "revision": "1",
+                "terms": { "version": 1, "priceId": "price_synthetic", "currency": "usd",
+                  "minorUnits": "500", "live": !live_worker, "apiVersion": API_VERSION,
+                  "successUrl": "https://app.example/return", "cancelUrl": "https://app.example/cancel" },
+                "termsHash": "a".repeat(64), "requestKey": format!("spellwake-purchase-{id}"),
+                "checkoutRef": checkout, "paymentRef": null, "deadline": null,
+                "reversalEventId": null, "reversalKey": null
+            })
+        };
+        for (kind, rpc, row) in [
+            (
+                "purchase",
+                "read_stripe_purchase",
+                ticket("pending", Some(session)),
+            ),
+            ("purchase", "read_stripe_purchase", ticket("creating", None)),
+            (
+                "event",
+                "read_stripe_notification",
+                json!({
+                    "eventType": "checkout.session.completed",
+                    "capture": {"live": !live_worker, "targetId": session}
+                }),
+            ),
+        ] {
+            let backend = Mock::new(vec![
+                Step::json("/rest/v1/rpc/read_stripe_work", json!([id])),
+                Step::json(&format!("/rest/v1/rpc/{rpc}"), row),
+            ]);
+            let provider = Mock::new(vec![]);
+            let mut service = private_fixture(&backend, &provider);
+            service.config.live = live_worker;
+            let batch = service.work(kind, None).unwrap();
+            assert_eq!(batch.cursor, Some(id));
+            assert_eq!(batch.completed, 0);
+            assert!(!batch.tail);
+            assert_eq!(backend.finish().len(), 2);
+            assert!(provider.finish().is_empty());
+        }
     }
 }
 

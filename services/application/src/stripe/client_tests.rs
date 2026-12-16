@@ -33,6 +33,35 @@ fn config(base: &str, cosmetic: Uuid) -> StripeConfig {
     .unwrap()
 }
 #[test]
+fn only_the_production_api_accepts_live_stripe_credentials() {
+    for app in [
+        None,
+        Some(""),
+        Some("spellwake-api-staging"),
+        Some("preview"),
+    ] {
+        assert!(StripeConfig::check_deployment(false, app).is_ok());
+        assert!(StripeConfig::check_deployment(true, app).is_err());
+    }
+    assert!(StripeConfig::check_deployment(true, Some("spellwake-api")).is_ok());
+    assert!(StripeConfig::check_deployment(false, Some("spellwake-api")).is_err());
+}
+
+#[test]
+fn wrong_mode_checkout_reads_and_expirations_never_reach_the_provider() {
+    let provider = Mock::new(vec![merchant()]);
+    let client = StripeClient::new(config(&provider.base, Uuid::new_v4())).unwrap();
+    for id in ["cs_live_synthetic", "cs_unknown", "cs_test_"] {
+        assert!(matches!(client.checkout(id), Err(ClientError::Contract)));
+        assert!(matches!(
+            client.expire(id, "test"),
+            Err(ClientError::Contract)
+        ));
+    }
+    assert_eq!(provider.finish().len(), 1);
+}
+
+#[test]
 fn restricted_keys_preserve_live_mode_and_fixture_isolation() {
     let build = |key: &str, base: &str| {
         StripeConfig::new(
@@ -47,7 +76,10 @@ fn restricted_keys_preserve_live_mode_and_fixture_isolation() {
     };
     let live = "rk_live_spellwake_synthetic_only";
     let fixture = "http://127.0.0.1:8080/";
-    assert!(build(live, "https://api.stripe.com/").unwrap().live);
+    let production = build(live, "https://api.stripe.com/").unwrap();
+    assert!(production.live);
+    assert!(production.accepts_checkout("cs_live_synthetic"));
+    assert!(!production.accepts_checkout("cs_test_synthetic"));
     assert!(build(live, fixture).is_err());
     assert!(
         !build("rk_test_spellwake_synthetic_only", fixture)
