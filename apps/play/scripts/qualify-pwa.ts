@@ -161,10 +161,21 @@ async function check() {
       headless: false,
     });
     try {
-      const session = await context.browser()!.newBrowserCDPSession();
+      const tab = context.pages()[0] ?? (await context.newPage());
+      await tab.goto(origin, navigation);
+      await expect(
+        tab.getByRole("heading", { name: "Sign in to Spellwake" }),
+      ).toBeVisible();
+      const session = await context.newCDPSession(tab);
       const manifestId = origin;
       await session.send("PWA.install", { manifestId });
       try {
+        // CDP installs default to opening in a tab. Select the app window
+        // and verify the actual launched page's display mode.
+        await session.send("PWA.changeAppUserSettings", {
+          manifestId,
+          displayMode: "standalone",
+        });
         const opened = context.waitForEvent("page", { timeout: 20000 });
         await session.send("PWA.launch", { manifestId });
         const page = await opened;
