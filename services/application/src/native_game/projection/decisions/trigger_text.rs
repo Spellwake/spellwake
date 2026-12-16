@@ -19,24 +19,12 @@ impl Projection<'_, '_> {
         {
             return Ok(Vec::new());
         }
-        let Some(program) = execution.copiable_program(object.id()) else {
+        let Some(modal) = instance.body.triggered_modes() else {
             return Ok(Vec::new());
         };
-        let Some(ability) = program
-            .triggered
-            .iter()
-            .find(|ability| ability.id == instance.definition && ability.body == instance.body)
-        else {
-            return Ok(Vec::new());
-        };
-        let Some(modal) = ability.body.triggered_modes() else {
-            return Ok(Vec::new());
-        };
-        let card = self.display.object(object, program)?;
-        Ok(printed_modes(
-            &card.characteristics.rules_text,
-            modal.options.len(),
-        ))
+        Ok(instance
+            .oracle_text()
+            .map_or_else(Vec::new, |text| printed_modes(text, modal.options.len())))
     }
 }
 

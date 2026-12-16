@@ -1725,6 +1725,16 @@ pub struct ExecutionBindings {
     pub trigger: Option<TriggerBinding>,
 }
 impl WaitingInstance {
+    /// Read the source as it was when this trigger fired, even if it has left play.
+    pub fn oracle_text(&self) -> Option<&std::sync::Arc<str>> {
+        if self.granting_effect.is_some() || self.source.object.face_down().is_some() {
+            return None;
+        }
+        self.source.printed_text.activation_tables.oracle_text.get(
+            &crate::characteristics::PrintedAbilityKind::Triggered(self.definition),
+        )
+    }
+
     pub(crate) fn into_payload_parts(self) -> (ExecutableBody, TriggerBinding) {
         let binding = TriggerBinding {
             instance: self.id,

@@ -2885,6 +2885,7 @@ pub(crate) fn evaluate(
                 recipient.inherited_activation_terms.insert(
                     grant,
                     super::ActivationTerms {
+                        oracle_text: None,
                         restriction: Some(crate::activated::ActivationRestriction::Sorcery),
                         loyalty: None,
                         variable_loyalty: false,
@@ -5259,6 +5260,7 @@ fn generate(
                         ordinal: ordinal.saturating_mul(16).saturating_add(act_idx),
                     };
                     let terms = super::inheritance::ActivationTerms {
+                        oracle_text: None,
                         restriction: None,
                         loyalty: None,
                         variable_loyalty: false,
@@ -6928,6 +6930,7 @@ fn generate(
                                             ordinal,
                                         };
                                         let terms = super::inheritance::ActivationTerms {
+                                            oracle_text: None,
                                             restriction: None,
                                             loyalty: None,
                                             variable_loyalty: false,
@@ -7411,6 +7414,7 @@ fn apply_part(
             object.inherited_activation_terms.insert(
                 key,
                 super::ActivationTerms {
+                    oracle_text: None,
                     restriction: restriction.as_deref().cloned(),
                     loyalty: None,
                     variable_loyalty: false,
@@ -7430,6 +7434,7 @@ fn apply_part(
             object.inherited_activation_terms.insert(
                 key,
                 super::ActivationTerms {
+                    oracle_text: None,
                     restriction: None,
                     loyalty: *loyalty,
                     variable_loyalty: *variable_loyalty,

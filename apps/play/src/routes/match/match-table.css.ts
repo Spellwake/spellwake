@@ -43,6 +43,7 @@ export const hitAnchor = style({
   pointerEvents: "auto",
 });
 export const hitButton = style({
+  containerType: "size",
   touchAction: "none",
   appearance: "none",
   display: "block",
@@ -81,7 +82,7 @@ export const landCount = style({
   borderRadius: "6PX",
   border: `1PX solid ${glassEdge}`,
   color: ivory,
-  font: `600 13PX/1 ${shellTokens.serif}`,
+  font: `600 13PX/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   cursor: "pointer",
   selectors: {
@@ -111,16 +112,149 @@ export const badge = style({
   border: `1.5PX solid ${gold}`,
   ...navigationGlass,
   color: ivory,
-  font: `600 12PX/1 ${shellTokens.serif}`,
+  font: `600 12PX/1 ${t.font.face}`,
   textAlign: "center",
   pointerEvents: "none",
   whiteSpace: "nowrap",
 });
-export const markedDamage = style({
-  display: "block",
-  color: t.status.dangerInk,
-  font: `600 ${t.type.xs}/1.1 ${t.font.face}`,
+// Projected card text is sized to each hit target, including during camera motion.
+const cardInk = style({
+  position: "absolute",
+  color: t.color.ink,
+  fontFamily: t.font.face,
+  fontWeight: 700,
   fontVariantNumeric: "tabular-nums",
+  lineHeight: 1,
+  whiteSpace: "nowrap",
+  pointerEvents: "none",
+  WebkitTextStroke: `0.16em ${t.ink.inverse}`,
+  paintOrder: "stroke fill",
+  textShadow: `0 1PX 2PX ${t.ink.inverse}`,
+});
+export const powerToughness = style([cardInk, {
+  right: "5%",
+  bottom: "2%",
+  display: "grid",
+  justifyItems: "end",
+  gap: "0.1em",
+  fontSize: "min(30cqi, 35cqb, clamp(11PX, 17cqi, 20PX))",
+}]);
+export const statPair = style({ whiteSpace: "nowrap" });
+globalStyle(`${statPair} [data-tone="buffed"]`, {
+  color: t.status.liveInk,
+});
+globalStyle(`${statPair} [data-tone="reduced"]`, {
+  color: `color-mix(in srgb, ${t.status.dangerInk} 67%, red)`,
+});
+export const statSlash = style({
+  marginInline: "0.035em",
+});
+export const copyCount = style([cardInk, {
+  top: "4%",
+  left: "5%",
+  fontSize: "clamp(10PX, 13cqi, 15PX)",
+}]);
+
+// Match the life readout below the portrait. The card and the seal use
+// the same surface, type and contrast preferences at different scales.
+const readout = {
+  ...navigationGlass,
+  boxShadow: t.shadow.card,
+  borderRadius: t.radius.pill,
+  border: `1px solid ${glassEdge}`,
+  color: t.ink.ivory,
+  fontFamily: t.font.face,
+  fontWeight: 600,
+  lineHeight: 1.1,
+  fontVariantNumeric: "tabular-nums",
+} as const;
+
+// At extreme zoom-out even the summary would cover the stats.
+const miniature = "(inline-size < 19PX) or (block-size < 27PX)";
+export const counterRow = style({
+  position: "absolute",
+  left: "50%",
+  top: "30%",
+  transform: "translate(-50%, -50%)",
+  width: "96%",
+  display: "grid",
+  gridTemplateColumns: "minmax(0, 1fr)",
+  gap: "0.11em",
+  pointerEvents: "none",
+  fontSize: "clamp(8PX, min(15cqi, 16cqb), 16PX)",
+  selectors: {
+    "&[data-stacked]": { top: "37%" },
+  },
+  "@container": {
+    [miniature]: {
+      pointerEvents: "auto",
+      width: "min(5PX, 45cqi)",
+      aspectRatio: "1",
+      borderRadius: t.radius.pill,
+      background: t.ink.ivory,
+      boxShadow: `0 0 0 1PX ${t.ink.inverse}`,
+    },
+  },
+});
+// Very distant cards cannot fit two rows above the stats. Keep one
+// summary and leave the complete list available in card inspection.
+const distant = "(inline-size < 27PX) or (block-size < 39PX)";
+export const counterSummary = style({
+  display: "none",
+  "@container": {
+    [distant]: { display: "flex", justifyContent: "center" },
+    [miniature]: { display: "none" },
+  },
+});
+export const counterLine = style({
+  "@container": {
+    [distant]: { selectors: { [`${counterRow}[data-multiple] &`]: { display: "none" } } },
+    [miniature]: { display: "none" },
+  },
+  display: "flex",
+  justifyContent: "center",
+  gap: "0.11em",
+  minWidth: 0,
+});
+export const counterMark = style({
+  pointerEvents: "auto",
+  ...readout,
+  display: "inline-flex",
+  boxSizing: "border-box",
+  alignItems: "center",
+  justifyContent: "center",
+  minWidth: 0,
+  height: "clamp(1.42em, 1.26em + 5cqi, 1.58em)",
+  gap: "clamp(0.1em, 4cqi - 0.4PX, 0.23em)",
+  paddingInline: "clamp(0.15em, 9cqi - 1.4PX, 0.42em)",
+  whiteSpace: "nowrap",
+  textShadow: `0 1PX 2PX ${t.ink.inverse}`,
+  selectors: {
+    '&[data-tone="buffed"]': { color: t.status.liveInk },
+    '&[data-tone="reduced"]': { color: t.status.dangerInk },
+  },
+});
+export const counterIcon = style({
+  width: "1em",
+  height: "1em",
+  flexShrink: 1,
+  minWidth: 0,
+});
+export const counterCount = style({
+  flexShrink: 0,
+  // Center the visible numerals rather than reserving descender space.
+  textBoxTrim: "trim-both",
+  textBoxEdge: "cap alphabetic",
+});
+export const counterDelta = style([counterCount, {
+  fontSize: "min(1em, 14cqi)",
+  fontVariantNumeric: "tabular-nums",
+}]);
+export const counterName = style({
+  fontSize: "0.85em",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  selectors: { "&::first-letter": { textTransform: "uppercase" } },
 });
 export const seatLabel = style({
   position: "absolute",
@@ -203,17 +337,12 @@ export const seatCrestLifeBadge = style({
   left: "50%",
   top: "92%",
   transform: "translate(-50%, -50%)",
-  ...navigationGlass,
-  boxShadow: t.shadow.card,
-  borderRadius: t.radius.pill,
-  border: `1px solid ${glassEdge}`,
+  ...readout,
   minWidth: "56%",
   // The WebGL hitbox uses CSS pixels, independent of the shell's display density.
   padding: "2PX 8PX",
   textAlign: "center",
-  font: `600 calc(${t.type.lg} / var(--sw-display-scale))/1.1 ${t.font.face}`,
-  color: t.ink.ivory,
-  fontVariantNumeric: "tabular-nums",
+  fontSize: `calc(${t.type.lg} / var(--sw-display-scale))`,
   selectors: {
     [`${seatCrest}[data-size="compact"] &`]: {
       fontSize: `calc(${t.type.sm} / var(--sw-display-scale))`,
@@ -265,7 +394,7 @@ export const seatCrestChip = style({
   ...navigationGlass,
   boxShadow: t.shadow.card,
   color: t.ink.ivory,
-  font: `700 calc(${t.type.xs} / var(--sw-display-scale))/1 ${shellTokens.sans}`,
+  font: `700 calc(${t.type.xs} / var(--sw-display-scale))/1 ${t.font.face}`,
   fontVariantNumeric: "tabular-nums",
   selectors: {
     '&[data-tone="poison"]': {

@@ -2747,6 +2747,8 @@ impl EffectWindow {
         self.window = window;
         self.window
             .set_triggered_ability_id(entry, waiting.definition);
+        self.window
+            .record_oracle_text(entry, waiting.oracle_text().cloned());
         let placement = self.placement_metadata(order, position, entry)?;
         append
             .records

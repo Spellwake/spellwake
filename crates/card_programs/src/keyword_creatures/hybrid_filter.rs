@@ -44,19 +44,22 @@ pub(super) fn compile(card: &InventoryCard, profile: Profile) -> Option<Program>
     {
         return None;
     }
-    Some(Program::land(
-        BTreeSet::new(),
-        vec![
-            ManaAbility {
-                id: ManaAbilityId(0),
-                output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Colourless, 1.into())])),
-            },
-            ManaAbility {
-                id: ManaAbilityId(1),
-                output: ManaOutput::SpecialColor(
-                    spellwake_engine::mana::SpecialColorYield::HybridFilter { colors },
-                ),
-            },
-        ],
+    Some(super::legacy_oracle::mana_lines(
+        Program::land(
+            BTreeSet::new(),
+            vec![
+                ManaAbility {
+                    id: ManaAbilityId(0),
+                    output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Colourless, 1.into())])),
+                },
+                ManaAbility {
+                    id: ManaAbilityId(1),
+                    output: ManaOutput::SpecialColor(
+                        spellwake_engine::mana::SpecialColorYield::HybridFilter { colors },
+                    ),
+                },
+            ],
+        ),
+        face.oracle_text.as_deref()?.lines(),
     ))
 }

@@ -17,19 +17,17 @@ pub(super) fn compile(
     {
         return None;
     }
-    let mut paid = false;
-    let mut fixed = false;
+    let mut paid = None;
+    let mut fixed = None;
     let mut rest = Vec::new();
     for line in face.oracle_text.as_deref()?.lines() {
         match line {
-            "{1}, {T}: Add one mana of any color." if !paid => paid = true,
-            "{T}: Add {C}." if !fixed => fixed = true,
+            "{1}, {T}: Add one mana of any color." if paid.is_none() => paid = Some(line),
+            "{T}: Add {C}." if fixed.is_none() => fixed = Some(line),
             other => rest.push(other),
         }
     }
-    if !paid {
-        return None;
-    }
+    let paid = paid?;
     let mut program = if rest.is_empty() {
         Program::artifact(Some(fixed_cost(face.mana_cost.as_deref()?)?), vec![])
     } else {
@@ -37,14 +35,19 @@ pub(super) fn compile(
         reduced.faces[0].oracle_text = Some(rest.join("\n"));
         ordinary_triggers::compile(&reduced, vocabulary)?
     };
-    if fixed {
+    use spellwake_engine::characteristics::PrintedAbilityKind;
+    let wording = std::sync::Arc::make_mut(&mut program.activation_tables.oracle_text);
+    if let Some(line) = fixed {
+        wording.insert(PrintedAbilityKind::Mana(ManaAbilityId(0)), line.into());
         program.mana.push(ManaAbility {
             id: ManaAbilityId(0),
             output: ManaOutput::Fixed(BTreeMap::from([(ManaType::Colourless, 1.into())])),
         });
     }
+    let id = ManaAbilityId(program.mana.len().try_into().ok()?);
+    wording.insert(PrintedAbilityKind::Mana(id), paid.into());
     program.mana.push(ManaAbility {
-        id: ManaAbilityId(program.mana.len().try_into().ok()?),
+        id,
         output: ManaOutput::ChooseColor {
             amount: 1.into(),
             colors: ManaOutput::all_colors(),

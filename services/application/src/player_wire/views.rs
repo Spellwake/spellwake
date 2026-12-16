@@ -159,7 +159,25 @@ pub struct PlayerPowerUpCost {
 /// An issued public ability reference, not a native ability ID or legality claim.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PlayerAbilityInput {
+    /// Empty for an ability that can be activated from any zone.
+    pub zones: Vec<PlayerZoneKind>,
+    pub taps_source: bool,
+    pub chosen_x: bool,
+    pub loyalty_x: bool,
+    pub needs_target: bool,
+    pub multiple_targets: bool,
+    pub selected_cost: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerAbilityView {
+    /// Original Oracle wording for this handle. Synthetic actions have no printed paragraph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<PlayerAbilityInput>,
     /// Verified current payment and targets of a standard activation, for the priority holder only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activation: Option<PlayerCastOffer>,
@@ -675,6 +693,8 @@ impl PlayerTurn {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PlayerStackEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oracle_text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_x: Option<RulesCount>,
     /// Printed zero-based modes in resolution order, including repetitions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -999,9 +1019,16 @@ impl PlayerSnapshot {
                             || price.required.iter().any(|m| !positive(&m.amount))
                     })
                 || !unique(o.abilities.iter().map(|x| &x.handle))
-                || o.abilities
-                    .iter()
-                    .any(|a| a.label.is_empty() || !display_text(&a.label, 1024))
+                || o.abilities.iter().any(|a| {
+                    a.label.is_empty()
+                        || !display_text(&a.label, 1024)
+                        || a.oracle_text
+                            .as_ref()
+                            .is_some_and(|v| v.is_empty() || !display_text(v, 8192))
+                        || a.input
+                            .as_ref()
+                            .is_some_and(|v| v.zones.len() > 2 || !unique(v.zones.iter()))
+                })
                 || !o
                     .public_properties
                     .as_ref()
@@ -1124,6 +1151,9 @@ impl PlayerSnapshot {
             if !f.roster.contains(&s.controller_seat_id)
                 || s.label.is_empty()
                 || !display_text(&s.label, 1024)
+                || s.oracle_text
+                    .as_ref()
+                    .is_some_and(|v| v.is_empty() || !display_text(v, 8192))
                 || !s
                     .visible_contributors
                     .iter()

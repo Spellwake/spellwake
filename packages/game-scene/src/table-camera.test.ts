@@ -5,6 +5,7 @@ import { MAT_CENTER, THREE_SEAT_GAP } from "./table-dimensions";
 import { seatLanes } from "./seat-seals-3d";
 import {
   alignedRowDepth,
+  alignPileBases,
   dragTable,
   frameTable,
   planGlide,
@@ -80,16 +81,41 @@ describe("fixed-compass tabletop camera", () => {
     }
   });
 
-  test("exile, both piles and overlapping land faces share a projected centerline", () => {
+  test("a graveyard follows its own library at the base, regardless of pile height or order", () => {
+    const seats = mats(6);
+    for (const focusedSeatId of ["0", "1", null]) {
+      const pose = frame(6, focusedSeatId);
+      const project = projection(pose);
+      const rows = seats.flatMap(({ seatId }, i) => [
+        { seatId, kind: "graveyard" as const, face: { faceY: 0.183 + i * 0.05 } },
+        { seatId, kind: "library" as const, face: { faceY: 0.49 - i * 0.05 } },
+      ]);
+      if (focusedSeatId === "1") rows.reverse();
+      alignPileBases(rows);
+      for (const mat of seats) {
+        const sign = Math.sign(mat.cz);
+        const rowZ = mat.cz + sign * 4.075 * mat.mh / 14;
+        const half = 3.65 * mat.mh / 28;
+        const bottom = (kind: "library" | "graveyard") => {
+          const row = rows.find(r => r.kind === kind && r.seatId === mat.seatId)!;
+          const z = alignedRowDepth(pose, rowZ, 0.175, row.face.faceY, half);
+          return project(mat.cx, z + sign * half, 0.175).y;
+        };
+        expect(bottom("graveyard")).toBeCloseTo(bottom("library"), 6);
+      }
+    }
+  });
+
+  test("exile, the library and overlapping lands share a projected centerline", () => {
     for (const stage of [desktop, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       const seats = mats(2);
       for (const focusedSeatId of ["0", "1", null]) {
         const pose = frameTable(seats, { stage, focusedSeatId, tilted: focusedSeatId !== null }, fov);
         const project = projection(pose, stage);
         for (const mat of seats) {
-          const rowZ = mat.cz + Math.sign(mat.cz) * 4.2625 * mat.mh / 14;
+          const rowZ = mat.cz + Math.sign(mat.cz) * 4.075 * mat.mh / 14;
           const center = project(0, rowZ, 0.175).y;
-          // Recess, single graveyard card, full deck, upright and tapped lands.
+          // Recess, single card, full deck, overlapping and tapped lands.
           for (const [faceY, span] of [
             [0.1, 2.62], [0.183, 3.65], [0.49, 3.65], [0.28, 3.65 * 0.88], [0.41, 2.62 * 0.68],
           ] as const) {

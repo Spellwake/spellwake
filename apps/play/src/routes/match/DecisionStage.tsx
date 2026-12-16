@@ -24,6 +24,7 @@ type StageProps = {
       }
     | null
     | undefined;
+  details?: ReactNode;
   choices: readonly StageChoice[];
   selected?: readonly string[];
   focusId?: string | null | undefined;
@@ -247,10 +248,20 @@ export function RulesText({ text }: { text: string }) {
   );
 }
 
+export function ChoiceText({ cost, label }: Pick<StageChoice, "cost" | "label">) {
+  return (
+    <>
+      {cost != null && <><strong>{cost}</strong>:{" "}</>}
+      <RulesText text={label} />
+    </>
+  );
+}
+
 /** Single picks stay editable until confirmation, just like multiple picks. */
 export function DecisionStage({
   title,
   face,
+  details,
   choices,
   selected = [],
   focusId,
@@ -283,6 +294,7 @@ export function DecisionStage({
         else if (current) onChoose(current.id);
       }}
     >
+      {details}
       {choices.map(({ id, label, cost, disabled, unavailableReason }) => {
         const count = picked.filter((pick) => pick === id).length;
         const inactive = pending || disabled || !!unavailableReason;
@@ -302,12 +314,7 @@ export function DecisionStage({
               onClick={() => (next ? onChoose(id) : setSingle(id))}
             >
               <span>
-                {cost != null && (
-                  <>
-                    <strong>{cost}</strong>:{" "}
-                  </>
-                )}
-                <RulesText text={label} />
+                <ChoiceText cost={cost} label={label} />
                 {unavailableReason && (
                   <small className={s.reason}>{unavailableReason}</small>
                 )}

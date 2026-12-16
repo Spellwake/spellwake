@@ -3139,6 +3139,67 @@ fn effect_has_player_choice(eff: &v2::Effect) -> bool {
     }
 }
 
+/// A lowering step can allocate several definitions, including definitions of
+/// different kinds. Bind the actual emitted IDs before starting the next step.
+#[derive(Default)]
+struct OracleStep<'a> {
+    text: Option<&'a String>,
+    counts: [usize; 4],
+}
+
+impl<'a> OracleStep<'a> {
+    fn advance(&mut self, program: &mut Program, next: Option<&'a String>) {
+        use spellwake_engine::characteristics::PrintedAbilityKind as Id;
+        use std::sync::Arc;
+        let counts = [
+            program.mana.len(),
+            program.activated.len(),
+            program.triggered.len(),
+            usize::from(program.continuous.is_some())
+                + program.additional_battlefield_abilities.len(),
+        ];
+        if let Some(text) = self.text
+            && self.counts != counts
+        {
+            let [mana, act, trig, stat] = self.counts;
+            let ids = program
+                .mana
+                .iter()
+                .skip(mana)
+                .map(|a| Id::Mana(a.id))
+                .chain(
+                    program
+                        .activated
+                        .iter()
+                        .skip(act)
+                        .map(|a| Id::Activated(a.id)),
+                )
+                .chain(
+                    program
+                        .triggered
+                        .iter()
+                        .skip(trig)
+                        .map(|a| Id::Triggered(a.id)),
+                )
+                .chain(
+                    program
+                        .continuous
+                        .iter()
+                        .chain(&program.additional_battlefield_abilities)
+                        .skip(stat)
+                        .map(|a| Id::Continuous(a.id())),
+                );
+            let wording: Arc<str> = text.as_str().into();
+            let texts = Arc::make_mut(&mut program.activation_tables.oracle_text);
+            for id in ids {
+                texts.insert(id, wording.clone());
+            }
+        }
+        self.counts = counts;
+        self.text = next;
+    }
+}
+
 fn lower_face_v2_inner(
     card: &InventoryCard,
     face: &CatalogFace,
@@ -4439,7 +4500,9 @@ fn lower_face_v2_inner(
     let mut augment_header: Option<AugmentHeader> = None;
     let mut augment_instant_speed = false;
 
+    let mut oracle = OracleStep::default();
     for (kw_idx, kw) in compiled.keywords.iter().enumerate() {
+        oracle.advance(&mut program, compiled.keyword_text.get(kw_idx));
         if kw.kind == v2::KeywordKind::Overload && is_spell {
             let Some(v2::KeywordParam::Cost(costs)) = &kw.param else {
                 return Err(LoweringError::Unsupported("v2:kw:overload"));
@@ -4715,6 +4778,8 @@ fn lower_face_v2_inner(
         apply_face_keyword(kw, &mut program, &mut ctx)?;
     }
 
+    oracle.advance(&mut program, None);
+
     // Verify Aura faces received an `Enchant` attachment restriction.
     if let Some(tl) = face.type_line.as_deref()
         && let Ok(parsed_tl) = parse_type_line(tl, vocab)
@@ -4770,6 +4835,7 @@ fn lower_face_v2_inner(
             spellwake_engine::characteristics::StaticAbilityId,
         > = Vec::new();
         while st_idx < compiled.statics.len() {
+            oracle.advance(&mut program, compiled.static_text.get(st_idx));
             let prev_ids_before_slice: BTreeSet<
                 spellwake_engine::characteristics::StaticAbilityId,
             > = program
@@ -4916,6 +4982,8 @@ fn lower_face_v2_inner(
         }
     }
 
+    oracle.advance(&mut program, None);
+
     // Fold card-level "If a spell cast this way would be put into your graveyard, exile it instead"
     // zone replacements directly onto an accompanying graveyard cast permission (CR 614.1, e.g.
     // Kess, Dissident Mage) so the replacement stays bound to that cast even if the source leaves
@@ -5047,6 +5115,7 @@ fn lower_face_v2_inner(
     let mut raw_dungeon_rooms: Vec<(String, Vec<String>, ExecutableBody)> = Vec::new();
 
     for (ab_idx, ab) in compiled.abilities.iter().enumerate() {
+        oracle.advance(&mut program, compiled.ability_text.get(ab_idx));
         if consumed_delay_exile_ability == Some(ab_idx) {
             continue;
         }
@@ -5640,6 +5709,8 @@ fn lower_face_v2_inner(
             }
         }
     }
+
+    oracle.advance(&mut program, None);
 
     if let ProgramKind::Spell(spell) = &mut program.kind
         && spell.modes.is_none()

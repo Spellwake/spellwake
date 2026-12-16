@@ -13,6 +13,22 @@ export type TablePose = {
   overview: boolean;
 };
 
+export type PileRow = {
+  seatId: string;
+  kind: "library" | "graveyard";
+  face: { faceY: number };
+};
+
+/** Both stacks rest on the same plane. Use the library as the camera reference
+ * for both, so their bases stay flush even when their top cards differ in height. */
+export function alignPileBases(piles: readonly PileRow[]): void {
+  for (const pile of piles) {
+    if (pile.kind !== "graveyard") continue;
+    const library = piles.find(p => p.seatId === pile.seatId && p.kind === "library");
+    if (library) pile.face.faceY = library.face.faceY;
+  }
+}
+
 /** Depth of a horizontal face whose projected top and bottom average to the
  * row's screen Y. The top of a tall deck sits higher than the mat, and in
  * perspective the nearer edge of a card projects farther than its far edge. */

@@ -1,3 +1,4 @@
+import { abilityRulesText } from "./ability-rules";
 import { describe, expect, test } from "bun:test";
 import {
   playerActionSchema,
@@ -41,7 +42,6 @@ import {
   priorityWaitLabel,
   resolveObjectZoneType,
   singleBattlefieldAbility,
-  abilityActionLabel,
   requiresSourceTap,
 } from "./action-wiring";
 import { combatTokenSlot, layoutTable } from "./table-model";
@@ -809,8 +809,25 @@ describe("special actions & land entry choices validate against playerActionSche
   });
 });
 
+const input: NonNullable<PlayerObject["abilities"][number]["input"]> = {
+  zones: ["battlefield"], tapsSource: false, chosenX: false, loyaltyX: false,
+  needsTarget: false, multipleTargets: false, selectedCost: false,
+};
+
+test("the server binds wording to handles even for identical costs and reversed ordering", () => {
+  const first = { handle: "a", kind: "activated-untargeted", label: "Activated ability",
+    oracleText: "{1}: Draw a card.", input } as const;
+  const second = { ...first, handle: "b", oracleText: "{1}: You gain 1 life." };
+  const object = makeObject({handle: "source", zone: "z:bf", abilities: [second, first]});
+  expect(inspectionAbilities(object, "battlefield", VIEWER_SEAT).map(abilityRulesText))
+    .toEqual([second.oracleText, first.oracleText]);
+  expect(abilityRulesText({ ...first, oracleText: undefined })).toBe(first.label);
+  expect(classifyAbility(object, {...first, oracleText: "Create a token with “{X}: Tap target land.”"}))
+    .toMatchObject({ kind: "direct", action: { ability: "a" } });
+});
+
 describe("activated ability classification & command construction", () => {
-  const mana = { handle: "mana", kind: "mana", label: "Mana ability" } as const;
+  const mana = { handle: "mana", kind: "mana", label: "Mana ability", input: { ...input, tapsSource: true } } as const;
   const island = makeObject({
     handle: "island",
     zone: "z:bf",
@@ -827,7 +844,6 @@ describe("activated ability classification & command construction", () => {
     expect(classifyAbility(island, click(island)!)).toEqual({
       kind: "direct", action: { kind: "activate-mana", source: "island", ability: "mana" },
     });
-    expect(abilityActionLabel(mana)).toBe("Add mana");
     expect(click({ ...island, tapped: true })).toBeNull();
     expect(inspectionAbilities({ ...island, tapped: true }, "battlefield", VIEWER_SEAT)).toEqual([]);
   });
@@ -851,11 +867,13 @@ describe("activated ability classification & command construction", () => {
   });
 
   test("a tapped permanent can still have a non-tap ability", () => {
-    const object = makeObject({ handle: "stone", zone: "z:bf", tapped: true, abilities: [mana] });
+    const sacrifice = { ...mana, input, oracleText: "Sacrifice this artifact: Add {C}." };
+    const object = makeObject({ handle: "stone", zone: "z:bf", tapped: true, abilities: [sacrifice] });
     if (object.identity.kind !== "known") throw new Error("Expected a visible stone");
     object.identity.characteristics.rulesText = "Sacrifice this artifact: Add {C}.";
-    expect(requiresSourceTap(object, mana)).toBe(false);
-    expect(click(object)).toBe(mana);
+    expect(requiresSourceTap(sacrifice)).toBe(false);
+    expect(click(object)).toBe(sacrifice);
+    object.abilities = [mana];
     object.identity.characteristics.rulesText = "{T}: Add {C}.";
     expect(click(object)).toBeNull();
   });
@@ -913,7 +931,7 @@ describe("activated ability classification & command construction", () => {
     card.identity.characteristics.rulesText =
       "Channel — {1}{G}, Discard this card: Destroy target artifact.";
     card.abilities = [
-      { handle: "channel", kind: "activated", label: "Activated ability" },
+      { handle: "channel", kind: "activated", label: "Activated ability", input: { ...input, zones: ["hand"] } },
       { handle: "mana", kind: "mana", label: "Mana ability" },
     ];
     expect(
@@ -921,7 +939,7 @@ describe("activated ability classification & command construction", () => {
     ).toEqual(["channel"]);
     expect(detectSpecialActions(card, "hand", VIEWER_SEAT)).toEqual([]);
     card.identity.characteristics.rulesText = "Commander ninjutsu {U}{B}";
-    card.abilities = [{ handle: "ninja", kind: "ninjutsu", label: "Ninjutsu" }];
+    card.abilities = [{ handle: "ninja", kind: "ninjutsu", label: "Ninjutsu", input: { ...input, zones: ["hand", "command"] } }];
     expect(inspectionAbilities(card, "command", VIEWER_SEAT)).toEqual(
       card.abilities,
     );
@@ -968,6 +986,7 @@ describe("activated ability classification & command construction", () => {
     expect(
       classifyAbility(walker, {
         handle: "ab:2x",
+        input: { ...input, chosenX: true },
         kind: "cycling",
         label: "Cycling {X}",
       }),
@@ -1003,6 +1022,7 @@ describe("activated ability classification & command construction", () => {
     expect(
       classifyAbility(walker, {
         handle: "ab:6",
+        input: { ...input, loyaltyX: true, needsTarget: true },
         kind: "activated",
         label: "-X: Deal X damage to target creature.",
       }),
@@ -1011,6 +1031,7 @@ describe("activated ability classification & command construction", () => {
     expect(
       classifyAbility(walker, {
         handle: "ab:7",
+        input: { ...input, chosenX: true },
         kind: "activated-untargeted",
         label: "{X}{G}: Create X 1/1 Elf tokens.",
       }),

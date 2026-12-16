@@ -9,6 +9,8 @@ import {
 } from "react";
 import { useAllowsControlMotion } from "@spellwake/ui";
 import type { CastOffer } from "../../match/cast-draft";
+import { CardCounters, StatPair } from "./CardCounters";
+import { battlefieldCounters, battlefieldStats } from "../../match/battlefield-stats";
 import { inspectionAbilities } from "../../match/action-wiring";
 import type {
   PlayerObject,
@@ -68,22 +70,6 @@ export const cardName = (object: PlayerObject | null): string =>
     ? object.identity.characteristics.name
     : "Hidden card";
 
-/** Power and toughness, when they are no longer what the card prints. */
-function changedStats(object: PlayerObject): string | null {
-  if (object.identity.kind !== "known" || !object.publicProperties) return null;
-  const { power, toughness } = object.publicProperties;
-  if (power === null || toughness === null) return null;
-  const printed = object.identity.characteristics;
-  const damaged = object.damageMarked !== "0";
-  if (
-    !damaged &&
-    printed.printedPower === power &&
-    printed.printedToughness === toughness
-  )
-    return null;
-  return `${power}/${toughness}`;
-}
-
 /** A face-down pile cannot lend its identity to art, inspection or a hit label. */
 function visibleObject(placement: Placement): PlayerObject | null {
   const { object } = placement;
@@ -120,6 +106,7 @@ type HandSlot = { left: number; top: number; right: number; bottom: number };
 
 const offscreenHitNodes = new WeakSet<HTMLElement>();
 
+const keepSubpixel = (value: number): number => value;
 const snapHalfPx = (value: number): number => Math.round(value * 2) * 0.5;
 
 /** Deterministic pattern seed in 1..9999 for per-seat wear/playmat effects. */
@@ -160,17 +147,20 @@ function positionHitAnchor(
 ): void {
   const activeRect = slot && !hovered ? undefined : rect;
   const fallbackH = fallback ? fallback.width * CARD_RATIO : 0;
-  const left = snapHalfPx(
+  // Preserve subpixel movement on the board. Hand slots still snap to
+  // avoid needless hitbox churn when their spread is settling.
+  const align = slot ? snapHalfPx : keepSubpixel;
+  const left = align(
     slot
       ? Math.min(slot.left, activeRect?.left ?? Infinity)
       : (activeRect?.left ?? (fallback ? fallback.x - fallback.width / 2 : 0)),
   );
-  const top = snapHalfPx(
+  const top = align(
     slot
       ? Math.min(slot.top, activeRect?.top ?? Infinity)
       : (activeRect?.top ?? (fallback ? fallback.y - fallbackH / 2 : 0)),
   );
-  const width = snapHalfPx(
+  const width = align(
     slot
       ? Math.max(
           slot.right,
@@ -178,7 +168,7 @@ function positionHitAnchor(
         ) - left
       : (activeRect?.width ?? fallback?.width ?? 0),
   );
-  const height = snapHalfPx(
+  const height = align(
     slot
       ? Math.max(
           activeRect?.height ?? 0,
@@ -277,7 +267,7 @@ function heldCardClip(card: ProjectedCardRect | undefined) {
  * Every card, pressed sleeve, instanced library/graveyard stack, playmat, 3D room,
  * shadow, hover lift, tap rotation, VFX cue, and status rim renders on WebGL2.
  * Visually transparent accessible buttons track each 3D card's projected screen
- * rectangle so keyboard/touch input, screen readers, combat lines, damage pills,
+ * rectangle so keyboard/touch input, screen readers, combat lines, card stats,
  * and cast-target lines align pixel-accurately with the 3D meshes.
  */
 export function MatchTable({
@@ -973,6 +963,7 @@ export function MatchTable({
         count: placement.count,
         thickness: placement.thickness,
         rearRow: placement.rearRow,
+        pileSeatId: zone === "pile" ? placement.seatId : undefined,
         faceUrl,
         fallback: printed
           ? {
@@ -1265,21 +1256,26 @@ export function MatchTable({
           : zone === "command"
             ? `${ownerPossessive ? `${ownerPossessive} ` : ""}commander ${name}, in command zone`
             : `${!mine && owner ? `${owner}’s ` : ""}${name}${object?.tapped ? ", tapped" : ""}`;
-    const stats = object && kind === "card" ? changedStats(object) : null;
-    const damage = stats && object && object.damageMarked !== "0" ? object.damageMarked : null;
-    const counters =
-      object && kind === "card"
-        ? object.counters.map((entry) => `${entry.count} ${entry.name}`)
-        : [];
+    // Identical tokens share a fan. Draw the readout once on the leading copy.
+    const permanent = zone === "battlefield" && !placement.opponentFan && kind === "card" ? object : null;
+    const stats = permanent && battlefieldStats(permanent);
+    const counters = permanent && battlefieldCounters(permanent);
+    const leading = !placement.group || placement.group[0] === object || !!object?.attachedTo;
+    const copies = leading && permanent && placement.group && !placement.landStack &&
+      !placement.group.some(card => card.attachedTo) ? placement.group.length : null;
+    const description = [
+      stats?.description,
+      copies && `${copies} copies`,
+      counters?.description,
+    ].filter(Boolean).join(", ");
     const casts =
       zone === "command" ? object?.commander?.commandZoneCasts : null;
     const commandBadge =
       casts && casts !== "0" ? `+${2 * Number(casts)}` : null;
     const inert = (kind === "back" && !object) ||
       (inFan && pendingLand?.handle === placement.key);
-    const badgeText = [commandBadge, stats, ...counters]
-      .filter(Boolean)
-      .join(" · ");
+    const badgeText = [commandBadge, ...(!permanent && object && kind === "card"
+      ? object.counters.map(entry => `${entry.count} ${entry.name}`) : [])].filter(Boolean).join(" · ");
 
     return (
       <div
@@ -1310,7 +1306,7 @@ export function MatchTable({
           data-board-card={inFan ? undefined : placement.seatId}
           data-opponent-fan={placement.opponentFan || undefined}
           data-pile={pile ? kind : undefined}
-          title={pile ? label : undefined}
+          title={pile ? label : counters?.description || undefined}
           data-home-library={mine && kind === "library" ? "" : undefined}
           data-zone={zone === "pile" ? "battlefield" : zone}
           data-playable={
@@ -1326,7 +1322,7 @@ export function MatchTable({
           aria-pressed={targetingActive && object && marks?.has(object.handle)
             ? marks.get(object.handle) === "gold" : undefined}
           aria-label={label}
-          aria-description={damage ? `${stats}, ${damage} damage marked` : undefined}
+          aria-description={description || undefined}
           disabled={inert}
           onPointerLeave={() => {
             setHoveredKey((current) =>
@@ -1447,6 +1443,13 @@ export function MatchTable({
                 : undefined);
               return;
             }
+            // Inspect the badges without spending a mana ability. Target
+            // selection and clicks on the card itself keep their usual path.
+            if (permanent && !targetingActive && event.target instanceof Element &&
+                event.target.closest("[data-card-counters]")) {
+              onCard(permanent, "battlefield", sourceRect(event.currentTarget));
+              return;
+            }
             if (
               object && zone === "battlefield" && !targetingActive &&
               !placement.group?.some((card) => card.attachedTo) &&
@@ -1491,12 +1494,15 @@ export function MatchTable({
             if (object) onCard(object, zone === "pile" ? "battlefield" : zone, sourceRect(event.currentTarget));
           }}
         >
-          {badgeText && (
-            <span className={s.badge} aria-hidden="true">
-              {badgeText}
-              {damage && <span className={s.markedDamage}>{damage} dmg</span>}
+          {leading && (stats || counters?.value) && (
+            <span className={s.powerToughness} aria-hidden="true">
+              {stats && <StatPair stats={stats} />}
+              {counters?.value}
             </span>
           )}
+          {copies && <span className={s.copyCount} aria-hidden="true">×{copies}</span>}
+          {leading && counters && counters.marks.length > 0 && <CardCounters marks={counters.marks} />}
+          {badgeText && <span className={s.badge} aria-hidden="true">{badgeText}</span>}
         </button>
         {placement.landStack && placement.group && (
           <>

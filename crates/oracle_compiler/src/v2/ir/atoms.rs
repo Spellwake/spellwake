@@ -53,6 +53,14 @@ pub struct CompiledCardV2 {
 pub struct CompiledFaceV2 {
     pub name: String,
     pub type_line: String,
+    /// Original Oracle paragraphs, indexed by the corresponding IR node.
+    /// A single paragraph can emit multiple nodes, or consume several modal lines.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ability_text: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keyword_text: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub static_text: Vec<String>,
     pub keywords: Vec<KeywordSpec>,
     pub abilities: Vec<Ability>,
     pub spell_effects: Vec<Effect>,

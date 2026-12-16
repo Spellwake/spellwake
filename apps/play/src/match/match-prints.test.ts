@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { PlayerObject } from "@spellwake/application-contracts";
+import { previewSnapshot } from "./preview-table";
+import { seatBoard } from "./table-model";
 import { FOIL_ONLY_FINISHES } from "../cosmetics/card-foils";
 import { customMatchPrint, matchPrint, visiblePrint } from "./match-prints";
 
@@ -84,5 +86,55 @@ describe("match printings", () => {
     expect(print("foil", ["neoninkblue"]).treatment.neonColor).toBe("blue");
     expect(print("foil", ["manafoil"]).treatment.patternKind).toBe("mana_foil");
     expect(print("foil", ["stepandcompleat"]).treatment.patternKind).toBe("step_and_compleat");
+  });
+});
+
+describe("materialized token scans", () => {
+  const snapshot = previewSnapshot();
+  const source = seatBoard(snapshot, snapshot.viewerSeatId).front[0]!;
+  const base = card(null).identity;
+  if (base.kind !== "known") throw Error("Expected known card");
+  const identity = {
+    ...base, characteristics: { ...base.characteristics,
+      name: "Saproling Token", typeLine: "Token Creature — Saproling",
+      printedPower: "1", printedToughness: "1" },
+  };
+  const token: PlayerObject = { ...source, identity,
+    publicProperties: { ...source.publicProperties!, colors: ["green"], power: "1", toughness: "1" } };
+  const prints = new Map([["a", print("foil")]]);
+
+  test("uses base P/T and an exact token identity even when buffed or damaged", () => {
+    const scan = visiblePrint(prints, token);
+    expect(scan?.url).toStartWith("https://cards.scryfall.io/normal/front/");
+    expect(scan?.layout).toBe("token");
+    const pumped = { ...token, damageMarked: "1",
+      publicProperties: { ...token.publicProperties!, power: "5", toughness: "5" } };
+    expect(visiblePrint(prints, pumped)).toBe(scan);
+    expect(visiblePrint(prints, { ...token, publicProperties: { ...token.publicProperties!, colors: ["blue"] } })).toBeUndefined();
+    expect(visiblePrint(prints, { ...token, identity: { ...identity,
+      characteristics: { ...identity.characteristics, printedPower: "9" } } })).toBeUndefined();
+  });
+
+  test("explicit, custom and concealed identities never borrow a token image", () => {
+    expect(visiblePrint(prints, { ...token, identity: { ...identity, printingId: "a" } })).toBe(prints.get("a"));
+    expect(visiblePrint(prints, { ...token, identity: { ...identity, customCardRevisionId: "x" } })).toBeUndefined();
+    expect(visiblePrint(prints, { ...token, faceDown: "morph" })).toBeUndefined();
+    expect(visiblePrint(prints, { ...token, identity: { kind: "concealed" } })).toBeUndefined();
+    expect(visiblePrint(prints, { ...token, identity: { ...identity, characteristics: {
+      ...identity.characteristics, typeLine: "Creature — Saproling" } } })).toBeUndefined();
+  });
+
+  test("matches artifacts without stats and distinguishes token colors", () => {
+    const treasure: PlayerObject = { ...token, identity: { ...identity, characteristics: {
+      ...base.characteristics, name: "Treasure Token", typeLine: "Token Artifact — Treasure" } },
+      publicProperties: { ...token.publicProperties!, cardTypes: ["artifact"], colors: [], power: null, toughness: null } };
+    expect(visiblePrint(prints, treasure)?.layout).toBe("token");
+    const bird = { ...identity, characteristics: { ...identity.characteristics,
+      name: "Bird Token", typeLine: "Token Creature — Bird" } };
+    const face = (color: "white" | "blue") => visiblePrint(prints, { identity: bird,
+      publicProperties: { ...token.publicProperties!, colors: [color] } })?.url;
+    expect(face("white")).toBeTruthy();
+    expect(face("blue")).toBeTruthy();
+    expect(face("white")).not.toBe(face("blue"));
   });
 });

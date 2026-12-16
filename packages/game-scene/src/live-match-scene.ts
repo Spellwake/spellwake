@@ -11,7 +11,7 @@ import { ROOM_SCALE } from "./room-table";
 import { loadWick } from "./wick";
 import { seatPets } from "./seat-pets";
 import { seatDice } from "./seat-dice";
-import { alignedRowDepth, dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
+import { alignedRowDepth, alignPileBases, type PileRow, dragTable, frameTable, planGlide, sampleGlide, tablePoint, type CameraDrag, type Glide, type TablePose } from "./table-camera";
 /**
  * Live Three.js 3D match tabletop & baked room renderer connected to accepted PlayerSnapshot layouts.
  *
@@ -151,7 +151,9 @@ export type LiveSceneCard = {
   kind: "card" | "back" | "library" | "graveyard" | "exile";
   /** Only compress the local depth of cards in crowded battlefield rows. */
   thickness?: number | undefined;
-  /** Back-row permanents share the piles' projected centerline. */
+  /** Upright piles on the same mat share a physical baseline. */
+  pileSeatId?: string | undefined;
+  /** Back-row permanents share the library's projected centerline. */
   rearRow?: boolean | undefined;
   zone: "battlefield" | "hand" | "pile";
   /** Center X in stage CSS pixels from left. */
@@ -2136,15 +2138,18 @@ export function mountLiveMatchScene(
   const rearFaces: {
     rowZ: number; faceY: number; halfDepth: number;
     position: THREE.Vector3; target?: THREE.Vector3;
+    snap?: boolean;
   }[] = [];
-  function alignRearFaces(pose: TablePose | null) {
+  function alignRearFaces(pose: TablePose | null, syncing = false) {
     for (const face of rearFaces) {
       const z = pose
         ? alignedRowDepth(pose, face.rowZ, BOARD_Y, face.faceY, face.halfDepth)
         : face.rowZ;
       if (face.target) {
         if (face.target.z === z) continue;
-        face.position.z += z - face.target.z;
+        // On a state change let the card spring to its new target. A camera
+        // change instead moves both positions, keeping any motion in flight.
+        if (!syncing || face.snap) face.position.z += z - face.target.z;
         face.target.z = z;
         handOnlySync = false;
         boardShadowCheckNeeded = true;
@@ -2672,6 +2677,7 @@ export function mountLiveMatchScene(
 
     const activeKeys = new Set<string>();
     rearFaces.length = 0;
+    const pileRows: PileRow[] = [];
     const flame = usesFlame(activeQuality, reducedMotion);
     animateRims = false;
     // Reuse only an unambiguous visible face in its existing zone. Never
@@ -2904,12 +2910,14 @@ export function mountLiveMatchScene(
         actor.targetPosition.set(mapped.x, layerY, mapped.z);
         if (card.zone === "pile" || card.rearRow) {
           const faceY = actor.baseBoardY + Math.abs(faceOffset(faceDown)) * mapped.scale * actor.thickness;
-          rearFaces.push({
+          const face = {
             position: actor.group.position, target: actor.targetPosition,
             rowZ: mapped.z, faceY, halfDepth: halfH,
-          });
-          if (!freeLookEnabled) {
-            actor.targetPosition.z = alignedRowDepth(cameraPose, mapped.z, BOARD_Y, faceY, halfH);
+            snap: !actor.initialized || reducedMotion || resized || fovChanged,
+          };
+          rearFaces.push(face);
+          if (card.pileSeatId && (card.kind === "graveyard" || card.kind === "library")) {
+            pileRows.push({ seatId: card.pileSeatId, kind: card.kind, face });
           }
         }
         actor.targetScale = mapped.scale;
@@ -2935,6 +2943,9 @@ export function mountLiveMatchScene(
         actor.initialized = true;
       }
     }
+
+    alignPileBases(pileRows);
+    alignRearFaces(freeLookEnabled ? null : cameraPose, true);
 
     for (const [key, marker] of exileMarkers) {
       if (activeKeys.has(key)) continue;
