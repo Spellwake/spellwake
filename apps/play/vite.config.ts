@@ -5,13 +5,16 @@ import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import runtimeHashes from "./runtime-hashes.json" with { type: "json" };
 import { devMatchRooms } from "./scripts/dev-match-rooms.ts";
-import { DESCRIPTION, renderProductCopy } from "./scripts/product-copy.ts";
+import { crawlFiles, DESCRIPTION, metadata, PLAY } from "./scripts/product-copy.ts";
+import { installSteps } from "./scripts/mobile-install.ts";
+import { webWorker } from "./scripts/web-worker.ts";
 import { defineConfig, type Plugin } from "vite";
 import { designPixels } from "./scripts/design-pixels.ts";
 import react from "@vitejs/plugin-react";
 import { vanillaExtractPlugin } from "@vanilla-extract/vite-plugin";
 
 const mainEntry = fileURLToPath(new URL("./index.html", import.meta.url));
+const installEntry = fileURLToPath(new URL("./install/index.html", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const nodeRequire = createRequire(import.meta.url);
 
@@ -168,13 +171,21 @@ function localSceneRoomsDevPlugin(): Plugin {
 
 const SITE_WEBMANIFEST = JSON.stringify(
   {
+    id: "/",
     name: "Spellwake",
     short_name: "Spellwake",
     description: DESCRIPTION,
     start_url: "/",
+    scope: "/",
+    lang: "en",
+    categories: ["games"],
     display: "standalone",
     background_color: "#070d14",
     theme_color: "#070d14",
+    shortcuts: [
+      { name: "Open Play", url: "/open-play/decks" },
+      { name: "Collection Play", url: "/collection/decks" },
+    ],
     icons: [
       {
         src: "/icon-192.png",
@@ -200,7 +211,10 @@ const SITE_WEBMANIFEST = JSON.stringify(
   2,
 );
 
-const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
+const webFiles = {
+  "site.webmanifest": SITE_WEBMANIFEST,
+  ...crawlFiles(PLAY),
+};
 
 /**
  * Serves and emits static web metadata files (`site.webmanifest` and
@@ -210,7 +224,12 @@ const ROBOTS_TXT = "User-agent: *\nAllow: /\n";
 function webSeoStaticPlugin(): Plugin {
   return {
     name: "spellwake-web-seo-static",
-    transformIndexHtml: renderProductCopy,
+    transformIndexHtml(html, context) {
+      return html
+        .replace("<!-- METADATA -->", () => metadata(PLAY, context.path === "/install/index.html"))
+        .replace("<!-- IPHONE -->", () => installSteps("iphone", true))
+        .replace("<!-- ANDROID -->", () => installSteps("android", true));
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const clean = (req.url ?? "/").split("?")[0] ?? "/";
@@ -221,23 +240,21 @@ function webSeoStaticPlugin(): Plugin {
         }
         if (clean === "/robots.txt" || clean === "/play/robots.txt") {
           res.setHeader("Content-Type", "text/plain; charset=utf-8");
-          res.end(ROBOTS_TXT);
+          res.end(webFiles["robots.txt"]);
+          return;
+        }
+        if (clean === "/sitemap.xml" || clean === "/play/sitemap.xml") {
+          res.setHeader("Content-Type", "application/xml; charset=utf-8");
+          res.end(webFiles["sitemap.xml"]);
           return;
         }
         next();
       });
     },
     generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: "site.webmanifest",
-        source: SITE_WEBMANIFEST,
-      });
-      this.emitFile({
-        type: "asset",
-        fileName: "robots.txt",
-        source: ROBOTS_TXT,
-      });
+      for (const [fileName, source] of Object.entries(webFiles)) {
+        this.emitFile({ type: "asset", fileName, source });
+      }
     },
   };
 }
@@ -256,6 +273,7 @@ export default defineConfig(({ mode, isPreview }) => ({
     vanillaExtractPlugin(),
     localSceneRoomsDevPlugin(),
     webSeoStaticPlugin(),
+    mode !== "tauri" && mode !== "subpath" && webWorker(),
   ],
   base: mode === "subpath" ? "/play/" : "/",
   clearScreen: false,
@@ -265,6 +283,7 @@ export default defineConfig(({ mode, isPreview }) => ({
     rollupOptions: {
       input: {
         app: mainEntry,
+        ...(mode !== "tauri" && mode !== "subpath" && { install: installEntry }),
       },
     },
   },

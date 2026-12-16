@@ -150,6 +150,8 @@ impl WriteCommand {
 async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: WriteKind) -> Response {
     let read = matches!(kind, WriteKind::Read);
     let room = matches!(kind, WriteKind::Room);
+    let outdated =
+        room && !lookup && client_version::outdated(state.config.min_play_version, input.headers());
     let economy = matches!(kind, WriteKind::Economy);
     let prediction = matches!(kind, WriteKind::Prediction);
     if input.uri().query().is_some() {
@@ -198,6 +200,9 @@ async fn command_inner(state: ApiState, input: Request, lookup: bool, kind: Writ
     };
     if command.validate().is_err() {
         return fail(StatusCode::BAD_REQUEST, "request", "invalid");
+    }
+    if outdated && matches!(command, WriteCommand::Room(RoomCommand::Create(_))) {
+        return client_version::reject();
     }
     state
         .blocking(move |config| {

@@ -124,10 +124,6 @@ function RotationQuarter({
 }
 
 // Banishing Light, Journey into Nyx #5.
-const artFallback = scryfallImage(
-  "fbaa4800-30cc-4a80-a6cc-9a24ada9eb40",
-  "art_crop",
-);
 const defaultArt = import.meta.env.BASE_URL + crucibleArtPath(crucibleArtWidths[0]);
 const artSources = crucibleArtWidths
   .map((width) => `${import.meta.env.BASE_URL}${crucibleArtPath(width)} ${width}w`)
@@ -726,7 +722,6 @@ function Updates({ api }: { api: ReturnType<typeof useCrucibleManifest> }) {
 
 /** Public guide with shareable section links. */
 export function CrucibleFormatPage(): ReactElement {
-  const [art, setArt] = useState<string | null>(defaultArt);
   const [artReady, setArtReady] = useState(false);
   const { state } = useAccount();
   const [params] = useSearchParams();
@@ -752,22 +747,17 @@ export function CrucibleFormatPage(): ReactElement {
   return (
     <>
       <div className={s.backdrop}>
-        {art && (
-          <img
-            key={art}
-            className={s.painting}
-            sizes="(max-width: 940px) max(110vw, 932px), max(100vw, 137vh)"
-            srcSet={art === defaultArt ? artSources : undefined}
-            src={art}
-            fetchPriority="high"
-            alt=""
-            onLoad={() => setArtReady(true)}
-            onError={() => {
-              setArtReady(false);
-              setArt(art === defaultArt ? artFallback : null);
-            }}
-          />
-        )}
+        <img
+          className={s.painting}
+          sizes="(max-width: 940px) max(110vw, 932px), max(100vw, 137vh)"
+          srcSet={artSources}
+          src={defaultArt}
+          fetchPriority="high"
+          alt=""
+          hidden={!artReady}
+          onLoad={() => setArtReady(true)}
+          onError={() => setArtReady(false)}
+        />
       </div>
       <HeaderFrame className={s.bar}>
         <DestinationNav

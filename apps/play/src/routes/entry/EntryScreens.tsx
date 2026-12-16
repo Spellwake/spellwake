@@ -8,7 +8,8 @@ import {
   type Ref,
 } from "react";
 import { TAGLINE } from "../../../scripts/product-copy";
-import { ArrowLeft, ArrowRight } from "@spellwake/ui/icons";
+import { ArrowLeft, ArrowRight, Download } from "@spellwake/ui/icons";
+import { useMobileInstall } from "../../pwa/useMobileInstall";
 import {
   ActionButton,
   EmailCodeEntry,
@@ -23,6 +24,8 @@ import {
   type PolicySection,
 } from "../policy/PolicyCommitmentDialog";
 import * as s from "./entry.css";
+import { entryLinks } from "./mobile-entry.css";
+import { followEntryKeyboard } from "./entry-viewport";
 
 /**
  * The account entry screens as plain presentation: what to show and what the
@@ -94,6 +97,8 @@ function EntryCard({
   loadingMark?: boolean;
 }): ReactElement {
   const heading = useRef<HTMLHeadingElement>(null);
+  const scene = useRef<HTMLElement>(null);
+  useEffect(() => scene.current ? followEntryKeyboard(scene.current) : undefined, []);
   // Each step is a new screen: move focus to its heading so it is announced.
   useEffect(() => {
     if (focusHeading) heading.current?.focus();
@@ -104,7 +109,7 @@ function EntryCard({
       ? `${s.title} ${s.titleWithLede}`
       : s.title;
   return (
-    <section className={s.scene} aria-label="Account entry">
+    <section ref={scene} className={s.scene} aria-label="Account entry">
       <div key={title} className={s.stack}>
         <div className={s.card} ref={cardRef} data-entry-card>
           {loadingMark ? (
@@ -172,26 +177,35 @@ export function SignInScreen({
   onSwitchMode,
 }: SignInScreenProps): ReactElement {
   const isSignUp = mode === "sign-up";
+  const install = useMobileInstall();
   const card = useFieldFocus(focusField, false);
   const [policySection, setPolicySection] = useState<PolicySection | null>(
     null,
   );
   return (
     <>
+      {install?.instructions}
       <EntryCard
         cardRef={card}
         title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
         lede={TAGLINE}
         below={
-          <button type="button" className={s.link} onClick={onSwitchMode}>
-            {isSignUp
-              ? "Already have an account?"
-              : "Don’t have an account?"}
-            <span className={s.linkAccent}>
-              {isSignUp ? "Sign in" : "Sign up"}
-            </span>
-            <ArrowRight aria-hidden="true" size={16} />
-          </button>
+          <div className={entryLinks}>
+            <button type="button" className={s.link} onClick={onSwitchMode}>
+              {isSignUp
+                ? "Already have an account?"
+                : "Don’t have an account?"}
+              <span className={s.linkAccent}>
+                {isSignUp ? "Sign in" : "Sign up"}
+              </span>
+              <ArrowRight aria-hidden="true" size={16} />
+            </button>
+            {install && (
+              <button className={s.link} type="button" onClick={install.open}>
+                <Download size={16} /> Install Spellwake
+              </button>
+            )}
+          </div>
         }
         footer={
           <p className={s.fanContentNotice}>

@@ -45,6 +45,7 @@ COPY --from=runtime-assets --chown=65532:65532 /opt/spellwake/runtime /opt/spell
 FROM rust:1.99.1-bookworm@sha256:4715c3ad743951a3cea90e8b432f2a17e0ef5f3f3c3abf75108879e783b396f0 AS build
 WORKDIR /source
 COPY Cargo.toml rust-toolchain.toml ./
+COPY src-tauri/tauri.conf.json ./src-tauri/
 COPY crates/contracts ./crates/contracts
 COPY crates/engine ./crates/engine
 COPY crates/oracle_compiler ./crates/oracle_compiler

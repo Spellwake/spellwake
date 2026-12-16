@@ -1,3 +1,5 @@
+import { renderModels } from "./hand";
+
 export const clamp = (v: number) => Math.max(0, Math.min(v, 1));
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 export function ease(a: number, b: number, v: number) {
@@ -6,28 +8,23 @@ export function ease(a: number, b: number, v: number) {
 }
 export const select = <T extends HTMLElement = HTMLElement>(s: string) => document.querySelector<T>(s)!;
 export const all = (s: string) => Array.from(document.querySelectorAll<HTMLElement>(s));
-function visible(el: HTMLElement, opacity: number) {
+function visible(el: HTMLElement, opacity: number, interactive = true) {
   const on = opacity > 0.001;
   el.style.opacity = String(opacity);
   el.style.visibility = on ? "visible" : "hidden";
-  if (el.inert === on) el.inert = !on;
+  const inert = !on || !interactive;
+  if (el.inert !== inert) el.inert = inert;
 }
 export function chapterStage() {
   const land = all(".land"),
     art = land.map((layer) => layer.querySelector("img")),
     titles = all(".copy"),
     end = select(".end");
-  const fan = select("#fan"),
-    cards = all(".card");
-  const etching = select("#etching");
-  const ranks = select("#ranks"),
-    seals = all(".seal");
+  const fan = select("#fan");
+  const ranks = select("#ranks");
+  const rankCredits = select(".portrait-credits");
   const scenery = select("#scenery");
   const footer = select("footer");
-  // A shallow stack forms under the same seven cards as they close.
-  const block = document.createElement("div");
-  block.className = "block";
-  fan.insertBefore(block, cards[0]);
   return (p: number, time: number, px: number, py: number, reduced: boolean, burnReveal: boolean) => {
     const w = innerWidth,
       h = innerHeight,
@@ -72,64 +69,36 @@ export function chapterStage() {
     }
     visible(end, ease(0.48, 1, finish));
     end.style.transform = `translateY(${(1 - finish) * 32 * amt}%)`;
-    const deckVisible = (burnReveal ? ease(0.13, 0.38, p) : ease(0.32, 0.76, p)) * (1 - ease(2.22, 2.74, p));
-    visible(fan, deckVisible);
-    if (deckVisible > 0) {
-      const cardWidth = portrait ? Math.min(0.33 * w, 0.195 * h) : Math.min(0.182 * w, 0.33 * h);
-      const anchorX = portrait ? 0 : mix(0.185, -0.21, bind) * w;
-      const anchorY = portrait ? -0.18 * h : 0;
-      const flight = amt * (1 - ease(burnReveal ? 0.11 : 0.35, 0.94, p));
-      const depart = amt * ease(2.05, 2.96, p);
-      const lift = amt * (Math.sin(time * 0.79) * h * 0.008 + py * 8);
-      const tucked = portrait && burnReveal ? 1 - ease(0.5, 0.94, p) : 0;
-      const offsetY =
-        anchorY + lift + h * (flight * (portrait ? 0.17 : 0.36) - tucked * 0.065 - depart * 0.81);
-      const rotation = amt * px * 9;
-      const pitch = amt * (py * -8 + flight * 45 + depart * 75);
-      const yaw = amt * mix(-11, 13, bind);
-      const base = (s: number) =>
-        `translate3d(${anchorX}px,${offsetY}px,0px) translate(-50%,-50%) rotateX(${pitch + bind * 39}deg) rotateY(${yaw + rotation}deg) rotateZ(${s}deg)`;
-      const scale = mix(portrait ? 0.89 : 0.85, 1.31, bind) * (1 - 0.11 * tucked);
-      const gather = amt * ease(0.05, 0.48, bind) * (1 - ease(0.57, 0.94, bind));
-      visible(etching, gather * 0.98);
-      const twist = amt * (bind * -24 + flight * 102 + depart * 98);
-      block.style.transform = base(twist) + ` scale(${scale}) translateZ(-1px)`;
-      visible(block, ease(0.66, 1, bind));
-      cards.forEach((card, i) => {
-        const n = i - 3;
-        const spread = (1 - bind) * (1 - flight * 0.9);
-        const x = n * cardWidth * (portrait ? 0.249 : 0.291) * spread;
-        const y = (n * n * 0.051 - 0.25) * cardWidth * spread;
-        const z = (i - 6) * cardWidth * 0.014;
-        const lead = i === cards.length - 1 ? gather : 0;
-        card.style.transform =
-          base(twist) +
-          ` translate3d(${x * (1 - lead)}px,${y * (1 - lead)}px,${z + lead * cardWidth * 0.45}px) rotateZ(${n * 10.9 * spread * (1 - lead)}deg) scale(${scale + lead * 0.36})`;
-        card.style.setProperty(
-          "--gleam",
-          `${60 + rotation * 5 + n * 7 + Math.cos(time * 0.59) * 18 * amt - 100 * bind * (1 - bind)}%`,
-        );
-      });
-    }
+    const deckVisible =
+      (burnReveal ? ease(0.13, 0.38, p) : ease(0.32, 0.76, p)) * (1 - ease(2.22, 2.74, p));
+    const open = p > 0.82 && p < 1.14;
+    visible(fan, deckVisible, open);
     const rankVis = ease(2.26, 2.72, p) * (1 - ease(3.17, 3.67, p));
     visible(ranks, rankVis);
-    if (rankVis > 0) {
-      const appear = ease(2.24, 2.94, p),
-        leave = ease(3.07, 3.79, p);
-      const x = portrait ? 0 : w * 0.218,
-        y = portrait ? -h * 0.169 : 0;
-      const width = Math.min((portrait ? 0.58 : 0.3) * w, (portrait ? 0.32 : 0.5) * h);
-      seals.forEach((seal, i) => {
-        const sign = [-1, 1, 0][i];
-        const behind = i !== 2,
-          offset = sign * width * (portrait ? 0.53 : 0.51) * (1 - leave) * (amt ? appear : 1);
-        const dy =
-          amt * (8 * Math.sin(time * 0.9 + i) + (1 - appear) * h * (0.44 + i * 0.04) - leave * 0.5 * h);
-        const turn = amt * (sign * -30 + px * 18 + (1 - appear) * 106 - leave * 115);
-        const scale = behind ? 0.57 : 1;
-        seal.style.transform = `translate3d(${x + offset}px,${y + dy + (behind ? 0.15 * width : 0)}px,${behind ? -52 : 0}px) translate(-50%,-50%) rotateY(${turn}deg) rotateX(${-py * amt * 14}deg) scale(${scale})`;
+    // The seals settle at 2.94 and start leaving at 3.07.
+    const moving = p < 2.94 || p > 3.07;
+    if (rankCredits.inert !== moving) rankCredits.inert = moving;
+    if (deckVisible > 0 || rankVis > 0) {
+      renderModels({
+        w,
+        h,
+        time,
+        px: px * amt,
+        py: py * amt,
+        reduced,
+        portrait,
+        open,
+        bind,
+        cards: deckVisible > 0,
+        ranks: rankVis > 0,
+        flight: amt * (1 - ease(burnReveal ? 0.11 : 0.35, 0.94, p)),
+        depart: amt * ease(2.05, 2.96, p),
+        tucked: portrait && burnReveal ? 1 - ease(0.5, 0.94, p) : 0,
+        gather: amt * ease(0.05, 0.48, bind) * (1 - ease(0.57, 0.94, bind)),
+        appear: reduced ? 1 : ease(2.24, 2.94, p),
+        leave: amt * ease(3.07, 3.79, p),
       });
-    }
+    } else renderModels(null);
     return finish;
   };
 }

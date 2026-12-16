@@ -46,6 +46,9 @@ export {
 } from "./seal-gem-overlays";
 export {
   PortraitSeal3D,
+  loadSealTemplate,
+  buildCroppedPortraitTexture,
+  createPortraitSealModel,
   type PortraitSeal3DProps,
   type PortraitCropRect,
 } from "./PortraitSeal3D";

@@ -4,12 +4,20 @@
   "type": "module",
   "devDependencies": {
     "@fontsource-variable/plus-jakarta-sans": "5.3.1",
+    "@fortawesome/free-brands-svg-icons": "7.3.1",
     "@fortawesome/free-solid-svg-icons": "7.3.1",
+    "@spellwake/booster-pack": "workspace:*",
+    "@spellwake/game-scene": "workspace:*",
+    "@spellwake/rank-emblem": "workspace:*",
+    "@spellwake/stage-3d": "workspace:*",
     "@spellwake/ui": "workspace:*",
+    "@types/three": "^0.187.0",
     "@vanilla-extract/vite-plugin": "5.2.6",
     "lottie-web": "^5.13.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
+    "spellwake-renderer-benchmark": "workspace:*",
+    "three": "0.186.0",
     "vite": "8.3.5"
   }
 }

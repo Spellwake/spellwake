@@ -81,6 +81,7 @@ export const item = style({
     "&[data-disabled]": { opacity: 0.46, cursor: "default" },
   },
   "@media": {
+    "(pointer: coarse)": { minHeight: "max(44PX, 48px)", fontSize: "max(14PX, 1em)" },
     [standardMotion]: { transition: `background-color ${feedbackTransition}` },
     "(forced-colors: active)": {
       selectors: {

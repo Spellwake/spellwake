@@ -104,41 +104,174 @@ async function checkResponsiveArt(browser) {
     if (request.url().includes("/media/backgrounds-")) requests.push(request.url());
   });
   await page.goto(new URL("./dist/index.html", import.meta.url).href);
+  const headings = await page.locator(".copy h2").allTextContents();
+  const [openPlay, collectionPlay] = await page.locator(".free p").allTextContents();
+  const tagline = await page.locator(".tagline").textContent();
+  const description = `${headings.join(" ")} ${openPlay} ${collectionPlay}`;
+  for (const selector of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
+    assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), description);
+  }
+  const title = "Spellwake – An unofficial digital tabletop for MTG";
+  assert.equal(await page.title(), title);
+  for (const selector of ['property="og:title"', 'name="twitter:title"']) {
+    assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), title);
+  }
+  for (const selector of ['property="og:image:alt"', 'name="twitter:image:alt"']) {
+    assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), `Spellwake – ${tagline}`);
+  }
+  const structured = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
+  assert.equal(structured.description, description);
+  assert.equal(structured.url, "https://spellwake.com/");
+  assert.equal(structured.image, structured.url + "og-image.png");
+  for (const selector of ['property="og:image"', 'name="twitter:image"']) {
+    assert.equal(await page.locator(`meta[${selector}]`).getAttribute("content"), structured.image);
+  }
+  const size = await page.evaluate(async () => {
+    const preview = new Image();
+    preview.src = "./og-image.png";
+    await preview.decode();
+    return [preview.naturalWidth, preview.naturalHeight];
+  });
+  assert.deepEqual(size, [1200, 630]);
   const images = page.locator(".land img[sizes]");
   const count = await images.count();
   if (process.env.SPELLWAKE_RELEASE_ASSETS === "true") assert.equal(count, 3);
-  // Local previews may have only the original JPEGs or no artwork.
+  // Local previews can omit artwork.
   if (count === 3) {
     for (const [i, artist] of ["Johannes Voss", "Seb McKinnon", "Chippy"].entries()) {
-      if (i > 0) await page.keyboard.press("ArrowRight");
+      // The opening queues the next painting without any scroll input.
       const image = images.nth(i);
-      await page.waitForFunction((index) => document.querySelectorAll(".land img")[index].naturalWidth > 0, i);
+      await page.waitForFunction(
+        (index) => document.querySelectorAll(".land img")[index].naturalWidth > 0,
+        i,
+      );
       assert.equal(await image.getAttribute("data-artist"), artist);
       const widths = await image.evaluate((el) => el.srcset.split(", ").map((src) => src.split(" ")[1]));
       if (process.env.SPELLWAKE_RELEASE_ASSETS === "true") {
         assert.deepEqual(widths, ["1024w", "1536w", "2048w", "3200w", "4096w"]);
       }
-      assert.equal(requests.length, i + 1);
-      assert.equal(requests[i], await image.evaluate((el) => el.currentSrc));
+      assert.ok(requests.includes(await image.evaluate((el) => el.currentSrc)));
     }
-    console.log("Progressive artwork loading passed");
+    assert.equal(requests.length, 3);
+    console.log("Responsive artwork preloading passed");
   }
   await page.close();
+}
+
+async function checkScryfallArt(browser) {
+  const page = await browser.newPage({ reducedMotion: "reduce", offline: true });
+  const requests = [];
+  await page.route(/^https?:/, (route) => {
+    requests.push(route.request().url());
+    return route.abort();
+  });
+  for (const offline of [true, false]) {
+    await page.context().setOffline(offline);
+    await page.goto(url);
+    const portraits = page.locator("#ranks .portrait");
+    const sources = await portraits.evaluateAll((images) => images.map((img) => img.dataset.crop));
+    const faces = page.locator("#fan .card img");
+    const scans = await faces.evaluateAll((images) => images.map((img) => img.dataset.face));
+    const labels = await page
+      .locator("#fan .card")
+      .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+    assert.equal(new Set(scans).size, 7);
+    assert.ok(scans[2].includes("c4d1835a-913f-4979-953b-ddd933214538"));
+    assert.ok(labels.every((label) => label.endsWith("Obsidian Charcoal Matte sleeve")));
+    assert.match(labels.at(-1), /^Brainstorm, original frame foil, Near Mint card,/);
+    assert.match(labels.at(-2), /^Bitterblossom, nonfoil, Lightly Played card,/);
+    assert.match(labels.at(-3), /^Force of Will, traditional foil, Near Mint card,/);
+    assert.equal(labels.filter((label) => label.includes(", nonfoil,")).length, 5);
+    assert.match(labels.at(1), /^Wasteland, nonfoil, Unplayable card,/);
+    assert.match(labels.at(2), /^Llanowar Elves, nonfoil, Moderately Played card,/);
+    assert.equal(
+      await page.locator("#ranks canvas").getAttribute("aria-label"),
+      "Bronze IV, Diamond I, Gold II",
+    );
+    assert.equal(await portraits.nth(1).getAttribute("alt"), "Diamond I · Jace, the Mind Sculptor");
+    assert.deepEqual(
+      await page
+        .locator(".portrait-credits a")
+        .evaluateAll((links) => links.map((link) => [link.textContent, link.href, link.target])),
+      [
+        ["Lucas Graciano", "https://www.lucasgraciano.com/", "_blank"],
+        ["Jason Chan", "https://www.jasonchanart.com/", "_blank"],
+        ["Rebecca Guay", "https://www.rebeccaguay.com/", "_blank"],
+      ],
+    );
+    for (const src of scans) assert.match(src, /^https:\/\/cards\.scryfall\.io\/normal\/front\//);
+    assert.equal(sources.length, 3);
+    for (const src of sources) assert.match(src, /^https:\/\/cards\.scryfall\.io\/art_crop\//);
+    assert.ok(
+      await portraits.evaluateAll((images) =>
+        images.every((img) => img.dataset.model.startsWith("data:model/gltf-binary;base64,")),
+      ),
+    );
+    // Requests should start during the opening, even if no chapter is visited.
+    if (!offline)
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll(".card img, #ranks .portrait")).every(
+          (img) => img.src && img.complete,
+        ),
+      );
+    assert.deepEqual(requests.sort(), offline ? [] : [...sources, ...scans].sort());
+    // The seals enter before their attribution becomes interactive.
+    await page.evaluate(() =>
+      window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * (2.8 / 4)),
+    );
+    await page.waitForSelector("#ranks:not([inert]) canvas");
+    assert.ok(await page.locator(".portrait-credits").evaluate((credits) => credits.inert));
+    await page.locator('.progress [data-jump="3"]').evaluate((button) => button.click());
+    await page.waitForSelector(".portrait-credits:not([inert])", { state: "attached" });
+    await page.waitForFunction(
+      () => {
+        const canvas = document.querySelector("#ranks canvas");
+        const ctx = canvas.getContext("2d");
+        // The empty apertures are still enclosed by three real metal seals.
+        return (
+          canvas.width > 300 &&
+          [0.21, 0.5, 0.79].every(
+            (x) => ctx.getImageData(canvas.width * x, canvas.height * 0.57, 1, 1).data[3] > 0,
+          )
+        );
+      },
+      null,
+      { timeout: 12000 },
+    );
+    assert.equal(await page.locator("#ranks img:visible").count(), 0);
+    assert.equal(await page.isVisible(".portrait-credits"), false);
+    for (const chapter of [1, 2]) {
+      await page.locator(`.progress [data-jump="${chapter}"]`).evaluate((button) => button.click());
+      assert.equal(await page.locator("#fan .card:visible").count(), 0);
+      assert.equal(await page.locator("#fan img[src]:not([src^='https://cards.scryfall.io/'])").count(), 0);
+      assert.ok(
+        await page.locator("#fan canvas").evaluate((canvas) => {
+          const ctx = canvas.getContext("2d");
+          return !ctx.getImageData(0, 0, canvas.width, canvas.height).data.some((value) => value);
+        }),
+      );
+    }
+    assert.deepEqual(requests.sort(), offline ? [] : [...sources, ...scans].sort());
+  }
+  await page.close();
+  console.log("Hand and rank portraits passed offline and after failed requests");
 }
 
 const browser = await chromium.launch({ channel: "chromium", args: ["--mute-audio"] });
 try {
   await checkResponsiveArt(browser);
-  for (const [width, height, mode] of [
-    [1366, 768, "desktop"],
-    [390, 844, "phone"],
-    [820, 1024, "reduce"],
-    [740, 360, "fallback"],
+  await checkScryfallArt(browser);
+  for (const [width, height, mode, platform, userAgent] of [
+    [1366, 768, "desktop", "Windows", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"],
+    [390, 844, "phone", "iPhone", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)"],
+    [820, 1024, "reduce", "Mac", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)"],
+    [740, 360, "fallback", "Android", "Mozilla/5.0 (Linux; Android 15)"],
   ]) {
     const mobile = mode === "phone";
     const useGL = mode === "desktop" || mobile;
     const page = await browser.newPage({
       viewport: { width, height },
+      userAgent,
       isMobile: mobile,
       hasTouch: mobile,
       reducedMotion: mode === "reduce" ? "reduce" : "no-preference",
@@ -278,6 +411,8 @@ try {
       assert.equal(await page.locator("#weave").getAttribute("data-mode"), "playback");
     }
     assert.ok(await page.isVisible(".interface"));
+    // Native playback can show its first frame before the header shortcut fades in.
+    await page.locator("#download-jump").waitFor({ state: "visible" });
     await page.evaluate(() => document.fonts.ready);
     const gaps = await page.evaluate(() => {
       const header = document.querySelector("header").getBoundingClientRect();
@@ -331,23 +466,35 @@ try {
         window.footerTransitions.add(`${control}:${event.propertyName}`);
       });
     });
-    if (mode === "desktop" || mode === "reduce") {
-      await page.hover(".brand");
+    const checkBrandMotion = async (selector) => {
+      const host = page.locator(selector);
+      assert.ok(
+        await host.evaluate((el) => {
+          const image = el.querySelector("img");
+          return (
+            image.clientHeight === el.clientHeight && getComputedStyle(image).filter.includes("invert(1)")
+          );
+        }),
+      );
+      if (mode !== "desktop" && mode !== "reduce") return;
+      await host.hover();
+      const svg = host.locator("svg");
       if (mode === "desktop") {
-        const paths = () =>
-          Array.from(document.querySelectorAll(".brand svg path"), (path) => path.getAttribute("d")).join();
-        await page.waitForSelector(".brand svg");
-        const initial = await page.evaluate(paths);
+        await svg.waitFor();
+        const initial = await svg.evaluate((el) =>
+          Array.from(el.querySelectorAll("path"), (path) => path.getAttribute("d")).join(),
+        );
         await page.waitForFunction(
-          (initial) =>
-            Array.from(document.querySelectorAll(".brand svg path"), (path) =>
+          ({ selector, initial }) =>
+            Array.from(document.querySelectorAll(selector + " svg path"), (path) =>
               path.getAttribute("d"),
             ).join() !== initial,
-          initial,
+          { selector, initial },
         );
-      } else assert.equal(await page.locator(".brand svg").count(), 0);
+      } else assert.equal(await svg.count(), 0);
       await page.mouse.move(width / 2, height / 4);
-    }
+    };
+    await checkBrandMotion(".brand");
     const playing = () => page.evaluate(() => !document.querySelector("#film").paused);
     if (mode === "reduce") {
       assert.equal(await playing(), false);
@@ -412,7 +559,9 @@ try {
     assert.equal(await page.isVisible("#weave"), useGL);
     for (const enabled of [true, false]) {
       await press("#sound");
-      await page.waitForSelector(`#sound[aria-pressed="${enabled}"] svg:${enabled ? "last" : "first"}-child`);
+      await page.waitForSelector(
+        `#sound[aria-pressed="${enabled}"] svg:${enabled ? "last" : "first"}-child`,
+      );
       await page.waitForSelector(`#sound svg:${enabled ? "first" : "last"}-child`, { state: "hidden" });
       assert.equal(await page.locator("#sound svg:visible").count(), 1);
     }
@@ -468,7 +617,8 @@ try {
     await page.locator("#download-jump").evaluate((button) => {
       window.shortcutFades = [];
       button.addEventListener("transitionrun", (event) => {
-        if (event.propertyName === "opacity" && !event.pseudoElement) window.shortcutFades.push(button.inert);
+        if (event.propertyName === "opacity" && !event.pseudoElement)
+          window.shortcutFades.push(button.inert);
       });
     });
     const checkDrawerLayer = async (open) => {
@@ -509,11 +659,11 @@ try {
       assert.deepEqual(await toggle.boundingBox(), origin);
       if (mode === "reduce") {
         assert.equal(
-          await page.locator("dialog").evaluate((el) => el.getAnimations({ subtree: true }).length),
+          await page.locator("#navigation").evaluate((el) => el.getAnimations({ subtree: true }).length),
           0,
         );
       }
-      await page.locator("dialog").evaluate(async (el) => {
+      await page.locator("#navigation").evaluate(async (el) => {
         await Promise.all(el.getAnimations({ subtree: true }).map((animation) => animation.finished));
       });
       await checkDrawerLayer(true);
@@ -525,7 +675,10 @@ try {
       assert.ok(Math.abs(panel.x + panel.width - width) < 1);
       if (method === "toggle") {
         assert.equal((await page.locator('dialog nav [data-jump="0"]').innerText()).trim(), "Spellwake");
-        assert.equal(await page.locator('.progress [data-jump="0"]').getAttribute("aria-label"), "Spellwake");
+        assert.equal(
+          await page.locator('.progress [data-jump="0"]').getAttribute("aria-label"),
+          "Spellwake",
+        );
         const links = page.locator("dialog nav a");
         assert.deepEqual(
           await links.evaluateAll((entries) =>
@@ -637,7 +790,7 @@ try {
     };
     const chapters = [
       ["everyone", "For everyone", "Free forever", "https://discord.gg/KBquKDGFuA"],
-      ["free", "Free forever", "Open source"],
+      ["free", "Free forever", "Open source", agreementUrl],
       ["open", "Open source", "Download", "https://github.com/Spellwake/spellwake"],
       ["end", "Download", "Back to top"],
     ];
@@ -710,6 +863,15 @@ try {
         assert.equal(await link.getAttribute("href"), href);
         if (!mobile) await checkUnderline(link, link.locator("span"));
         await link.click({ trial: true });
+        if (name === "free") {
+          const position = await page.evaluate(() => window.scrollY);
+          await press("#agreement-link");
+          await agreement.waitFor();
+          await policy.getByRole("button", { name: "Close Policy & Terms" }).click();
+          await policy.waitFor({ state: "detached" });
+          assert.equal(await page.evaluate(() => window.scrollY), position);
+          assert.equal(await page.evaluate(() => document.activeElement.id), "agreement-link");
+        }
       }
       const inside = await page.evaluate((s) => {
         const el = document.querySelector(s),
@@ -748,7 +910,7 @@ try {
     );
     assert.equal(await page.isVisible("#download-jump"), false);
     assert.deepEqual(await toggle.boundingBox(), origin);
-    assert.equal(await page.isVisible("#download-note"), false);
+    assert.equal(await page.isVisible("#downloads"), false);
     if (useGL) {
       const x = width / 2;
       const y = height * (mobile ? 0.28 : 0.27);
@@ -788,7 +950,9 @@ try {
         // Check for fresh motion well after the initial click would have settled.
         await page.waitForFunction(() => {
           const probe = window.markProbe;
-          return probe.frames >= 20 && window.performance.now() - probe.start > 1400 && probe.current > 0.296;
+          return (
+            probe.frames >= 20 && window.performance.now() - probe.start > 1400 && probe.current > 0.296
+          );
         });
         assert.ok((await page.evaluate(() => window.markProbe.peak)) < 0.325, "Hold grew the burst");
         await page.mouse.up();
@@ -800,18 +964,81 @@ try {
         window.markProbe = null;
       });
     }
+    const downloads = page.getByRole("dialog", { name: "Download", exact: true });
+    const devices = downloads.locator(".platform-toggle");
+    const detectedId = "device-" + platform.toLowerCase();
+    const currentDevice = downloads.getByRole("button", { expanded: true });
+    const panel = downloads.getByRole("region");
+    const appLink = panel.locator(".install-web");
+    const beforeDownload = await page.evaluate(() => scrollY);
     await press("#download");
-    assert.ok(await page.isVisible("#download-note"));
+    await downloads.waitFor();
+    await checkBrandMotion(".download-head .brand-mark");
+    assert.equal(await devices.first().getAttribute("id"), detectedId);
+    assert.equal(await currentDevice.getAttribute("id"), detectedId);
+    assert.ok(await currentDevice.evaluate((el) => el === document.activeElement));
+    assert.equal(await appLink.getAttribute("target"), "_blank");
+    await page.keyboard.press("ArrowUp");
+    assert.ok(await devices.last().evaluate((el) => el === document.activeElement));
+    assert.equal(await currentDevice.getAttribute("id"), detectedId);
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    assert.equal(await currentDevice.count(), 0);
+    assert.equal(await panel.count(), 0);
+    for (const device of ["windows", "mac", "linux", "iphone", "android"]) {
+      await press("#device-" + device);
+      assert.equal(await currentDevice.getAttribute("id"), "device-" + device);
+      await downloads.evaluate(async (el) => {
+        await Promise.allSettled(
+          el.getAnimations({ subtree: true }).map((animation) => animation.finished),
+        );
+      });
+      assert.equal(await panel.getAttribute("id"), "install-" + device);
+      assert.ok(await downloads.evaluate((el) => el.scrollWidth <= el.clientWidth));
+      if (device === "iphone" || device === "android") {
+        assert.equal(await appLink.getAttribute("href"), `https://app.spellwake.com/install/?device=${device}`);
+        assert.equal(await panel.locator("li").count(), 3);
+        const actions = panel.locator('li strong:has(svg[aria-hidden="true"])');
+        assert.deepEqual(
+          (await actions.allInnerTexts()).map((label) => label.trim()),
+          device === "iphone"
+            ? ["Share", "Add to Home Screen"]
+            : ["More", "Install and create shortcut", "Add to Home screen", "Install"],
+        );
+        assert.match(await panel.innerText(), device === "iphone" ? /Safari/ : /Chrome/);
+        assert.match(await panel.innerText(), /Add to Home [Ss]creen/);
+        assert.doesNotMatch(await panel.innerText(), /PWA/);
+        assert.equal((await appLink.innerText()).trim(), "Open Spellwake");
+      } else {
+        assert.equal(await appLink.getAttribute("href"), "https://app.spellwake.com/");
+        assert.equal((await appLink.innerText()).trim(), "Open in browser");
+        const links = panel.locator(".installers a");
+        if (!(await links.count()))
+          assert.match(await panel.innerText(), /aren’t available yet|isn’t available yet/);
+        for (const link of await links.all()) {
+          assert.match(
+            await link.getAttribute("href"),
+            /^https:\/\/github\.com\/Spellwake\/spellwake\/releases\/download\//,
+          );
+          await link.click({ trial: true });
+        }
+      }
+    }
+    await appLink.click({ trial: true });
+    if (mobile) await press(".close-downloads");
+    else await page.keyboard.press("Escape");
+    await downloads.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => document.activeElement.id === "download");
+    await downloads.locator(".brand-mark svg").waitFor({ state: "detached" });
+    assert.equal(await page.evaluate(() => scrollY), beforeDownload);
+    await press("#download");
+    assert.equal(await devices.first().getAttribute("id"), detectedId);
+    assert.equal(await currentDevice.getAttribute("id"), detectedId);
+    await page.mouse.click(5, 5);
+    await downloads.waitFor({ state: "hidden" });
     const browserLink = page.getByRole("link", { name: "Open in browser" });
     assert.equal(await browserLink.getAttribute("href"), "https://app.spellwake.com/");
     await browserLink.click({ trial: true });
-    assert.ok(
-      await page.evaluate(
-        () =>
-          document.querySelector("#download-note").getBoundingClientRect().bottom <
-          document.querySelector("footer").getBoundingClientRect().top,
-      ),
-    );
     assert.ok(await page.isVisible("#advance.back svg:last-child"));
     assert.deepEqual(
       await page.evaluate(() => Array.from(window.footerTransitions).sort()),
@@ -839,8 +1066,13 @@ try {
     }
     if (mode === "reduce") assert.equal(await playing(), false);
     else await page.waitForFunction(() => !document.querySelector("#film").paused);
+    // The portable copy embeds every image except the online-only Scryfall artwork.
+    assert.equal(await page.locator("#ranks .portrait[hidden][data-crop]:not([src])").count(), 3);
+    assert.equal(await page.locator("#fan .card[hidden] img[data-face]:not([src])").count(), 7);
     assert.ok(
-      await page.evaluate(() => Array.from(document.images).every((image) => image.naturalWidth > 0)),
+      await page
+        .locator("img:not(#ranks .portrait, #fan .card img)")
+        .evaluateAll((images) => images.every((image) => image.naturalWidth > 0)),
     );
     await page.waitForSelector('.progress [data-jump="0"][aria-current="true"]', { state: "attached" });
     // A click must move both the scroll position and the rendered scene directly.
@@ -871,7 +1103,7 @@ try {
     await page.waitForSelector("#download-jump", { state: "hidden" });
     assert.ok(await page.isVisible("#download"));
     if (!mobile) assert.equal(await page.evaluate(() => document.activeElement.id), "download");
-    assert.equal(await page.isVisible("#download-note"), false);
+    assert.equal(await page.isVisible("#downloads"), false);
     await page.keyboard.press("Tab");
     assert.ok(await browserLink.evaluate((el) => el === document.activeElement));
     if (await page.isVisible(".progress")) {

@@ -74,7 +74,7 @@ export const dock = style({
   position: "absolute",
   zIndex: 3,
   left: "50%",
-  bottom: "calc(22px + env(safe-area-inset-bottom))",
+  bottom: "calc(max(22px, 26PX) + env(safe-area-inset-bottom, 0px))",
   transform: "translateX(-50%)",
   display: "flex",
   gap: "6px",

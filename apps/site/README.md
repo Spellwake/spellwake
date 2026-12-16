@@ -1,6 +1,6 @@
 # Spellwake landing page
 
-This is the homepage for `spellwake.com`. The header download shortcut leads to the final section, where players can open `app.spellwake.com` in their browser. The desktop download control displays availability information until an installer is published.
+This is the homepage for `spellwake.com`. The header Download shortcut leads to the final section. There, Download opens a platform chooser and Open in browser goes straight to `app.spellwake.com`.
 
 Run the following from the repository root with Bun and FFmpeg on your path.
 
@@ -19,15 +19,39 @@ Open http://127.0.0.1:6236/ for the local preview. Run the build again after edi
 - The build embeds the application’s icons and logo animation and bundles Lora and Plus Jakarta Sans locally.
 - Supply a browser-compatible MP4 as `apps/site/media/gameplay.mp4` or set `SITE_VIDEO` to its path. Choose a clear first frame. The particles sample it while the video is loading.
 - `bun run site:build` writes the static website to `apps/site/dist/`. Serve it at the web root. It requires no application server or account configuration.
-- `bun run site:portable` produces a self-contained `apps/site/review/Spellwake.html` for offline review. The review copy stays outside the web root.
+- `bun run site:portable` produces `apps/site/review/Spellwake.html` for offline review. The review copy stays outside the web root. The card faces and rank portraits require a connection.
 - With `SPELLWAKE_RELEASE_ASSETS=true`, the build uses the prepared application and tabletop packages from `bun run release:assets`, applies the public web check, verifies individual asset hashes and requires an explicit `SITE_VIDEO` path.
 - Both the source media and built output contain private assets. Keep them out of version control.
 
+## Downloads
+
+The Download dialog puts the detected platform first and expands it each time the dialog opens. Opening another platform collapses the previous one. Use the up and down arrow keys to move between platforms and Enter or Space to toggle details. Phone links open the lightweight `/install/` guide on the playable app’s origin. Its Home Screen icon launches the app at `/`.
+
+Build the playable client with `bun run web:build` and run `bun run web:qualify` to check both mobile install flows, offline recovery and the generated search and sharing tags. Set `SITE_PREVIEW_PLAY_PORT` to the local web preview port when running `site:dev` to try the install handoff locally. The published links stay unchanged.
+
+After a desktop release goes public, run `bun apps/play/scripts/desktop-installers.ts --links <tag> <artifact-directory>` from the repository root. Supply the directory containing the four original `spellwake-<platform>` artifacts from the release run. The command downloads all five public installers without credentials, checks their sizes and SHA-256 hashes against the tested files, and prints a JSON object for `SITE_INSTALLERS`. It rejects draft releases and mismatched files.
+
+Set `SITE_INSTALLERS` to the verified JSON and rebuild the site. Only configured links appear. Omit the variable for browser-only builds. Platforms without installers show an availability message and a browser link.
+
+| Key | Package |
+| --- | --- |
+| `windowsX64` | Windows x64 installer (.exe) |
+| `macArm64` | Apple silicon Mac (.dmg) |
+| `macX64` | Intel Mac (.dmg) |
+| `appImage` | Linux x64 (.AppImage) |
+| `deb` | Debian or Ubuntu x64 (.deb) |
+
 ## Chapter artwork
 
-The `chapterArt` entries in `chapter-art.ts` pair each background with its artist, portfolio and crop. The release fetch stages five WebPs per painting under `app/backgrounds/` at 1024, 1536, 2048, 3200 and 4096 pixels wide. The site build verifies their hashes and keeps them out of the playable client. The browser selects one size per painting for the current screen. The first painting loads once the video has a frame, and later chapters load one ahead. Direct navigation requests the destination immediately.
+The `chapterArt` entries in `chapter-art.ts` pair each background with its artist, portfolio and crop. The release fetch stages five WebPs per painting under `app/backgrounds/` at 1024, 1536, 2048, 3200 and 4096 pixels wide. The site build verifies their hashes and keeps them out of the playable client. The browser selects one size per painting for the current screen. Once the video has a frame, the page fetches and decodes the three paintings in order during the opening. Direct navigation requests the destination immediately.
 
-Local reviews read WebPs from `apps/site/media/backgrounds/` or the runtime cache. If a painting has no local WebPs, the original JPEG can still be used for review. The portable HTML embeds only the largest available size per painting. Missing local images or failed browser loads leave the Download background behind For everyone and Open source, and a white background behind Free forever. The artist credit appears only when its image loads.
+Local reviews read WebPs from `apps/site/media/backgrounds/` or the runtime cache. The portable HTML embeds only the largest available size per painting. Missing local images or failed browser loads leave the Download background behind For everyone and Open source, and a white background behind Free forever. The artist credit appears only when its image loads.
+
+The opening also loads the shared 3D studio, rank models, wear and foil maps, and ten images directly from Scryfall. The studio compiles shaders and uploads textures offscreen as they arrive. WebGL 2 is required for the hand, deck and seals. Without it, the chapter copy, background paintings and navigation still work.
+
+The seven entries in `hand-cards.ts` specify printing IDs, set codes, finishes and conditions, starting with the top card. Keep the set code paired with its printing so the app selects the correct foil frame. The hand and 60-card library share the app’s Obsidian Charcoal Matte sleeve. The hand uses the tabletop’s card stock, pressed seams and foil shader with the card inspector’s lighting. Click or tap a card in For everyone to inspect the same sleeved print up close. Moving the pointer tilts the card, keeping the foil and paper wear visible. Drag or hold to pick up a card at the same enlarged size. The card leans into each change of direction, settles when you stop and slides back into its slot on release. Press Escape to cancel a drag or close inspection. Missing scans leave those cards out of both the hand and deck.
+
+The Open source seals use Scryfall art crops. Each entry in `rank-portraits.ts` pairs a seal with an exact printing, its artist, the artist’s website and a crop position. Keep these together when changing a portrait. A missing model leaves that slot empty. A missing crop leaves the model's aperture blank and hides its artist link.
 
 The footer reads the artist from each rendered image’s `data-artist` attribute. When `data-artist-url` is present, the name links to the artist’s site in a new tab. An empty name hides the entire credit, including the brush.
 

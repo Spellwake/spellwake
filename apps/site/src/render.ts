@@ -23,12 +23,7 @@ export type Scene = {
   ignitions: Float32Array | null;
 };
 
-export function createRenderer(
-  canvas: HTMLCanvasElement,
-  mark: HTMLImageElement,
-  still: HTMLImageElement,
-  film: HTMLVideoElement,
-) {
+export function openingContext(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", {
     alpha: true,
     antialias: true,
@@ -37,6 +32,16 @@ export function createRenderer(
     powerPreference: "high-performance",
   });
   if (!gl) throw new Error("WebGL 2 is unavailable");
+  return gl;
+}
+
+export function createRenderer(
+  gl: WebGL2RenderingContext,
+  mark: HTMLImageElement,
+  still: HTMLImageElement,
+  film: HTMLVideoElement,
+) {
+  const canvas = gl.canvas;
   const compact = matchMedia("(pointer: coarse)").matches || innerWidth < 700;
   function program(vertex: string, fragment: string) {
     const p = gl!.createProgram()!;
@@ -244,7 +249,6 @@ export function createRenderer(
 
       prepare(particles);
       particles.sample("paths", paths, 2);
-      particles.scalar("spacing", Math.sqrt((width * height * Math.min(1, filmHeight)) / (count * 2)));
       particles.scalar("pixelScale", height / innerHeight);
       gl!.enable(gl!.BLEND);
       gl!.blendFunc(gl!.ONE, gl!.ONE_MINUS_SRC_ALPHA);

@@ -4,7 +4,6 @@ const widths = [1024, 1536, 2048, 3200, 4096] as const;
 // Dense phone screens can sample the background at the long edge of the display.
 function painting(slug: string, sizes: string) {
   return {
-    original: `backgrounds/${slug}.jpg`,
     sources: widths.map((width) => ({ width, file: `backgrounds/${slug}-${width}.webp` })),
     sizes: `(max-width: 600px) and (orientation: portrait) and (min-resolution: 3dppx) 100vh, ${sizes}`,
   };

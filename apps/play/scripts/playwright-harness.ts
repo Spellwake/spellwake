@@ -20,7 +20,7 @@ import { createServer, type ViteDevServer } from "vite";
 
 export const CORS_HEADERS: Record<string, string> = {
   "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization, content-type",
+  "access-control-allow-headers": "authorization, content-type, x-spellwake-version",
   "access-control-allow-methods": "GET, POST, OPTIONS",
 };
 
@@ -178,6 +178,8 @@ export async function withPlayE2eRuntime(
   suiteName: string,
   ports: { authPort: number; apiPort: number },
   run: (runtime: PlayE2eRuntime) => Promise<void>,
+  base: "/" | "/play/" = "/play/",
+  target: "web" | "desktop" = "web",
 ): Promise<void> {
   const authOrigin = `http://127.0.0.1:${ports.authPort}`;
   const apiOrigin = `http://127.0.0.1:${ports.apiPort}`;
@@ -190,7 +192,8 @@ export async function withPlayE2eRuntime(
 
   const server: ViteDevServer = await createServer({
     root: appRoot,
-    mode: "subpath",
+    mode: target === "desktop" ? "tauri" : base === "/" ? "development" : "subpath",
+    define: { "import.meta.env.VITE_DESKTOP_UPDATES": JSON.stringify(target === "desktop" ? "true" : "false") },
     cacheDir: join(tempDir, "vite-cache"),
     server: { port: 0, strictPort: false, host: "127.0.0.1" },
     logLevel: "error",
@@ -203,7 +206,7 @@ export async function withPlayE2eRuntime(
     if (!address || typeof address === "string") {
       throw new Error("Could not resolve Vite server port.");
     }
-    const origin = `http://127.0.0.1:${address.port}/play`;
+    const origin = `http://127.0.0.1:${address.port}${base.slice(0, -1)}`;
     browser = await launchBrowser();
 
     const checks: CheckResult[] = [];

@@ -10,6 +10,8 @@ import { AppShell } from "../components/shell/AppShell";
 import { EmblemLoader } from "../components/shell/EmblemLoader";
 import { DeletionRecovery } from "../account/DeletionRecovery";
 import { AccountProvider } from "../auth/AccountProvider";
+import { InstalledHome } from "../pwa/InstalledHome";
+import { standalone, webHost } from "../pwa/runtime";
 import { KofiClaimRoute } from "./cosmetics/KofiClaimRoute";
 import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
 import {
@@ -143,7 +145,9 @@ const router = createBrowserRouter(
       element: <AppShell />,
       errorElement: <RouteErrorBoundary />,
       children: [
-        { index: true, element: <Navigate to="/collection/decks" replace /> },
+        webHost && standalone()
+          ? { index: true, handle: entry, element: gated(<InstalledHome />) }
+          : { index: true, element: <Navigate to="/collection/decks" replace /> },
         {
           path: "open-play",
           element: <Navigate to="/open-play/decks" replace />,

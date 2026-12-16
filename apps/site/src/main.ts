@@ -1,11 +1,12 @@
 import { select, all, ease, clamp, chapterStage } from "./chapters";
-import { createRenderer, SWEEP } from "./render";
+import { createRenderer, openingContext, SWEEP } from "./render";
 import { MARK_RELEASE, markLayout } from "./threads";
 import { SCROLL_BURN_END } from "./burn";
 import { BurnTrail, burnRadius, MarkBursts } from "./trail";
 import { ambience } from "./sound";
 import { bindBrandMotion } from "./brand";
-import { etchCard } from "./etching";
+import { preloadModels } from "./hand";
+import { bindDownloads } from "./downloads";
 
 const film = select<HTMLVideoElement>("#film");
 const mark = select<HTMLImageElement>("#static-mark");
@@ -20,7 +21,7 @@ const tools = select(".tools");
 const advance = select("#advance");
 const downloadJump = select("#download-jump");
 const download = select("#download");
-const downloadNote = select("#download-note");
+const downloads = select<HTMLDialogElement>("#downloads");
 const filmLight = select("#film-light");
 const sound = select("#sound");
 const progress = all("[data-jump]");
@@ -72,16 +73,22 @@ const updateCredits = layers.map((layer, i) => {
   update();
   return update;
 });
-// Let the video get its first frame before fetching the first painting.
-// A scroll or a direct jump can always start a request sooner.
-const prepareFirstPainting = () => requestPainting(1);
-if (film.readyState >= film.HAVE_CURRENT_DATA || film.error) prepareFirstPainting();
+// Give the video first priority. Decode one responsive painting at a time
+// during the opening. A direct jump can still request its destination sooner.
+async function preparePaintings() {
+  for (const [index, image] of paintings.entries()) {
+    if (!image?.dataset.srcset) continue;
+    requestPainting(index + 1);
+    await image.decode().catch(() => {});
+  }
+}
+if (film.readyState >= film.HAVE_CURRENT_DATA || film.error) void preparePaintings();
 else {
-  film.addEventListener("loadeddata", prepareFirstPainting, { once: true });
-  film.addEventListener("error", prepareFirstPainting, { once: true });
+  film.addEventListener("loadeddata", preparePaintings, { once: true });
+  film.addEventListener("error", preparePaintings, { once: true });
 }
 const brand = select(".brand");
-bindBrandMotion(brand, reduced);
+for (const host of all(".brand-mark")) bindBrandMotion(host, reduced);
 const pointer = new Float32Array(18);
 const markPress = new MarkBursts();
 const trail = new BurnTrail();
@@ -106,7 +113,7 @@ let touching = false;
 let presentation: "hidden" | "playback" | "effect" = "hidden";
 const height = () => Math.max(1, document.documentElement.scrollHeight - innerHeight);
 let policyOpen = false;
-const overlayOpen = () => menu.open || policyOpen;
+const overlayOpen = () => menu.open || downloads.open || policyOpen;
 const stopped = () => paused || overlayOpen() || document.hidden;
 const markActive = () => (p === 0 && target === 0 && time < MARK_RELEASE) || (p >= 3.8 && target >= 3.8);
 const skip = () => {
@@ -255,7 +262,7 @@ function pointerInput(e: PointerEvent) {
   if (!e.isPrimary) return;
   if (blocked && e.type === "pointerdown" && e.target === document.body && p === 0) togglePause();
   if (time >= SWEEP && p === 0) return filmInput(e);
-  if (e.target instanceof Element && e.target.closest("a,button,dialog")) {
+  if (e.target instanceof Element && e.target.closest("a,button:not(.card),dialog")) {
     if (p > 3.1) lastMove = -5000;
     if (markPress.pointerId === e.pointerId) markPress.pointerId = null;
     return;
@@ -347,11 +354,11 @@ skipButton.addEventListener("click", () => {
   updateControls();
   brand.focus({ preventScroll: true });
 });
-function showDownloadNote(open: boolean) {
-  downloadNote.hidden = !open;
-  download.setAttribute("aria-expanded", String(open));
-}
-download.addEventListener("click", () => showDownloadNote(downloadNote.hidden));
+bindDownloads(download, downloads, () => {
+  last = performance.now();
+  updatePause();
+  updateFilm();
+});
 for (const action of all(".action")) {
   action.addEventListener("pointermove", (event) => {
     const rect = action.getBoundingClientRect();
@@ -384,7 +391,19 @@ function openNavigation() {
   updateFilm();
   updatePause();
 }
-async function closeNavigation(showPolicy?: typeof import("./policy").showPolicy) {
+type ShowPolicy = typeof import("./policy").showPolicy;
+function openPolicy(showPolicy: ShowPolicy) {
+  policyOpen = true;
+  updatePause();
+  updateFilm();
+  showPolicy(select("#policy-root"), mark.src, () => {
+    policyOpen = false;
+    last = performance.now();
+    updatePause();
+    updateFilm();
+  });
+}
+async function closeNavigation(showPolicy?: ShowPolicy) {
   if (!menu.classList.contains("shown")) return;
   menuButton.setAttribute("aria-expanded", "false");
   menuButton.setAttribute("aria-label", "Open navigation");
@@ -395,36 +414,33 @@ async function closeNavigation(showPolicy?: typeof import("./policy").showPolicy
   menu.close();
   tools.append(menuButton);
   menuButton.focus({ preventScroll: true });
-  if (showPolicy) {
-    // Hand off the pause and focus without stacking two dialogs.
-    policyOpen = true;
-    showPolicy(select("#policy-root"), mark.src, () => {
-      policyOpen = false;
-      last = performance.now();
-      updatePause();
-      updateFilm();
-    });
-    return;
-  }
+  // Hand off the pause and focus without stacking two dialogs.
+  if (showPolicy) return openPolicy(showPolicy);
   last = performance.now();
   updatePause();
   updateFilm();
 }
-policyLink.addEventListener("click", async (event) => {
-  // Retain the standalone page for open-in-new-tab and failed module loads.
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  if (policyLink.hasAttribute("aria-busy")) return;
-  policyLink.setAttribute("aria-busy", "true");
-  try {
-    const { showPolicy }: typeof import("./policy") = await import(policyLink.dataset.module!);
-    void closeNavigation(showPolicy);
-  } catch {
-    if (menu.classList.contains("shown")) location.assign(policyLink.href);
-  } finally {
-    policyLink.removeAttribute("aria-busy");
-  }
-});
+for (const link of [policyLink, select<HTMLAnchorElement>("#agreement-link")]) {
+  link.addEventListener("click", async (event) => {
+    // Retain the standalone page for open-in-new-tab and failed module loads.
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (link.hasAttribute("aria-busy") || policyOpen) return;
+    link.setAttribute("aria-busy", "true");
+    const available = () =>
+      link === policyLink ? menu.classList.contains("shown") : !menu.open && !link.closest("[inert]");
+    try {
+      const { showPolicy }: typeof import("./policy") = await import(policyLink.dataset.module!);
+      if (!available()) return;
+      if (link === policyLink) await closeNavigation(showPolicy);
+      else openPolicy(showPolicy);
+    } catch {
+      if (available()) location.assign(link.href);
+    } finally {
+      link.removeAttribute("aria-busy");
+    }
+  });
+}
 menuButton.addEventListener("click", () => {
   if (menu.classList.contains("shown")) void closeNavigation();
   else openNavigation();
@@ -466,8 +482,13 @@ canvas.addEventListener("webglcontextlost", (e) => {
 canvas.addEventListener("webglcontextrestored", () => void initRenderer());
 async function initRenderer() {
   try {
+    const gl = openingContext(canvas);
+    if (!ready)
+      preloadModels(() => {
+        dirty = true;
+      });
     await Promise.all([mark.decode(), still.decode()]);
-    engine = createRenderer(canvas, mark, still, film);
+    engine = createRenderer(gl, mark, still, film);
     canvas.style.visibility = "";
   } catch (err) {
     console.warn("Using flat playback.", err);
@@ -492,7 +513,8 @@ function animate(now: number) {
       return;
     }
   }
-  p = movement < 0.0003 || reduced.matches || resting ? target : p + (target - p) * (1 - Math.exp(-dt * 10));
+  p =
+    movement < 0.0003 || reduced.matches || resting ? target : p + (target - p) * (1 - Math.exp(-dt * 10));
   if (!resting) {
     clockTime += dt;
     const before = time;
@@ -514,7 +536,6 @@ function renderScene() {
   if (downloadJump.inert !== atChoices) {
     if (atChoices && document.activeElement === downloadJump) download.focus({ preventScroll: true });
     downloadJump.inert = atChoices;
-    if (!atChoices) showDownloadNote(false);
   }
   const atFilm = p === 0 && time >= SWEEP;
   const ignitions =
@@ -553,6 +574,5 @@ scroll();
 updatePause();
 audio.restore();
 updateControls();
-if (!reduced.matches) void etchCard(select<HTMLCanvasElement>("#etching"));
 void initRenderer();
 requestAnimationFrame(animate);

@@ -33,6 +33,7 @@ mod ballot_routes;
 mod bug_report_routes;
 mod catalogue_routes;
 mod chat_notification_routes;
+mod client_version;
 mod command_routes;
 mod commander_admission_routes;
 mod cube_routes;
@@ -88,6 +89,7 @@ fn parse_object<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, serde
 
 /// Validated startup configuration. Deliberately neither Debug nor serializable.
 pub struct ApiConfig {
+    min_play_version: Option<client_version::Version>,
     #[cfg(debug_assertions)]
     developer_tools: bool,
     base: String,
@@ -151,6 +153,7 @@ impl ApiConfig {
             })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
+            min_play_version: None,
             #[cfg(debug_assertions)]
             developer_tools: false,
             base,
@@ -205,6 +208,7 @@ impl ApiConfig {
                 .map(str::to_owned)
                 .collect(),
         )?;
+        config.min_play_version = Some(client_version::Version::from_env()?);
         if std::env::var_os("SPELLWAKE_STRIPE_SECRET_KEY").is_some() {
             config.stripe = Some(StripeConfig::from_env().map_err(|_| ActorError::Configuration)?);
         }
@@ -811,6 +815,7 @@ fn router_with_state(state: ApiState) -> Router {
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             header::IF_NONE_MATCH,
+            client_version::HEADER,
         ])
         .expose_headers([header::ETAG])
         .max_age(Duration::from_secs(600));
@@ -1620,6 +1625,7 @@ fn router_with_state(state: ApiState) -> Router {
         })
         .layer(axum::middleware::from_fn({
             let limiter = RateLimiter::from_env();
+            let min_play_version = state.config.min_play_version;
             move |request: Request, next: axum::middleware::Next| {
                 let limiter = limiter.clone();
                 async move {
@@ -1660,7 +1666,11 @@ fn router_with_state(state: ApiState) -> Router {
                             return limited;
                         }
                     }
-                    let mut response = next.run(request).await;
+                    let mut response = if client_version::blocks(min_play_version, &request) {
+                        client_version::reject()
+                    } else {
+                        next.run(request).await
+                    };
                     let status = response.status().as_u16();
                     let latency_ms = started.elapsed().as_millis() as u64;
                     if status >= 500 {

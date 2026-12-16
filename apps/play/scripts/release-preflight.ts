@@ -1,3 +1,4 @@
+import { parsePublicConfiguration } from "../src/lib/public-config";
 import {
   assetPublicationErrors,
   type AssetScope,
@@ -30,6 +31,32 @@ export function releaseErrors(
     required.push("RENDER_WEB_DEPLOY_HOOK", "WEB_RELEASE_URL");
   }
   const errors: string[] = [];
+  if (signed) {
+    required.push("SPELLWAKE_UPDATER_PUBLIC_KEY");
+    if (environment.UPDATER_SIGNING_CONFIGURED !== "true")
+      errors.push("Missing release setting: TAURI_SIGNING_PRIVATE_KEY");
+  }
+  // Unconfigured builds are useful for local packaging rehearsals. A distributed
+  // client needs both endpoints and a public key to reach account entry.
+  const client = parsePublicConfiguration(environment);
+  if (client.status === "invalid" || (publish && client.status !== "ready")) {
+    errors.push(
+      "Configure VITE_SUPABASE_URL, VITE_APPLICATION_API_URL and VITE_SUPABASE_PUBLISHABLE_KEY together.",
+    );
+  } else if (publish && client.status === "ready") {
+    for (const origin of [client.config.authOrigin, client.config.apiOrigin]) {
+      const url = new URL(origin);
+      if (
+        url.protocol !== "https:" ||
+        /(^|\.)localhost\.?$|^127\.|^\[::1\]$/.test(url.hostname)
+      ) {
+        errors.push(
+          "Published native apps require non-loopback HTTPS account and API origins.",
+        );
+        break;
+      }
+    }
+  }
   if ((signed || publish) && environment.GITHUB_REF !== "refs/heads/main") {
     errors.push(
       "Signed distribution runs must use main after dev and staging promotion.",

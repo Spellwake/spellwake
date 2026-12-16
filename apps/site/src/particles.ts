@@ -16,8 +16,7 @@ float resolveFilm(vec2 p){
 }
 `;
 
-// A very fine, irregular reveal bridges the last gaps between the points.
-// The same surface then presents the unmodified movie between burns.
+// Bring the full-resolution film up behind the arriving points on the same wave.
 export const surfaceFragment = `#version 300 es
 precision highp float;
 in vec2 uv;
@@ -34,14 +33,13 @@ void main(){
    pixel=texture(movie,filmUV)*mask;
    return;
  }
- float grain=fract(52.982*fract(dot(floor(gl_FragCoord.xy*.56),vec2(.06711,.00584))));
  if(burning>.5){
+   float grain=fract(52.982*fract(dot(floor(gl_FragCoord.xy*.56),vec2(.06711,.00584))));
    pixel=scorch(point,texture(movie,filmUV).rgb,grain)*mask;
    return;
  }
  vec2 samplePos=point/vec2(aspect,min(1.,extent.y));
- float progress=smoothstep(.68,1.,resolveFilm(samplePos));
- float alpha=smoothstep(.55*grain,.45+.55*grain,progress)*mask;
+ float alpha=smoothstep(.50,1.,resolveFilm(samplePos))*mask;
  if(alpha<=0.)discard;
  pixel=vec4(texture(movie,filmUV).rgb,1.)*alpha;
 }
@@ -53,7 +51,7 @@ ${flow}
 ${filmSpace}
 layout(location=1) in vec4 samples;
 layout(location=2) in vec2 label;
-uniform float spacing,pixelScale;
+uniform float pixelScale;
 out vec4 tint;
 out float softness;
 out vec2 streak;
@@ -108,12 +106,14 @@ void main(){
    pos+=polar(angle+lockIn*1.29)*.123*sin(lockIn*3.14159);
    pos=avoid(pos,.14,.028*(1.-lockIn));
    pos/=1.-(depth-.55)*.38*split*(1.-lockIn);
-   float printed=smoothstep(.25,.91,lockIn);
+   float printed=smoothstep(.16,.78,lockIn);
    float brightness=.78+.38*depth+.65*sparkle;
-   color=mix(gold*brightness,image*(1.32-.32*form),printed);
+   // Tint the soft sparks without enlarging them to cover the frame.
+   color=mix(gold,image*1.55,printed)*brightness;
    alpha=handoff()*(1.-smoothstep(.85,1.,form))*mix(1.,border(home),printed);
-   softness=1.-.84*printed;
-   size=mix(pixelScale*(1.13+2.54*depth+.7*sparkle),spacing*1.58,smoothstep(.46,.98,lockIn));
+   size=pixelScale*(1.13+2.54*depth+.7*sparkle);
+   // In portrait all 60,000 points land in a shorter, letterboxed strip.
+   size*=mix(1.,sqrt(min(1.,extent.y)),printed);
    // A small group writes the controls as the rest of the frame resolves.
    if(gl_InstanceID<${labelCount}){
      if(time<7.13){

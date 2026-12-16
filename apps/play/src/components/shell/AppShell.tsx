@@ -5,6 +5,7 @@ import { useLocation, useNavigate, useOutlet } from "react-router-dom";
 import { MotionConfig } from "motion/react";
 import { backdropArt } from "../../lib/backdrop-art";
 import { useRandomNonbasicBackdrop } from "../../lib/random-backdrop-art";
+import { UpdateNotices } from "./UpdateNotices";
 import {
   useDeviceClass,
   useOrientation,
@@ -103,11 +104,12 @@ export function AppShell(): ReactElement {
     document.title = pageTitleFor(location.pathname, isEntering);
   }, [location.pathname, isEntering]);
 
-  // Warm the deck model, Cube crest and shared leather maps during
-  // idle time once signed in so Decks/Cubes open fast without competing with
-  // initial route render or entry screens.
+  // On phones each shelf warms its own models. Keep the sign-in flow and a
+  // returning player's table clear of speculative texture downloads.
+  const device = useDeviceClass();
+  const warmShelves = frame === "browse" && device !== "phone";
   useEffect(() => {
-    if (isEntering || isRestricted) return;
+    if (!warmShelves) return;
     let cancelled = false;
     const warm = () => {
       if (cancelled) return;
@@ -132,10 +134,10 @@ export function AppShell(): ReactElement {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [isEntering, isRestricted]);
+  }, [warmShelves]);
   const isCompact = useShellLayout() === "compact";
-  // On a phone every dialog rises from the bottom edge as a drawer.
-  const overlays = useDeviceClass() === "phone" ? "drawer" : "dialog";
+  // Page dialogs use drawers on phones. Update prompts sit above this provider.
+  const overlays = device === "phone" ? "drawer" : "dialog";
   // A phone on its side keeps its sections in the header to save a row of height.
   const sectionPlacement =
     useOrientation() === "landscape" ? "inline" : "below";
@@ -194,6 +196,7 @@ export function AppShell(): ReactElement {
   return (
     <GlobalUtilities.Provider value={utilities}>
       <MotionConfig reducedMotion="user">
+        <UpdateNotices browsing={frame === "browse"} immersive={frame === "immersive"} />
         <OverlayPresentation value={overlays}>
           <div className={s.scene} data-frame-mode={frame}>
             <NativeAuthReturn />

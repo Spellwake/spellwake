@@ -2,6 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { releaseErrors } from "./release-preflight";
 import { assetPublicationErrors } from "./release-asset-source";
 
+const client = {
+  VITE_SUPABASE_URL: "https://auth.example",
+  VITE_APPLICATION_API_URL: "https://api.example",
+  VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test_only",
+};
+
 function preflight(
   values: Record<string, string>,
   assetScope: "internal-study" | "publication-cleared" = "internal-study",
@@ -14,6 +20,27 @@ function preflight(
 }
 
 describe("release publication boundary", () => {
+  test("native publication requires a working public client configuration", () => {
+    expect(preflight({ PUBLISH: "true" }).log).toContain("VITE_SUPABASE_URL");
+    expect(
+      preflight({ VITE_SUPABASE_URL: client.VITE_SUPABASE_URL }).code,
+    ).not.toBe(0);
+    const invalid = preflight({
+      ...client,
+      VITE_SUPABASE_PUBLISHABLE_KEY: "wrong-key-kind",
+    });
+    expect(invalid.log).toContain("VITE_SUPABASE_PUBLISHABLE_KEY");
+    expect(invalid.log).not.toContain("wrong-key-kind");
+    for (const origin of ["http://127.0.0.1:6204", "https://localhost"]) {
+      expect(
+        preflight({
+          ...client,
+          PUBLISH: "true",
+          VITE_APPLICATION_API_URL: origin,
+        }).log,
+      ).toContain("non-loopback HTTPS");
+    }
+  });
   test("candidate builds require no signing or publishing credentials", () => {
     expect(preflight({ SIGNED_RELEASE: "false", PUBLISH: "false" }).code).toBe(
       0,
@@ -38,6 +65,8 @@ describe("release publication boundary", () => {
     expect(result.log).toContain("must use main");
     expect(result.log).toContain("APPLE_CERTIFICATE");
     expect(result.log).toContain("WINDOWS_SIGNING_PROFILE");
+    expect(result.log).toContain("TAURI_SIGNING_PRIVATE_KEY");
+    expect(result.log).toContain("SPELLWAKE_UPDATER_PUBLIC_KEY");
   });
   test("diagnostics never include supplied credential values", () => {
     const result = preflight({
@@ -98,6 +127,9 @@ test("desktop signing and web settings suffice without mobile store credentials"
   const result = preflight(
     {
       ...values,
+      ...client,
+      SPELLWAKE_UPDATER_PUBLIC_KEY: "test-public-key",
+      UPDATER_SIGNING_CONFIGURED: "true",
       SIGNED_RELEASE: "true",
       PUBLISH: "true",
       GITHUB_REF: "refs/heads/main",
