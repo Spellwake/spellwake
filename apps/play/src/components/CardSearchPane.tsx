@@ -5,8 +5,15 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { MagicCard, Plus } from "@spellwake/ui/icons";
-import { EmptyState, SelectMenu, TextField, Tooltip } from "@spellwake/ui";
+import * as boardStyle from "./builder/deck-board.css";
+import { Check, MagicCard, Plus } from "@spellwake/ui/icons";
+import {
+  ActionButton,
+  EmptyState,
+  SelectMenu,
+  TextField,
+  Tooltip,
+} from "@spellwake/ui";
 import { ColorSelector, type MtgColorFilterValue } from "./ColorSelector";
 import { manaSymbolUrl } from "../data/builder-catalogue";
 import { toArtCropUrl } from "../data/scryfall-images";
@@ -42,6 +49,7 @@ export type CardSearchFilters = {
   onColorChange: (value: MtgColorFilterValue) => void;
   type: string;
   onTypeChange: (value: string) => void;
+  mana?: { value: string; change: (value: string) => void };
 };
 
 export function CardCostPips({
@@ -83,7 +91,13 @@ export function CardSearchPane<T extends CardSearchItem>({
   onSelect,
   onAdd,
   onClear,
+  locate,
+  onHover,
+  onResetFilters,
 }: {
+  locate?: (card: T) => (() => void) | null;
+  onHover?: (card: T | null) => void;
+  onResetFilters?: () => void;
   ariaLabel?: string;
   searchLabel?: string;
   searchPlaceholder?: string;
@@ -108,7 +122,12 @@ export function CardSearchPane<T extends CardSearchItem>({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [isPaneFocused, setIsPaneFocused] = useState(false);
-  const searchKey = JSON.stringify([query, filters?.color, filters?.type]);
+  const searchKey = JSON.stringify([
+    query,
+    filters?.color,
+    filters?.type,
+    filters?.mana?.value,
+  ]);
   useScrollTopOnChange(searchListRef, searchKey);
   useEffect(() => {
     setActiveId(null);
@@ -221,7 +240,11 @@ export function CardSearchPane<T extends CardSearchItem>({
         </div>
         {headerExtra && <div className={s.searchExtra}>{headerExtra}</div>}
         {filters && (
-          <div className={s.filters}>
+          <div
+            className={
+              filters.mana ? `${s.filters} ${boardStyle.filterRow}` : s.filters
+            }
+          >
             <span className={s.filterBox}>
               <ColorSelector
                 value={filters.color}
@@ -240,8 +263,37 @@ export function CardSearchPane<T extends CardSearchItem>({
                 onValueChange={filters.onTypeChange}
               />
             </span>
+            {filters.mana && (
+              <span className={s.filterBox}>
+                <SelectMenu
+                  label="Mana value"
+                  value={filters.mana.value}
+                  options={["MV", "0", "1", "2", "3", "4", "5", "6+"].map(
+                    (value) => ({ value, label: value }),
+                  )}
+                  onValueChange={filters.mana.change}
+                />
+              </span>
+            )}
           </div>
         )}
+        {onResetFilters &&
+          (query ||
+            (filters &&
+              (filters.color !== "All" ||
+                filters.type !== "All" ||
+                filters.mana?.value !== "MV"))) && (
+            <div className={boardStyle.searchTools}>
+              <span>
+                {state === "ready"
+                  ? `${results.length} ${results.length === 1 ? "result" : "results"}`
+                  : ""}
+              </span>
+              <ActionButton treatment="compact-form" onClick={onResetFilters}>
+                Clear filters
+              </ActionButton>
+            </div>
+          )}
       </div>
 
       <div
@@ -284,6 +336,7 @@ export function CardSearchPane<T extends CardSearchItem>({
         ) : (
           results.map((card, index) => {
             const block = addBlock?.(card) ?? null;
+            const findInDeck = block && locate?.(card);
             const isSelected = selectedId != null && selectedId === card.id;
             const isHighlighted =
               (isPaneFocused || hoverId != null) && index === activeIndex;
@@ -297,6 +350,9 @@ export function CardSearchPane<T extends CardSearchItem>({
                 key={`${card.id}-${index}`}
                 data-search-idx={index}
                 className={s.result}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === "mouse") onHover?.(card);
+                }}
                 onPointerMove={(event) => {
                   if (event.pointerType === "touch") return;
                   setHoverId(card.id);
@@ -304,7 +360,10 @@ export function CardSearchPane<T extends CardSearchItem>({
                     searchListRef.current?.focus({ preventScroll: true });
                   }
                 }}
-                onPointerLeave={() => setHoverId(null)}
+                onPointerLeave={() => {
+                  setHoverId(null);
+                  onHover?.(null);
+                }}
                 data-selected={
                   (isSelected && (!isPaneFocused || isHighlighted)) || undefined
                 }
@@ -341,7 +400,17 @@ export function CardSearchPane<T extends CardSearchItem>({
                   )}
                 </div>
                 <CardCostPips cost={card.cost} />
-                {block ? (
+                {findInDeck ? (
+                  <Tooltip
+                    text="Find in deck"
+                    placement="left"
+                    className={s.add}
+                    aria-label={`Locate ${card.name} in deck`}
+                    onClick={findInDeck}
+                  >
+                    <Check aria-hidden="true" />
+                  </Tooltip>
+                ) : block ? (
                   <Tooltip
                     text={block}
                     placement="left"

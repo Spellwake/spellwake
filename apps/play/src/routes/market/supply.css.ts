@@ -519,7 +519,7 @@ export const appending = style({
   justifyContent: "center",
   gap: "14px",
   padding: "34px 0 0",
-  font: `22px/1.2 ${shellTokens.serif}`,
+  font: `500 19px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 export const quiet = style({
@@ -533,7 +533,7 @@ export const loading = style({
   display: "flex",
   alignItems: "center",
   gap: "16px",
-  font: `24px/1.2 ${shellTokens.serif}`,
+  font: `500 20px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 
@@ -587,14 +587,14 @@ export const rowLabel = style({ flex: "none" });
 export const rowControl = style({ minWidth: 0 });
 export const rowError = style({
   margin: "0 4px 6px",
-  font: `21px/1.25 ${shellTokens.serif}`,
+  font: `500 18px/1.25 ${t.font.face}`,
   color: "#ff9d7a",
 });
 export const changed = style({
   position: "relative",
   margin: "0 4px",
   padding: "8px 0 0",
-  font: `italic 21px/1.25 ${shellTokens.serif}`,
+  font: `400 18px/1.25 ${t.font.face}`,
   color: champagne,
   selectors: {
     "&::before": {
@@ -616,7 +616,7 @@ export const total = style({
   fontSize: "30px",
 });
 export const totalNote = style({
-  font: `italic 20px/1.2 ${shellTokens.serif}`,
+  font: `400 17px/1.25 ${t.font.face}`,
   color: "#d8cfbd",
 });
 export const lastKnown = style({ color: "#b9b2a3" });
@@ -624,7 +624,7 @@ export const struck = style({ color: "#b9b2a3", fontSize: "24px" });
 export const stageLine = style({
   margin: "12px 0 0",
   textAlign: "center",
-  font: `22px/1.3 ${shellTokens.serif}`,
+  font: `500 19px/1.3 ${t.font.face}`,
   selectors: {
     '&[data-tone="unknown"]': { color: "#e2c27f" },
     '&[data-tone="known"]': { color: shellTokens.ink },

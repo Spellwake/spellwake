@@ -16,6 +16,7 @@ import {
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence } from "motion/react";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { usePageTitle } from "../../atoms/page-title";
 import {
   parseHarnessScreenshotRequest,
   registerWindowSceneHarness,
@@ -1965,6 +1966,33 @@ export function MatchPage({ source }: { source: MatchSource }): ReactElement {
   const game = source.status === "ready" ? source : null;
   const { opening, matchId } = useTableOpening(source);
   const [canceledGame, setCanceledGame] = useState<string | null>(null);
+  const matchTabTitle = useMemo(() => {
+    const viewerSeatId = reserved?.viewerSeatId ?? game?.snapshot.viewerSeatId ?? null;
+    const formatName = (reserved?.formatName ?? game?.formatName)?.trim() || "";
+    const seats = game
+      ? game.snapshot.players.map((p) => ({
+          seatId: p.seatId,
+          name: game.seatNames.get(p.seatId)?.trim() || "",
+        }))
+      : opening
+        ? opening.seats.map((seat) => ({
+            seatId: seat.seatId,
+            name: seat.name?.trim() || "",
+          }))
+        : [];
+    const opponents = seats
+      .filter((seat) => seat.seatId !== viewerSeatId)
+      .map((seat) => seat.name)
+      .filter(Boolean);
+    if (seats.length === 2 && opponents.length === 1) {
+      return `vs ${opponents[0]}`;
+    }
+    if (formatName) {
+      return seats.length > 2 ? `${formatName} (${seats.length}p)` : formatName;
+    }
+    return null;
+  }, [reserved, game, opening]);
+  usePageTitle(matchTabTitle);
   if (source.status === "canceled" || (canceledGame && canceledGame === opening?.gameId)) {
     const leave = source.status === "canceled" ? source.onLeave : reserved?.onLeave;
     return (

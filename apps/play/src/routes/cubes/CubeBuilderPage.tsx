@@ -29,6 +29,7 @@ import type {
   DefaultSelection,
 } from "../../cosmetics/cosmetic-sources";
 import { useWholeInventory } from "../../collection/connected-inventory";
+import { usePageTitle } from "../../atoms/page-title";
 import { CardSearchPane } from "../../components/CardSearchPane";
 import type { MtgColorFilterValue } from "../../components/ColorSelector";
 import {
@@ -113,6 +114,7 @@ export type CubeCard = {
   cost: readonly string[];
   faceUrl: string | null;
   finish?: string | null;
+  layout?: string | null;
   promoTypes?: readonly string[] | null;
   setCode?: string | null;
   collectorNumber?: string | null;
@@ -1223,6 +1225,8 @@ function ReadyCubeBuilder({
     return items;
   }, [isPlayable, mainCards, draft.rules, draft.entries]);
 
+  usePageTitle(draft.name.trim() || (cube.id === "new" ? "New Cube" : null));
+
   return (
     <BuilderShell
       kind="cube"
@@ -1465,7 +1469,8 @@ function ReadyCubeBuilder({
                 collectorNumber: resolvedPrinting
                   ? resolvedPrinting.collectorNumber
                   : inspectedCard.collectorNumber ?? null,
-                layout: resolvedPrinting?.layout ?? null,
+                layout: resolvedPrinting?.layout ?? inspectedCard.layout ?? null,
+                typeLine: inspectedCard.type ?? null,
                 finish:
                   resolvedPrinting?.finish || inspectedCard.finish || "Nonfoil",
                 promoTypes:

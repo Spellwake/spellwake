@@ -246,7 +246,11 @@ export function TournamentDeckDialog({
       if (!entry) return;
       event.preventDefault();
       setZoomedCard({
-        card: { url: entry.faceUrl ?? null, name: entry.name },
+        card: {
+          url: entry.faceUrl ?? null,
+          name: entry.name,
+          typeLine: entry.subLabel ?? null,
+        },
         origin: defaultCardZoomOrigin(),
       });
     };
@@ -313,6 +317,7 @@ export function TournamentDeckDialog({
               card: {
                 url: entry.faceUrl ?? null,
                 name: entry.name,
+                typeLine: entry.subLabel ?? null,
               },
               origin: defaultCardZoomOrigin(),
             });

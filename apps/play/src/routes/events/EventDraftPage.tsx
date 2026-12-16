@@ -30,6 +30,7 @@ import {
   type BuilderStepperModifiers,
 } from "../../components/builder";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
+import { usePageTitle } from "../../atoms/page-title";
 import type { EventCard, LimitedColor } from "./event-types";
 import { parseParticipant, parseTableSummary } from "./tables-types";
 import * as s from "../builder/builder.css";
@@ -204,6 +205,13 @@ export function EventDraftPage(): ReactElement {
     [rawLiveEvent],
   );
   const liveEventTitle = liveTable?.title.trim() || "";
+  usePageTitle(
+    liveEventTitle
+      ? /draft/i.test(liveEventTitle)
+        ? liveEventTitle
+        : `${liveEventTitle} · Draft`
+      : null,
+  );
   const liveEventState =
     typeof rawLiveEvent?.state === "string" ? rawLiveEvent.state : null;
   const livePlayMode = liveTable?.playMode === "open" ? "open" : "collection";
@@ -582,12 +590,14 @@ export function EventDraftPage(): ReactElement {
     ? {
         url: inspectedPackCard.faceUrl ?? null,
         name: inspectedPackCard.name,
+        typeLine: inspectedPackCard.typeLine,
         hideFinishTag: true,
       }
     : inspectedPoolEntry
       ? {
           url: inspectedPoolEntry.faceUrl,
           name: inspectedPoolEntry.name,
+          typeLine: inspectedPoolEntry.typeLine,
           hideFinishTag: true,
         }
       : null;

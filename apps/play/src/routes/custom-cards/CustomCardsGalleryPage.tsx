@@ -314,6 +314,8 @@ function CustomCardInspector({
           url={baked.url}
           name={card.currentRevision.name}
           finish={activePrinting.finish}
+          layout={card.currentRevision.layout}
+          typeLine={card.currentRevision.faces[activeFaceIndex]?.typeLine ?? ""}
           pending={baked.isPending}
           rotation={previewRotation}
           flipped={canFlip && isBack}

@@ -31,6 +31,10 @@ export type TradeAsset = {
   setCode?: string | null;
   /** Card finish ("nonfoil", "foil", etc.), or null. */
   finish?: string | null;
+  /** Optional Scryfall/MTG layout ("normal", "split", "planar", "transform", etc.). */
+  layout?: string | null;
+  /** Optional card type line (e.g. "Battle — Siege // ...") for zoom auto-rotation. */
+  typeLine?: string | null;
   /** A pack's set, which colours its wrapper. */
   setName: string | null;
 };

@@ -1,5 +1,9 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
-import type { CatalogueLabels } from "@spellwake/application-contracts";
+import { labelsFromMetadata } from "./deck-labels";
+import type {
+  CardMetadata,
+  CatalogueLabels,
+} from "@spellwake/application-contracts";
 import { useAccount } from "../auth/AccountProvider";
 import { ownerBearer } from "./account";
 import { parseDeckIntake } from "./deck-text";
@@ -80,6 +84,7 @@ export function usePrintingSearch(name: string | null) {
 /** Resolve bounded batches separately from immutable deck terms; missing labels stay missing. */
 export function useDeckLabels(
   entries: readonly { definitionId: string; printingId: string | null }[],
+  { metadataFallback = false } = {},
 ) {
   const { state, services } = useAccount();
   const owner = state.status === "ready" ? state.session : null;
@@ -94,6 +99,7 @@ export function useDeckLabels(
   return useQuery({
     queryKey: [
       "deck-labels",
+      metadataFallback,
       owner?.accountId,
       owner?.sessionId,
       definitionIds,
@@ -116,8 +122,40 @@ export function useDeckLabels(
           },
           signal,
         );
-        if (result.status !== "success")
+        if (result.status !== "success") {
+          if (metadataFallback && !signal.aborted) {
+            const metadata: CardMetadata[] = [];
+            for (let start = 0; start < entries.length; start += 100) {
+              const batch = entries.slice(start, start + 100);
+              const rich = await services.api.cardMetadata(
+                await ownerBearer(services, owner),
+                {
+                  definitionIds: [
+                    ...new Set(
+                      batch
+                        .filter((e) => !e.printingId)
+                        .map((e) => e.definitionId),
+                    ),
+                  ],
+                  printingIds: [
+                    ...new Set(
+                      batch.flatMap((e) =>
+                        e.printingId ? [e.printingId] : [],
+                      ),
+                    ),
+                  ],
+                },
+                signal,
+              );
+              if (rich.status !== "success")
+                throw new Error("Card names could not be loaded.");
+              metadata.push(...rich.data.definitions, ...rich.data.printings);
+            }
+            const fallback = labelsFromMetadata(entries, metadata);
+            if (fallback) return fallback;
+          }
           throw new Error("Card names could not be loaded.");
+        }
         labels.cards.push(...result.data.cards);
         labels.printings.push(...result.data.printings);
       }

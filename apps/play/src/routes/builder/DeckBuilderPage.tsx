@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useNavigate } from "react-router-dom";
-import { Circle, Sparkle } from "@spellwake/ui/icons";
+import { DeckTagDialog } from "../../components/builder/DeckTagDialog";
+import type { DeckView, Density } from "../../components/builder/DeckBoard";
+import { useDeckHistory } from "../../components/builder/use-deck-history";
+import { readDeckTags, tagKey, updateTags } from "../../data/deck-tags";
+import * as boardStyle from "../../components/builder/deck-board.css";
+import { Circle, Gauge, RotateCcw, RotateCw, Tag } from "@spellwake/ui/icons";
 import {
   ActionButton,
   EmptyState,
@@ -14,6 +19,7 @@ import {
   unlimitedBasicLandForName,
 } from "@spellwake/application-contracts";
 import { useToastFeedback } from "../../lib/use-toast-feedback";
+import { usePageTitle } from "../../atoms/page-title";
 import { IssueTooltipList } from "../../components/stage/ObjectShelfLayout";
 import { CardSearchPane } from "../../components/CardSearchPane";
 import { FormatSelector } from "../../components/FormatSelector";
@@ -39,7 +45,10 @@ import { TaskHeader } from "../../components/shell/TaskHeader";
 import { useShellLayout } from "../../lib/display-scale";
 import { useScrollTopOnChange } from "../../lib/use-scroll-top-on-change";
 import { toArtCropUrl } from "../../data/scryfall-images";
-import { deckPrintingChoices, printingChoice } from "../../data/printing-choice";
+import {
+  deckPrintingChoices,
+  printingChoice,
+} from "../../data/printing-choice";
 import { cardKey, type BuilderCard } from "../../data/builder-catalogue";
 import {
   evaluateCanlanderDeck,
@@ -82,6 +91,8 @@ import {
   type BuilderSection,
   type CardRef,
   type DeckGroup,
+  type DeckGrouping,
+  type DeckSort,
   type DeckLine,
   type DeckRole,
   type PrintingCapacity,
@@ -109,11 +120,17 @@ const ROLE_LABEL: Record<DeckRole, string> = {
 const GROUP_OPTIONS = [
   { value: "type", label: "Type" },
   { value: "mana", label: "Mana value" },
+  { value: "tags", label: "Tags" },
+  { value: "typeTags", label: "Type & tags" },
+  { value: "color", label: "Color" },
+  { value: "none", label: "None" },
 ] as const;
 
 const SORT_OPTIONS = [
   { value: "name", label: "Name" },
   { value: "mana", label: "Mana value" },
+  { value: "type", label: "Type" },
+  { value: "color", label: "Color" },
 ] as const;
 
 const isRole = (section: string): section is DeckRole =>
@@ -182,16 +199,23 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     name: deck.name,
     formatId: deck.formatId,
     lines: [...deck.lines],
+    tags: deck.tagOwner ? readDeckTags(deck.tagOwner, deck.id) : {},
     appearance: deck.appearance,
     faceCard: deck.faceCard,
     facePrintingId: deck.facePrintingId ?? null,
   }));
-  const [draft, setDraft] = useState<DeckDraft>(saved);
+  const { draft, setDraft, canUndo, canRedo, travel, reconcile } =
+    useDeckHistory(saved);
+  const [density, setDensity] = useState<Density>("Standard");
+  const [mana, setMana] = useState("MV");
+  const [markedIds, mark] = useState<string[]>([]);
+  const [tagIds, tag] = useState<readonly string[]>([]);
+  const [hover, setHover] = useState<Selection>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [section, setSection] = useState<BuilderSection>("main");
-  const [view, setView] = useState<"list" | "cards">("list");
-  const [groupBy, setGroupBy] = useState<"type" | "mana">("type");
-  const [sortBy, setSortBy] = useState<"name" | "mana">("name");
+  const [view, setView] = useState<DeckView>("cards");
+  const [groupBy, setGroupBy] = useState<DeckGrouping>("type");
+  const [sortBy, setSortBy] = useState<DeckSort>("name");
   const [collapsed, setCollapsed] = useState<readonly string[]>([]);
   const hasExplicitSelectionRef = useRef(false);
   const [selection, setSelectionState] = useState<Selection>(() => {
@@ -214,8 +238,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       deck.lines[0];
     return initial ? { origin: "deck", entryId: initial.id } : null;
   });
-  const [previewSelection, setPreviewSelection] =
-    useState<Selection>(selection);
+  const [pinned, setPreviewSelection] = useState<Selection>(selection);
+  const previewSelection = hover ?? pinned;
   const previewTimerRef = useRef<number | null>(null);
   const lastArrowAtRef = useRef(0);
   useEffect(() => {
@@ -226,6 +250,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     };
   }, []);
   const setSelection = (next: Selection): void => {
+    setHover(null);
     hasExplicitSelectionRef.current = true;
     if (previewTimerRef.current !== null) {
       window.clearTimeout(previewTimerRef.current);
@@ -235,6 +260,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     setPreviewSelection(next);
   };
   const setSelectionFromArrow = (next: Selection): void => {
+    setHover(null);
     hasExplicitSelectionRef.current = true;
     setSelectionState(next);
     const now = performance.now();
@@ -261,7 +287,13 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const [isShellModalOpen, setIsShellModalOpen] = useState(false);
   useToastFeedback([
     ...(source.hasCardsFailed
-      ? [{ id: "catalogue", text: "Couldn’t load cards.", tone: "error" as const }]
+      ? [
+          {
+            id: "catalogue",
+            text: "Couldn’t load cards.",
+            tone: "error" as const,
+          },
+        ]
       : []),
     ...(notice === null
       ? []
@@ -317,39 +349,43 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     return { ownedByPrinting: owned, heldByPrinting: held };
   }, [deck.mode, collectionInventory.pages]);
 
-  const { ownedByDefId, ownedByNameKey, ownedPrintingsByDefId } = useMemo(() => {
-    const byDef = new Map<string, number>();
-    const byName = new Map<string, number>();
-    const printingsByDef = new Map<string, PrintingCapacity[]>();
-    if (deck.mode !== "collection" || collectionCards.status !== "ready") {
+  const { ownedByDefId, ownedByNameKey, ownedPrintingsByDefId } =
+    useMemo(() => {
+      const byDef = new Map<string, number>();
+      const byName = new Map<string, number>();
+      const printingsByDef = new Map<string, PrintingCapacity[]>();
+      if (deck.mode !== "collection" || collectionCards.status !== "ready") {
+        return {
+          ownedByDefId: byDef,
+          ownedByNameKey: byName,
+          ownedPrintingsByDefId: printingsByDef,
+        };
+      }
+      for (const card of collectionCards.cards) {
+        let totalAvailable = 0;
+        const capacities: PrintingCapacity[] = [];
+        for (const printing of card.printings) {
+          const available = ownedByPrinting.get(printing.id) ?? 0;
+          if (available > 0) {
+            totalAvailable += available;
+            capacities.push({
+              printingId: printing.id,
+              ownedCopies: available,
+            });
+          }
+        }
+        byDef.set(card.id, totalAvailable);
+        byName.set(cardKey(card.name), totalAvailable);
+        if (capacities.length > 0) {
+          printingsByDef.set(card.id, capacities);
+        }
+      }
       return {
         ownedByDefId: byDef,
         ownedByNameKey: byName,
         ownedPrintingsByDefId: printingsByDef,
       };
-    }
-    for (const card of collectionCards.cards) {
-      let totalAvailable = 0;
-      const capacities: PrintingCapacity[] = [];
-      for (const printing of card.printings) {
-        const available = ownedByPrinting.get(printing.id) ?? 0;
-        if (available > 0) {
-          totalAvailable += available;
-          capacities.push({ printingId: printing.id, ownedCopies: available });
-        }
-      }
-      byDef.set(card.id, totalAvailable);
-      byName.set(cardKey(card.name), totalAvailable);
-      if (capacities.length > 0) {
-        printingsByDef.set(card.id, capacities);
-      }
-    }
-    return {
-      ownedByDefId: byDef,
-      ownedByNameKey: byName,
-      ownedPrintingsByDefId: printingsByDef,
-    };
-  }, [deck.mode, collectionCards, ownedByPrinting]);
+    }, [deck.mode, collectionCards, ownedByPrinting]);
 
   useEffect(() => {
     if (
@@ -381,7 +417,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       heldByPrinting,
     );
     if (removedCopies > 0) {
-      setDraft((current) => ({ ...current, lines: nextLines }));
+      reconcile((current) => ({ ...current, lines: nextLines }));
       const noun = (n: number) => (n === 1 ? "card" : "cards");
       if (removedHeldCopies > 0 && removedUnownedCopies === 0) {
         toast(
@@ -462,6 +498,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   const isDirty = useMemo(
     () =>
       draft.name !== saved.name ||
+      JSON.stringify(draft.tags) !== JSON.stringify(saved.tags) ||
       draft.formatId !== saved.formatId ||
       JSON.stringify(draft.lines) !== JSON.stringify(saved.lines) ||
       JSON.stringify(draft.appearance) !== JSON.stringify(saved.appearance) ||
@@ -573,7 +610,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       ?.focus({ preventScroll: true });
   }, [isCompact]);
 
-  useScrollTopOnChange(deckScrollRef, `${section}|${groupBy}|${sortBy}`);
+  useScrollTopOnChange(
+    deckScrollRef,
+    `${section}|${groupBy}|${sortBy}|${view}|${density}`,
+  );
 
   useBuilderSlashShortcut({
     searchWrapRef,
@@ -602,34 +642,31 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       (previewSelection?.origin === "search" ? previewSelection.name : ""),
   );
 
-  const {
-    activeUsedByDefId,
-    activeUsedByNameKey,
-    activeUsedByNameWithoutDef,
-  } = useMemo(() => {
-    const byDef = new Map<string, bigint>();
-    const byName = new Map<string, bigint>();
-    const byNameNoDef = new Map<string, bigint>();
-    for (const line of draft.lines) {
-      if (line.section === "considering") continue;
-      const qty = copiesOf(line);
-      const nk = cardKey(line.name);
-      byName.set(nk, (byName.get(nk) ?? 0n) + qty);
-      if (line.card?.definitionId) {
-        byDef.set(
-          line.card.definitionId,
-          (byDef.get(line.card.definitionId) ?? 0n) + qty,
-        );
-      } else {
-        byNameNoDef.set(nk, (byNameNoDef.get(nk) ?? 0n) + qty);
+  const { activeUsedByDefId, activeUsedByNameKey, activeUsedByNameWithoutDef } =
+    useMemo(() => {
+      const byDef = new Map<string, bigint>();
+      const byName = new Map<string, bigint>();
+      const byNameNoDef = new Map<string, bigint>();
+      for (const line of draft.lines) {
+        if (line.section === "considering") continue;
+        const qty = copiesOf(line);
+        const nk = cardKey(line.name);
+        byName.set(nk, (byName.get(nk) ?? 0n) + qty);
+        if (line.card?.definitionId) {
+          byDef.set(
+            line.card.definitionId,
+            (byDef.get(line.card.definitionId) ?? 0n) + qty,
+          );
+        } else {
+          byNameNoDef.set(nk, (byNameNoDef.get(nk) ?? 0n) + qty);
+        }
       }
-    }
-    return {
-      activeUsedByDefId: byDef,
-      activeUsedByNameKey: byName,
-      activeUsedByNameWithoutDef: byNameNoDef,
-    };
-  }, [draft.lines]);
+      return {
+        activeUsedByDefId: byDef,
+        activeUsedByNameKey: byName,
+        activeUsedByNameWithoutDef: byNameNoDef,
+      };
+    }, [draft.lines]);
 
   const addBlock = (
     name: string,
@@ -827,7 +864,12 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       decision.block ??
       ("name" in roleSource ? addBlock(roleSource.name, "main") : null);
     return block ? (
-      <Tooltip text={block} aria-disabled="true" className={s.pendingAction}>
+      <Tooltip
+        text={block}
+        placement="bottom"
+        aria-disabled="true"
+        className={s.pendingAction}
+      >
         {decision.label}
       </Tooltip>
     ) : (
@@ -856,11 +898,17 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
 
   const groups = useMemo(
     () =>
-      groupSection(draft.lines, section, { groupBy, sortBy }, (name) => {
-        const card = find(name);
-        return card && { type: card.type, manaValue: card.manaValue };
-      }),
-    [draft.lines, section, groupBy, sortBy, find],
+      groupSection(
+        draft.lines,
+        section,
+        {
+          groupBy,
+          sortBy,
+          tagsOf: (line) => draft.tags?.[tagKey(line)] ?? [],
+        },
+        find,
+      ),
+    [draft.lines, draft.tags, section, groupBy, sortBy, find],
   );
 
   const shownGroups: DeckGroup[] = useMemo(
@@ -912,7 +960,8 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
   }, [shownGroups]);
 
   const selectAfterRemoving = (removedId: string, focusRow = false): void => {
-    const nextTarget = findNextVisualSelection(shownGroups, removedId);
+    setHover(null);
+    const nextTarget = findNextVisualSelection(navigationGroups, removedId);
     if (!nextTarget) {
       setSelection(null);
       return;
@@ -935,6 +984,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     focusRow: boolean,
   ): void => {
     if (isRole(current.section)) return;
+    setHover(null);
+    if (direction === "left" && copiesOf(current) === 1n) {
+      mark((ids) => ids.filter((id) => id !== current.id));
+    }
     if (direction === "right") {
       if (modifiers.shift || modifiers.ctrlOrMeta) {
         const sourceSection: BuilderSection = modifiers.ctrlOrMeta
@@ -944,6 +997,16 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           : current.section === "sideboard"
             ? "main"
             : "sideboard";
+        if (
+          sourceSection === "considering" &&
+          addBlock(
+            current.name,
+            current.section,
+            1n,
+            current.card?.definitionId,
+          )
+        )
+          return;
         const donor = draft.lines.find(
           (line) =>
             line.section === sourceSection &&
@@ -959,7 +1022,15 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         });
         return;
       }
-      if (addBlock(current.name) !== null) return;
+      if (
+        addBlock(
+          current.name,
+          current.section,
+          1n,
+          current.card?.definitionId,
+        ) !== null
+      )
+        return;
       increaseEntry(current);
     } else if (modifiers.shift || modifiers.ctrlOrMeta) {
       const targetSection: BuilderSection = modifiers.ctrlOrMeta
@@ -969,6 +1040,11 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         : current.section === "sideboard"
           ? "main"
           : "sideboard";
+      if (
+        current.section === "considering" &&
+        addBlock(current.name, targetSection, 1n, current.card?.definitionId)
+      )
+        return;
       const removingLast = copiesOf(current) === 1n;
       const isSelected =
         selection?.origin === "deck" && selection.entryId === current.id;
@@ -1005,10 +1081,120 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
     }
   };
 
+  const marked = markedIds.filter((id) =>
+    draft.lines.some((line) => line.id === id && line.section === section),
+  );
+  const tagLines = draft.lines.filter((line) => tagIds.includes(line.id));
+  const move = (ids: readonly string[], destination: string) => {
+    const to = BUILDER_SECTIONS.find((value) => value === destination);
+    if (!to || to === section) return;
+    const moving = draft.lines.filter(
+      (line) => ids.includes(line.id) && line.section === section,
+    );
+    if (!moving.length) return;
+    if (section === "considering") {
+      const totals = new Map<string, bigint>();
+      for (const line of moving) {
+        const key = cardKey(line.name);
+        const total = (totals.get(key) ?? 0n) + copiesOf(line);
+        totals.set(key, total);
+        const block = addBlock(line.name, to, total, line.card?.definitionId);
+        if (block) {
+          setNotice({ text: line.name + " — " + block, tone: "error" });
+          return;
+        }
+      }
+    }
+    const lines = moving.reduce(
+      (all, line) => moveAll(all, line.id, to),
+      draft.lines,
+    );
+    setDraft({ ...draft, lines });
+    mark([]);
+    setHover(null);
+    setQuantityDraft(null);
+    setQuantityError(null);
+    if (selectedEntry && ids.includes(selectedEntry.id)) {
+      const next = shownGroups
+        .flatMap((group) => group.entries)
+        .find((line) => !ids.includes(line.id));
+      setSelection(next ? { origin: "deck", entryId: next.id } : null);
+    }
+    toast(
+      `Moved ${moving.length === 1 ? moving[0]?.name : moving.length + " cards"} to ${SECTION_LABEL[to]}`,
+    );
+  };
+  const changeHistory = (direction: "undo" | "redo") => {
+    travel(direction);
+    mark([]);
+    setHover(null);
+    setQuantityDraft(null);
+    setQuantityError(null);
+    setActivePrinting(null);
+    hasExplicitSelectionRef.current = false;
+  };
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        isShellModalOpen ||
+        tagIds.length ||
+        (event.target as HTMLElement | null)?.closest?.(
+          "input,textarea,select,[contenteditable=true]",
+        ) ||
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      )
+        return;
+      const key = event.key.toLowerCase();
+      if (event.ctrlKey || event.metaKey) {
+        if (key === "z" || key === "y") {
+          event.preventDefault();
+          changeHistory(key === "y" || event.shiftKey ? "redo" : "undo");
+        }
+        return;
+      }
+      if (key === "escape") {
+        mark([]);
+        return;
+      }
+      if (key === "t" && marked.length) {
+        tag(marked);
+        return;
+      }
+      if (!selectedEntry || selectedEntry.section !== section) return;
+      if (key === "t") tag([selectedEntry.id]);
+      if (key === "+" || key === "=" || key === "-") {
+        event.preventDefault();
+        handleEntryStep(
+          selectedEntry,
+          key === "-" ? "left" : "right",
+          { shift: false, ctrlOrMeta: false },
+          false,
+        );
+      }
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  });
+
+  const navigationGroups = useMemo(() => {
+    const seen = new Set<string>();
+    return shownGroups.map((group) => ({
+      ...group,
+      entries: group.entries.filter((entry) => {
+        if (seen.has(entry.id)) return false;
+        seen.add(entry.id);
+        return true;
+      }),
+    }));
+  }, [shownGroups]);
   useBuilderArrowNavigation({
-    disabled: isShellModalOpen,
+    disabled: isShellModalOpen || tagIds.length > 0,
     view,
-    groups: shownGroups,
+    groups: navigationGroups,
     selectedEntryId: selection?.origin === "deck" ? selection.entryId : null,
     deckScrollRef,
     searchWrapRef,
@@ -1077,7 +1263,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         text={text}
         aria-label={`${entry.name}: ${text}`}
       >
-        <Sparkle aria-hidden="true" />
+        <Gauge aria-hidden="true" />
       </Tooltip>
     );
   };
@@ -1147,14 +1333,18 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
       ],
     );
 
+  const pinnedEntry =
+    pinned?.origin === "deck"
+      ? draft.lines.find((line) => line.id === pinned.entryId)
+      : undefined;
   const selectionKey =
-    previewSelection?.origin === "deck"
-      ? `deck:${previewSelection.entryId}`
-      : previewSelection?.origin === "search"
-        ? `search:${previewSelection.name}`
+    pinned?.origin === "deck"
+      ? `deck:${pinned.entryId}`
+      : pinned?.origin === "search"
+        ? `search:${pinned.name}`
         : null;
   const matchedPrinting =
-    selectionKey && activePrinting?.key === selectionKey
+    !hover && selectionKey && activePrinting?.key === selectionKey
       ? activePrinting.choice
       : previewEntry?.card?.printingId
         ? deckPrintings.get(previewEntry.card.printingId)
@@ -1170,7 +1360,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         previewCard,
         Boolean(
           previewEntry?.customCardRevisionId ||
-            (previewSelection?.origin === "search" && !previewSelection.card),
+          (previewSelection?.origin === "search" && !previewSelection.card),
         ),
       )
     : null;
@@ -1199,38 +1389,58 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         text={gameChangerTooltipText(previewGameChangerKind)}
         aria-label={`${previewName}: ${gameChangerTooltipText(previewGameChangerKind)}`}
       >
-        <Sparkle aria-hidden="true" />
+        <Gauge aria-hidden="true" />
       </Tooltip>
     ) : null;
 
   const inspectorDefId =
-    previewEntry?.card?.definitionId ??
-    (previewSelection?.origin === "search"
-      ? previewSelection.card?.definitionId
-      : null) ??
+    pinnedEntry?.card?.definitionId ??
+    (pinned?.origin === "search" ? pinned.card?.definitionId : null) ??
     null;
-  const inspectorPrintingId = previewEntry
-    ? (previewEntry.card?.printingId ?? null)
-    : matchedPrinting
-      ? matchedPrinting.printingId
-      : previewSelection?.origin === "search"
-        ? (previewSelection.card?.printingId ?? null)
+  const inspectorPrintingId = pinnedEntry
+    ? (pinnedEntry.card?.printingId ?? null)
+    : selectionKey && activePrinting?.key === selectionKey
+      ? activePrinting.choice.printingId
+      : pinned?.origin === "search"
+        ? (pinned.card?.printingId ?? null)
         : null;
 
+  const matchingLines = useMemo(
+    () => new Map(draft.lines.map((line) => [tagKey(line), line])),
+    [draft.lines],
+  );
   const searchItems = useMemo(
     () =>
-      search.results.map((found) => ({
-        id:
-          found.card?.definitionId ?? found.customCardRevisionId ?? found.name,
-        name: found.name,
-        type: found.facts?.type ?? "",
-        artUrl: found.facts?.artUrl ?? null,
-        faceUrl: found.facts?.faceUrl ?? null,
-        ...(found.facts?.cost ? { cost: found.facts.cost } : {}),
-        raw: found,
-      })),
-    [search.results],
+      search.results
+        .filter((found) => {
+          if (mana === "MV") return true;
+          const value = found.facts?.manaValue;
+          return (
+            value != null &&
+            (mana === "6+" ? value >= 6 : value === Number(mana))
+          );
+        })
+        .map((found) => ({
+          id:
+            found.card?.definitionId ??
+            found.customCardRevisionId ??
+            found.name,
+          name: found.name,
+          type: found.facts?.type ?? "",
+          artUrl: found.facts?.artUrl ?? null,
+          faceUrl: found.facts?.faceUrl ?? null,
+          ...(found.facts?.cost ? { cost: found.facts.cost } : {}),
+          inDeck: matchingLines.get(
+            found.card
+              ? `official:${found.card.definitionId}`
+              : `custom:${found.customCardRevisionId}`,
+          ),
+          raw: found,
+        })),
+    [search.results, mana, matchingLines],
   );
+
+  usePageTitle(draft.name.trim() || (deck.id === "new" ? "New Deck" : null));
 
   return (
     <BuilderShell
@@ -1324,11 +1534,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               const badgeMeta = verified
                 ? getCommanderBracketMeta(
                     Math.min(5, Math.max(1, verified.assessedBracket)) as
-                      | 1
-                      | 2
-                      | 3
-                      | 4
-                      | 5,
+                      1 | 2 | 3 | 4 | 5,
                   )
                 : commanderBracket.meta;
               const { assessment } = commanderBracket;
@@ -1379,30 +1585,69 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                   className={s.pointsPill}
                   data-over="false"
                 >
-                  <span>Bracket {level}</span>
-                  <Circle
-                    size={6}
-                    style={{ color: badgeMeta.color, flexShrink: 0 }}
-                    aria-hidden="true"
-                  />
-                  <span>{badgeMeta.name}</span>
+                  <span>{isCompact ? level : `Bracket ${level}`}</span>
+                  {!isCompact && (
+                    <>
+                      <Circle
+                        size={6}
+                        style={{ color: badgeMeta.color, flexShrink: 0 }}
+                        aria-hidden="true"
+                      />
+                      <span>{badgeMeta.name}</span>
+                    </>
+                  )}
                 </Tooltip>
               );
             })()}
         </>
       }
+      compactMenuCommands={[
+        {
+          id: "undo",
+          label: "Undo",
+          disabled: !canUndo,
+          leading: <RotateCcw />,
+        },
+        {
+          id: "redo",
+          label: "Redo",
+          disabled: !canRedo,
+          leading: <RotateCw />,
+        },
+      ]}
+      onCompactMenuCommand={(id) => {
+        if (id === "undo" || id === "redo") changeHistory(id);
+      }}
       wideHeaderControls={
-        <span className={s.formatBox}>
-          <FormatSelector
-            formats={source.formats}
-            scope="constructed"
-            size="compact"
-            value={format.id}
-            onValueChange={(formatId) =>
-              setDraft((current) => ({ ...current, formatId }))
-            }
+        <>
+          <ActionButton
+            treatment="compact-form"
+            className={s.iconOnly}
+            icon={<RotateCcw />}
+            aria-label="Undo"
+            disabled={!canUndo}
+            onClick={() => changeHistory("undo")}
           />
-        </span>
+          <ActionButton
+            treatment="compact-form"
+            className={s.iconOnly}
+            icon={<RotateCw />}
+            aria-label="Redo"
+            disabled={!canRedo}
+            onClick={() => changeHistory("redo")}
+          />
+          <span className={s.formatBox}>
+            <FormatSelector
+              formats={source.formats}
+              scope="constructed"
+              size="compact"
+              value={format.id}
+              onValueChange={(formatId) =>
+                setDraft((current) => ({ ...current, formatId }))
+              }
+            />
+          </span>
+        </>
       }
       appearance={draft.appearance}
       appearanceOptions={source.appearanceOptions}
@@ -1463,6 +1708,7 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           matchedPrinting?.faceUrl ?? previewCard?.artUrl ?? inspectorCardUrl
         }
         showcase={
+          !hover &&
           selectedEntry &&
           source.canChooseFaceCard &&
           source.showsOnBox(selectedEntry.name)
@@ -1493,18 +1739,22 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         }
         issueBadge={inspectorIssueBadge}
         hasSelection={Boolean(
-          selection && !(selection.origin === "deck" && !selectedEntry),
+          hover ||
+          (selection && !(selection.origin === "deck" && !selectedEntry)),
         )}
         preview={
           previewCard || (inspectorCardUrl && previewName)
             ? {
                 url: inspectorCardUrl,
                 name: previewCard?.name ?? previewName ?? "",
-                setCode: matchedPrinting ? matchedPrinting.setCode : previewCard?.printing?.set ?? null,
+                setCode: matchedPrinting
+                  ? matchedPrinting.setCode
+                  : (previewCard?.printing?.set ?? null),
                 collectorNumber: matchedPrinting
                   ? matchedPrinting.collectorNumber
-                  : previewCard?.printing?.number ?? null,
-                layout: matchedPrinting?.layout ?? null,
+                  : (previewCard?.printing?.number ?? null),
+                layout: matchedPrinting?.layout ?? previewCard?.layout ?? null,
+                typeLine: previewCard?.type ?? null,
                 finish:
                   matchedPrinting?.finish ?? previewCard?.finish ?? "Nonfoil",
                 promoTypes:
@@ -1517,135 +1767,131 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
         }
         fallbackName={previewName}
       >
-        {selectedEntry ? (
-          isRole(selectedEntry.section) ? (
-            <div className={s.moves}>
-              <ActionButton
-                treatment="compact-form"
-                onClick={() => {
-                  const nextEntries = clearRole(
-                    draft.lines,
-                    selectedEntry.id,
-                    newId,
-                  );
-                  const nextMain = nextEntries.find(
-                    (entry) =>
-                      entry.section === "main" &&
-                      entry.name === selectedEntry.name &&
-                      (entry.card?.printingId ?? null) ===
-                        (selectedEntry.card?.printingId ?? null),
-                  );
-                  setDraft((current) => ({ ...current, lines: nextEntries }));
-                  if (nextMain) {
-                    setSelection({ origin: "deck", entryId: nextMain.id });
-                  }
-                }}
-              >
-                Remove {selectedEntry.section}
-              </ActionButton>
-            </div>
-          ) : (
-            <>
-              <QuantityControl
-                label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
-                treatment="joined"
-                value={selectedEntry.quantity}
-                canDecrease
-                canIncrease={addBlock(selectedEntry.name) === null}
-                removeOnDecrease={copiesOf(selectedEntry) === 1n}
-                edit={{
-                  draft: quantityDraft ?? selectedEntry.quantity,
-                  onChange: (text) => {
-                    setQuantityDraft(text);
-                    setQuantityError(null);
-                  },
-                  onCommit: () => commitQuantity(selectedEntry),
-                  onCancel: () => {
-                    setQuantityDraft(null);
-                    setQuantityError(null);
-                  },
-                  ...(quantityError ? { error: quantityError } : {}),
-                }}
-                onDecrease={() => {
-                  setQuantityDraft(null);
-                  const removingLast = copiesOf(selectedEntry) === 1n;
-                  editEntries((entries) =>
-                    setCopies(
-                      entries,
-                      selectedEntry.id,
-                      copiesOf(selectedEntry) - 1n,
-                    ),
-                  );
-                  if (removingLast) selectAfterRemoving(selectedEntry.id);
-                }}
-                onIncrease={() => increaseEntry(selectedEntry)}
-              />
-              {quantityError && (
-                <p className={s.fieldError} role="alert">
-                  {quantityError}
-                </p>
-              )}
+        {hover && (
+          <div className={boardStyle.hoverInfo}>
+            {previewName}
+            <div className={boardStyle.note}>{previewCard?.type}</div>
+          </div>
+        )}
+        <div style={{ display: hover ? "none" : "contents" }}>
+          {selectedEntry ? (
+            isRole(selectedEntry.section) ? (
               <div className={s.moves}>
-                <div className={s.movePair}>
-                  {BUILDER_SECTIONS.filter(
-                    (other) => other !== selectedEntry.section,
-                  ).map((other) => (
-                    <ActionButton
-                      key={other}
-                      treatment="compact-form"
-                      aria-label={`Move every copy to ${SECTION_LABEL[other]}`}
-                      onClick={() => {
-                        const nextEntries = moveAll(
-                          draft.lines,
-                          selectedEntry.id,
-                          other,
-                        );
-                        const moved = nextEntries.find(
-                          (entry) =>
-                            entry.section === other &&
-                            entry.name === selectedEntry.name &&
-                            (entry.card?.printingId ?? null) ===
-                              (selectedEntry.card?.printingId ?? null),
-                        );
-                        setDraft((current) => ({
-                          ...current,
-                          lines: nextEntries,
-                        }));
-                        if (moved) {
-                          setSelection({ origin: "deck", entryId: moved.id });
-                        }
-                      }}
-                    >
-                      {SECTION_LABEL[other]}
-                    </ActionButton>
-                  ))}
-                </div>
+                <ActionButton
+                  treatment="compact-form"
+                  onClick={() => {
+                    const nextEntries = clearRole(
+                      draft.lines,
+                      selectedEntry.id,
+                      newId,
+                    );
+                    const nextMain = nextEntries.find(
+                      (entry) =>
+                        entry.section === "main" &&
+                        entry.name === selectedEntry.name &&
+                        (entry.card?.printingId ?? null) ===
+                          (selectedEntry.card?.printingId ?? null),
+                    );
+                    setDraft((current) => ({ ...current, lines: nextEntries }));
+                    if (nextMain) {
+                      setSelection({ origin: "deck", entryId: nextMain.id });
+                    }
+                  }}
+                >
+                  Remove {selectedEntry.section}
+                </ActionButton>
               </div>
-            </>
-          )
-        ) : (
-          selection?.origin === "search" && (
-            <div className={s.moves}>
-              {BUILDER_SECTIONS.map((target) => {
+            ) : (
+              <>
+                <QuantityControl
+                  label={`${selectedEntry.name} in ${SECTION_LABEL[section]}`}
+                  treatment="joined"
+                  value={selectedEntry.quantity}
+                  canDecrease
+                  canIncrease={addBlock(selectedEntry.name) === null}
+                  removeOnDecrease={copiesOf(selectedEntry) === 1n}
+                  edit={{
+                    draft: quantityDraft ?? selectedEntry.quantity,
+                    onChange: (text) => {
+                      setQuantityDraft(text);
+                      setQuantityError(null);
+                    },
+                    onCommit: () => commitQuantity(selectedEntry),
+                    onCancel: () => {
+                      setQuantityDraft(null);
+                      setQuantityError(null);
+                    },
+                    ...(quantityError ? { error: quantityError } : {}),
+                  }}
+                  onDecrease={() => {
+                    setQuantityDraft(null);
+                    const removingLast = copiesOf(selectedEntry) === 1n;
+                    editEntries((entries) =>
+                      setCopies(
+                        entries,
+                        selectedEntry.id,
+                        copiesOf(selectedEntry) - 1n,
+                      ),
+                    );
+                    if (removingLast) selectAfterRemoving(selectedEntry.id);
+                  }}
+                  onIncrease={() => increaseEntry(selectedEntry)}
+                />
+                {quantityError && (
+                  <p className={s.fieldError} role="alert">
+                    {quantityError}
+                  </p>
+                )}
+                <div className={s.moves}>
+                  <div className={s.movePair}>
+                    {BUILDER_SECTIONS.filter(
+                      (other) => other !== selectedEntry.section,
+                    ).map((other) => (
+                      <ActionButton
+                        key={other}
+                        treatment="compact-form"
+                        aria-label={`Move every copy to ${SECTION_LABEL[other]}`}
+                        onClick={() => move([selectedEntry.id], other)}
+                      >
+                        {SECTION_LABEL[other]}
+                      </ActionButton>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )
+          ) : (
+            selection?.origin === "search" &&
+            (() => {
+              const renderAddTarget = (
+                target: (typeof BUILDER_SECTIONS)[number],
+                compactLabel: boolean,
+              ) => {
                 const block = addBlock(
                   selection.name,
                   target,
                   1n,
                   selection.card?.definitionId,
                 );
+                const label = compactLabel
+                  ? SECTION_LABEL[target]
+                  : `Add to ${SECTION_LABEL[target]}`;
+                const fullLabel = `Add to ${SECTION_LABEL[target]}`;
                 return block ? (
                   <Tooltip
                     key={target}
                     text={block}
+                    aria-label={fullLabel}
                     aria-disabled="true"
                     className={s.pendingAction}
                   >
-                    Add to {SECTION_LABEL[target]}
+                    {label}
                   </Tooltip>
                 ) : (
                   <ActionButton
                     key={target}
                     treatment="compact-form"
+                    aria-label={compactLabel ? fullLabel : undefined}
                     onClick={() => {
                       const chosenPrinting =
                         activePrinting?.key === `search:${selection.name}`
@@ -1661,103 +1907,139 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                       add(selection.name, target, cardRef);
                     }}
                   >
-                    Add to {SECTION_LABEL[target]}
+                    {label}
                   </ActionButton>
                 );
-              })}
-            </div>
-          )
-        )}
-
-        {inspectorDefId && selectionKey && (
-          <PrintingPicker
-            definitionId={inspectorDefId}
-            selectedPrintingId={inspectorPrintingId}
-            currentFaceUrl={previewCard?.faceUrl ?? null}
-            mode={deck.mode === "open" ? "open" : "collection"}
-            ownedByPrinting={deck.mode === "collection" ? ownedByPrinting : undefined}
-            onResolveActive={(choice, choices) => {
-              cachePrintingChoices(inspectorDefId, choices);
-              setActivePrinting(
-                choice ? { key: selectionKey, choice, choices } : null,
+              };
+              const [primaryTarget, ...secondaryTargets] = BUILDER_SECTIONS;
+              return (
+                <div className={s.moves}>
+                  {primaryTarget && renderAddTarget(primaryTarget, false)}
+                  {secondaryTargets.length > 0 && (
+                    <div className={s.movePair}>
+                      {secondaryTargets.map((target) =>
+                        renderAddTarget(target, true),
+                      )}
+                    </div>
+                  )}
+                </div>
               );
-            }}
-            onSelect={(choice, choices) => {
-              cachePrintingChoices(inspectorDefId, choices);
-              const targetEntry = previewEntry;
-              if (!targetEntry) {
-                setActivePrinting({ key: selectionKey, choice, choices });
-                return;
-              }
-              const result = assignLinePrinting({
-                entries: draft.lines,
-                entryId: targetEntry.id,
-                definitionId: inspectorDefId,
-                targetPrintingId: choice.printingId,
-                mode: deck.mode === "open" ? "open" : "collection",
-                availablePrintings: choices,
-                newId,
-              });
-              const unchanged =
-                result.selectedEntryId === targetEntry.id &&
-                result.entries.length === draft.lines.length &&
-                result.entries.every(
-                  (e, idx) =>
-                    e.card?.printingId ===
-                      draft.lines[idx]?.card?.printingId &&
-                    e.quantity === draft.lines[idx]?.quantity,
-                );
-              if (unchanged && deck.mode !== "open") {
-                toast(
-                  "All owned copies of that printing are already in this deck.",
-                );
-                return;
-              }
-              setActivePrinting({
-                key: `deck:${result.selectedEntryId}`,
-                choice,
-                choices,
-              });
-              setDraft((current) => ({ ...current, lines: result.entries }));
-              if (result.selectedEntryId !== targetEntry.id) {
-                setSelection({
-                  origin: "deck",
-                  entryId: result.selectedEntryId,
-                });
-              }
-            }}
-          />
-        )}
-
-        {selectedEntry && !isRole(selectedEntry.section)
-          ? (() => {
-              const roleBtn = roleAction(selectedCard, {
-                entryId: selectedEntry.id,
-              });
-              return roleBtn ? <div className={s.moves}>{roleBtn}</div> : null;
             })()
-          : !selectedEntry && selection?.origin === "search"
+          )}
+
+          {inspectorDefId && selectionKey && (
+            <PrintingPicker
+              definitionId={inspectorDefId}
+              selectedPrintingId={inspectorPrintingId}
+              currentFaceUrl={
+                find(
+                  pinnedEntry?.name ??
+                    (pinned?.origin === "search" ? pinned.name : ""),
+                )?.faceUrl ?? null
+              }
+              mode={deck.mode === "open" ? "open" : "collection"}
+              ownedByPrinting={
+                deck.mode === "collection" ? ownedByPrinting : undefined
+              }
+              onResolveActive={(choice, choices) => {
+                cachePrintingChoices(inspectorDefId, choices);
+                setActivePrinting(
+                  choice ? { key: selectionKey, choice, choices } : null,
+                );
+              }}
+              onSelect={(choice, choices) => {
+                cachePrintingChoices(inspectorDefId, choices);
+                const targetEntry = pinnedEntry;
+                if (!targetEntry) {
+                  setActivePrinting({ key: selectionKey, choice, choices });
+                  return;
+                }
+                const result = assignLinePrinting({
+                  entries: draft.lines,
+                  entryId: targetEntry.id,
+                  definitionId: inspectorDefId,
+                  targetPrintingId: choice.printingId,
+                  mode: deck.mode === "open" ? "open" : "collection",
+                  availablePrintings: choices,
+                  newId,
+                });
+                const unchanged =
+                  result.selectedEntryId === targetEntry.id &&
+                  result.entries.length === draft.lines.length &&
+                  result.entries.every(
+                    (e, idx) =>
+                      e.card?.printingId ===
+                        draft.lines[idx]?.card?.printingId &&
+                      e.quantity === draft.lines[idx]?.quantity,
+                  );
+                if (unchanged && deck.mode !== "open") {
+                  toast(
+                    "All owned copies of that printing are already in this deck.",
+                  );
+                  return;
+                }
+                setActivePrinting({
+                  key: `deck:${result.selectedEntryId}`,
+                  choice,
+                  choices,
+                });
+                setDraft((current) => ({ ...current, lines: result.entries }));
+                if (result.selectedEntryId !== targetEntry.id) {
+                  setSelection({
+                    origin: "deck",
+                    entryId: result.selectedEntryId,
+                  });
+                }
+              }}
+            />
+          )}
+
+          {selectedEntry && !isRole(selectedEntry.section)
             ? (() => {
-                const chosenPrinting =
-                  activePrinting?.key === `search:${selection.name}`
-                    ? activePrinting.choice
-                    : null;
-                const roleCardRef =
-                  selection.card && chosenPrinting
-                    ? {
-                        definitionId: selection.card.definitionId,
-                        printingId: chosenPrinting.printingId,
-                      }
-                    : selection.card;
                 const roleBtn = roleAction(selectedCard, {
-                  name: selection.name,
-                  ...(roleCardRef ? { card: roleCardRef } : {}),
+                  entryId: selectedEntry.id,
                 });
                 return roleBtn ? (
                   <div className={s.moves}>{roleBtn}</div>
                 ) : null;
               })()
-            : null}
+            : !selectedEntry && selection?.origin === "search"
+              ? (() => {
+                  const chosenPrinting =
+                    activePrinting?.key === `search:${selection.name}`
+                      ? activePrinting.choice
+                      : null;
+                  const roleCardRef =
+                    selection.card && chosenPrinting
+                      ? {
+                          definitionId: selection.card.definitionId,
+                          printingId: chosenPrinting.printingId,
+                        }
+                      : selection.card;
+                  const roleBtn = roleAction(selectedCard, {
+                    name: selection.name,
+                    ...(roleCardRef ? { card: roleCardRef } : {}),
+                  });
+                  return roleBtn ? (
+                    <div className={s.moves}>{roleBtn}</div>
+                  ) : null;
+                })()
+              : null}
+          {selectedEntry && !isRole(selectedEntry.section) && (
+            <div className={s.moves}>
+              <ActionButton
+                treatment="compact-form"
+                icon={<Tag />}
+                onClick={() => tag([selectedEntry.id])}
+              >
+                <span className={boardStyle.tagLabel}>
+                  {draft.tags?.[tagKey(selectedEntry)]?.join(" · ") ||
+                    "Edit tags"}
+                </span>
+              </ActionButton>
+            </div>
+          )}
+        </div>
       </BuilderInspectorPane>
 
       <BuilderListPane
@@ -1772,15 +2054,44 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           count: String(sectionCount(draft.lines, value)),
         }))}
         activeSection={section}
-        onSectionChange={(sec) => setSection(sec as BuilderSection)}
-        view={view}
+        onSectionChange={(sec) => {
+          if (sec === section) return;
+          setQuantityDraft(null);
+          setQuantityError(null);
+          setSection(sec as BuilderSection);
+          setCollapsed([]);
+          mark([]);
+          setSelection(null);
+          hasExplicitSelectionRef.current = false;
+        }}
+        board={{
+          view,
+          changeView: setView,
+          density,
+          changeDensity: setDensity,
+          collapse: setCollapsed,
+          marked,
+          mark,
+          tag,
+          move,
+          hover: (id) =>
+            setHover(
+              !isCompact && id && id !== selectedEntry?.id
+                ? { origin: "deck", entryId: id }
+                : null,
+            ),
+        }}
+        view={view === "grid" ? "cards" : view}
         onViewChange={setView}
         groupBy={groupBy}
         groupOptions={GROUP_OPTIONS}
-        onGroupByChange={(next) => setGroupBy(next as "type" | "mana")}
+        onGroupByChange={(next) => {
+          setCollapsed([]);
+          setGroupBy(next as DeckGrouping);
+        }}
         sortBy={sortBy}
         sortOptions={SORT_OPTIONS}
-        onSortByChange={(next) => setSortBy(next as "name" | "mana")}
+        onSortByChange={(next) => setSortBy(next as DeckSort)}
         groups={listGroups}
         collapsed={collapsed}
         onToggleGroup={(label) =>
@@ -1797,10 +2108,10 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
               : current,
           )
         }
-        selectedEntryId={selection?.origin === "deck" ? selection.entryId : null}
-        onSelectEntry={(item) =>
-          select({ origin: "deck", entryId: item.id })
+        selectedEntryId={
+          selection?.origin === "deck" ? selection.entryId : null
         }
+        onSelectEntry={(item) => select({ origin: "deck", entryId: item.id })}
         onDecreaseEntry={(item, modifiers) =>
           handleEntryStep(
             item.raw,
@@ -1831,9 +2142,42 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
                 onColorChange: search.filters.setColor,
                 type: search.filters.type,
                 onTypeChange: search.filters.setType,
+                mana: { value: mana, change: setMana },
               }
             : null
         }
+        onHover={(item) => {
+          setHover(
+            item &&
+              !isCompact &&
+              !(selection?.origin === "search" && selection.id === item.id)
+              ? {
+                  origin: "search",
+                  id: item.id,
+                  name: item.name,
+                  ...(item.raw.card ? { card: item.raw.card } : {}),
+                }
+              : null,
+          );
+        }}
+        locate={(item) => {
+          const line = item.inDeck;
+          if (!line) return null;
+          return () => {
+            setSection(isRole(line.section) ? "main" : line.section);
+            setCollapsed([]);
+            mark([]);
+            setSelection({ origin: "deck", entryId: line.id });
+            setPane("deck");
+            focusBuilderEntry(deckScrollRef, line.id);
+          };
+        }}
+        onResetFilters={() => {
+          search.setQuery("");
+          search.filters?.setColor("All");
+          search.filters?.setType("All");
+          setMana("MV");
+        }}
         state={search.state}
         results={searchItems}
         selectedId={selection?.origin === "search" ? selection.id : null}
@@ -1865,6 +2209,21 @@ function Workbench({ source }: { source: ReadySource }): ReactElement {
           )
         }
       />
+      {tagLines.length > 0 && (
+        <DeckTagDialog
+          tags={draft.tags ?? {}}
+          lines={tagLines}
+          close={() => tag([])}
+          apply={(remove, add) => {
+            setDraft((current) => ({
+              ...current,
+              tags: updateTags(current.tags ?? {}, tagLines, remove, add),
+            }));
+            tag([]);
+            mark([]);
+          }}
+        />
+      )}
     </BuilderShell>
   );
 }

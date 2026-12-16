@@ -41,6 +41,8 @@ export type BuilderCard = {
   printing: { set: string; number: string } | null;
   /** Optional finish (e.g. "nonfoil", "foil", "etched") when known from catalogue metadata. */
   finish?: string | null;
+  /** Optional Scryfall/MTG layout ("normal", "split", "planar", "transform", etc.). */
+  layout?: string | null;
   /** Optional Scryfall/MTGJSON promoTypes when known from catalogue metadata. */
   promoTypes?: readonly string[] | null;
   /** Optional card rarity ("common", "uncommon", "rare", "mythic") when known. */

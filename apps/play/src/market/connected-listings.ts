@@ -371,6 +371,7 @@ export function useConnectedListings(): ListingsSource {
           frameEffects: printing.frameEffects ?? null,
           borderColor: printing.borderColor ?? null,
         }),
+        layout: printing.layout ?? richMeta?.layout ?? null,
         ...(promoTypes ? { promoTypes } : {}),
         rarity: rarityOf(printing.rarity),
         faceUrl:

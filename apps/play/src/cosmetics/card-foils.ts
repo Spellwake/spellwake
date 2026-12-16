@@ -472,3 +472,50 @@ export function layoutRotationStep(
   }
   return null;
 }
+
+/**
+ * Return the automatic clockwise rotation (0° or 90°) for click-to-zoom card
+ * inspection so cards printed sideways (Battles, Split cards, Rooms, Planechase
+ * Planes & Phenomena) open immediately upright and readable.
+ *
+ * Flip cards (Kamigawa 180°) and Aftermath cards stay at 0°, and transforming
+ * Battles return to 0° when flipped to their non-Battle back face.
+ */
+export function zoomAutoRotation(card: {
+  layout?: string | null | undefined;
+  typeLine?: string | null | undefined;
+  flipped?: boolean | undefined;
+}): 0 | 90 {
+  const normLayout = card.layout?.trim().toLowerCase() ?? "";
+  if (normLayout === "flip" || normLayout === "aftermath") return 0;
+  if (
+    normLayout === "planar" ||
+    normLayout === "split" ||
+    normLayout === "room"
+  ) {
+    return 90;
+  }
+  if (normLayout === "battle") {
+    return card.flipped ? 0 : 90;
+  }
+  const rawType = card.typeLine?.trim() ?? "";
+  if (!rawType) return 0;
+  const faceTypes = rawType.split("//").map((part) => part.trim().toLowerCase());
+  const activeFaceType =
+    faceTypes.length > 1
+      ? (card.flipped ? faceTypes[1] : faceTypes[0]) ?? ""
+      : card.flipped
+        ? ""
+        : faceTypes[0] ?? "";
+  if (
+    /\bbattle\b/.test(activeFaceType) ||
+    /\broom\b/.test(activeFaceType) ||
+    activeFaceType === "plane" ||
+    activeFaceType.startsWith("plane —") ||
+    activeFaceType.startsWith("plane -") ||
+    activeFaceType === "phenomenon"
+  ) {
+    return 90;
+  }
+  return 0;
+}

@@ -194,6 +194,7 @@ export function builderCardFromMetadata(meta: CardMetadata): BuilderCard {
       ? { set: meta.setCode.toUpperCase(), number: chars.collectorNumber }
       : null,
     finish: meta.finish ?? null,
+    layout: meta.layout ?? null,
     rarity: meta.rarity ?? null,
     colorIdentity: chars.colorIdentity,
     ...(meta.isUniversesBeyond != null

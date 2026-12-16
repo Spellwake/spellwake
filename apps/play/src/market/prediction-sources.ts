@@ -25,6 +25,7 @@ export interface PrintingLabel {
   setName?: string | null;
   collectorNumber?: string | null;
   finish: string;
+  layout?: string | null;
   promoTypes?: readonly string[] | null;
   faceUrl: string | null;
   rarity?: Rarity | null;

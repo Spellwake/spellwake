@@ -7,7 +7,6 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { TAGLINE } from "../../../scripts/product-copy";
 import { ArrowLeft, ArrowRight, Download } from "@spellwake/ui/icons";
 import { useMobileInstall } from "../../pwa/useMobileInstall";
 import {
@@ -98,6 +97,8 @@ function EntryCard({
 }): ReactElement {
   const heading = useRef<HTMLHeadingElement>(null);
   const scene = useRef<HTMLElement>(null);
+  // Load the interactive mark only after the first hover. Touch devices use the static mark.
+  const [markHovered, setMarkHovered] = useState<boolean | null>(null);
   useEffect(() => scene.current ? followEntryKeyboard(scene.current) : undefined, []);
   // Each step is a new screen: move focus to its heading so it is announced.
   useEffect(() => {
@@ -117,7 +118,22 @@ function EntryCard({
               <SpellwakeLogo active mode="loader" />
             </span>
           ) : (
-            <img className={s.mark} src={asset("logo.svg")} alt="" />
+            <span
+              className={s.mark}
+              aria-hidden="true"
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setMarkHovered(true);
+              }}
+              onPointerLeave={() => {
+                if (markHovered) setMarkHovered(false);
+              }}
+            >
+              {markHovered === null ? (
+                <img src={asset("logo.svg")} alt="" style={{ width: "100%", height: "100%" }} />
+              ) : (
+                <SpellwakeLogo active={markHovered} />
+              )}
+            </span>
           )}
           <h1
             ref={heading}
@@ -188,7 +204,6 @@ export function SignInScreen({
       <EntryCard
         cardRef={card}
         title={isSignUp ? "Sign up for Spellwake" : "Sign in to Spellwake"}
-        lede={TAGLINE}
         below={
           <div className={entryLinks}>
             <button type="button" className={s.link} onClick={onSwitchMode}>

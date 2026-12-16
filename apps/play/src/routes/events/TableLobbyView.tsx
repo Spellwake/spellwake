@@ -12,6 +12,7 @@ import {
   GlobalUtilityCluster,
 } from "../../components/shell/GlobalUtilityCluster";
 import { lobbyDeck } from "../../match/table-intro";
+import { usePageTitle } from "../../atoms/page-title";
 import { publicLineup } from "../../match/table-lineup";
 import { blocksReadiness } from "./lobby-countdown";
 import { MatchLoadingScreen } from "../match/MatchLoadingScreen";
@@ -289,6 +290,7 @@ export function TableLobbyView({
   onSendMessage: (body: string) => Promise<boolean>;
 }): ReactElement {
   const isHost = table.isHost;
+  usePageTitle(table.title.trim() || null);
   const isSystemFlight = table.origin !== "player";
   const hasGlobalUtilities = useContext(GlobalUtilities) !== null;
   const isConstructed = table.cardSource === "constructed";

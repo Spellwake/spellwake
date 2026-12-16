@@ -687,7 +687,7 @@ try {
           [
             ["Policy & Terms", agreementUrl, "_blank"],
             ["Discord", "https://discord.gg/KBquKDGFuA", "_blank"],
-            ["Patreon", "https://patreon.spellwake.com/membership", "_blank"],
+            ["Patreon", "https://patreon.spellwake.com/join", "_blank"],
           ],
         );
         const cuts = page.locator(".drawer-items > * + *");

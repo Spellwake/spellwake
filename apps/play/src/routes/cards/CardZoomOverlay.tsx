@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useAllowsControlMotion } from "@spellwake/ui";
-import type {
-  CardBorderColor,
-  NeonInkColor,
-  PatternFoilKind,
+import {
+  zoomAutoRotation,
+  type CardBorderColor,
+  type NeonInkColor,
+  type PatternFoilKind,
 } from "../../cosmetics/card-foils";
 import { motionLanguage as m } from "../../lib/motion";
 import { CardFace } from "./CardFace";
@@ -28,6 +29,8 @@ export type CardZoomCard = {
   finish?: string | null | undefined;
   setCode?: string | null | undefined;
   layout?: string | null | undefined;
+  typeLine?: string | null | undefined;
+  flipped?: boolean | undefined;
   collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
@@ -37,6 +40,30 @@ export type CardZoomCard = {
   squareCorners?: boolean | undefined;
   rotation?: 0 | 90 | 180 | 270;
 };
+
+/** Resolve the effective zoom rotation for a card, auto-rotating sideways layouts to 90°. */
+export function resolveZoomCardRotation(
+  card: Pick<CardZoomCard, "rotation" | "layout" | "typeLine" | "flipped">,
+): 0 | 90 | 180 | 270 {
+  if (card.rotation) return card.rotation;
+  return zoomAutoRotation({
+    layout: card.layout,
+    typeLine: card.typeLine,
+    flipped: card.flipped,
+  });
+}
+
+function maxRotatedStageWidth(
+  aspectRatio: number,
+  maxWidth: number,
+  verticalClearance: number,
+): number {
+  const visualMaxWidth = Math.min(680, window.innerWidth * 0.86);
+  const visualMaxHeight = Math.max(1, window.innerHeight - verticalClearance);
+  return Math.round(
+    Math.min(maxWidth, visualMaxWidth * aspectRatio, visualMaxHeight),
+  );
+}
 
 /**
  * Computes the FLIP transform delta from a source bounding rect to the
@@ -48,25 +75,30 @@ export function computeZoomOrigin(
   options?: {
     /** Width-to-height ratio of the zoomed subject (default 0.717 for MTG cards). */
     aspectRatio?: number;
-    /** Maximum zoomed width in CSS pixels (default 440). */
+    /** Maximum zoomed width in CSS pixels (default 440, or 480 when rotated 90°). */
     maxWidth?: number;
     /** Extra room below the tilted card for match controls. */
     verticalClearance?: number;
+    /** True when the zoomed card is rotated 90°/270° into landscape orientation. */
+    rotated?: boolean;
   },
 ): CardZoomOrigin {
   const aspectRatio = options?.aspectRatio ?? 0.717;
-  const maxWidth = options?.maxWidth ?? 440;
+  const maxWidth = options?.maxWidth ?? (options?.rotated ? 480 : 440);
+  const clearance = options?.verticalClearance ?? 100;
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
   const vx = window.innerWidth / 2;
   const vy = window.innerHeight / 2;
-  const targetWidth = Math.round(
-    Math.min(
-      maxWidth,
-      window.innerWidth * 0.84,
-      Math.max(1, window.innerHeight - (options?.verticalClearance ?? 100)) * aspectRatio,
-    ),
-  );
+  const targetWidth = options?.rotated
+    ? maxRotatedStageWidth(aspectRatio, maxWidth, clearance)
+    : Math.round(
+        Math.min(
+          maxWidth,
+          window.innerWidth * 0.84,
+          Math.max(1, window.innerHeight - clearance) * aspectRatio,
+        ),
+      );
   return {
     dx: cx - vx,
     dy: cy - vy,
@@ -76,8 +108,15 @@ export function computeZoomOrigin(
 }
 
 /** Card-proportioned alias for `computeZoomOrigin`. */
-export function computeCardZoomOrigin(rect: DOMRect): CardZoomOrigin {
-  return computeZoomOrigin(rect, { aspectRatio: 0.717, maxWidth: 440 });
+export function computeCardZoomOrigin(
+  rect: DOMRect,
+  options?: { rotated?: boolean },
+): CardZoomOrigin {
+  return computeZoomOrigin(rect, {
+    aspectRatio: 0.717,
+    maxWidth: options?.rotated ? 480 : 440,
+    ...(options?.rotated ? { rotated: true } : {}),
+  });
 }
 
 /**
@@ -101,6 +140,7 @@ export function StageZoomOverlay({
   portal = true,
   portalTarget,
   belowCard,
+  initialRotateOffset = 0,
   children,
 }: {
   isOpen: boolean;
@@ -116,6 +156,8 @@ export function StageZoomOverlay({
   portalTarget?: Element | null | undefined;
   /** Additional controls in the same scrollable column as the face. */
   belowCard?: ReactNode;
+  /** Starting/ending rotation delta (deg) so FLIP smoothly turns sideways cards on zoom. */
+  initialRotateOffset?: number;
   children: ReactNode;
 }): ReactElement | null {
   const reduce = !useAllowsControlMotion();
@@ -212,9 +254,10 @@ export function StageZoomOverlay({
                     x: origin?.dx ?? 0,
                     y: origin?.dy ?? 0,
                     scale: origin?.scale ?? 0.5,
+                    rotate: initialRotateOffset,
                   }
             }
-            animate={{ x: 0, y: 0, scale: 1 }}
+            animate={{ x: 0, y: 0, scale: 1, rotate: 0 }}
             exit={
               reduce
                 ? { opacity: 0, transition: { duration: 0 } }
@@ -222,6 +265,7 @@ export function StageZoomOverlay({
                     x: origin?.dx ?? 0,
                     y: origin?.dy ?? 0,
                     scale: origin?.scale ?? 0.5,
+                    rotate: initialRotateOffset,
                     transition: {
                       duration: 0.24,
                       ease: [0.22, 1, 0.36, 1],
@@ -283,6 +327,7 @@ export function StageZoomOverlay({
 export function CardZoomOverlay({
   card,
   origin,
+  sourceRotation = 0,
   onClose,
   onExitComplete,
   onStep,
@@ -291,6 +336,8 @@ export function CardZoomOverlay({
 }: {
   card: CardZoomCard | null;
   origin: CardZoomOrigin | null;
+  /** Rotation (deg) of the source slot before zooming so FLIP smoothly turns into place. */
+  sourceRotation?: 0 | 90 | 180 | 270;
   onClose: () => void;
   onExitComplete?: () => void;
   /** Optional Left/Right arrow navigation while zoomed (used by PackOpening). */
@@ -298,11 +345,29 @@ export function CardZoomOverlay({
   portal?: boolean;
   portalTarget?: Element | null | undefined;
 }): ReactElement | null {
+  const effectiveRotation = card ? resolveZoomCardRotation(card) : 0;
+  const isSideways = effectiveRotation === 90 || effectiveRotation === 270;
+  let effectiveOrigin = origin;
+  if (isSideways && origin && typeof window !== "undefined") {
+    const safeWidth = maxRotatedStageWidth(0.717, 480, 100);
+    if (origin.width > safeWidth) {
+      const sourceWidth = origin.width * origin.scale;
+      effectiveOrigin = {
+        ...origin,
+        width: safeWidth,
+        scale: sourceWidth / Math.max(1, safeWidth),
+      };
+    }
+  }
+  const initialRotateOffset = card
+    ? sourceRotation - (effectiveRotation === 270 ? -90 : effectiveRotation)
+    : 0;
   return (
     <StageZoomOverlay
       isOpen={card !== null}
       ariaLabel={card?.name ?? ""}
-      origin={origin}
+      origin={effectiveOrigin}
+      initialRotateOffset={initialRotateOffset}
       onClose={onClose}
       {...(onExitComplete ? { onExitComplete } : {})}
       {...(onStep ? { onStep } : {})}
@@ -316,12 +381,13 @@ export function CardZoomOverlay({
 
 /** The interactive printing shared by menu zoom and the table inspector. */
 export function ZoomCardFace({ card }: { card: CardZoomCard }): ReactElement {
+  const effectiveRotation = resolveZoomCardRotation(card);
   return (
     <div
       className={s.cardFrame}
       data-zoom-card=""
       style={{ touchAction: "none" }}
-      data-rotation={card.rotation || undefined}
+      data-rotation={effectiveRotation || undefined}
     >
       <CardFace
         url={card.url}

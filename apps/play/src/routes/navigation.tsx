@@ -121,54 +121,7 @@ export function destinationFor(pathname: string): Destination | undefined {
   return destinations.find((destination) => destination.id === head);
 }
 
-/** Public pages keep their own titles while protected routes show the entry screen. */
-export function pageTitleFor(pathname: string, isEntering = false): string {
-  const segments = pathname.split("/").filter(Boolean);
-  const [first, second, third] = segments;
-
-  if (first?.toLowerCase() === "crucible") {
-    return "Crucible \u2013 Where worlds collide";
-  }
-  if (first === "agreement") {
-    return "Spellwake \u2013 Community Agreement";
-  }
-  if (first === "privacy") {
-    return "Spellwake \u2013 Privacy Policy";
-  }
-  if (first === "terms") {
-    return "Spellwake \u2013 Terms & Conditions";
-  }
-  if (first === "policy") {
-    return "Spellwake \u2013 Policy & Terms";
-  }
-
-  let section: string | null = null;
-  if (first === "sign-up") {
-    section = "Sign Up";
-  } else if (first === "onboarding" || first === "username") {
-    section = "Onboarding";
-  } else if (first === "sign-in" || isEntering) {
-    section = "Sign In";
-  } else if (first === "match") {
-    section = "Game";
-  } else if (first === "spectate") {
-    section = "Spectate";
-  } else if (first === "league" && second === "history" && third) {
-    section = "Replay";
-  } else if (first === "decks" && second) {
-    section = "Deck Builder";
-  } else if (first === "cubes" && second) {
-    section = "Cube Builder";
-  } else if (first === "events") {
-    if (third === "draft") section = "Draft";
-    else if (third === "deckbuild") section = "Deckbuild";
-    else section = "Event";
-  } else {
-    section = destinationFor(pathname)?.label ?? null;
-  }
-
-  return section ? `Spellwake \u2013 ${section}` : "Spellwake";
-}
+export { formatPageTitle, pageTitleFor } from "./page-title";
 
 /** Signed distance between two destinations in reading order. */
 export function travelDirection(from: string, to: string): -1 | 0 | 1 {

@@ -46,6 +46,8 @@ type ResolvedPrintingMeta = {
   setCode: string | null;
   setName: string;
   finish: string;
+  layout: string | null;
+  typeLine: string | null;
   externalPrintingRef: string;
 };
 
@@ -72,6 +74,8 @@ function assetFromSessionItem(
       faceUrl: existing.faceUrl ?? null,
       setCode: existing.setCode ?? null,
       finish: existing.finish ?? null,
+      layout: existing.layout ?? null,
+      typeLine: existing.typeLine ?? null,
       setName: existing.setName,
       quantity: Number(item.quantity) || 0,
     };
@@ -133,6 +137,8 @@ function assetFromSessionItem(
     faceUrl: extRef ? scryfallImage(extRef, "normal") : null,
     setCode,
     finish: resolved?.finish ?? (typeof raw["finish"] === "string" ? raw["finish"] : "nonfoil"),
+    layout: resolved?.layout ?? (typeof raw["layout"] === "string" ? raw["layout"] : null),
+    typeLine: resolved?.typeLine ?? (typeof raw["typeLine"] === "string" ? raw["typeLine"] : null),
     setName:
       resolved?.setName ??
       (typeof raw["setName"] === "string" ? raw["setName"] : null),
@@ -318,6 +324,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
 
   const { holdings, resolvedPrintings } = useMemo(() => {
     const cardNames = new Map<string, string>();
+    const cardTypeLines = new Map<string, string>();
     const printings = new Map<
       string,
       {
@@ -325,11 +332,15 @@ export function useConnectedTrade(partnerId: string): TradeSource {
         setCode: string | null;
         setName: string;
         finish: string;
+        layout: string | null;
         externalPrintingRef: string;
       }
     >();
     for (const page of labels.pages) {
-      for (const card of page?.cards ?? []) cardNames.set(card.id, card.name);
+      for (const card of page?.cards ?? []) {
+        cardNames.set(card.id, card.name);
+        if (card.typeLine) cardTypeLines.set(card.id, card.typeLine);
+      }
       for (const p of page?.printings ?? []) {
         printings.set(p.id, {
           definitionId: p.definitionId,
@@ -341,6 +352,7 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             frameEffects: p.frameEffects ?? null,
             borderColor: p.borderColor ?? null,
           }),
+          layout: p.layout ?? null,
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -354,6 +366,8 @@ export function useConnectedTrade(partnerId: string): TradeSource {
           setCode: p.setCode,
           setName: p.setName,
           finish: p.finish,
+          layout: p.layout,
+          typeLine: cardTypeLines.get(p.definitionId) ?? null,
           externalPrintingRef: p.externalPrintingRef,
         });
       }
@@ -378,6 +392,8 @@ export function useConnectedTrade(partnerId: string): TradeSource {
             faceUrl: scryfallImage(p.externalPrintingRef, "normal"),
             setCode: p.setCode,
             finish: p.finish,
+            layout: p.layout,
+            typeLine: p.typeLine,
             setName: p.setName,
             owned,
           });

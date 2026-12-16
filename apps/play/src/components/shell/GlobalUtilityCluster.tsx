@@ -40,7 +40,7 @@ const INSTALL = "install";
 const LEAVE_TABLE = "leave-table";
 
 export const DISCORD_INVITE_URL = "https://discord.gg/KBquKDGFuA";
-export const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/membership";
+export const PATREON_MEMBERSHIP_URL = "https://patreon.spellwake.com/join";
 
 async function openExternalUrl(url: string): Promise<void> {
   try {

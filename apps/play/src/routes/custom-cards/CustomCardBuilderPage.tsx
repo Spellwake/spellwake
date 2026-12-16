@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAtom } from "jotai";
+import { usePageTitle } from "../../atoms/page-title";
 import {
   Copy,
   ImagePlus,
@@ -276,6 +277,7 @@ export function CustomCardBuilderPage({
   );
 
   const [isDirty, setIsDirty] = useState(!existingCard && !importedCard);
+  usePageTitle(faces[0]?.name.trim() || (cardId ? null : "New Custom Card"));
 
   // Hydrate when navigating directly to `/open-play/custom-cards/:cardId` and the vault finishes loading.
   useEffect(() => {
@@ -1669,6 +1671,8 @@ export function CustomCardBuilderPage({
                   url={previewUrl}
                   name={activeFace.name || "Untitled Card"}
                   finish={activePrinting.finish}
+                  layout={layout}
+                  typeLine={activeFace.typeLine}
                   rotation={previewRotation}
                   flipped={isFlippable && faceIndex === 1}
                   size="builder"
@@ -1782,7 +1786,7 @@ export function CustomCardBuilderPage({
                 )}
               </div>
 
-              <div className={s.editorScroll}>
+              <div className={s.rulesScroll}>
                   <div className={s.fieldRow2}>
                     <div className={s.fieldGroup}>
                       <label className={s.fieldLabel} htmlFor="cc-name">

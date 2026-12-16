@@ -17,8 +17,11 @@ import {
 import type { MtgColorFilterValue } from "../components/ColorSelector";
 import { useAccount } from "../auth/AccountProvider";
 import { useConnectedCards } from "../collection/connected-cards";
+import { toast } from "@spellwake/ui";
+import { writeDeckTags } from "../data/deck-tags";
 import { ownerBearer, useDeckLibrary } from "../data/account";
 import { cardKey, type BuilderCard } from "../data/builder-catalogue";
+import { isExcludedCatalogueCard } from "../data/catalogue-policy";
 import {
   builderCardFromMetadata,
   lookupFormatLegality,
@@ -71,6 +74,7 @@ import {
   failed,
   succeeded,
   type DeckBuilderSource,
+  type DeckDraft,
   type DeckShelfSource,
   type FormatChoice,
   type Outcome,
@@ -88,7 +92,12 @@ type CommandDraft = Extract<
   Parameters<Command["run"]["mutateAsync"]>[0],
   { type: "submit" }
 >["draft"];
-/** The box shown for an account deck. Chosen cosmetics do not map to box art yet. */
+
+function saveTags(owner: string, id: string, draft: DeckDraft): void {
+  if (draft.tags && !writeDeckTags(owner, id, draft.tags, draft.lines)) {
+    toast("Deck saved, but this device couldn’t store the tags.");
+  }
+}
 
 const SEARCH_PAUSE_MS = 180;
 const MIN_SEARCH_CHARS = 2;
@@ -641,7 +650,7 @@ export function useConnectedDeckBuilder(
     setOpened(owned.data);
     setBasis(owned.data);
   }
-  const labels = useDeckLabels(opened?.revision?.entries ?? []);
+  const labels = useDeckLabels(opened?.revision?.entries ?? [], { metadataFallback: true });
   const [query, setQuery] = useState("");
   const [sent, setSent] = useState("");
   const [colorFilter, setColorFilter] = useState<MtgColorFilterValue>("All");
@@ -974,6 +983,8 @@ export function useConnectedDeckBuilder(
             primary.setCode && primary.number
               ? { set: primary.setCode, number: primary.number }
               : null,
+          finish: primary.finish ?? null,
+          layout: primary.layout ?? null,
           ...((primary.isUniversesBeyond ?? ownedCard.isUniversesBeyond) != null
             ? {
                 isUniversesBeyond:
@@ -985,6 +996,10 @@ export function useConnectedDeckBuilder(
             : {}),
         };
         if (
+          isExcludedCatalogueCard({
+            layout: primary.layout,
+            typeLine: ownedCard.type,
+          }) ||
           (activeFormatName && !isCardLegalInFormat(facts, activeFormatName)) ||
           !matchesBuilderColorFilter(facts, colorFilter) ||
           !matchesBuilderTypeFilter(facts, typeFilter)
@@ -1086,6 +1101,10 @@ export function useConnectedDeckBuilder(
             })
             .filter(
               (entry) =>
+                !isExcludedCatalogueCard({
+                  layout: entry.facts.layout,
+                  typeLine: entry.facts.type,
+                }) &&
                 (!activeFormatName ||
                   isCardLegalInFormat(entry.facts, activeFormatName)) &&
                 matchesBuilderColorFilter(entry.facts, colorFilter) &&
@@ -1105,8 +1124,12 @@ export function useConnectedDeckBuilder(
             .filter(
               (entry) =>
                 !entry.facts ||
-                ((!activeFormatName ||
-                  isCardLegalInFormat(entry.facts, activeFormatName)) &&
+                (!isExcludedCatalogueCard({
+                  layout: entry.facts.layout,
+                  typeLine: entry.facts.type,
+                }) &&
+                  (!activeFormatName ||
+                    isCardLegalInFormat(entry.facts, activeFormatName)) &&
                   matchesBuilderColorFilter(entry.facts, colorFilter) &&
                   matchesBuilderTypeFilter(entry.facts, typeFilter)),
             );
@@ -1363,6 +1386,7 @@ export function useConnectedDeckBuilder(
           await queries.invalidateQueries({
             queryKey: ["deck-library", owner.accountId],
           });
+          saveTags(owner.accountId, newDeckId, draft);
           void navigate(`/decks/${newDeckId}`, {
             replace: true,
             state: { savedDraftDeckId: newDeckId },
@@ -1377,7 +1401,7 @@ export function useConnectedDeckBuilder(
     };
   }
   if (!isValidId) return { status: "missing" };
-  if (owned.isError || labels.isError) return { status: "unavailable" };
+  if (owned.isError || (labels.isError && !labels.data)) return { status: "unavailable" };
 
   if (!opened || !basis || !lines || !labels.data) return { status: "loading" };
   if (formatGap) return { status: formatGap };
@@ -1404,6 +1428,7 @@ export function useConnectedDeckBuilder(
     status: "ready",
     deck: {
       id: opened.deck.id,
+      ...(owner?.accountId ? { tagOwner: owner.accountId } : {}),
       name: opened.deck.name,
       formatId: opened.deck.format.id,
       mode: opened.deck.mode,
@@ -1684,6 +1709,7 @@ export function useConnectedDeckBuilder(
         );
         await rebase();
       }
+      if (owner?.accountId) saveTags(owner.accountId, id, draft);
       return succeeded(undefined);
     },
     duplicate:
@@ -1706,6 +1732,7 @@ export function useConnectedDeckBuilder(
               if (res.status !== "success") {
                 return failed("Couldn’t duplicate deck.");
               }
+              saveTags(owner.accountId, res.data.resourceId, draft);
               await queries.invalidateQueries({
                 queryKey: ["deck-library", owner.accountId],
               });
@@ -1735,6 +1762,7 @@ export function useConnectedDeckBuilder(
               if (res.status !== "success") {
                 return failed("Couldn’t delete deck.");
               }
+              writeDeckTags(owner.accountId, id, {}, []);
               await queries.invalidateQueries({
                 queryKey: ["deck-library", owner.accountId],
               });

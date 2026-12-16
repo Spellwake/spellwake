@@ -6,6 +6,7 @@ import {
   originalFoilFrame,
   parseCardTreatment,
   visibleFinishLabel,
+  zoomAutoRotation,
 } from "./card-foils";
 
 describe("original portrait foils", () => {
@@ -149,6 +150,32 @@ describe("18-shader card foil treatment mapper", () => {
     expect(layoutRotationStep("planar")).toBe(90);
     expect(layoutRotationStep("normal", "Battle - Siege")).toBe(90);
     expect(layoutRotationStep("normal", "Instant")).toBeNull();
+  });
+
+  test("zoomAutoRotation rotates sideways layouts 90 degrees and keeps upright faces at 0", () => {
+    expect(zoomAutoRotation({ layout: "planar", typeLine: "Plane — Lorwyn" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "planar", typeLine: "Phenomenon" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "split", typeLine: "Instant // Instant" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "split", typeLine: "Enchantment — Room // Enchantment — Room" })).toBe(90);
+    expect(zoomAutoRotation({ layout: "room" })).toBe(90);
+    expect(
+      zoomAutoRotation({
+        layout: "transform",
+        typeLine: "Battle — Siege // Legendary Creature — Dinosaur",
+        flipped: false,
+      }),
+    ).toBe(90);
+    expect(
+      zoomAutoRotation({
+        layout: "transform",
+        typeLine: "Battle — Siege // Legendary Creature — Dinosaur",
+        flipped: true,
+      }),
+    ).toBe(0);
+    expect(zoomAutoRotation({ layout: "flip", typeLine: "Creature — Rat Rogue" })).toBe(0);
+    expect(zoomAutoRotation({ layout: "aftermath", typeLine: "Sorcery // Sorcery" })).toBe(0);
+    expect(zoomAutoRotation({ layout: "normal", typeLine: "Legendary Planeswalker — Jace" })).toBe(0);
+    expect(zoomAutoRotation({ layout: "normal", typeLine: "Land" })).toBe(0);
   });
 
   test("visibleFinishLabel hides plain Nonfoil and preserves foils and treatments", () => {

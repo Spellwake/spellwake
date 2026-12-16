@@ -517,6 +517,7 @@ export function useConnectedPredictions(): PredictionsSource {
             frameEffects: printing.frameEffects ?? null,
             borderColor: printing.borderColor ?? null,
           }),
+          layout: printing.layout ?? richMeta?.layout ?? null,
           ...(promoTypes ? { promoTypes } : {}),
           faceUrl:
             richMeta?.imageUrl ??

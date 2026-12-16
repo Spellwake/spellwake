@@ -25,6 +25,7 @@ import {
 } from "@spellwake/ui/icons";
 import type { EventTournamentStructure } from "@spellwake/application-contracts";
 import { useAccount } from "../../auth/AccountProvider";
+import { usePageTitle } from "../../atoms/page-title";
 import { ownerBearer, useDeckLibrary } from "../../data/account";
 import { toArtCropUrl } from "../../data/scryfall-images";
 import { OptionalGlobalUtilityCluster } from "../../components/shell/GlobalUtilityCluster";
@@ -148,6 +149,7 @@ export function TournamentHubPage(): ReactElement {
     () => (rawLiveEvent ? parseTableSummary(rawLiveEvent) : null),
     [rawLiveEvent],
   );
+  usePageTitle(liveTable?.title.trim() || null);
   const liveEventState =
     typeof rawLiveEvent?.state === "string" ? rawLiveEvent.state : null;
   const livePlayMode = liveTable?.playMode === "open" ? "open" : "collection";

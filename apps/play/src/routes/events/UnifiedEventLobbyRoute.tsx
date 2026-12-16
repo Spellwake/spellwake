@@ -342,9 +342,11 @@ export function UnifiedEventLobbyRoute({
                 )
               : null;
           const defNameById = new Map<string, string>();
+          const defTypeLineById = new Map<string, string>();
           if (defRes?.status === "success") {
             for (const d of defRes.data.cards) {
               defNameById.set(d.id, d.name);
+              if (d.typeLine) defTypeLineById.set(d.id, d.typeLine);
             }
           }
           const printingById = new Map(
@@ -375,6 +377,8 @@ export function UnifiedEventLobbyRoute({
               assetKind: "card",
               faceUrl,
               finish: p.finish,
+              layout: p.layout ?? null,
+              typeLine: defTypeLineById.get(p.definitionId) ?? null,
               promoTypes: p.promoTypes ?? null,
               borderColor: p.borderColor ?? null,
               squareCorners: Boolean(p.squareCorners),

@@ -4,6 +4,7 @@ import {
   StageZoomOverlay,
   ZoomCardFace,
   computeZoomOrigin,
+  resolveZoomCardRotation,
   type CardZoomOrigin,
 } from "../cards/CardZoomOverlay";
 import { useAllowsControlMotion } from "@spellwake/ui";
@@ -88,6 +89,18 @@ export function CardInspectOverlay({
     observer.observe(node);
     return () => observer.disconnect();
   }, [stacked, handle]);
+  const knownTypeLine =
+    object?.identity.kind === "known"
+      ? object.identity.characteristics.typeLine
+      : undefined;
+  const print = object ? visiblePrint(prints, object) : undefined;
+  const autoRotation = object
+    ? resolveZoomCardRotation({
+        layout: print?.layout,
+        typeLine: knownTypeLine,
+      })
+    : 0;
+  const isSideways = autoRotation === 90 || autoRotation === 270;
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!element || !handle) {
@@ -111,8 +124,15 @@ export function CardInspectOverlay({
       setStacked(stack);
       const clearance = hasActions ? Math.min(184, 124 + window.innerHeight * 0.085) : 100;
       const next = computeZoomOrigin(rect, {
-        maxWidth: hasDetails && !stack ? Math.min(440, window.innerWidth - 478) : 440,
+        maxWidth: hasDetails && !stack
+          ? isSideways
+            ? Math.min(480, Math.round((window.innerWidth - 478) * 0.717))
+            : Math.min(440, window.innerWidth - 478)
+          : isSideways
+            ? 480
+            : 440,
         verticalClearance: stack ? Math.min(panelHeight + 36, window.innerHeight * 0.6) : clearance,
+        rotated: isSideways,
       });
       if (stack) next.dy += panelHeight / 2;
       setOrigin(next);
@@ -120,7 +140,7 @@ export function CardInspectOverlay({
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [handle, sourceRect, hasActions, hasDetails, panelHeight]);
+  }, [handle, sourceRect, hasActions, hasDetails, panelHeight, isSideways]);
 
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -134,17 +154,23 @@ export function CardInspectOverlay({
   if (!object) return null;
   const dismiss = () => setClosing(true);
   const title = cardLabel(object);
-  const print = visiblePrint(prints, object);
-  // The printing extends 0.697 widths below center. Leave extra room
-  // for the lower corners to swing forward during perspective tilt.
-  const controlsTop = origin ? Math.round(origin.width * 0.775) : 0;
+  // The printing extends 0.697 widths below center (0.5 widths when rotated 90°).
+  // Leave extra room for the lower corners to swing forward during perspective tilt.
+  const controlsTop = origin
+    ? Math.round(origin.width * (isSideways ? 0.56 : 0.775))
+    : 0;
+  const visualCardWidth = origin
+    ? isSideways
+      ? Math.round(origin.width / 0.717)
+      : origin.width
+    : 0;
 
   const controls = (
     <>
       {origin && hasDetails && (
         <div
           className={s.inspectDetails}
-          style={{ "--card-width": `${origin.width}px` } as CSSProperties}
+          style={{ "--card-width": `${visualCardWidth}px` } as CSSProperties}
         >
           {details}
           {showAbilities && (
@@ -289,6 +315,8 @@ export function CardInspectOverlay({
               finish: print?.finish,
               setCode: print?.setCode,
               layout: print?.layout,
+              typeLine: knownTypeLine,
+              rotation: autoRotation,
               collectorNumber: print?.collectorNumber,
               promoTypes: print?.promoTypes,
               squareCorners: print?.squareCorners,

@@ -53,16 +53,25 @@ describe("dev-local CLI, dotenv, and Supabase key resolution", () => {
       shouldBuildApi: false,
       isNativeEnabled: true,
       isAiEnabled: true,
+      isSiteEnabled: true,
       showHelp: false,
     });
 
     expect(
-      parseCliOptions(["--check", "--build", "--no-native", "--no-ai", "-h"]),
+      parseCliOptions([
+        "--check",
+        "--build",
+        "--no-native",
+        "--no-ai",
+        "--no-site",
+        "-h",
+      ]),
     ).toEqual({
       isCheckOnly: true,
       shouldBuildApi: true,
       isNativeEnabled: false,
       isAiEnabled: false,
+      isSiteEnabled: false,
       showHelp: true,
     });
   });

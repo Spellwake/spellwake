@@ -14,6 +14,7 @@ import { CardFace, type ArtState } from "./CardFace";
 import {
   CardZoomOverlay,
   computeCardZoomOrigin,
+  resolveZoomCardRotation,
   type CardZoomOrigin,
 } from "./CardZoomOverlay";
 import * as s from "./card-preview-stage.css";
@@ -31,6 +32,7 @@ export function CardPreviewStage({
   finish,
   setCode,
   layout,
+  typeLine,
   collectorNumber,
   promoTypes,
   neonColor,
@@ -53,6 +55,7 @@ export function CardPreviewStage({
   finish?: string | null | undefined;
   setCode?: string | null | undefined;
   layout?: string | null | undefined;
+  typeLine?: string | null | undefined;
   collectorNumber?: string | null | undefined;
   promoTypes?: readonly string[] | null | undefined;
   neonColor?: NeonInkColor | undefined;
@@ -104,9 +107,21 @@ export function CardPreviewStage({
     }
   }, [canZoom, url]);
 
+  const zoomRotation = resolveZoomCardRotation({
+    rotation,
+    layout,
+    typeLine,
+    flipped,
+  });
+
   const openZoom = (): void => {
     if (!canZoom || !frameRef.current) return;
-    setZoomOrigin(computeCardZoomOrigin(frameRef.current.getBoundingClientRect()));
+    const isSideways = zoomRotation === 90 || zoomRotation === 270;
+    setZoomOrigin(
+      computeCardZoomOrigin(frameRef.current.getBoundingClientRect(), {
+        rotated: isSideways,
+      }),
+    );
     setIsLifted(true);
     setIsZoomed(true);
   };
@@ -235,6 +250,8 @@ export function CardPreviewStage({
                 finish,
                 setCode,
                 layout,
+                typeLine,
+                flipped,
                 collectorNumber,
                 promoTypes,
                 neonColor,
@@ -242,11 +259,12 @@ export function CardPreviewStage({
                 serialNumber,
                 borderColor,
                 squareCorners,
-                rotation,
+                rotation: zoomRotation,
               }
             : null
         }
         origin={zoomOrigin}
+        sourceRotation={rotation}
         onClose={() => setIsZoomed(false)}
         onExitComplete={() => setIsLifted(false)}
       />

@@ -3,14 +3,15 @@
  *
  * Orchestrates local Supabase (Auth/REST/Storage/Postgres/Mailpit), the Rust
  * `application_api` server (with native gameplay runtime, Commander release
- * admission, matchmaking supervisor, and AI runtime when available), and the
- * `apps/play` Vite frontend dev server.
+ * admission, matchmaking supervisor, and AI runtime when available), the
+ * `apps/play` Vite frontend dev server, and the `apps/site` landing page server.
  *
  * Usage:
  *   bun run local:dev                  Start missing services, verify health, stream logs
  *   bun run local:check                Verify all services and exit non-zero if any is down
  *   bun run local:dev -- --no-native   Skip native card catalog loading for fast UI dev
  *   bun run local:dev -- --no-ai       Disable the co-located AI bot runtime
+ *   bun run local:dev -- --no-site     Skip building and serving the apps/site landing page
  *   bun run local:dev -- --build       Force rebuilding application_api before starting
  */
 import {
@@ -32,10 +33,11 @@ export const LOCAL_POSTGRES_HOST = "127.0.0.1";
 export const LOCAL_POSTGRES_PORT = 55432;
 export const LOCAL_MAIL_URL = "http://127.0.0.1:55434";
 
-/** Local Application API and Vite frontend defaults. */
+/** Local Application API, Vite frontend, and landing page defaults. */
 export const LOCAL_API_BIND = "127.0.0.1:58080";
 export const LOCAL_API_URL = `http://${LOCAL_API_BIND}`;
 export const LOCAL_WEB_URL = "http://127.0.0.1:6204";
+export const LOCAL_SITE_URL = "http://127.0.0.1:6236";
 export const LOCAL_API_ORIGINS = [
   "http://127.0.0.1:6204",
   "http://localhost:6204",
@@ -62,12 +64,14 @@ export const NATIVE_VIEWS_POOL = "dynamic-catalog-current";
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const APPLICATION_DIR = resolve(REPO_ROOT, "services/application");
 const PLAY_APP_DIR = resolve(REPO_ROOT, "apps/play");
+const SITE_BUILD_SCRIPT = resolve(REPO_ROOT, "apps/site/build.mjs");
 
 export type CliOptions = {
   isCheckOnly: boolean;
   shouldBuildApi: boolean;
   isNativeEnabled: boolean;
   isAiEnabled: boolean;
+  isSiteEnabled: boolean;
   showHelp: boolean;
 };
 
@@ -119,6 +123,7 @@ export function parseCliOptions(argv: readonly string[]): CliOptions {
     shouldBuildApi: flags.has("--build"),
     isNativeEnabled: !flags.has("--no-native"),
     isAiEnabled: !flags.has("--no-ai"),
+    isSiteEnabled: !flags.has("--no-site"),
     showHelp: flags.has("--help") || flags.has("-h"),
   };
 }
@@ -762,6 +767,16 @@ async function probeFrontendWeb(): Promise<ServiceHealth> {
   };
 }
 
+async function probeLandingSite(): Promise<ServiceHealth> {
+  const resp = await fetchWithTimeout(`${LOCAL_SITE_URL}/`);
+  return {
+    name: "Landing (apps/site)",
+    url: LOCAL_SITE_URL,
+    isHealthy: resp !== null && resp.status === 200,
+    detail: resp ? `HTTP ${resp.status}` : "unreachable",
+  };
+}
+
 /**
  * Ensure a private storage bucket exists in local Supabase.
  */
@@ -1130,14 +1145,18 @@ function printHealthTable(services: readonly ServiceHealth[]): void {
   console.log("");
 }
 
-async function collectAllHealth(): Promise<ServiceHealth[]> {
-  return Promise.all([
+async function collectAllHealth(
+  includeSite = true,
+): Promise<ServiceHealth[]> {
+  const probes = [
     probeFrontendWeb(),
+    ...(includeSite ? [probeLandingSite()] : []),
     probeBackendApi(),
     probeSupabaseAuth(),
     probePostgres(),
     probeMailInbox(),
-  ]);
+  ];
+  return Promise.all(probes);
 }
 
 function printHelp(): void {
@@ -1148,6 +1167,7 @@ Usage:
   bun run local:check               Check health of all local services and exit
   bun run local:dev -- --no-native  Start API without loading the 35k card catalog (fast boot)
   bun run local:dev -- --no-ai      Disable the co-located AI bot runtime
+  bun run local:dev -- --no-site    Skip building and serving the apps/site landing page
   bun run local:dev -- --build      Rebuild application_api before starting (defaults to 2 Cargo jobs)
   bun run local:build:linux         Export the Linux API to services/application/target/local-linux
                                     with Docker Buildx (6 GiB RAM, 2 GiB swap, 2 CPUs)
@@ -1400,8 +1420,49 @@ async function main(): Promise<number> {
     console.log(`[web] Ready at ${LOCAL_WEB_URL}`);
   }
 
-  // 4. Final full-stack verification banner
-  const finalHealth = await collectAllHealth();
+  // 4. Landing page server (apps/site)
+  if (options.isSiteEnabled) {
+    const existingSite = await probeLandingSite();
+    if (existingSite.isHealthy) {
+      console.log(`[site] Already running at ${LOCAL_SITE_URL}`);
+    } else {
+      console.log("[site] Building and starting apps/site landing page...");
+      const siteProc = Bun.spawn(
+        [process.execPath, SITE_BUILD_SCRIPT, "--serve"],
+        {
+          cwd: REPO_ROOT,
+          env: {
+            ...process.env,
+            PORT: new URL(LOCAL_SITE_URL).port || "6236",
+            SITE_PREVIEW_PLAY_PORT: new URL(LOCAL_WEB_URL).port || "6204",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      spawned.push({ label: "site", proc: siteProc });
+      pipePrefixedLines(siteProc.stdout, "[site]", (line) => console.log(line));
+      pipePrefixedLines(siteProc.stderr, "[site]", (line) =>
+        console.error(line),
+      );
+
+      const siteReady = await waitForHealth({
+        label: "site",
+        probe: probeLandingSite,
+        processExit: siteProc.exited,
+        timeoutMs: 60_000,
+      });
+      if (siteReady.status === "error") {
+        console.error(`[error] ${siteReady.message}`);
+        shutdown("startup-failure");
+        return 1;
+      }
+      console.log(`[site] Ready at ${LOCAL_SITE_URL}`);
+    }
+  }
+
+  // 5. Final full-stack verification banner
+  const finalHealth = await collectAllHealth(options.isSiteEnabled);
   printHealthTable(finalHealth);
   if (!finalHealth.every((s) => s.isHealthy)) {
     console.error(

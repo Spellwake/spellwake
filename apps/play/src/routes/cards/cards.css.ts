@@ -180,7 +180,7 @@ export const clearFilters = style({
   border: 0,
   background: "none",
   color: champagne,
-  font: `22px/1.2 ${shellTokens.serif}`,
+  font: `500 18px/1.2 ${t.font.face}`,
   textDecoration: "underline",
   textUnderlineOffset: "4px",
   whiteSpace: "nowrap",
@@ -754,7 +754,7 @@ export const loading = style({
   display: "grid",
   justifyItems: "center",
   gap: "20px",
-  font: `27px/1.2 ${shellTokens.serif}`,
+  font: `500 22px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 /** An empty state with its icon, at the empty state's own type sizes. */
@@ -769,7 +769,7 @@ export const appending = style({
   justifyContent: "center",
   gap: "14px",
   padding: "0 0 40px",
-  font: `22px/1.2 ${shellTokens.serif}`,
+  font: `500 19px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 export const artStatus = style({
@@ -781,7 +781,7 @@ export const artStatus = style({
   gap: "16px",
   background: "#0d1218e6",
   color: shellTokens.ink,
-  font: `22px/1.2 ${shellTokens.serif}`,
+  font: `500 19px/1.2 ${t.font.face}`,
 });
 
 /** Filters: a bounded panel over the inspector, as approved (CLC-03). */
@@ -940,7 +940,7 @@ export const setCode = style({
 });
 export const quiet = style({
   margin: 0,
-  font: `italic 21px/1.3 ${shellTokens.serif}`,
+  font: `400 18px/1.35 ${t.font.face}`,
   color: "#cfc4b1",
 });
 
@@ -978,7 +978,7 @@ export const range = style({
 });
 export const rangeError = style({
   margin: 0,
-  font: `italic 21px/1.3 ${shellTokens.serif}`,
+  font: `500 17px/1.35 ${t.font.face}`,
   color: "#ff9d7a",
 });
 

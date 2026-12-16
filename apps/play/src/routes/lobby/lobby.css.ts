@@ -194,16 +194,16 @@ globalStyle(`${compact} > button`, {
   "@media": { [touch]: { minHeight: TOUCH_TARGET } },
 });
 export const passive = style({
-  font: `22px/1.2 ${shellTokens.serif}`,
+  font: `500 18px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 export const waiting = style({
   marginLeft: "auto",
-  font: `italic 22px/1.2 ${shellTokens.serif}`,
+  font: `400 18px/1.2 ${t.font.face}`,
   color: shellTokens.ink,
 });
 export const warning = style({
-  font: `italic 21px/1.2 ${shellTokens.serif}`,
+  font: `500 17px/1.25 ${t.font.face}`,
   color: "#f0c674",
 });
 /** Opens Choose Deck: a field-like button with the deck icon and a chevron. */
@@ -219,7 +219,7 @@ export const deckButton = style({
   borderRadius: "10px",
   background: "#0b1016",
   color: shellTokens.ink,
-  font: `22px/1 ${shellTokens.serif}`,
+  font: `500 18px/1 ${t.font.face}`,
   cursor: "pointer",
   selectors: {
     "&:hover:not(:disabled)": { background: "#151b22" },
@@ -246,7 +246,7 @@ export const readiness = style({
   padding: "0 22px 0 16px",
   border: "1px solid #8b8478",
   borderRadius: "22px",
-  font: `22px/1 ${shellTokens.serif}`,
+  font: `500 18px/1 ${t.font.face}`,
   color: shellTokens.ink,
   whiteSpace: "nowrap",
   "@container": { [NARROW]: { gridArea: "ready", padding: "0 14px 0 12px" } },
@@ -339,7 +339,7 @@ export const boxStage = style({
 export const boxStatus = style({ display: "none" });
 export const noDeck = style({
   margin: 0,
-  font: `italic 22px/1.3 ${shellTokens.serif}`,
+  font: `400 18px/1.35 ${t.font.face}`,
   color: "#d8ccb7",
 });
 
@@ -353,7 +353,7 @@ globalStyle(`${rulesList} > dt, ${rulesList} > dd`, {
   margin: 0,
   padding: "6px 0",
   borderBottom: `1px solid ${rule}`,
-  font: `21px/1.3 ${shellTokens.serif}`,
+  font: `400 18px/1.3 ${t.font.face}`,
 });
 globalStyle(`${rulesList} > dt`, { color: champagne, paddingRight: "28px" });
 globalStyle(`${rulesList} > dd`, { color: shellTokens.ink });
@@ -563,7 +563,7 @@ export const listState = style({
   flex: 1,
   padding: "20px",
   textAlign: "center",
-  font: `23px/1.3 ${shellTokens.serif}`,
+  font: `500 19px/1.3 ${t.font.face}`,
   color: shellTokens.ink,
 });
 export const listQuiet = style({ fontSize: "21px", color: "#cfc4b1" });
@@ -588,7 +588,7 @@ export const tick = style({
 });
 export const fieldError = style({
   margin: "10px 0 0",
-  font: `italic 21px/1.3 ${shellTokens.serif}`,
+  font: `500 17px/1.3 ${t.font.face}`,
   color: "#f0c674",
 });
 
@@ -664,7 +664,7 @@ export const field = style({
   gap: "16px",
   padding: "12px 0",
   borderBottom: `1px solid ${rule}`,
-  font: `24px/1.2 ${shellTokens.serif}`,
+  font: `500 19px/1.2 ${t.font.face}`,
   selectors: {
     [phone]: { gridTemplateColumns: "minmax(0,1fr) minmax(0,1.3fr)" },
   },
@@ -686,7 +686,7 @@ export const advancedToggle = style({
   border: 0,
   background: "none",
   color: shellTokens.ink,
-  font: `26px/1 ${shellTokens.serif}`,
+  font: `500 20px/1 ${t.font.face}`,
   cursor: "pointer",
   selectors: { "&:focus-visible": focus },
 });

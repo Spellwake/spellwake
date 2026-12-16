@@ -26,6 +26,7 @@ export type InspectorCardPreview = {
   finish?: string | null;
   setCode?: string | null;
   layout?: string | null;
+  typeLine?: string | null;
   collectorNumber?: string | null;
   promoTypes?: readonly string[] | null;
   hideFinishTag?: boolean;

@@ -11,6 +11,8 @@ pub struct CardSummary {
     pub id: Uuid,
     pub name: String,
     pub oracle_ref: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub type_line: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -66,7 +68,14 @@ impl CardSummary {
     /// # Errors
     /// Returns a static error for malformed identifiers or bounded text.
     pub fn validate(&self) -> Result<(), &'static str> {
-        if self.id.is_nil() || !text(&self.name, 1024) || !reference(&self.oracle_ref, 128) {
+        if self.id.is_nil()
+            || !text(&self.name, 1024)
+            || !reference(&self.oracle_ref, 128)
+            || self
+                .type_line
+                .as_ref()
+                .is_some_and(|value| !text(value, 256))
+        {
             return Err("invalid card metadata");
         }
         Ok(())
@@ -291,6 +300,7 @@ mod tests {
                 id: Uuid::new_v4(),
                 name: "💠".repeat(1024),
                 oracle_ref: "\\".repeat(128),
+                type_line: Some("a".repeat(256)),
             });
             printings.push(PrintingSummary {
                 id: Uuid::new_v4(),
@@ -348,6 +358,7 @@ mod tests {
             id: Uuid::new_v4(),
             name: "Label".into(),
             oracle_ref: "test:source".into(),
+            type_line: None,
         });
         assert!(labels.validate(&request).is_err());
         assert!(

@@ -273,6 +273,8 @@ function PredictionInspector({
             name={prediction.card.name}
             finish={prediction.card.finish}
             setCode={prediction.card.setCode}
+            layout={prediction.card.layout}
+            typeLine={prediction.card.type}
             collectorNumber={prediction.card.collectorNumber}
             promoTypes={prediction.card.promoTypes}
             hideFinishTag

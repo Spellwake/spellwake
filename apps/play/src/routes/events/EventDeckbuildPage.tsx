@@ -21,6 +21,7 @@ import {
   toast,
 } from "@spellwake/ui";
 import { useAccount } from "../../auth/AccountProvider";
+import { usePageTitle } from "../../atoms/page-title";
 import { StageEmpty } from "../../components/StageEmpty";
 import { movePoolCopies, poolKey, type PoolCard } from "./limited-pool";
 import { phantomSeatView } from "./phantom";
@@ -315,6 +316,13 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
   const liveEventState =
     typeof rawLiveEvent?.state === "string" ? rawLiveEvent.state : null;
   const liveEventTitle = liveTable?.title.trim() || null;
+  usePageTitle(
+    match
+      ? match.title
+      : liveEventTitle
+        ? `${liveEventTitle} · Deckbuild`
+        : null,
+  );
   const isCommanderCube =
     searchParams.get("commander") === "1" ||
     Boolean(liveTable?.isCommanderCube) ||
@@ -901,12 +909,14 @@ export function LimitedDeckBuilder({ match }: { match?: MatchPool }): ReactEleme
     ? {
         url: selectedEntry.faceUrl,
         name: selectedEntry.name,
+        typeLine: selectedEntry.typeLine,
         hideFinishTag: true,
       }
     : selectedBasicRow
       ? {
           url: selectedBasicRow.faceUrl,
           name: selectedBasicRow.name,
+          typeLine: selectedBasicRow.type,
           hideFinishTag: true,
         }
       : null;

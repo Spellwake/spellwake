@@ -46,13 +46,13 @@ export const cardFrame = style({
   transition: `transform ${m.duration.settle}s ${arrive}`,
   selectors: {
     '&[data-rotation="90"]': {
-      transform: "rotate(90deg) scale(0.76)",
+      transform: "rotate(90deg)",
     },
     '&[data-rotation="180"]': {
       transform: "rotate(180deg)",
     },
     '&[data-rotation="270"]': {
-      transform: "rotate(-90deg) scale(0.76)",
+      transform: "rotate(-90deg)",
     },
   },
 });

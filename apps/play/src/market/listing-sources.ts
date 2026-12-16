@@ -29,6 +29,8 @@ export type ListingCard = {
   number: string | null;
   /** Full printing finish & treatment label (e.g. "Galaxy Foil", "Extended Art · Surge Foil", "Nonfoil"). */
   finish: string;
+  /** Optional Scryfall/MTG layout ("normal", "split", "planar", "transform", etc.). */
+  layout?: string | null;
   /** Optional Scryfall/MTGJSON promoTypes for exact WebGL2 foil shader selection. */
   promoTypes?: readonly string[] | null;
   rarity: Rarity | null;

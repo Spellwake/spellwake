@@ -93,6 +93,8 @@ export interface HostPrizeAssetOption {
   assetKind?: "card" | "sealed_product";
   faceUrl?: string | null;
   finish?: string | null;
+  layout?: string | null;
+  typeLine?: string | null;
   promoTypes?: readonly string[] | null;
   borderColor?: string | null;
   squareCorners?: boolean;
@@ -1909,6 +1911,8 @@ export function HostTableDialog({
                                 url: asset.faceUrl ?? null,
                                 name: itemName,
                                 finish: asset.finish ?? null,
+                                layout: asset.layout ?? null,
+                                typeLine: asset.typeLine ?? null,
                                 promoTypes: asset.promoTypes ?? null,
                                 borderColor: validBorder,
                                 squareCorners: Boolean(asset.squareCorners),
