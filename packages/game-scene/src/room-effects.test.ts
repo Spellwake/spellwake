@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { Group, Mesh, MeshBasicMaterial, ShaderMaterial } from "three";
+import { Group, Mesh, MeshBasicMaterial, ShaderLib, ShaderMaterial, Texture, type WebGLRenderer } from "three";
 import { mountRoomEffects } from "./room-effects";
 
 test("only the study adds two warm halos to each moving candle", async () => {
@@ -16,6 +16,28 @@ test("only the study adds two warm halos to each moving candle", async () => {
     }
     effects!.dispose();
   }
+});
+
+test("Floating Islands animates the falls and cloud sea without moving the table", async () => {
+  const table = new Mesh();
+  const island = new Group();
+  island.userData.skyDrift = true;
+  const falls = new Mesh(undefined, new MeshBasicMaterial());
+  falls.userData.skyWater = true;
+  const sea = new Mesh(undefined, new MeshBasicMaterial({ map: new Texture() }));
+  sea.userData.skySea = true;
+  island.add(falls);
+  const model = new Group().add(table, island, sea);
+  const effects = (await mountRoomEffects(model, undefined, "floating-islands"))!;
+  const shader = { ...ShaderLib.basic, uniforms: {} } as Parameters<typeof falls.material.onBeforeCompile>[0];
+  falls.material.onBeforeCompile(shader, {} as WebGLRenderer);
+  expect(shader.fragmentShader).toContain("cascadeTime");
+  effects.beginFrame(1);
+  expect(shader.uniforms.cascadeTime?.value).toBe(1);
+  expect(sea.material.map!.offset.x).toBeGreaterThan(0);
+  expect(island.position.y).toBeGreaterThan(0);
+  expect(table.position.y).toBe(0);
+  effects.dispose();
 });
 
 function prop(kind: string) {

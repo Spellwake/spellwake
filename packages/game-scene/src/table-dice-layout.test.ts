@@ -22,7 +22,7 @@ const layouts = [
 ];
 
 const rooms = [
-  "vampire-study", "the-glasshouse", "arcane-sanctum", "alchemist-workshop",
+  "floating-islands", "vampire-study", "the-glasshouse", "arcane-sanctum", "alchemist-workshop",
   "cartographers-cabin", "clockmakers-loft", "dragons-vault", "moonveil-shrine",
   "druids-circle", "frostpine-refuge", "deepforge", "mothlight-hollow",
 ];
@@ -35,7 +35,7 @@ for (const room of rooms) {
         const position = dicePlacement(room, mat, false, mats);
         const reverse = dicePlacement(room, reversed[index]!, true, reversed);
         const xs = tablePieces.map(piece => position(piece).x);
-        if (mats.length > 2 || room === "the-glasshouse" || room === "vampire-study") {
+        if (mats.length > 2 || room === "floating-islands" || room === "the-glasshouse" || room === "vampire-study") {
           expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(0.9);
         }
         for (const piece of tablePieces) {

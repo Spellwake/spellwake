@@ -30,12 +30,17 @@ const corner: Pattern = {
   d20: [-0.47, 0.78], d12: [-0.56, -0.34], d10: [0.51, -0.21], d8: [0.64, 0.88],
   d6: [1.73, 0.58], d4: [-0.43, -1.36], coin: [0.42, -1.17],
 };
+const islands: Pattern = {
+  d20: [0, 0], d12: [0.48, 1], d10: [-0.58, 0.91], d8: [-0.49, -0.98],
+  d6: [1.18, -0.07], d4: [-1.06, -0.045], coin: [0.57, -0.89],
+};
 const column: Pattern = {
   d20: [0, 0], d12: [0, -1.19], d10: [0, -2.26], d8: [0, 2.4],
   d6: [0, 1.27], d4: [0, -3.32], coin: [0, 3.48],
 };
 
 type Setting = readonly [distanceLeft: number, depth: number, pattern: Pattern];
+const islandCorner: Setting = [12.26, 11.58, islands];
 const near: Setting = [12.4, 10, cluster];
 const far: Setting = [12.3, 10.5, opposite];
 const slim: Setting = [11.06, 8.45, column];
@@ -50,6 +55,7 @@ const settings: Record<string, readonly [Setting, Setting]> = {
   "the-glasshouse": [[12.12, 5.52, garden], [11.55, 8.1, narrow]],
   "vampire-study": [[12.48, 8.06, cluster], [12.8, 9.9, opposite]],
   "dragons-vault": [near, far],
+  "floating-islands": [islandCorner, islandCorner],
   "moonveil-shrine": [[11.7, 8.4, narrow], [11.7, 10, narrow]],
   "druids-circle": [near, far],
   "frostpine-refuge": [[12.3, 11.1, cluster], far],
@@ -74,7 +80,11 @@ export function dicePlacement(
   let setting = settings[room]?.[side] ?? slim;
   if (Number.isFinite(gap)) {
     const center = (mat.mw + gap) / 2;
-    if (gap >= 3.8) setting = [mat.mw / 2 + 2.1, 9.7, cluster];
+    if (room === "floating-islands") {
+      setting = gap >= 3.8
+        ? [mat.mw / 2 + 1.9, islandCorner[1], islands]
+        : [center, Math.abs(mat.cz) + mat.mh / 2, corner];
+    } else if (gap >= 3.8) setting = [mat.mw / 2 + 2.1, 9.7, cluster];
     else if (gap >= 2.5) setting = [center, 9.3, narrow];
     else setting = [center, Math.abs(mat.cz) + mat.mh / 2, corner];
   } else if (mats.length > 2 && room === "clockmakers-loft" && side === 0) {

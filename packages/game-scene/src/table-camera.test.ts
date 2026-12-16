@@ -62,7 +62,7 @@ describe("fixed-compass tabletop camera", () => {
   test("full size corner dice stay in frame at the middle seat and both ends", () => {
     const seats = mats(6);
     for (const stage of [desktop, { width: 390, height: 844 }, { width: 1440, height: 854 }]) {
-      for (const room of ["vampire-study", "the-glasshouse"]) {
+      for (const room of ["floating-islands", "vampire-study", "the-glasshouse"]) {
         for (const seat of seats) {
           const view = { stage, focusedSeatId: seat.seatId, tilted: true };
           const project = projection(frameTable(seats, view, fov, room), stage);
