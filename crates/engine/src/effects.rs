@@ -27363,9 +27363,7 @@ impl EffectWindow {
         excluding_entry: Option<StackEntryId>,
     ) -> Result<Vec<TargetRef>, EffectError> {
         let evaluated = self.evaluated_characteristics()?;
-        let protection_source = source
-            .map(|s| self.waiting_protection_source(s, &evaluated))
-            .unwrap_or_default();
+        let protection_source = self.waiting_protection_source(source, controller, &evaluated);
         let source_ctx = TargetSourceContext {
             id: source.map(|s| s.object.id()),
             names: source.map(|s| &s.current_names),

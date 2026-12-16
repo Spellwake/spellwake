@@ -1772,9 +1772,8 @@ impl EffectWindow {
             (Vec::new(), None)
         } else if let BodyTarget::MultiTarget(multi_spec) = &body.target {
             let evaluated = self.evaluated_characteristics()?;
-            let protection = source
-                .map(|s| self.waiting_protection_source(s, &evaluated))
-                .unwrap_or_default();
+            let protection =
+                self.waiting_protection_source(source, placement.controller, &evaluated);
             let waiting_causes = self
                 .triggers
                 .waiting()
@@ -1958,9 +1957,8 @@ impl EffectWindow {
                 .pending_trigger_placement()?
                 .ok_or(EffectError::InconsistentProgram)?;
             let evaluated = self.evaluated_characteristics()?;
-            let protection = source
-                .map(|s| self.waiting_protection_source(s, &evaluated))
-                .unwrap_or_default();
+            let protection =
+                self.waiting_protection_source(source, placement.controller, &evaluated);
             let waiting_causes = self
                 .triggers
                 .waiting()
@@ -2059,9 +2057,8 @@ impl EffectWindow {
             let bound_body =
                 self.bound_trigger_fixed_clause_body(body, frame.instance(), source)?;
             let evaluated = self.evaluated_characteristics()?;
-            let protection_source = source
-                .map(|s| self.waiting_protection_source(s, &evaluated))
-                .unwrap_or_default();
+            let protection_source =
+                self.waiting_protection_source(source, frame.chooser(), &evaluated);
             let source_ctx = TargetSourceContext {
                 id: source.map(|s| s.object.id()),
                 names: source.map(|s| &s.current_names),
@@ -2280,10 +2277,7 @@ impl EffectWindow {
         };
         let evaluated = self.evaluated_characteristics()?;
         let empty_kicker_counts = BTreeMap::new();
-        let protection = source
-            .map(|s| self.waiting_protection_source(s, &evaluated))
-            .unwrap_or_default()
-            .with_ability_controller(frame.chooser());
+        let protection = self.waiting_protection_source(source, frame.chooser(), &evaluated);
         let multi_ctx = super::modes::ModalMultiTargetContext {
             actor: frame.chooser(),
             source_ctx: TargetSourceContext {
@@ -2898,7 +2892,11 @@ impl EffectWindow {
             .is_some()
         } else if let BodyTarget::MultiTarget(multi_spec) = &waiting.body.target {
             let evaluated = self.evaluated_characteristics()?;
-            let protection = self.waiting_protection_source(&waiting.source, &evaluated);
+            let protection = self.waiting_protection_source(
+                Some(&waiting.source),
+                placement.controller,
+                &evaluated,
+            );
             let source_ctx = TargetSourceContext {
                 id: Some(waiting.source.object.id()),
                 names: Some(&waiting.source.current_names),
