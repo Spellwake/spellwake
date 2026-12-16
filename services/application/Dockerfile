@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1
+# syntax=mirror.gcr.io/docker/dockerfile:1
 
 # Pinned runtime-assets source (Scryfall metadata/snapshot/vocabulary under /opt/spellwake/runtime).
 # Can be overridden via --build-arg RUNTIME_ASSETS_IMAGE=... once extracted to a dedicated image.
