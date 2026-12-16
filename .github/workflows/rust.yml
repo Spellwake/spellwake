@@ -11,7 +11,20 @@ concurrency:
   cancel-in-progress: true
 jobs:
   workspace:
-    name: Rust workspace and fixtures
+    name: Rust workspace and fixtures (${{ matrix.shard }})
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: cards
+            packages: -p spellwake-card-programs
+          - shard: engine
+            packages: -p spellwake-engine
+          - shard: remaining
+            packages: --workspace --exclude spellwake-card-programs --exclude spellwake-engine
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
@@ -23,31 +36,44 @@ jobs:
           persist-credentials: false
       - name: Install pinned toolchain
         run: rustup show
+      - name: Check the tested tree and runner against protected staging
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROTECTED: ${{ github.ref_protected }}
+        run: python3 scripts/ci_staging.py "${{ matrix.shard }}"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        if: steps.staging.outputs.reuse != 'true'
         with:
-          shared-key: rust-workspace-v1
+          shared-key: rust-workspace-v2-${{ matrix.shard }}
           cache-on-failure: true
       - name: Format
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         run: cargo fmt --all --check
       - name: Prepare the pinned CI vocabulary
+        if: steps.staging.outputs.reuse != 'true'
         run: |
           vocabulary="$RUNNER_TEMP/spellwake-creature-vocabulary.input.json"
           python3 tests/support/prepare_ci_vocabulary.py "$vocabulary"
           echo "SPELLWAKE_CREATURE_VOCABULARY_INPUT=$vocabulary" >> "$GITHUB_ENV"
       - name: Lint
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
+        if: steps.staging.outputs.reuse != 'true'
         env:
           # Match the stack allocation used by the native Linux qualification.
           RUST_MIN_STACK: "134217728"
         run: >
-          cargo test --locked --workspace -- --skip
+          cargo test --locked ${{ matrix.packages }} -- --skip
           ordinary_game::record::staged::tests::complete_existing_fixture_uses_finalized_delivery_and_preserves_report_bytes
       - name: Run v2 parser integrity, compositional, and custom-card suites
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         env:
           RUST_MIN_STACK: "134217728"
         run: cargo test --locked -p spellwake-oracle-compiler --test anti_gaming_integrity_gate --test v2_compositional_suite --test custom_card_composability_suite -- --nocapture
       - name: Run reported-cards gameplay regression gate
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'cards'
         env:
           RUST_MIN_STACK: "134217728"
           SPELLWAKE_CREATURE_VOCABULARY_INPUT: ${{ github.workspace }}/tests/domains/rules-engine/benchmarks/reported-cards/creature-vocabulary-20261106.json
@@ -55,15 +81,27 @@ jobs:
           cargo test --locked -p spellwake-card-programs --test v2_lowering_gameplay
           reported_cards:: -- --ignored --test-threads=1
       - name: Build deployable service
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         run: cargo build --locked --release -p spellwake-platform
       - name: Run rules fixtures
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         run: cargo run --locked -p spellwake-reference-tools
       # Native interaction captures also require the privately retained D06 publication.
       # The release qualification runs both captures with that original publication.
       - name: Test reference evidence and comparison guards
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         run: python3 -m unittest discover -s tests/reference -p 'test_*.py'
       - name: Validate rules benchmark specifications
+        if: steps.staging.outputs.reuse != 'true' && matrix.shard == 'remaining'
         run: python3 scripts/rules_benchmarks.py --list
+      - name: Record protected staging qualification
+        if: steps.staging.outputs.record != ''
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ steps.staging.outputs.record }}
+          path: ${{ runner.temp }}/qualification.txt
+          if-no-files-found: error
+          retention-days: 1
 
   reference-report:
     name: Reference report replay
