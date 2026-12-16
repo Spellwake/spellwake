@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       publish:
-        description: Publish desktop draft, web, TestFlight and Google Play internal draft from main
+        description: Publish the desktop draft and web app from main
         type: boolean
         default: false
 permissions:
@@ -56,21 +56,12 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
-          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
-          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
           WINDOWS_AZURE_CLIENT_ID: ${{ secrets.WINDOWS_AZURE_CLIENT_ID }}
           WINDOWS_AZURE_TENANT_ID: ${{ secrets.WINDOWS_AZURE_TENANT_ID }}
           WINDOWS_AZURE_SUBSCRIPTION_ID: ${{ secrets.WINDOWS_AZURE_SUBSCRIPTION_ID }}
           WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
           WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
           WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
           RENDER_WEB_DEPLOY_HOOK: ${{ secrets.RENDER_WEB_DEPLOY_HOOK }}
           WEB_RELEASE_URL: ${{ secrets.WEB_RELEASE_URL }}
           RELEASE_ASSETS_APPROVED: ${{ secrets.RELEASE_ASSETS_APPROVED }}
@@ -89,65 +80,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  verify-google-play:
-    name: Verify Google Play internal track
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.signed && !inputs.publish
-    runs-on: ubuntu-24.04
-    permissions: {}
-    timeout-minutes: 3
-    steps:
-      - name: Read internal track releases
-        env:
-          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
-        shell: node {0}
-        run: |
-          const { sign } = require('node:crypto');
-
-          async function verifyInternalTrack() {
-            const account = JSON.parse(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT);
-            const endpoint = 'https://oauth2.googleapis.com/token';
-            const now = Math.floor(Date.now() / 1000);
-            const encode = object => Buffer.from(JSON.stringify(object)).toString('base64url');
-            const header = encode({ alg: 'RS256', typ: 'JWT', kid: account.private_key_id });
-            const claims = encode({
-              iss: account.client_email,
-              scope: 'https://www.googleapis.com/auth/androidpublisher',
-              aud: endpoint,
-              iat: now,
-              exp: now + 300
-            });
-            const payload = header + '.' + claims;
-            const signature = sign('sha256', Buffer.from(payload), account.private_key).toString('base64url');
-            const auth = await fetch(endpoint, {
-              method: 'POST',
-              body: new URLSearchParams({
-                grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-                assertion: payload + '.' + signature
-              }),
-              redirect: 'error',
-              signal: AbortSignal.timeout(30000)
-            });
-            console.log('Google OAuth HTTP', auth.status);
-            if (!auth.ok) return false;
-            const { access_token } = await auth.json();
-            if (typeof access_token !== 'string' || !access_token) return false;
-
-            const track = await fetch(
-              'https://androidpublisher.googleapis.com/androidpublisher/v3/applications/com.spellwake.client/tracks/internal/releases',
-              {
-                headers: { Authorization: 'Bearer ' + access_token },
-                redirect: 'error',
-                signal: AbortSignal.timeout(30000)
-              }
-            );
-            console.log('Google Play internal track HTTP', track.status);
-            return track.ok;
-          }
-
-          verifyInternalTrack().then(ok => { process.exitCode = ok ? 0 : 1; }).catch(() => {
-            console.error('Unable to authenticate or read the Google Play internal track.');
-            process.exitCode = 1;
-          });
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - run: bunx playwright install --with-deps chromium webkit
+      - name: Check touch flows and install metadata on mobile Chromium and WebKit
+        run: bun run play:qualify-pwa
+      - name: Install, launch in standalone mode and uninstall on Chromium
+        run: xvfb-run -a node apps/play/scripts/qualify-pwa.ts install
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pwa-test-bundle
+          path: target/pwa-web/
+          if-no-files-found: error
+          retention-days: 2
+          overwrite: true
 
   desktop:
     name: Desktop ${{ matrix.name }}
@@ -191,6 +138,19 @@ jobs:
       - uses: ./.github/actions/setup-spellwake
         with:
           assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
+      # Reuse the existing Mac runner for Mobile Safari. No iOS client is built.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        if: matrix.name == 'macos-arm64'
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.name == 'macos-arm64'
+        with:
+          name: pwa-test-bundle
+          path: target/pwa-web
+      - name: Exercise the web app in Safari on an iPhone simulator
+        if: matrix.name == 'macos-arm64'
+        run: node apps/play/scripts/qualify-pwa.ts safari
       - name: Install Linux native dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf libfuse2t64 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-tools
@@ -352,150 +312,42 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  android:
-    name: Android
+  android-web:
+    name: Android Chrome PWA
     needs: validate
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-spellwake
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
-          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
-          distribution: temurin
-          java-version: "21"
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
+          bun-version: 1.3.11
+      - run: bun install --frozen-lockfile
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          cmdline-tools-version: "16111833"
-          packages: ""
-          accept-android-sdk-licenses: "false"
-      - name: Accept Android SDK licenses and install pinned packages
-        shell: bash
-        run: |
-          # sdkmanager can exit without reading stdin when licenses are already accepted.
-          sdkmanager --licenses < <(yes) > /dev/null
-          sdkmanager 'platform-tools' 'ndk;27.2.12479018' 'platforms;android-37.0' 'build-tools;36.0.0'
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
-      - run: bun run app:android:init
-      - run: bun run release:config
-      - name: Prepare Android signing
-        if: env.SIGNED_RELEASE == 'true'
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: bun apps/play/scripts/prepare-android-key.ts
-      - name: Build Android packages
-        env:
-          ANDROID_STORE_PASSWORD: ${{ inputs.signed && secrets.ANDROID_STORE_PASSWORD || '' }}
-          ANDROID_KEY_ALIAS: ${{ inputs.signed && secrets.ANDROID_KEY_ALIAS || '' }}
-          ANDROID_KEY_PASSWORD: ${{ inputs.signed && secrets.ANDROID_KEY_PASSWORD || '' }}
-        shell: bash
-        run: |
-          log=$(mktemp)
-          trap 'rm -f "$log"' EXIT
-          for attempt in 1 2 3; do
-            if bun run app:android:build --ci --apk --aab --config src-tauri/release.generated.json 2>&1 | tee "$log"; then
-              exit 0
-            else
-              status=$?
-            fi
-            if (( attempt == 3 )) || ! grep -Eq 'repo[.]maven[.]apache[.]org/.*Received status code 429' "$log"; then
-              exit "$status"
-            fi
-            sleep $((30 * attempt))
-          done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+          name: pwa-test-bundle
+          path: target/pwa-web
+      - name: Allow this runner to use hardware acceleration
+        run: sudo chown "$(id -u)" /dev/kvm
+      - name: Exercise the web app in Chrome on an Android emulator
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
-          name: spellwake-android
-          path: |
-            src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-            src-tauri/gen/android/app/build/outputs/bundle/**/*.aab
-          if-no-files-found: error
-          retention-days: 14
-
-  ios:
-    name: iPhone and iPad
-    needs: validate
-    runs-on: macos-15
-    timeout-minutes: 60
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-spellwake
-        with:
-          assets-token: ${{ secrets.SPELLWAKE_ASSETS_TOKEN }}
-      - name: Install Xcode project generator
-        run: brew install xcodegen
-      - name: Verify the App Store SDK requirement
-        run: |
-          sudo xcode-select --switch "$DEVELOPER_DIR"
-          xcodebuild -version
-          sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)
-          if [[ "${sdk_version%%.*}" -lt 26 ]]; then
-            echo 'App Store Connect requires the iOS 26 SDK or later.' >&2
-            exit 1
-          fi
-      - run: bun run app:ios:init
-      - run: bun run release:config
-      - name: Build unsigned device archive
-        if: env.SIGNED_RELEASE != 'true'
-        run: bun run app:ios:build --ci --target aarch64 --no-sign --archive-only --config src-tauri/release.generated.json
-      - name: Build signed iPhone and iPad package
-        if: env.SIGNED_RELEASE == 'true'
-        env:
-          APPLE_DEVELOPMENT_TEAM: ${{ secrets.APPLE_DEVELOPMENT_TEAM }}
-          IOS_CERTIFICATE: ${{ secrets.IOS_CERTIFICATE }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_MOBILE_PROVISION: ${{ secrets.IOS_MOBILE_PROVISION }}
-        run: bun run app:ios:build --ci --target aarch64 --export-method app-store-connect --config src-tauri/release.generated.json
-      - name: Prepare Apple validation credentials
-        if: env.SIGNED_RELEASE == 'true'
-        env:
-          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        run: bun apps/play/scripts/prepare-apple-key.ts
-      - name: Validate the signed package with App Store Connect
-        if: env.SIGNED_RELEASE == 'true'
-        env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          ipa=$(find src-tauri/gen/apple/build -name '*.ipa' -print -quit)
-          test -n "$ipa"
-          inspection=$(mktemp -d)
-          trap 'rm -rf "$inspection"' EXIT
-          unzip -q "$ipa" -d "$inspection"
-          info=$(find "$inspection/Payload" -maxdepth 2 -name Info.plist -print -quit)
-          sdk_name=$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$info")
-          sdk_version=${sdk_name#iphoneos}
-          echo "Packaged iOS SDK: $sdk_name"
-          if [[ "$sdk_name" != iphoneos* || "${sdk_version%%.*}" -lt 26 ]]; then
-            echo 'The signed IPA itself must use the iOS 26 SDK or later.' >&2
-            exit 1
-          fi
-          xcrun altool --validate-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
-      - name: Preserve unsigned archive as a tarball
-        if: env.SIGNED_RELEASE != 'true'
-        run: tar -czf "$RUNNER_TEMP/spellwake-ios-unsigned.tar.gz" -C src-tauri/gen/apple/build .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: spellwake-ios
-          path: |
-            src-tauri/gen/apple/build/**/*.ipa
-            ${{ runner.temp }}/spellwake-ios-unsigned.tar.gz
-          if-no-files-found: error
-          retention-days: 14
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          disable-animations: true
+          script: ANDROID_SERIAL=emulator-5554 node apps/play/scripts/qualify-pwa.ts android
 
   publish:
     name: Distribute the completed release
     if: github.event_name == 'workflow_dispatch' && inputs.publish
-    needs: [validate, desktop, android, ios]
+    needs: [validate, desktop, android-web]
     runs-on: macos-15
     permissions:
       contents: write
@@ -510,34 +362,13 @@ jobs:
         with:
           path: release-artifacts
           pattern: spellwake-*
-      - name: Prepare Apple upload credentials
-        env:
-          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-        run: bun apps/play/scripts/prepare-apple-key.ts
-      - name: Upload iPhone and iPad build to App Store Connect
-        env:
-          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
-          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: |
-          ipa=$(find release-artifacts/spellwake-ios -name '*.ipa' -print -quit)
-          test -n "$ipa"
-          xcrun altool --upload-app --type ios --file "$ipa" --apiKey "$APPLE_API_KEY" --apiIssuer "$APPLE_API_ISSUER"
-      - name: Upload Android internal testing draft
-        uses: r0adkll/upload-google-play@eb49699984a39f23558439581660aa6f088acfd6
-        with:
-          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
-          packageName: com.spellwake.client
-          releaseFiles: release-artifacts/spellwake-android/**/*.aab
-          track: internal
-          status: draft
       - name: Create desktop draft release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ needs.validate.outputs.version }}
         run: |
           tag="app-v${RELEASE_VERSION}-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Spellwake $RELEASE_VERSION" --notes "Shared source revision: $GITHUB_SHA. Mobile builds uploaded separately; web deployment follows."
+          gh release create "$tag" --target "$GITHUB_SHA" --draft --title "Spellwake $RELEASE_VERSION" --notes "Shared source revision: $GITHUB_SHA. The web deployment includes the mobile PWA."
           while IFS= read -r -d '' file; do
             gh release upload "$tag" "$file" || exit 1
           done < <(find release-artifacts -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' \) -print0)

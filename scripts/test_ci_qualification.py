@@ -116,7 +116,7 @@ class RetryTests(unittest.TestCase):
                              conclusion="failure", head_branch="dev", head_sha="current",
                              repository={"full_name": "repo"}, head_repository={"full_name": "repo"},
                              path=".github/workflows/tauri.yml")
-        self.job = dict(id=123, name="iPhone and iPad", conclusion="cancelled", steps=[],
+        self.job = dict(id=123, name="Desktop macos-arm64", conclusion="cancelled", steps=[],
                         runner_id=0, runner_name="")
         self.jobs = [self.job, {"conclusion": "success"}, {"conclusion": "skipped"}]
         self.messages = [dict(annotation_level="failure", message=retry.ALLOCATION_ERROR)]

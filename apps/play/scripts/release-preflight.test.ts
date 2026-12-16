@@ -36,8 +36,8 @@ describe("release publication boundary", () => {
     });
     expect(result.code).not.toBe(0);
     expect(result.log).toContain("must use main");
-    expect(result.log).toContain("IOS_MOBILE_PROVISION");
-    expect(result.log).toContain("ANDROID_KEYSTORE_BASE64");
+    expect(result.log).toContain("APPLE_CERTIFICATE");
+    expect(result.log).toContain("WINDOWS_SIGNING_PROFILE");
   });
   test("diagnostics never include supplied credential values", () => {
     const result = preflight({
@@ -78,30 +78,21 @@ test("publication rejects invalid web destinations without echoing hook credenti
   expect(result.log).not.toContain("private-hook-token");
 });
 
-test("a configured main release can pass the publication gate", () => {
+test("desktop signing and web settings suffice without mobile store credentials", () => {
   const values = Object.fromEntries(
     [
       "APPLE_CERTIFICATE",
       "APPLE_CERTIFICATE_PASSWORD",
       "APPLE_SIGNING_IDENTITY",
-      "APPLE_DEVELOPMENT_TEAM",
-      "IOS_CERTIFICATE",
-      "IOS_CERTIFICATE_PASSWORD",
-      "IOS_MOBILE_PROVISION",
       "WINDOWS_AZURE_CLIENT_ID",
       "WINDOWS_AZURE_TENANT_ID",
       "WINDOWS_AZURE_SUBSCRIPTION_ID",
       "WINDOWS_SIGNING_ENDPOINT",
       "WINDOWS_SIGNING_ACCOUNT",
       "WINDOWS_SIGNING_PROFILE",
-      "ANDROID_KEYSTORE_BASE64",
-      "ANDROID_STORE_PASSWORD",
-      "ANDROID_KEY_ALIAS",
-      "ANDROID_KEY_PASSWORD",
       "APPLE_API_KEY",
       "APPLE_API_ISSUER",
       "APPLE_API_PRIVATE_KEY",
-      "GOOGLE_PLAY_SERVICE_ACCOUNT",
     ].map((name) => [name, "configured-test-value"]),
   );
   const result = preflight(

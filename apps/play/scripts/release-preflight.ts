@@ -15,31 +15,19 @@ export function releaseErrors(
         "APPLE_CERTIFICATE",
         "APPLE_CERTIFICATE_PASSWORD",
         "APPLE_SIGNING_IDENTITY",
-        "APPLE_DEVELOPMENT_TEAM",
-        "IOS_CERTIFICATE",
-        "IOS_CERTIFICATE_PASSWORD",
-        "IOS_MOBILE_PROVISION",
         "WINDOWS_AZURE_CLIENT_ID",
         "WINDOWS_AZURE_TENANT_ID",
         "WINDOWS_AZURE_SUBSCRIPTION_ID",
         "WINDOWS_SIGNING_ENDPOINT",
         "WINDOWS_SIGNING_ACCOUNT",
         "WINDOWS_SIGNING_PROFILE",
-        "ANDROID_KEYSTORE_BASE64",
-        "ANDROID_STORE_PASSWORD",
-        "ANDROID_KEY_ALIAS",
-        "ANDROID_KEY_PASSWORD",
         "APPLE_API_KEY",
         "APPLE_API_ISSUER",
         "APPLE_API_PRIVATE_KEY",
       ]
     : [];
   if (publish) {
-    required.push(
-      "GOOGLE_PLAY_SERVICE_ACCOUNT",
-      "RENDER_WEB_DEPLOY_HOOK",
-      "WEB_RELEASE_URL",
-    );
+    required.push("RENDER_WEB_DEPLOY_HOOK", "WEB_RELEASE_URL");
   }
   const errors: string[] = [];
   if ((signed || publish) && environment.GITHUB_REF !== "refs/heads/main") {
