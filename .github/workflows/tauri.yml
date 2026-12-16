@@ -176,6 +176,7 @@ jobs:
       VITE_SUPABASE_URL: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_SUPABASE_URL || '' }}
       VITE_APPLICATION_API_URL: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_APPLICATION_API_URL || '' }}
       VITE_SUPABASE_PUBLISHABLE_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_SUPABASE_PUBLISHABLE_KEY || '' }}
+      VITE_TURNSTILE_SITE_KEY: ${{ github.event_name == 'workflow_dispatch' && vars.VITE_TURNSTILE_SITE_KEY || '' }}
       WINDOWS_SIGNING_ENDPOINT: ${{ secrets.WINDOWS_SIGNING_ENDPOINT }}
       WINDOWS_SIGNING_ACCOUNT: ${{ secrets.WINDOWS_SIGNING_ACCOUNT }}
       WINDOWS_SIGNING_PROFILE: ${{ secrets.WINDOWS_SIGNING_PROFILE }}

@@ -17,6 +17,7 @@ import { DeckBuilderRoute, DeckShelfRoute } from "../decks/DeckRoutes";
 import {
   AccountGate,
   AuthCallbackRoute,
+  DesktopChallengeRoute,
   EntryRoute,
 } from "./entry/EntryRoutes";
 import type { FrameHandle } from "./frame-mode";
@@ -321,6 +322,11 @@ const router = createBrowserRouter(
           path: "auth/callback",
           handle: entry,
           element: <AuthCallbackRoute />,
+        },
+        {
+          path: "auth/desktop-challenge",
+          handle: entry,
+          element: <DesktopChallengeRoute />,
         },
         {
           path: "username",

@@ -304,6 +304,10 @@ export type CodeScreenProps = {
   resendIn: number;
   /** Change this to send focus back to the first slot, as after a refused code. */
   focusField: number;
+  /** Optional Cloudflare Turnstile site key for web resend verification. */
+  turnstileSiteKey?: string | null;
+  turnstileResetNonce?: number;
+  onTurnstileToken?: (token: string | null) => void;
   onCodeChange: (code: string) => void;
   onVerify: (code: string) => void;
   onResend: () => void;
@@ -319,6 +323,9 @@ export function CodeScreen({
   isResending,
   resendIn,
   focusField,
+  turnstileSiteKey = null,
+  turnstileResetNonce = 0,
+  onTurnstileToken,
   onCodeChange,
   onVerify,
   onResend,
@@ -353,6 +360,58 @@ export function CodeScreen({
         pending={isChecking}
         {...(error ? { error } : {})}
       />
+      {turnstileSiteKey && onTurnstileToken ? (
+        <TurnstileWidget
+          siteKey={turnstileSiteKey}
+          resetNonce={turnstileResetNonce}
+          onToken={onTurnstileToken}
+        />
+      ) : null}
+    </EntryCard>
+  );
+}
+
+/** Browser verification step opened by the desktop app for email OTP Turnstile checks. */
+export function DesktopChallengeScreen({
+  siteKey,
+  nonce,
+  returnUrl,
+  onToken,
+}: {
+  siteKey: string | null;
+  nonce: string | null;
+  returnUrl: string | null;
+  onToken: (token: string | null) => void;
+}): ReactElement {
+  if (!nonce || !siteKey) {
+    return (
+      <EntryCard
+        title="Invalid verification link"
+        lede="Return to Spellwake and request a new email sign-in code."
+      />
+    );
+  }
+  if (returnUrl) {
+    return (
+      <EntryCard
+        title="Return to Spellwake"
+        lede="Verification complete. You can close this tab once Spellwake opens."
+      >
+        <ActionButton
+          className={s.submit}
+          onClick={() => window.location.assign(returnUrl)}
+        >
+          Open Spellwake
+        </ActionButton>
+      </EntryCard>
+    );
+  }
+  return (
+    <EntryCard
+      title="Verify to continue"
+      lede="Complete this check to send your Spellwake sign-in code."
+    >
+      <TurnstileWidget siteKey={siteKey} resetNonce={0} onToken={onToken} />
     </EntryCard>
   );
 }
