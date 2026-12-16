@@ -4994,10 +4994,6 @@ fn lower_count_expr(
             }
             let is_trigger_event_prior = ctx.in_trigger
                 && ctx.last_moved_binding.is_none()
-                && matches!(
-                    ctx.trigger_event_kind,
-                    Some(TriggerEventKind::ZoneChange | TriggerEventKind::Dies)
-                )
                 && filter.predicates.iter().any(|p| {
                     matches!(
                         p,
@@ -5087,10 +5083,6 @@ fn lower_count_expr(
         }
         let is_trigger_event_prior = ctx.in_trigger
             && ctx.last_moved_binding.is_none()
-            && matches!(
-                ctx.trigger_event_kind,
-                Some(TriggerEventKind::ZoneChange | TriggerEventKind::Dies)
-            )
             && filter.predicates.iter().any(|p| {
                 matches!(
                     p,
